@@ -184,6 +184,15 @@ void VulkanCommandProcessor::ClearReadbackBuffers() {
   }
 }
 
+void VulkanCommandProcessor::TracePlaybackWillWriteMemory(uint32_t base_ptr,
+                                                          uint32_t length) {
+  if (shared_memory_->is_zero_copy() && length) {
+    // Zero-copy GPU accesses read guest RAM directly so they have to finish
+    // before playback overwrites it.
+    AwaitAllQueueOperationsCompletion();
+  }
+}
+
 void VulkanCommandProcessor::TracePlaybackWroteMemory(uint32_t base_ptr,
                                                       uint32_t length) {
   shared_memory_->MemoryInvalidationCallback(base_ptr, length, true);
