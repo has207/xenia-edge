@@ -167,8 +167,6 @@ class CommandProcessor {
   virtual void InvalidateGpuMemory();
   virtual void ClearReadbackBuffers();
 
-  TraceWriter& trace_writer() { return trace_writer_; }
-
   // Whether resolve output reaches guest RAM when the CPU accesses it.
   bool IsReadbackResolveEnabled() const;
 
