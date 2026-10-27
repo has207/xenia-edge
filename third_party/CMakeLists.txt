@@ -1475,6 +1475,9 @@ if(WIN32 OR APPLE)
   set(_xe_s2d_meson_args
     --default-library=static --buildtype=release
     -Dspirv-to-dxil=true
+    # Mesa's SPIR-V disassembly debug output needs SPIRV-Tools, which the
+    # static link below doesn't include.
+    -Dspirv-tools=disabled
     -Dgallium-drivers= -Dvulkan-drivers= -Dplatforms=
     -Dglx=disabled -Degl=disabled -Dgbm=disabled
     -Dopengl=false -Dgles1=disabled -Dgles2=disabled
