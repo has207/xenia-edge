@@ -78,6 +78,7 @@ class MetalCommandProcessor : public CommandProcessor {
   }
   void RestoreEdramSnapshot(const void* snapshot) override;
   void InitializeTrace() override;
+  bool DumpEdramSnapshotToFile(const std::filesystem::path& path) override;
   void ClearCaches() override;
   void InvalidateGpuMemory() override;
   void ClearReadbackBuffers() override;
