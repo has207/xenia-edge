@@ -1,6 +1,6 @@
 {
  "corpus": "task",
- "source": "RGH Jasper, kernel and xam 2.0.17559, 2026-11-24",
+ "source": "RGH Jasper, kernel and xam 2.0.17559, 2026-11-29",
  "steps": [
   {
    "scenario": "type 2, foreground without the privilege",
@@ -195,46 +195,6 @@
    ]
   },
   {
-   "scenario": "type 8, 0x04000008",
-   "name": "schedule",
-   "export": "XamTaskSchedule",
-   "r3": "0000000000000000",
-   "completed": true,
-   "capture": {
-    "message[:0x8]": "0000000082030000",
-    "message+0xc[:0x8]": "0600020200050000",
-    "message+0x18[:0x4]": "02050900"
-   },
-   "args": [
-    {
-     "routine": "probe"
-    },
-    {
-     "pointer": "message",
-     "offset": 0
-    },
-    {
-     "pointer": "args",
-     "offset": 32
-    },
-    {
-     "pointer": "task handle",
-     "offset": 40
-    }
-   ]
-  },
-  {
-   "scenario": "type 8, 0x04000008",
-   "name": "close",
-   "export": "XamTaskCloseHandle",
-   "r3": "0000000000000001",
-   "args": [
-    {
-     "variable": "task"
-    }
-   ]
-  },
-  {
    "scenario": "type 8, 0x00402008",
    "name": "schedule",
    "export": "XamTaskSchedule",
@@ -268,6 +228,194 @@
    "name": "close",
    "export": "XamTaskCloseHandle",
    "r3": "0000000000000002",
+   "args": [
+    {
+     "variable": "task"
+    }
+   ]
+  },
+  {
+   "scenario": "NULL args",
+   "name": "schedule",
+   "export": "XamTaskSchedule",
+   "r3": "0000000000000000",
+   "completed": true,
+   "capture": {
+    "message[:0x8]": "0000000082030000",
+    "message+0xc[:0x8]": "0600020200050000",
+    "message+0x18[:0x4]": "02050900"
+   },
+   "args": [
+    {
+     "routine": "probe"
+    },
+    {
+     "pointer": "message",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "task handle",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "scenario": "NULL args",
+   "name": "close",
+   "export": "XamTaskCloseHandle",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "task"
+    }
+   ]
+  },
+  {
+   "scenario": "type 4",
+   "name": "schedule",
+   "export": "XamTaskSchedule",
+   "r3": "0000000000000000",
+   "completed": true,
+   "capture": {
+    "message[:0x8]": "0000000082030000",
+    "message+0xc[:0x8]": "0600020200050000",
+    "message+0x18[:0x4]": "02050900"
+   },
+   "args": [
+    {
+     "routine": "probe"
+    },
+    {
+     "pointer": "message",
+     "offset": 0
+    },
+    {
+     "pointer": "args",
+     "offset": 32
+    },
+    {
+     "pointer": "task handle",
+     "offset": 40
+    }
+   ]
+  },
+  {
+   "scenario": "type 4",
+   "name": "close",
+   "export": "XamTaskCloseHandle",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "task"
+    }
+   ]
+  },
+  {
+   "scenario": "type 4, foreground without the privilege",
+   "name": "schedule",
+   "export": "XamTaskSchedule",
+   "r3": "0000000000000000",
+   "completed": true,
+   "capture": {
+    "message[:0x8]": "0000000082030000",
+    "message+0xc[:0x8]": "0600020200050000",
+    "message+0x18[:0x4]": "02050900"
+   },
+   "args": [
+    {
+     "routine": "probe"
+    },
+    {
+     "pointer": "message",
+     "offset": 0
+    },
+    {
+     "pointer": "args",
+     "offset": 32
+    },
+    {
+     "pointer": "task handle",
+     "offset": 40
+    }
+   ]
+  },
+  {
+   "scenario": "type 4, foreground without the privilege",
+   "name": "close",
+   "export": "XamTaskCloseHandle",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "task"
+    }
+   ]
+  },
+  {
+   "scenario": "spin, NULL args",
+   "name": "schedule",
+   "export": "schedule and spin",
+   "r3": "0000000000000001",
+   "completed": true,
+   "args": [
+    {
+     "routine": "probe"
+    },
+    {
+     "pointer": "message",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "task handle",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "scenario": "spin, NULL args",
+   "name": "close",
+   "export": "XamTaskCloseHandle",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "task"
+    }
+   ]
+  },
+  {
+   "scenario": "spin, type 2",
+   "name": "schedule",
+   "export": "schedule and spin",
+   "r3": "0000000000000001",
+   "completed": true,
+   "args": [
+    {
+     "routine": "probe"
+    },
+    {
+     "pointer": "message",
+     "offset": 0
+    },
+    {
+     "pointer": "args",
+     "offset": 32
+    },
+    {
+     "pointer": "task handle",
+     "offset": 40
+    }
+   ]
+  },
+  {
+   "scenario": "spin, type 2",
+   "name": "close",
+   "export": "XamTaskCloseHandle",
+   "r3": "0000000000000000",
    "args": [
     {
      "variable": "task"
