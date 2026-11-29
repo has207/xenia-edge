@@ -947,7 +947,7 @@ int32_t XThread::QueryBasePriority() {
 
 void XThread::PublishPriority(int32_t priority) {
   priority_ = priority;
-  if (is_guest_thread()) {
+  if (guest_object()) {
     guest_object<X_KTHREAD>()->priority = static_cast<uint8_t>(priority);
   }
   // The ready queue is indexed by priority, so a queued thread has to move.
