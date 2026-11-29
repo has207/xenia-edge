@@ -7,14 +7,23 @@
  ******************************************************************************
  */
 
+#include "xenia/kernel/xam/xam_task.h"
+
+#include <cstdint>
+#include <deque>
+#include <iterator>
+
 #include "xenia/base/logging.h"
+#include "xenia/cpu/processor.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xam/xam.h"
+#include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_private.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_error.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_threading.h"
+#include "xenia/kernel/xsemaphore.h"
 #include "xenia/kernel/xthread.h"
 #include "xenia/xbox.h"
 
@@ -24,10 +33,101 @@ namespace xe {
 namespace kernel {
 namespace xam {
 
-// X_TASK_ARGS flags. The low bits are the task type.
+// The pool's workers alternate between this CPU and the next.
+constexpr uint32_t kWorkerFirstCpu = 3;
+constexpr uint32_t kWorkerStackSize = 64 * 1024;
+
+struct TaskPool::State {
+  struct Task {
+    uint32_t callback;
+    uint32_t message;
+  };
+  std::mutex mutex;
+  std::deque<Task> tasks;
+  object_ref<XSemaphore> ready;
+};
+
+TaskPool::TaskPool(KernelState* kernel_state)
+    : kernel_state_(kernel_state), state_(std::make_shared<State>()) {}
+
+TaskPool::~TaskPool() = default;
+
+bool TaskPool::Start() {
+  std::lock_guard lock(start_mutex_);
+  if (started_) {
+    return true;
+  }
+  if (!state_->ready) {
+    auto ready = object_ref<XSemaphore>(new XSemaphore(kernel_state_, true));
+    if (!ready->Initialize(0, INT32_MAX)) {
+      return false;
+    }
+    state_->ready = ready;
+  }
+  for (size_t i = 0; i < kWorkerCount; ++i) {
+    if (workers_[i]) {
+      continue;
+    }
+    uint32_t cpu = kWorkerFirstCpu + (i & 1);
+    auto worker = object_ref<XHostThread>(new XHostThread(
+        kernel_state_, kWorkerStackSize, (1u << cpu) << 24,
+        [kernel_state = kernel_state_, state = state_]() {
+          Work(kernel_state, *state);
+          return 0;
+        },
+        kernel_state_->GetSystemProcess(), true));
+    worker->set_name(fmt::format("XAM Task Worker {}", i));
+    if (XFAILED(worker->Create())) {
+      return false;
+    }
+    workers_[i] = worker;
+  }
+  started_ = true;
+  return true;
+}
+
+bool TaskPool::Queue(uint32_t callback, uint32_t message) {
+  if (!Start()) {
+    return false;
+  }
+  {
+    std::lock_guard lock(state_->mutex);
+    state_->tasks.push_back({callback, message});
+  }
+  state_->ready->set_priority_increment(1);
+  return state_->ready->ReleaseSemaphore(1, nullptr);
+}
+
+void TaskPool::Work(KernelState* kernel_state, State& state) {
+  auto thread = XThread::GetCurrentThread();
+  auto thread_state = thread->thread_state();
+  while (true) {
+    // A worker waits a level above the one it runs a task at.
+    thread->SetBasePriority(1);
+    state.ready->Wait(0, 0, 0, nullptr);
+    State::Task task;
+    {
+      std::lock_guard lock(state.mutex);
+      if (state.tasks.empty()) {
+        continue;
+      }
+      task = state.tasks.front();
+      state.tasks.pop_front();
+    }
+    thread->SetBasePriority(0);
+    uint64_t args[] = {task.message};
+    kernel_state->processor()->Execute(thread_state, task.callback, args,
+                                       std::size(args));
+  }
+}
+
+// X_TASK_ARGS flags. The low bits are the task type, 0 standing for
+// kTaskTypePooled as NULL args do.
 constexpr uint32_t kTaskTypeMask = 0x1F;
 // A task with a thread of its own.
 constexpr uint32_t kTaskTypeDedicated = 2;
+// A task the pool runs.
+constexpr uint32_t kTaskTypePooled = 4;
 // Runs at the title's priorities rather than the system's.
 constexpr uint32_t kTaskForeground = 0x00080000;
 // Keeps kTaskForeground for a title without the ForegroundTasks privilege.
@@ -66,8 +166,19 @@ dword_result_t XamTaskSchedule_entry(lpvoid_t callback, lpvoid_t message,
     value2 = optional_ptr->value2;
     XELOGI("Got xam task args: v1 = {:08X}, v2 = {:08X}", flags, value2);
   }
-  const bool dedicated =
-      optional_ptr && (flags & kTaskTypeMask) == kTaskTypeDedicated;
+  const uint32_t type = flags & kTaskTypeMask;
+  if (!type || type == kTaskTypePooled) {
+    if (!kernel_state()
+             ->GetKernelModule<XamModule>("xam.xex")
+             ->task_pool()
+             .Queue(callback.guest_address(), message.guest_address())) {
+      XELOGE("XAM task queueing failed");
+      return X_STATUS_UNSUCCESSFUL;
+    }
+    XELOGD("XAM task ({:08X}) queued to the pool", callback.guest_address());
+    return X_STATUS_SUCCESS;
+  }
+  const bool dedicated = type == kTaskTypeDedicated;
 
   uint32_t stack_size = kernel_state()->GetExecutableModule()->stack_size();
 
@@ -86,8 +197,8 @@ dword_result_t XamTaskSchedule_entry(lpvoid_t callback, lpvoid_t message,
     creation_flags = X_CREATE_SUSPENDED | (uint32_t(1) << (24 + cpu));
   }
 
-  // TODO: A type 8 task goes on a queue XAM's worker pool (CPUs 3 and 4)
-  // takes tasks from, rather than getting a thread of its own.
+  // TODO: A type 8 task runs on the pool every |value2| ms rather than once on
+  // a thread of its own.
   auto thread = object_ref<XThread>(new XThread(
       kernel_state(), stack_size, 0, callback, message.guest_address(),
       creation_flags, true, false, kernel_state()->GetSystemProcess()));

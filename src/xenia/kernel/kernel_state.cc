@@ -606,6 +606,11 @@ object_ref<XThread> KernelState::LaunchModule(object_ref<UserModule> module) {
     return nullptr;
   }
 
+  // XAM's task workers are already waiting when a title starts.
+  if (auto xam = GetKernelModule<xam::XamModule>("xam.xex")) {
+    xam->task_pool().Start();
+  }
+
   return thread;
 }
 

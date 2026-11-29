@@ -26,7 +26,8 @@ namespace xam {
 XamModule::XamModule(Emulator* emulator, KernelState* kernel_state)
     : KernelModule(kernel_state, "xe:\\xam.xex"),
       loader_data_(),
-      ethernet_intercept_(kernel_state) {
+      ethernet_intercept_(kernel_state),
+      task_pool_(kernel_state) {
   RegisterExportTable(export_resolver_);
 
   // Register all exported functions.
