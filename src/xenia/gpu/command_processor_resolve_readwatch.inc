@@ -36,8 +36,8 @@
 //     faulting thread and waits for it. Without the guest RAM host buffer the
 //     copy lands in a CPU-readable buffer, for CopyPackedRangesToGuestRam. With
 //     zero-copy the resolve wrote guest RAM itself, so it only waits. Called
-//     under resolve_read_mutex_, so it may neither take the global lock nor
-//     need the GPU thread.
+//     under resolve_fault_copy_mutex_, so it may neither take the global lock
+//     nor need the GPU thread.
 //   bool EnsureMemexportRangeInDeviceBuffer(uint32_t base, uint32_t size)
 //     Copies memexport output in the host buffer into the shared memory buffer.
 // And include command_processor_readback_staging.inc.
@@ -155,6 +155,7 @@ bool HasUnsubmittedResolveOutput(uint32_t address, uint32_t length) {
 void DiscardResolvePages(uint32_t address, uint32_t length) {
   // Waits out a copy a fault is making without the global lock, which would
   // otherwise land over what the pages hold next.
+  std::lock_guard<std::mutex> copy_lock(resolve_fault_copy_mutex_);
   std::lock_guard<std::mutex> lock(resolve_read_mutex_);
   SetResolvePageOwner(address, length, 0);
 }
@@ -164,7 +165,7 @@ void DiscardResolvePages(uint32_t address, uint32_t length) {
 // each resolve still owns, as the CPU may have written pages a later resolve
 // took over since. The resolve has to be submitted already, as a fault can't
 // make the GPU thread submit without deadlocking, holding the global lock or
-// resolve_read_mutex_, so a read racing its submission gets the previous
+// resolve_fault_copy_mutex_, so a read racing its submission gets the previous
 // contents, as it would on the console, and the watch this access used up is
 // armed again once it is. A write the copy can't precede lands in guest RAM, so
 // the later copy of an edge page it hit takes only the resolve's own bytes.
@@ -178,7 +179,10 @@ void ProvideResolveOutput(uint32_t address, uint32_t length, bool write) {
     return;
   }
   uint32_t last_page = std::min((address + length - 1) >> 12, page_count - 1);
-  std::lock_guard<std::mutex> lock(resolve_read_mutex_);
+  // Every access a read watch catches waits for a copy another one is making,
+  // as the copy may cover its pages.
+  std::lock_guard<std::mutex> copy_lock(resolve_fault_copy_mutex_);
+  std::unique_lock<std::mutex> lock(resolve_read_mutex_);
   uint64_t submitted = GetResolveSubmittedThrough();
   uint64_t last_owner_key = 0;
   for (uint32_t page = first_page; page <= last_page; ++page) {
@@ -241,14 +245,27 @@ void ProvideResolveOutput(uint32_t address, uint32_t length, bool write) {
         last_range.second -= last_page_end - owner_end;
       }
     }
-    if (FaultCopyResolveToGuestRam(resolve_fault_copy_ranges_)) {
-      owner.in_guest_ram = true;
+    // The GPU thread doesn't wait for the copy to use the tables. An owner it
+    // resolves again meanwhile holds output that was not copied.
+    uint64_t owner_submission = owner.submission;
+    lock.unlock();
+    bool copied = FaultCopyResolveToGuestRam(resolve_fault_copy_ranges_);
+    lock.lock();
+    submitted = GetResolveSubmittedThrough();
+    owner_it = resolve_owners_.find(owner_key);
+    if (owner_it == resolve_owners_.end() ||
+        owner_it->second.submission != owner_submission) {
+      continue;
+    }
+    ResolveOwner& copied_owner = owner_it->second;
+    if (copied) {
+      copied_owner.in_guest_ram = true;
     } else {
       if (write) {
-        ClipResolveEdgePagesWritten(owner, owner_first_page, owner_last_page,
-                                    first_page, last_page);
+        ClipResolveEdgePagesWritten(copied_owner, owner_first_page,
+                                    owner_last_page, first_page, last_page);
       }
-      RearmResolveAfterSubmission(owner);
+      RearmResolveAfterSubmission(copied_owner);
     }
   }
 }
@@ -583,11 +600,15 @@ void ResetResolveReadWatch() {
 // Per guest page, the key of the resolve that last wrote it, or 0. Written on
 // the GPU thread and by discards, read on faulting threads, so atomic.
 std::unique_ptr<std::atomic<uint64_t>[]> resolve_page_owners_;
-// Destinations whose last output the CPU has read, until resolved again. Taken
-// by the fault handler both with and without the global lock, and held across
-// FaultCopyResolveToGuestRam, so nothing may take the global lock while holding
-// it.
+// Held across FaultCopyResolveToGuestRam by whichever access a read watch
+// caught first. The others wait for it, as the copy may cover their pages.
+// Taken with and without the global lock and before resolve_read_mutex_.
+// Nothing may take the global lock while holding either.
+std::mutex resolve_fault_copy_mutex_;
+// Guards the tables below. Released while a fault copy waits for the GPU,
+// which lets the GPU thread update them meanwhile.
 std::mutex resolve_read_mutex_;
+// Destinations whose last output the CPU has read, until resolved again.
 std::unordered_set<uint64_t> resolve_read_keys_;
 // Resolve output by destination key, for ProvideResolveOutput. Under
 // resolve_read_mutex_.
@@ -630,6 +651,7 @@ void ClipResolveEdgePagesWritten(ResolveOwner& owner, uint32_t owner_first_page,
     owner.clip_last_page = true;
   }
 }
+// Under resolve_fault_copy_mutex_.
 std::vector<std::pair<uint32_t, uint32_t>> resolve_fault_copy_ranges_;
 // Owners whose watch a read used up before they could be copied, to arm again
 // when the next submission ends. Under resolve_read_mutex_, and the GPU
