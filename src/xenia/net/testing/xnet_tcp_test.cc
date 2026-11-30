@@ -72,7 +72,7 @@ struct Wire {
   std::function<bool(unsigned from, const Segment&)> lose;
   // Delivers the segment at the back of the queue first.
   bool reorder = false;
-  // A closed end answers with a reset, as the System Link does for segments
+  // A closed end answers with a reset, as XNet does for segments
   // no connection takes.
   bool refuse = false;
   unsigned delivered = 0;

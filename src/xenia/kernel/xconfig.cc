@@ -300,7 +300,8 @@ void XConfig::ResolveOwner() {
       owner_xuid_ = profile->xuid();
     }
     // Fixed like a console's, as some titles encrypt saves with it. Instances
-    // on one machine need different profiles signed in to System Link.
+    // on one machine need different profiles signed in to play over the
+    // network.
     const std::string identity =
         owner_xuid_ ? fmt::format("{:016X}", owner_xuid_) : xe::GetMachineId();
     if (!identity.empty()) {

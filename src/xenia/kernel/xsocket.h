@@ -24,7 +24,7 @@
 
 #include "xenia/base/byte_order.h"
 #include "xenia/kernel/xobject.h"
-#include "xenia/net/system_link.h"
+#include "xenia/net/xnet.h"
 
 namespace xe {
 namespace kernel {
@@ -188,14 +188,14 @@ class XSocket : public XObject {
   // requested Winsock FD_* flags. flags == 0 detaches.
   int WSAEventSelect(object_ref<XEvent> event, uint32_t flags);
 
-  // On the System Link LAN so there is no host handle to select on.
-  bool system_link() const {
-    return system_link_port_ != nullptr || system_link_stream_ != nullptr;
+  // On XNet so there is no host handle to select on.
+  bool on_xnet() const {
+    return xnet_port_ != nullptr || xnet_stream_ != nullptr;
   }
-  bool SystemLinkReadable() const;
-  bool SystemLinkWritable() const;
+  bool XNetReadable() const;
+  bool XNetWritable() const;
   // A connect failed.
-  bool SystemLinkFailed() const;
+  bool XNetFailed() const;
 
   uint32_t GetLastWSAError() const;
 
@@ -215,8 +215,7 @@ class XSocket : public XObject {
  private:
   // Private constructor for accepted sockets
   XSocket(KernelState* kernel_state, asio::ip::tcp::socket socket);
-  XSocket(KernelState* kernel_state,
-          std::unique_ptr<net::SystemLinkStream> stream);
+  XSocket(KernelState* kernel_state, std::unique_ptr<net::XNetStream> stream);
 
   // Retry shape for RunCooperatively. A connect reports progress through error
   // codes a transfer never sees. Receive and send each pick a guest timeout
@@ -230,22 +229,21 @@ class XSocket : public XObject {
                         const std::function<void()>& attempt);
   void SetHostNonBlocking(bool enable);
 
-  // UDP and VDP sockets bind on the System Link LAN when the title runs it.
-  // TCP sockets of such a title are System Link streams from the start.
-  bool UsesSystemLink() const;
-  X_STATUS BindSystemLink(uint32_t address, uint16_t port);
-  int SystemLinkReceive(uint8_t* buf, uint32_t buf_len, uint32_t flags,
-                        N_XSOCKADDR_IN* from, uint32_t* from_len);
-  int SystemLinkSend(const uint8_t* buf, uint32_t buf_len,
-                     const N_XSOCKADDR_IN* to);
+  // UDP and VDP sockets bind on XNet when the title runs it.
+  // TCP sockets of such a title are XNet streams from the start.
+  bool UsesXNet() const;
+  X_STATUS BindXNet(uint32_t address, uint16_t port);
+  int XNetReceive(uint8_t* buf, uint32_t buf_len, uint32_t flags,
+                  N_XSOCKADDR_IN* from, uint32_t* from_len);
+  int XNetSend(const uint8_t* buf, uint32_t buf_len, const N_XSOCKADDR_IN* to);
   // A blocking send returns once all of |buf| is queued.
   int StreamSend(const uint8_t* buf, uint32_t buf_len);
   X_STATUS StreamConnect(net::Endpoint destination);
   object_ref<XSocket> StreamAccept(N_XSOCKADDR* name, int* name_len);
   X_STATUS StreamGetOption(uint32_t level, uint32_t optname, void* optval_ptr,
                            uint32_t* optlen);
-  // How long a System Link call waits on this thread.
-  uint32_t SystemLinkWait(RetryMode mode) const;
+  // How long an XNet call waits on this thread.
+  uint32_t XNetWait(RetryMode mode) const;
   // Keeps what getsockopt reports and the retry loop enforces itself.
   void KeepOption(uint32_t level, uint32_t optname, const void* optval_ptr,
                   uint32_t optlen);
@@ -259,8 +257,8 @@ class XSocket : public XObject {
   // IP_ADD_MEMBERSHIP and IP_DROP_MEMBERSHIP of a datagram socket.
   X_STATUS SetMulticastGroup(bool join, uint32_t group);
   // Hooks the WSAEventSelect event and the overlapped receives up to the
-  // System Link port or stream. select_mutex_ held.
-  void ArmSystemLinkReady();
+  // XNet port or stream. select_mutex_ held.
+  void ArmXNetReady();
   // Waits for the host socket to be ready for the selected FD_* events, one
   // wait per direction. select_mutex_ held.
   void ArmHostReady(uint32_t events);
@@ -312,7 +310,7 @@ class XSocket : public XObject {
   uint32_t recv_timeout_ms_ = 0;
   uint32_t send_timeout_ms_ = 0;
   // What getsockopt reports, which a host socket doesn't keep as the guest set
-  // it and a System Link stream doesn't have.
+  // it and an XNet stream doesn't have.
   uint32_t send_buffer_size_ = 0;
   uint32_t receive_buffer_size_ = 0;
   uint16_t linger_on_ = 0;
@@ -338,10 +336,10 @@ class XSocket : public XObject {
   bool host_write_wait_ = false;
   uint32_t select_generation_ = 0;
 
-  // A socket of a title running System Link.
-  bool on_system_link_ = false;
-  std::unique_ptr<net::SystemLinkPort> system_link_port_;
-  std::unique_ptr<net::SystemLinkStream> system_link_stream_;
+  // A socket of a title running XNet.
+  bool on_xnet_ = false;
+  std::unique_ptr<net::XNetPort> xnet_port_;
+  std::unique_ptr<net::XNetStream> xnet_stream_;
   // Set by shutdown(SD_RECEIVE or SD_BOTH). Receives fail with WSAESHUTDOWN.
   std::atomic<bool> receive_shutdown_{false};
   // Overlapped receives, shared with the port's ready callback that completes
@@ -349,7 +347,7 @@ class XSocket : public XObject {
   struct OverlappedReceives;
   std::shared_ptr<OverlappedReceives> overlapped_receives_;
   // Set by connect(), where send() goes.
-  std::optional<net::Endpoint> system_link_peer_;
+  std::optional<net::Endpoint> xnet_peer_;
 };
 
 }  // namespace kernel

@@ -321,7 +321,7 @@ class UdpTunnelTransport final : public PacketTransport {
         continue;
       }
       if (*ec) {
-        XELOGE("System Link tunnel: receive failed: {}", ec->message());
+        XELOGE("XNet tunnel: receive failed: {}", ec->message());
         healthy_ = false;
         break;
       }
@@ -349,7 +349,7 @@ class UdpTunnelTransport final : public PacketTransport {
       } else if (peers_.size() < kPeerLimit) {
         peers_.emplace(source, Heard{sender, Now()});
         XELOGI(
-            "System Link tunnel: hearing "
+            "XNet tunnel: hearing "
             "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X} from {}",
             source[0], source[1], source[2], source[3], source[4], source[5],
             sender.address().to_string());
@@ -422,7 +422,7 @@ class UdpTunnelTransport final : public PacketTransport {
         list += fmt::format("{}{}:{}", list.empty() ? "" : ", ",
                             target.address().to_string(), target.port());
       }
-      XELOGI("System Link tunnel: sending to {}", list);
+      XELOGI("XNet tunnel: sending to {}", list);
       targets_ = std::move(targets);
     }
   }

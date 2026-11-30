@@ -17,8 +17,8 @@
 #include "xenia/kernel/xam/user_profile.h"
 #include "xenia/kernel/xam/user_tracker.h"
 #include "xenia/kernel/xam/xam_state.h"
-#include "xenia/kernel/xam/xam_system_link.h"
-#include "xenia/net/system_link.h"
+#include "xenia/kernel/xam/xam_xnet.h"
+#include "xenia/net/xnet.h"
 
 namespace xe {
 namespace kernel {
@@ -121,14 +121,14 @@ X_RESULT XSession::Create(uint32_t flags, uint32_t user_index,
 
   auto info = memory()->TranslateVirtual<XSESSION_INFO*>(session_info_ptr);
   const bool peer_network = flags & SessionFlags::PEER_NETWORK;
-  // Only a peer network session needs System Link.
-  auto link = peer_network ? xam::GetSystemLink(kernel_state_) : nullptr;
+  // Only a peer network session needs XNet.
+  auto xnet = peer_network ? xam::GetXNet(kernel_state_) : nullptr;
   if (flags & SessionFlags::HOST) {
-    net::SystemLink::CreateKey(
+    net::XNet::CreateSystemLinkKey(
         info->session_id, info->key_exchange_key,
-        link ? link->cross_platform()
+        xnet ? xnet->cross_platform()
              : xam::CrossPlatformSystemLink(kernel_state_));
-    info->host_address = link ? link->identity() : net::secure::Address{};
+    info->host_address = xnet ? xnet->identity() : net::secure::Address{};
   } else if (!peer_network) {
     *info = {};
   }
@@ -136,18 +136,18 @@ X_RESULT XSession::Create(uint32_t flags, uint32_t user_index,
     std::lock_guard lock(mutex_);
     info_ = *info;
   }
-  if (!link) {
+  if (!xnet) {
     return X_ERROR_SUCCESS;
   }
 
   // The title may have registered the key itself.
   const uint32_t error =
-      link->RegisterKey(info->session_id, info->key_exchange_key);
+      xnet->RegisterKey(info->session_id, info->key_exchange_key);
   if (error && error != net::kWsaAlready) {
-    XELOGW("XSession: System Link refused the session key, error {}", error);
+    XELOGW("XSession: XNet refused the session key, error {}", error);
     return 0x8015520D;
   }
-  system_link_ = link;
+  xnet_ = xnet;
   registered_key_ = info->session_id;
   return X_ERROR_SUCCESS;
 }
@@ -158,8 +158,8 @@ X_RESULT XSession::DeleteSession() {
     state_ = kDeleted;
   }
   if (registered_key_) {
-    if (auto link = system_link_.lock()) {
-      link->UnregisterKey(*registered_key_);
+    if (auto xnet = xnet_.lock()) {
+      xnet->UnregisterKey(*registered_key_);
     }
     registered_key_.reset();
   }

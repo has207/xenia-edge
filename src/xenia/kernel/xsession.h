@@ -21,7 +21,7 @@
 
 namespace xe {
 namespace net {
-class SystemLink;
+class XNet;
 }  // namespace net
 
 namespace kernel {
@@ -111,7 +111,7 @@ class XSession : public XObject {
   // Public and private slots the members take, with mutex_ held.
   std::pair<uint32_t, uint32_t> UsedSlots() const;
 
-  std::weak_ptr<net::SystemLink> system_link_;
+  std::weak_ptr<net::XNet> xnet_;
   std::optional<net::KeyId> registered_key_;
 
   // Requests for one session can arrive on several threads.

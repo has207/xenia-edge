@@ -7,13 +7,13 @@
  ******************************************************************************
  */
 
-#ifndef XENIA_KERNEL_XAM_XAM_SYSTEM_LINK_H_
-#define XENIA_KERNEL_XAM_XAM_SYSTEM_LINK_H_
+#ifndef XENIA_KERNEL_XAM_XAM_XNET_H_
+#define XENIA_KERNEL_XAM_XAM_XNET_H_
 
 #include <memory>
 
 #include "xenia/kernel/xobject.h"
-#include "xenia/net/system_link.h"
+#include "xenia/net/xnet.h"
 
 namespace xe {
 namespace kernel {
@@ -23,37 +23,36 @@ class XHostThread;
 
 namespace xam {
 
-// Whether System Link is on, which is also whether the console has a network
+// Whether XNet is on, which is also whether the console has a network
 // link.
-bool SystemLinkEnabled();
+bool XNetEnabled();
 
 // Whether the running title has cross-platform System Link.
 bool CrossPlatformTitle(KernelState* kernel_state);
 // Whether the running title uses cross-platform System Link.
 bool CrossPlatformSystemLink(KernelState* kernel_state);
 
-// Starts System Link for the running title over the configured transport, on
+// Starts XNet for the running title over the configured transport, on
 // UDP |port| for cross-platform System Link. Null when it is off or cannot
 // start.
-std::unique_ptr<net::SystemLink> CreateSystemLink(KernelState* kernel_state,
-                                                  uint16_t port);
+std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state, uint16_t port);
 
-// The running title's System Link, started on first use. Null when it is off
-// or could not start, then the title gets no System Link at all.
-std::shared_ptr<net::SystemLink> GetSystemLink(KernelState* kernel_state);
+// The running title's XNet, started on first use. Null when it is off
+// or could not start, then the title gets no network at all.
+std::shared_ptr<net::XNet> GetXNet(KernelState* kernel_state);
 
 // Hands a title with its own network stack, such as the original Xbox
-// emulator, the raw Ethernet frames that arrive on the System Link LAN.
+// emulator, the raw Ethernet frames that arrive on the LAN.
 class EthernetIntercept {
  public:
   explicit EthernetIntercept(KernelState* kernel_state);
   ~EthernetIntercept();
 
   // XnpEthernetInterceptSetCallbacks: |receive| gets |context| and each frame
-  // that arrives on |link|, at DISPATCH_LEVEL as xam calls it. 0 removes the
+  // that arrives on |xnet|, at DISPATCH_LEVEL as xam calls it. 0 removes the
   // callback of |caller|. Returns a Winsock error.
-  uint32_t SetCallbacks(net::SystemLink& link, uint32_t caller,
-                        uint32_t receive, uint32_t context);
+  uint32_t SetCallbacks(net::XNet& xnet, uint32_t caller, uint32_t receive,
+                        uint32_t context);
 
  private:
   struct Queue;
@@ -73,4 +72,4 @@ class EthernetIntercept {
 }  // namespace kernel
 }  // namespace xe
 
-#endif  // XENIA_KERNEL_XAM_XAM_SYSTEM_LINK_H_
+#endif  // XENIA_KERNEL_XAM_XAM_XNET_H_

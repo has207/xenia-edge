@@ -24,7 +24,7 @@
 #include "xenia/base/platform.h"
 #include "xenia/net/host_interfaces.h"
 #include "xenia/net/packet_transport.h"
-#include "xenia/net/system_link.h"
+#include "xenia/net/xnet.h"
 
 #include "third_party/catch/include/catch.hpp"
 
@@ -342,7 +342,7 @@ TEST_CASE("Subnet broadcasts skip loopback", "[net][transport]") {
   }
 }
 
-TEST_CASE("System Links reach each other over the UDP tunnel",
+TEST_CASE("Instances reach each other over the UDP tunnel",
           "[net][transport]") {
   const uint16_t port_a = FreePort();
   uint16_t port_b = FreePort();
@@ -365,8 +365,8 @@ TEST_CASE("System Links reach each other over the UDP tunnel",
   REQUIRE(broadcast);
   AssociationConfig association;
   association.broadcast = *broadcast;
-  SystemLink a(0xC0000201, std::move(tunnel_a), association);
-  SystemLink b(0xC0000202, std::move(tunnel_b), association);
+  XNet a(0xC0000201, std::move(tunnel_a), association);
+  XNet b(0xC0000202, std::move(tunnel_b), association);
   REQUIRE(a.RegisterKey(id, key) == 0);
   REQUIRE(b.RegisterKey(id, key) == 0);
   uint32_t code = 0;

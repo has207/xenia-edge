@@ -7,7 +7,7 @@
  ******************************************************************************
  */
 
-#include "xenia/net/system_link.h"
+#include "xenia/net/xnet.h"
 
 #include <algorithm>
 #include <chrono>
@@ -76,7 +76,7 @@ constexpr unsigned kLoopbackRounds = 64;
 
 uint64_t Now() { return Clock::QueryHostUptimeMillis(); }
 
-// Stands in for the transport once the System Link is gone.
+// Stands in for the transport once XNet is gone.
 class ClosedTransport final : public secure::PacketTransport {
  public:
   secure::Mac identity() const override { return {}; }
@@ -182,7 +182,7 @@ struct Readiness {
   bool operator==(const Readiness&) const = default;
 };
 
-// A guest TCP socket, guarded by the System Link's mutex.
+// A guest TCP socket, guarded by XNet's mutex.
 struct StreamState {
   uint16_t port = 0;
   // Holds |port| rather than sharing a listening stream's.
@@ -317,7 +317,7 @@ StartupParams NormalizeStartupParams(std::span<const uint8_t> params) {
   return result;
 }
 
-struct SystemLink::State {
+struct XNet::State {
   struct QosListen {
     bool enabled = false;
     std::vector<uint8_t> data;
@@ -394,7 +394,7 @@ struct SystemLink::State {
   // Only this thread sends and receives on the transport so calls that queue
   // frames wake it.
   void Run(std::stop_token stop) {
-    threading::set_name("XNet System Link");
+    threading::set_name("XNet");
     while (!stop.stop_requested()) {
       std::vector<uint8_t> wire;
       const bool arrived = transport->Receive(wire, 25);
@@ -417,7 +417,7 @@ struct SystemLink::State {
         std::lock_guard lock(mutex);
         addressing = cross_platform;
         if (!transport->healthy()) {
-          XELOGE("System Link packet transport lost");
+          XELOGE("XNet packet transport lost");
           associations.Reset();
           peers.clear();
           CloseInboxes(kWsaNetworkDown);
@@ -445,13 +445,13 @@ struct SystemLink::State {
       for (const auto& frame : outbound) {
         if (auto encoded = secure::EncodeFrame(frame, addressing)) {
           if (transport->Send(*encoded) != static_cast<int>(encoded->size())) {
-            XELOGE("System Link packet transmission failed");
+            XELOGE("XNet packet transmission failed");
           }
         }
       }
       for (const auto& frame : frames) {
         if (transport->Send(frame) != static_cast<int>(frame.size())) {
-          XELOGE("System Link packet transmission failed");
+          XELOGE("XNet packet transmission failed");
         }
       }
     }
@@ -469,7 +469,7 @@ struct SystemLink::State {
                     [&](const auto& entry) { return entry.second == hash; })) {
       if (!reported_repeat) {
         reported_repeat = true;
-        XELOGI("System Link: dropping copies of frames that arrived twice");
+        XELOGI("XNet: dropping copies of frames that arrived twice");
       }
       return true;
     }
@@ -529,7 +529,7 @@ struct SystemLink::State {
       }
       reply.data = listen->second.data;
       SendQos(frame.source, registration, reply);
-      XELOGD("System Link QoS: sent {} bytes to {}", reply.data.size(),
+      XELOGD("XNet QoS: sent {} bytes to {}", reply.data.size(),
              MacText(frame.source));
       return;
     }
@@ -565,8 +565,8 @@ struct SystemLink::State {
     reply.delay = 0;
     reply.gap = gap;
     SendQos(frame.source, registration, reply);
-    XELOGD("System Link QoS: timed probes from {}, {} us apart",
-           MacText(frame.source), gap);
+    XELOGD("XNet QoS: timed probes from {}, {} us apart", MacText(frame.source),
+           gap);
   }
 
   void SendQos(const secure::Mac& destination,
@@ -603,9 +603,8 @@ struct SystemLink::State {
       result.contacted = true;
       result.disabled = reply->flags & secure::kQosReplyDisabled;
       result.data = std::move(reply->data);
-      XELOGD("System Link QoS: {} answered with {} bytes{}",
-             MacText(frame.source), result.data.size(),
-             result.disabled ? ", not listening" : "");
+      XELOGD("XNet QoS: {} answered with {} bytes{}", MacText(frame.source),
+             result.data.size(), result.disabled ? ", not listening" : "");
       const size_t index = target->target;
       probing.erase(target);
       lookup->second.done(index, result);
@@ -625,8 +624,7 @@ struct SystemLink::State {
           continue;
         }
         if (target->attempts == kQosAttempts) {
-          XELOGD("System Link QoS: no answer from {}",
-                 MacText(Enet(target->address)));
+          XELOGD("XNet QoS: no answer from {}", MacText(Enet(target->address)));
           const size_t index = target->target;
           target = probing.erase(target);
           lookup->second.done(index, {});
@@ -789,7 +787,7 @@ struct SystemLink::State {
       }
       if (!discovery) {
         XELOGD(
-            "System Link datagram received: vdp={}, encrypted={}, clear={}, "
+            "XNet datagram received: vdp={}, encrypted={}, clear={}, "
             "source port={}, destination port={}",
             event.packet.kind == Kind::Vdp, event.packet.encrypted.size(),
             event.packet.clear.size(), event.packet.source_port,
@@ -918,7 +916,7 @@ struct SystemLink::State {
       }
     }
     if (auto reset = tcp::Refusal(*segment)) {
-      XELOGD("System Link TCP: refused a segment for port {}",
+      XELOGD("XNet TCP: refused a segment for port {}",
              packet.destination_port);
       SendSegment(route, *reset, packet.destination_port, packet.source_port,
                   now);
@@ -954,17 +952,17 @@ struct SystemLink::State {
                            stream.remote_port);
       };
       if (now.connected && !before.connected) {
-        XELOGI("System Link TCP: port {} connected to {}", stream.port, peer());
+        XELOGI("XNet TCP: port {} connected to {}", stream.port, peer());
       } else if (now.failed && !before.failed) {
-        XELOGI("System Link TCP: port {} failed to connect to {}, error {}",
+        XELOGI("XNet TCP: port {} failed to connect to {}, error {}",
                stream.port, peer(),
                stream.error ? stream.error
                             : FailureError(stream.connection->failure()));
       }
       if (now.ended && !before.ended) {
         XELOGI(
-            "System Link TCP: connection from port {} to {} ended{}",
-            stream.port, peer(),
+            "XNet TCP: connection from port {} to {} ended{}", stream.port,
+            peer(),
             stream.connection->failure() == tcp::Failure::None && !stream.error
                 ? ""
                 : " abnormally");
@@ -1065,7 +1063,7 @@ struct SystemLink::State {
   }
 };
 
-class SystemLink::Port final : public SystemLinkPort {
+class XNet::Port final : public XNetPort {
  public:
   Port(std::shared_ptr<State> state, std::shared_ptr<Inbox> inbox,
        uint16_t port, bool vdp)
@@ -1155,7 +1153,7 @@ class SystemLink::Port final : public SystemLinkPort {
                                          std::move(packet), Now());
       }
       XELOGD(
-          "System Link datagram sent: vdp={}, bytes={}, source port={}, "
+          "XNet datagram sent: vdp={}, bytes={}, source port={}, "
           "destination port={}, accepted={}",
           vdp_, bytes.size(), port_, destination.port, sent);
     }
@@ -1204,7 +1202,7 @@ class SystemLink::Port final : public SystemLinkPort {
   bool vdp_;
 };
 
-class SystemLink::Stream final : public SystemLinkStream {
+class XNet::Stream final : public XNetStream {
  public:
   Stream(std::shared_ptr<State> state, std::shared_ptr<StreamState> stream)
       : state_(std::move(state)), stream_(std::move(stream)) {}
@@ -1256,8 +1254,8 @@ class SystemLink::Stream final : public SystemLinkStream {
     return 0;
   }
 
-  std::unique_ptr<SystemLinkStream> Accept(Endpoint& peer, uint32_t wait_ms,
-                                           uint32_t& error) override {
+  std::unique_ptr<XNetStream> Accept(Endpoint& peer, uint32_t wait_ms,
+                                     uint32_t& error) override {
     std::unique_lock lock(state_->mutex);
     const auto deadline = Deadline(wait_ms);
     while (true) {
@@ -1317,7 +1315,7 @@ class SystemLink::Stream final : public SystemLinkStream {
           return error;
         }
       }
-      XELOGI("System Link TCP: port {} connecting to {:08X}:{}", stream_->port,
+      XELOGI("XNet TCP: port {} connecting to {:08X}:{}", stream_->port,
              destination.address, destination.port);
       // A socket closed earlier may still be finishing a connection on these
       // ports, which this one replaces.
@@ -1572,9 +1570,8 @@ class SystemLink::Stream final : public SystemLinkStream {
   std::shared_ptr<StreamState> stream_;
 };
 
-SystemLink::SystemLink(uint32_t address,
-                       std::shared_ptr<secure::PacketTransport> transport,
-                       AssociationConfig association) {
+XNet::XNet(uint32_t address, std::shared_ptr<secure::PacketTransport> transport,
+           AssociationConfig association) {
   for (size_t i = 0; i < 4; ++i) {
     identity_[i] = uint8_t(address >> (24 - 8 * i));
   }
@@ -1590,7 +1587,7 @@ SystemLink::SystemLink(uint32_t address,
       std::make_shared<State>(std::move(transport), std::move(association));
 }
 
-SystemLink::~SystemLink() {
+XNet::~XNet() {
   // Bound ports keep the state alive, but nothing may run it any more.
   state_->worker.request_stop();
   state_->transport->Wake();
@@ -1598,7 +1595,7 @@ SystemLink::~SystemLink() {
   std::shared_ptr<secure::PacketTransport> transport;
   std::function<void(std::span<const uint8_t>)> receiver;
   {
-    // Lookups end without writing results once the System Link is gone.
+    // Lookups end without writing results once XNet is gone.
     std::lock_guard lock(state_->mutex);
     state_->qos_lookups.clear();
     // The transport closes and the frame receiver goes even while ports and
@@ -1610,7 +1607,7 @@ SystemLink::~SystemLink() {
   Reset();
 }
 
-uint64_t SystemLink::MachineId(const Address& address) {
+uint64_t XNet::MachineId(const Address& address) {
   uint64_t id = 0;
   for (size_t i = 0; i < 6; ++i) {
     id = (id << 8) | address[kEnetOffset + i];
@@ -1618,14 +1615,14 @@ uint64_t SystemLink::MachineId(const Address& address) {
   return 0xFA00000000000000ull | id;
 }
 
-void SystemLink::CreateKey(KeyId& id, Key& key, bool cross_platform) {
+void XNet::CreateSystemLinkKey(KeyId& id, Key& key, bool cross_platform) {
   Random(id);
   // XNKID_SYSTEM_LINK.
   id[0] = (id[0] & 0x0F) | secure::SystemLinkKeyType(cross_platform);
   Random(key);
 }
 
-uint32_t SystemLink::RegisterKey(const KeyId& id, const Key& key) {
+uint32_t XNet::RegisterKey(const KeyId& id, const Key& key) {
   std::lock_guard lock(state_->mutex);
   if (!ValidKeyId(id, state_->cross_platform.has_value())) {
     return kWsaInvalid;
@@ -1640,7 +1637,7 @@ uint32_t SystemLink::RegisterKey(const KeyId& id, const Key& key) {
   return 0;
 }
 
-uint32_t SystemLink::UnregisterKey(const KeyId& id) {
+uint32_t XNet::UnregisterKey(const KeyId& id) {
   std::lock_guard lock(state_->mutex);
   if (!state_->keys.erase(id)) {
     return kWsaInvalid;
@@ -1655,7 +1652,7 @@ uint32_t SystemLink::UnregisterKey(const KeyId& id) {
   return 0;
 }
 
-bool SystemLink::GetKey(const KeyId& id, Key& key) const {
+bool XNet::GetKey(const KeyId& id, Key& key) const {
   key = {};
   std::lock_guard lock(state_->mutex);
   auto found = state_->keys.find(id);
@@ -1666,14 +1663,12 @@ bool SystemLink::GetKey(const KeyId& id, Key& key) const {
   return true;
 }
 
-uint32_t SystemLink::Map(const Address& address, const KeyId& id,
-                         uint32_t& secure) {
+uint32_t XNet::Map(const Address& address, const KeyId& id, uint32_t& secure) {
   std::lock_guard lock(state_->mutex);
   return state_->Map(address, id, secure);
 }
 
-uint32_t SystemLink::Reverse(uint32_t secure, Address& address,
-                             KeyId& id) const {
+uint32_t XNet::Reverse(uint32_t secure, Address& address, KeyId& id) const {
   address = {};
   id = {};
   if (secure == kLoopback) {
@@ -1690,7 +1685,7 @@ uint32_t SystemLink::Reverse(uint32_t secure, Address& address,
   return 0;
 }
 
-uint32_t SystemLink::Unmap(uint32_t secure) {
+uint32_t XNet::Unmap(uint32_t secure) {
   std::lock_guard lock(state_->mutex);
   auto found = state_->peers.find(secure);
   if (found == state_->peers.end()) {
@@ -1706,7 +1701,7 @@ uint32_t SystemLink::Unmap(uint32_t secure) {
   return 0;
 }
 
-uint32_t SystemLink::Connect(uint32_t secure) {
+uint32_t XNet::Connect(uint32_t secure) {
   std::lock_guard lock(state_->mutex);
   auto found = state_->peers.find(secure);
   if (found == state_->peers.end()) {
@@ -1723,7 +1718,7 @@ uint32_t SystemLink::Connect(uint32_t secure) {
   return 0;
 }
 
-uint32_t SystemLink::ConnectStatus(uint32_t secure) const {
+uint32_t XNet::ConnectStatus(uint32_t secure) const {
   std::lock_guard lock(state_->mutex);
   auto found = state_->peers.find(secure);
   // Only a mapped peer on a live LAN has a status. Every other address reads
@@ -1735,7 +1730,7 @@ uint32_t SystemLink::ConnectStatus(uint32_t secure) const {
       state_->associations.Status(found->second.address, found->second.key_id));
 }
 
-std::vector<Peer> SystemLink::peers() const {
+std::vector<Peer> XNet::peers() const {
   std::lock_guard lock(state_->mutex);
   std::vector<Peer> peers;
   for (const auto& [secure, peer] : state_->peers) {
@@ -1744,8 +1739,8 @@ std::vector<Peer> SystemLink::peers() const {
   return peers;
 }
 
-uint32_t SystemLink::QosListen(const KeyId& id, uint32_t flags,
-                               std::span<const uint8_t> data) {
+uint32_t XNet::QosListen(const KeyId& id, uint32_t flags,
+                         std::span<const uint8_t> data) {
   std::lock_guard lock(state_->mutex);
   if (!state_->keys.contains(id)) {
     return kWsaInvalid;
@@ -1765,7 +1760,7 @@ uint32_t SystemLink::QosListen(const KeyId& id, uint32_t flags,
   return 0;
 }
 
-void SystemLink::QosLookup(
+void XNet::QosLookup(
     uint32_t tag, std::vector<QosTarget> targets,
     std::function<void(size_t target, const QosResult& result)> done) {
   std::lock_guard lock(state_->mutex);
@@ -1802,7 +1797,7 @@ void SystemLink::QosLookup(
   state_->transport->Wake();
 }
 
-uint32_t SystemLink::SetSystemLinkPort(uint16_t port) {
+uint32_t XNet::SetSystemLinkPort(uint16_t port) {
   const auto resolved = ResolveSystemLinkPort(port);
   if (!resolved) {
     return kWsaAddressInUse;
@@ -1821,12 +1816,12 @@ uint32_t SystemLink::SetSystemLinkPort(uint16_t port) {
   return 0;
 }
 
-uint16_t SystemLink::system_link_port() const {
+uint16_t XNet::system_link_port() const {
   std::lock_guard lock(state_->mutex);
   return state_->system_link_port;
 }
 
-std::optional<uint16_t> SystemLink::ResolveSystemLinkPort(uint16_t port) {
+std::optional<uint16_t> XNet::ResolveSystemLinkPort(uint16_t port) {
   if (!port) {
     return secure::kSystemLinkPort;
   }
@@ -1836,23 +1831,22 @@ std::optional<uint16_t> SystemLink::ResolveSystemLinkPort(uint16_t port) {
   return port;
 }
 
-bool SystemLink::cross_platform() const {
+bool XNet::cross_platform() const {
   std::lock_guard lock(state_->mutex);
   return state_->cross_platform.has_value();
 }
 
-uint32_t SystemLink::BroadcastVersionStatus(bool reset) {
+uint32_t XNet::BroadcastVersionStatus(bool reset) {
   std::lock_guard lock(state_->mutex);
   return state_->associations.BroadcastVersionStatus(reset);
 }
 
-void SystemLink::CancelQos(uint32_t tag) {
+void XNet::CancelQos(uint32_t tag) {
   std::lock_guard lock(state_->mutex);
   state_->qos_lookups.erase(tag);
 }
 
-std::unique_ptr<SystemLinkPort> SystemLink::Bind(uint16_t port, bool vdp,
-                                                 uint32_t& error) {
+std::unique_ptr<XNetPort> XNet::Bind(uint16_t port, bool vdp, uint32_t& error) {
   std::lock_guard lock(state_->mutex);
   if (!state_->transport->healthy()) {
     error = kWsaNetworkDown;
@@ -1886,7 +1880,7 @@ std::unique_ptr<SystemLinkPort> SystemLink::Bind(uint16_t port, bool vdp,
   return std::make_unique<Port>(state_, std::move(inbox), port, vdp);
 }
 
-std::unique_ptr<SystemLinkStream> SystemLink::CreateStream(uint32_t& error) {
+std::unique_ptr<XNetStream> XNet::CreateStream(uint32_t& error) {
   std::lock_guard lock(state_->mutex);
   if (!state_->transport->healthy()) {
     error = kWsaNetworkDown;
@@ -1895,14 +1889,14 @@ std::unique_ptr<SystemLinkStream> SystemLink::CreateStream(uint32_t& error) {
   return std::make_unique<Stream>(state_, std::make_shared<StreamState>());
 }
 
-void SystemLink::SetFrameReceiver(
+void XNet::SetFrameReceiver(
     std::function<void(std::span<const uint8_t>)> receive) {
   // The old receiver goes once the lock is released.
   std::lock_guard lock(state_->mutex);
   std::swap(state_->frame_receiver, receive);
 }
 
-uint32_t SystemLink::SendFrame(std::span<const uint8_t> frame) {
+uint32_t XNet::SendFrame(std::span<const uint8_t> frame) {
   std::lock_guard lock(state_->mutex);
   if (!state_->transport->healthy()) {
     return kWsaNetworkDown;
@@ -1917,7 +1911,7 @@ uint32_t SystemLink::SendFrame(std::span<const uint8_t> frame) {
   return 0;
 }
 
-void SystemLink::Reset() {
+void XNet::Reset() {
   std::lock_guard lock(state_->mutex);
   state_->associations.Reset();
   state_->keys.clear();

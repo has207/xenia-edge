@@ -21,7 +21,7 @@
 
 namespace xe::net::secure {
 
-// Carries this console's Ethernet frames to and from the System Link LAN.
+// Carries this console's Ethernet frames to and from the LAN.
 class PacketTransport {
  public:
   virtual ~PacketTransport() = default;

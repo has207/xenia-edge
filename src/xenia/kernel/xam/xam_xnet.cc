@@ -10,7 +10,7 @@
 // Asio must be included before Windows headers to avoid macro conflicts
 #include <asio.hpp>
 
-#include "xenia/kernel/xam/xam_system_link.h"
+#include "xenia/kernel/xam/xam_xnet.h"
 
 #include <algorithm>
 #include <bit>
@@ -38,15 +38,15 @@
 #include "xenia/net/host_interfaces.h"
 #include "xenia/net/packet_transport.h"
 
-DEFINE_string(systemlink_transport, "tunnel",
-              "How System Link traffic travels. \"tunnel\" sends it straight "
-              "to other Xenia instances on this LAN and is the better choice "
-              "for Xenia-to-Xenia play. \"kai\" goes through an XLink Kai "
-              "engine, which reaches Xbox 360 consoles and players over the "
-              "internet. \"off\" turns System Link off for every title. While "
-              "systemlink_cross_platform is on, titles with cross-platform "
-              "System Link use the local network in place of the tunnel or "
-              "Kai.",
+DEFINE_string(network_transport, "tunnel",
+              "How the console's network traffic travels. \"tunnel\" sends "
+              "it straight to other Xenia instances on this LAN and is the "
+              "better choice for Xenia-to-Xenia play. \"kai\" goes through an "
+              "XLink Kai engine, which reaches Xbox 360 consoles and players "
+              "over the internet. \"off\" turns the network off for every "
+              "title. While systemlink_cross_platform is on, titles with "
+              "cross-platform System Link use the local network in place of "
+              "the tunnel or Kai.",
               "Network");
 DEFINE_bool(systemlink_cross_platform, false,
             "Lets Shadowrun, Lost Planet Colonies, Aliens: Colonial Marines "
@@ -60,16 +60,16 @@ DEFINE_string(systemlink_cross_platform_interface, "auto",
               "Network interface that cross-platform System Link uses. "
               "\"auto\" picks the one with the default route.",
               "Network");
-DEFINE_string(systemlink_kai_engine, "127.0.0.1",
+DEFINE_string(network_kai_engine, "127.0.0.1",
               "IPv4 address of the XLink Kai engine. An engine on another "
               "machine needs \"Allow remote DDS connections\" turned on in its "
               "settings.",
               "Network");
-DEFINE_int32(systemlink_tunnel_port, 36020,
-             "UDP port of the System Link tunnel, the same on every instance.",
+DEFINE_int32(network_tunnel_port, 36020,
+             "UDP port of the network tunnel, the same on every instance.",
              "Network");
-DEFINE_string(systemlink_tunnel_address, "255.255.255.255",
-              "Where the System Link tunnel sends: the LAN broadcast address "
+DEFINE_string(network_tunnel_address, "255.255.255.255",
+              "Where the network tunnel sends: the LAN broadcast address "
               "or the IPv4 address of one other instance.",
               "Network");
 
@@ -147,7 +147,7 @@ std::optional<uint32_t> ParseAddress(const std::string& text) {
   asio::error_code ec;
   const auto address = asio::ip::make_address_v4(text, ec);
   if (ec) {
-    XELOGE("System Link: \"{}\" is not an IPv4 address", text);
+    XELOGE("XNet: \"{}\" is not an IPv4 address", text);
     return std::nullopt;
   }
   return address.to_uint();
@@ -155,34 +155,34 @@ std::optional<uint32_t> ParseAddress(const std::string& text) {
 
 std::unique_ptr<net::secure::PacketTransport> OpenTransport(
     const net::secure::Mac& mac) {
-  const std::string& name = cvars::systemlink_transport;
+  const std::string& name = cvars::network_transport;
   std::string error;
   std::unique_ptr<net::secure::PacketTransport> transport;
   if (name == "kai") {
-    const auto engine = ParseAddress(cvars::systemlink_kai_engine);
+    const auto engine = ParseAddress(cvars::network_kai_engine);
     if (!engine) {
       return nullptr;
     }
     transport = net::secure::OpenKaiTransport(
         mac, {*engine, net::secure::kKaiEngine.port}, error);
   } else if (name == "tunnel") {
-    const auto destination = ParseAddress(cvars::systemlink_tunnel_address);
-    const int32_t port = cvars::systemlink_tunnel_port;
+    const auto destination = ParseAddress(cvars::network_tunnel_address);
+    const int32_t port = cvars::network_tunnel_port;
     if (!destination) {
       return nullptr;
     }
     if (port <= 0 || port > 0xFFFF) {
-      XELOGE("System Link: tunnel port {} is out of range", port);
+      XELOGE("XNet: tunnel port {} is out of range", port);
       return nullptr;
     }
     transport = net::secure::OpenUdpTunnelTransport(
         mac, uint16_t(port), {{*destination, uint16_t(port)}}, error);
   } else {
-    XELOGE("System Link: unknown transport \"{}\"", name);
+    XELOGE("XNet: unknown transport \"{}\"", name);
     return nullptr;
   }
   if (!transport) {
-    XELOGE("System Link: {}", error);
+    XELOGE("XNet: {}", error);
   }
   return transport;
 }
@@ -240,7 +240,7 @@ std::unique_ptr<net::secure::PacketTransport> OpenCrossPlatformTransport(
 
 }  // namespace
 
-bool SystemLinkEnabled() { return cvars::systemlink_transport != "off"; }
+bool XNetEnabled() { return cvars::network_transport != "off"; }
 
 bool CrossPlatformTitle(KernelState* kernel_state) {
   auto module = kernel_state->GetExecutableModule();
@@ -256,9 +256,9 @@ bool CrossPlatformSystemLink(KernelState* kernel_state) {
   return cvars::systemlink_cross_platform && CrossPlatformTitle(kernel_state);
 }
 
-std::unique_ptr<net::SystemLink> CreateSystemLink(KernelState* kernel_state,
-                                                  uint16_t port) {
-  if (!SystemLinkEnabled()) {
+std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state,
+                                      uint16_t port) {
+  if (!XNetEnabled()) {
     return nullptr;
   }
   auto module = kernel_state->GetExecutableModule();
@@ -268,7 +268,7 @@ std::unique_ptr<net::SystemLink> CreateSystemLink(KernelState* kernel_state,
   if (!execution ||
       !module->xex_module()->GetOptHeader(XEX_HEADER_LAN_KEY, &lan_key) ||
       !lan_key) {
-    XELOGE("System Link: the title has no LAN key");
+    XELOGE("XNet: the title has no LAN key");
     return nullptr;
   }
   net::Key key;
@@ -281,7 +281,7 @@ std::unique_ptr<net::SystemLink> CreateSystemLink(KernelState* kernel_state,
   }
   auto broadcast = DeriveBroadcast(key, cross_platform);
   if (!broadcast) {
-    XELOGE("System Link: no platform key to derive the LAN keys");
+    XELOGE("XNet: no platform key to derive the LAN keys");
     return nullptr;
   }
 
@@ -313,22 +313,22 @@ std::unique_ptr<net::SystemLink> CreateSystemLink(KernelState* kernel_state,
     // it since frames go by MAC.
     address = 0xA9FE0000 | (uint32_t(1 + mac[4] % 254) << 8) | mac[5];
     XELOGI(
-        "System Link: {} transport, MAC "
+        "XNet: {} transport, MAC "
         "{:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}",
-        cvars::systemlink_transport, mac[0], mac[1], mac[2], mac[3], mac[4],
+        cvars::network_transport, mac[0], mac[1], mac[2], mac[3], mac[4],
         mac[5]);
   }
-  auto link = std::make_unique<net::SystemLink>(address, std::move(transport),
-                                                std::move(association));
-  link->SetSystemLinkPort(port);
-  return link;
+  auto xnet = std::make_unique<net::XNet>(address, std::move(transport),
+                                          std::move(association));
+  xnet->SetSystemLinkPort(port);
+  return xnet;
 }
 
-std::shared_ptr<net::SystemLink> GetSystemLink(KernelState* kernel_state) {
-  if (!SystemLinkEnabled()) {
+std::shared_ptr<net::XNet> GetXNet(KernelState* kernel_state) {
+  if (!XNetEnabled()) {
     return nullptr;
   }
-  return kernel_state->GetKernelModule<XamModule>("xam.xex")->system_link();
+  return kernel_state->GetKernelModule<XamModule>("xam.xex")->xnet();
 }
 
 struct EthernetIntercept::Queue {
@@ -346,7 +346,7 @@ EthernetIntercept::EthernetIntercept(KernelState* kernel_state)
 
 EthernetIntercept::~EthernetIntercept() {
   {
-    // The System Link can outlive this and still hand frames over.
+    // XNet can outlive this and still hand frames over.
     std::lock_guard lock(queue_->mutex);
     queue_->receive = 0;
     queue_->frames.clear();
@@ -356,7 +356,7 @@ EthernetIntercept::~EthernetIntercept() {
   }
 }
 
-uint32_t EthernetIntercept::SetCallbacks(net::SystemLink& link, uint32_t caller,
+uint32_t EthernetIntercept::SetCallbacks(net::XNet& xnet, uint32_t caller,
                                          uint32_t receive, uint32_t context) {
   std::lock_guard lock(queue_->mutex);
   if (!receive) {
@@ -365,7 +365,7 @@ uint32_t EthernetIntercept::SetCallbacks(net::SystemLink& link, uint32_t caller,
     }
     queue_->caller = queue_->receive = queue_->context = 0;
     queue_->frames.clear();
-    link.SetFrameReceiver(nullptr);
+    xnet.SetFrameReceiver(nullptr);
     return 0;
   }
   if (queue_->caller) {
@@ -377,7 +377,7 @@ uint32_t EthernetIntercept::SetCallbacks(net::SystemLink& link, uint32_t caller,
   queue_->caller = caller;
   queue_->receive = receive;
   queue_->context = context;
-  link.SetFrameReceiver([queue = queue_](std::span<const uint8_t> frame) {
+  xnet.SetFrameReceiver([queue = queue_](std::span<const uint8_t> frame) {
     {
       std::lock_guard lock(queue->mutex);
       // A full receive ring drops what arrives.

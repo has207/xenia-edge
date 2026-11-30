@@ -23,7 +23,7 @@
 #include "xenia/kernel/guest_scheduler.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/xam/xam_module.h"
-#include "xenia/kernel/xam/xam_system_link.h"
+#include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/kernel/xevent.h"
 #include "xenia/kernel/xthread.h"
 #include "xenia/net/xnet_tcp.h"
@@ -101,7 +101,7 @@ struct XSocket::OverlappedReceives {
     object_ref<XEvent> event;
   };
 
-  explicit OverlappedReceives(net::SystemLinkPort* port) : port(port) {}
+  explicit OverlappedReceives(net::XNetPort* port) : port(port) {}
 
   // mutex held.
   bool Pending(const XWSAOVERLAPPED* overlapped) const {
@@ -193,7 +193,7 @@ struct XSocket::OverlappedReceives {
 
   std::mutex mutex;
   // Null once the socket closes.
-  net::SystemLinkPort* port;
+  net::XNetPort* port;
   std::deque<Receive> pending;
 };
 
@@ -468,15 +468,15 @@ XSocket::XSocket(KernelState* kernel_state, asio::ip::tcp::socket socket)
 }
 
 XSocket::XSocket(KernelState* kernel_state,
-                 std::unique_ptr<net::SystemLinkStream> stream)
+                 std::unique_ptr<net::XNetStream> stream)
     : XObject(kernel_state, kObjectType),
       af_(AddressFamily::X_AF_INET),
       type_(Type::X_SOCK_STREAM),
       proto_(Protocol::X_IPPROTO_TCP),
       bound_(true),
       bound_port_(stream->port()),
-      on_system_link_(true),
-      system_link_stream_(std::move(stream)) {}
+      on_xnet_(true),
+      xnet_stream_(std::move(stream)) {}
 
 XSocket::~XSocket() {
   // Guest memory may be going away with a socket the title never closed.
@@ -520,15 +520,15 @@ X_STATUS XSocket::Initialize(AddressFamily af, Type type, Protocol proto) {
 
   asio::error_code ec;
 
-  const auto link = xam::GetSystemLink(kernel_state_);
-  if (type == Type::X_SOCK_STREAM && link) {
+  const auto xnet = xam::GetXNet(kernel_state_);
+  if (type == Type::X_SOCK_STREAM && xnet) {
     uint32_t error = 0;
-    system_link_stream_ = link->CreateStream(error);
-    if (!system_link_stream_) {
+    xnet_stream_ = xnet->CreateStream(error);
+    if (!xnet_stream_) {
       last_error_ = error;
       return X_STATUS_UNSUCCESSFUL;
     }
-    on_system_link_ = true;
+    on_xnet_ = true;
     return X_STATUS_SUCCESS;
   }
 
@@ -541,7 +541,7 @@ X_STATUS XSocket::Initialize(AddressFamily af, Type type, Protocol proto) {
   } else if (type == Type::X_SOCK_DGRAM) {
     udp_socket_.emplace(GetIoContext());
     udp_socket_->open(asio::ip::udp::v4(), ec);
-    on_system_link_ = link != nullptr;
+    on_xnet_ = xnet != nullptr;
   } else {
     return X_STATUS_INVALID_PARAMETER;
   }
@@ -568,11 +568,11 @@ X_STATUS XSocket::Close() {
   }
   // Both are kept until destruction since a call on another thread may be in
   // them.
-  if (system_link_port_) {
-    system_link_port_->Close();
+  if (xnet_port_) {
+    xnet_port_->Close();
   }
-  if (system_link_stream_) {
-    system_link_stream_->Close(linger_on_ && !linger_seconds_);
+  if (xnet_stream_) {
+    xnet_stream_->Close(linger_on_ && !linger_seconds_);
   }
 
   asio::error_code ec;
@@ -604,15 +604,15 @@ X_STATUS XSocket::Close() {
 
 X_STATUS XSocket::GetOption(uint32_t level, uint32_t optname, void* optval_ptr,
                             uint32_t* optlen) {
-  if (system_link_stream_) {
+  if (xnet_stream_) {
     return StreamGetOption(level, optname, optval_ptr, optlen);
   }
   if (!tcp_socket_ && !udp_socket_ && !acceptor_) {
     last_error_ = AsioErrorToWSAError(asio::error::not_socket);
     return X_STATUS_INVALID_HANDLE;
   }
-  // SetOption keeps SO_BROADCAST of a System Link socket off its host socket.
-  if (UsesSystemLink() && level == 0xFFFF && optname == 0x0020) {
+  // SetOption keeps SO_BROADCAST of an XNet socket off its host socket.
+  if (UsesXNet() && level == 0xFFFF && optname == 0x0020) {
     net::StoreSocketOptionValue(optval_ptr, *optlen, broadcast_socket_);
     return X_STATUS_SUCCESS;
   }
@@ -670,7 +670,7 @@ X_STATUS XSocket::SetOption(uint32_t level, uint32_t optname, void* optval_ptr,
     return SetIpOption(optname, optval_ptr, optlen);
   }
 
-  if (system_link_stream_) {
+  if (xnet_stream_) {
     KeepOption(level, optname, optval_ptr, optlen);
     return X_STATUS_SUCCESS;
   }
@@ -687,9 +687,9 @@ X_STATUS XSocket::SetOption(uint32_t level, uint32_t optname, void* optval_ptr,
     return X_STATUS_SUCCESS;
   }
 
-  // SO_BROADCAST of a System Link socket, which never sends from its host
+  // SO_BROADCAST of an XNet socket, which never sends from its host
   // socket. Hosts other than Windows refuse a one-byte BOOL.
-  if (UsesSystemLink() && level == 0xFFFF && optname == 0x0020) {
+  if (UsesXNet() && level == 0xFFFF && optname == 0x0020) {
     broadcast_socket_ = net::SocketOptionValue(optval_ptr, optlen) != 0;
     return X_STATUS_SUCCESS;
   }
@@ -832,7 +832,7 @@ X_STATUS XSocket::SetIpOption(uint32_t optname, const void* optval_ptr,
       last_error_ = 10042;  // WSAENOPROTOOPT
       return X_STATUS_UNSUCCESSFUL;
   }
-  // A System Link stream has no host socket. A host refusing IP_TOS changes
+  // An XNet stream has no host socket. A host refusing IP_TOS changes
   // nothing the guest sees.
   const uint64_t handle = native_handle();
   if (handle == static_cast<uint64_t>(-1)) {
@@ -901,14 +901,14 @@ X_STATUS XSocket::StreamGetOption(uint32_t level, uint32_t optname,
 }
 
 X_STATUS XSocket::IOControl(uint32_t cmd, uint8_t* arg_ptr) {
-  if (system_link_stream_) {
+  if (xnet_stream_) {
     if (cmd == 0x8004667E) {
       guest_non_blocking_ = *reinterpret_cast<uint32_t*>(arg_ptr) != 0;
       return X_STATUS_SUCCESS;
     }
     if (cmd == 0x4004667F) {
       xe::store_and_swap<uint32_t>(
-          arg_ptr, static_cast<uint32_t>(system_link_stream_->PendingBytes()));
+          arg_ptr, static_cast<uint32_t>(xnet_stream_->PendingBytes()));
       return X_STATUS_SUCCESS;
     }
     XELOGE("XSocket::IOControl: unsupported command {:08X}", cmd);
@@ -944,9 +944,9 @@ X_STATUS XSocket::IOControl(uint32_t cmd, uint8_t* arg_ptr) {
 
   // FIONREAD - get bytes available
   if (cmd == 0x4004667F) {
-    if (system_link_port_) {
+    if (xnet_port_) {
       xe::store_and_swap<uint32_t>(
-          arg_ptr, static_cast<uint32_t>(system_link_port_->PendingBytes()));
+          arg_ptr, static_cast<uint32_t>(xnet_port_->PendingBytes()));
       return X_STATUS_SUCCESS;
     }
 
@@ -1034,18 +1034,18 @@ void XSocket::RunCooperatively(asio::error_code& ec, RetryMode mode,
 
 X_STATUS XSocket::Connect(N_XSOCKADDR* name, int name_len) {
   auto* addr_in = reinterpret_cast<N_XSOCKADDR_IN*>(name);
-  if (system_link_stream_) {
+  if (xnet_stream_) {
     return StreamConnect({addr_in->sin_addr, addr_in->sin_port});
   }
   if (!tcp_socket_ && !udp_socket_ && !acceptor_) {
     return X_STATUS_INVALID_HANDLE;
   }
 
-  if (UsesSystemLink()) {
-    if (!system_link_port_ && BindSystemLink(0, 0) != X_STATUS_SUCCESS) {
+  if (UsesXNet()) {
+    if (!xnet_port_ && BindXNet(0, 0) != X_STATUS_SUCCESS) {
       return X_STATUS_UNSUCCESSFUL;
     }
-    system_link_peer_ = net::Endpoint{addr_in->sin_addr, addr_in->sin_port};
+    xnet_peer_ = net::Endpoint{addr_in->sin_addr, addr_in->sin_port};
     return X_STATUS_SUCCESS;
   }
 
@@ -1150,8 +1150,8 @@ void XSocket::SettleConnect() {
 }
 
 X_STATUS XSocket::Bind(N_XSOCKADDR_IN* name, int name_len) {
-  if (system_link_stream_ || UsesSystemLink()) {
-    return BindSystemLink(name->sin_addr, name->sin_port);
+  if (xnet_stream_ || UsesXNet()) {
+    return BindXNet(name->sin_addr, name->sin_port);
   }
   if (!tcp_socket_ && !udp_socket_ && !acceptor_) {
     return X_STATUS_INVALID_HANDLE;
@@ -1226,8 +1226,8 @@ X_STATUS XSocket::Bind(N_XSOCKADDR_IN* name, int name_len) {
 }
 
 X_STATUS XSocket::Listen(int backlog) {
-  if (system_link_stream_) {
-    if (const uint32_t error = system_link_stream_->Listen(backlog)) {
+  if (xnet_stream_) {
+    if (const uint32_t error = xnet_stream_->Listen(backlog)) {
       last_error_ = error;
       return X_STATUS_UNSUCCESSFUL;
     }
@@ -1270,7 +1270,7 @@ static void AcceptedName(N_XSOCKADDR* name, int* name_len,
 }
 
 object_ref<XSocket> XSocket::Accept(N_XSOCKADDR* name, int* name_len) {
-  if (system_link_stream_) {
+  if (xnet_stream_) {
     return StreamAccept(name, name_len);
   }
   if (!acceptor_) {
@@ -1323,14 +1323,14 @@ object_ref<XSocket> XSocket::Accept(N_XSOCKADDR* name, int* name_len) {
 }
 
 int XSocket::Shutdown(int how) {
-  if (system_link_stream_) {
-    if (const uint32_t error = system_link_stream_->Shutdown(how)) {
+  if (xnet_stream_) {
+    if (const uint32_t error = xnet_stream_->Shutdown(how)) {
       last_error_ = error;
       return -1;
     }
     return 0;
   }
-  if (UsesSystemLink()) {
+  if (UsesXNet()) {
     // SD_RECEIVE and SD_BOTH complete the pending receive and fail every later
     // one. Sends are left alone.
     if (how != 1) {
@@ -1376,16 +1376,16 @@ int XSocket::Shutdown(int how) {
 }
 
 int XSocket::Recv(uint8_t* buf, uint32_t buf_len, uint32_t flags) {
-  if (system_link_stream_) {
-    return SystemLinkReceive(buf, buf_len, flags, nullptr, nullptr);
+  if (xnet_stream_) {
+    return XNetReceive(buf, buf_len, flags, nullptr, nullptr);
   }
   if (!tcp_socket_ && !udp_socket_) {
     last_error_ = 10057;  // WSAENOTCONN
     return -1;
   }
 
-  if (UsesSystemLink()) {
-    return SystemLinkReceive(buf, buf_len, flags, nullptr, nullptr);
+  if (UsesXNet()) {
+    return XNetReceive(buf, buf_len, flags, nullptr, nullptr);
   }
 
   asio::error_code ec;
@@ -1418,16 +1418,16 @@ int XSocket::Recv(uint8_t* buf, uint32_t buf_len, uint32_t flags) {
 
 int XSocket::RecvFrom(uint8_t* buf, uint32_t buf_len, uint32_t flags,
                       N_XSOCKADDR_IN* from, uint32_t* from_len) {
-  if (system_link_stream_) {
-    return SystemLinkReceive(buf, buf_len, flags, from, from_len);
+  if (xnet_stream_) {
+    return XNetReceive(buf, buf_len, flags, from, from_len);
   }
   if (!udp_socket_ && !tcp_socket_) {
     last_error_ = 10057;  // WSAENOTCONN
     return -1;
   }
 
-  if (UsesSystemLink()) {
-    return SystemLinkReceive(buf, buf_len, flags, from, from_len);
+  if (UsesXNet()) {
+    return XNetReceive(buf, buf_len, flags, from, from_len);
   }
 
   asio::error_code ec;
@@ -1470,7 +1470,7 @@ int XSocket::RecvFrom(uint8_t* buf, uint32_t buf_len, uint32_t flags,
 }
 
 int XSocket::Send(const uint8_t* buf, uint32_t buf_len, uint32_t flags) {
-  if (system_link_stream_) {
+  if (xnet_stream_) {
     return StreamSend(buf, buf_len);
   }
   if (!tcp_socket_ && !udp_socket_) {
@@ -1478,8 +1478,8 @@ int XSocket::Send(const uint8_t* buf, uint32_t buf_len, uint32_t flags) {
     return -1;
   }
 
-  if (UsesSystemLink()) {
-    return SystemLinkSend(buf, buf_len, nullptr);
+  if (UsesXNet()) {
+    return XNetSend(buf, buf_len, nullptr);
   }
 
   asio::error_code ec;
@@ -1510,7 +1510,7 @@ int XSocket::Send(const uint8_t* buf, uint32_t buf_len, uint32_t flags) {
 int XSocket::SendTo(uint8_t* buf, uint32_t buf_len, uint32_t flags,
                     N_XSOCKADDR_IN* to, uint32_t to_len) {
   // A connection ignores the destination.
-  if (system_link_stream_) {
+  if (xnet_stream_) {
     return StreamSend(buf, buf_len);
   }
   if (!udp_socket_ && !tcp_socket_) {
@@ -1518,8 +1518,8 @@ int XSocket::SendTo(uint8_t* buf, uint32_t buf_len, uint32_t flags,
     return -1;
   }
 
-  if (UsesSystemLink()) {
-    return SystemLinkSend(buf, buf_len, to);
+  if (UsesXNet()) {
+    return XNetSend(buf, buf_len, to);
   }
 
   asio::error_code ec;
@@ -1564,7 +1564,7 @@ int XSocket::WSARecvFrom(std::vector<std::span<uint8_t>> buffers,
                          xe::be<uint32_t>* from_len,
                          XWSAOVERLAPPED* overlapped) {
   if (overlapped) {
-    if (!UsesSystemLink()) {
+    if (!UsesXNet()) {
       last_error_ = 10045;  // WSAEOPNOTSUPP
       return -1;
     }
@@ -1645,7 +1645,7 @@ bool XSocket::IsOverlappedPending(const XWSAOVERLAPPED* overlapped) const {
 }
 
 int XSocket::WSAEventSelect(object_ref<XEvent> event, uint32_t flags) {
-  if (!tcp_socket_ && !udp_socket_ && !acceptor_ && !system_link_stream_) {
+  if (!tcp_socket_ && !udp_socket_ && !acceptor_ && !xnet_stream_) {
     last_error_ = uint32_t(X_WSAError::X_WSAENOTSOCK);
     return -1;
   }
@@ -1686,12 +1686,12 @@ int XSocket::WSAEventSelect(object_ref<XEvent> event, uint32_t flags) {
   // Arming clears the event. Readiness that already holds sets it again
   // below. Host sockets keep theirs since the I/O thread would only set it
   // again later.
-  if (on_system_link_ && selected_event_ && flags) {
+  if (on_xnet_ && selected_event_ && flags) {
     selected_event_->Reset();
   }
 
-  if (system_link()) {
-    ArmSystemLinkReady();
+  if (on_xnet()) {
+    ArmXNetReady();
     return 0;
   }
 
@@ -1762,11 +1762,9 @@ bool XSocket::QueuePacket(uint32_t src_ip, uint16_t src_port,
 }
 
 X_STATUS XSocket::QueryName(bool peer, N_XSOCKADDR_IN* name) {
-  if (on_system_link_) {
-    const auto connected =
-        system_link_stream_ ? system_link_stream_->peer() : system_link_peer_;
-    const uint16_t port =
-        system_link_stream_ ? system_link_stream_->port() : bound_port_;
+  if (on_xnet_) {
+    const auto connected = xnet_stream_ ? xnet_stream_->peer() : xnet_peer_;
+    const uint16_t port = xnet_stream_ ? xnet_stream_->port() : bound_port_;
     if (peer ? !connected : !port) {
       // WSAENOTCONN without a connection, WSAEINVAL before the socket binds.
       last_error_ = peer ? 10057 : 10022;
@@ -1812,49 +1810,48 @@ X_STATUS XSocket::GetPeerName(N_XSOCKADDR_IN* name) {
   return QueryName(true, name);
 }
 
-bool XSocket::UsesSystemLink() const { return udp_socket_ && on_system_link_; }
+bool XSocket::UsesXNet() const { return udp_socket_ && on_xnet_; }
 
-X_STATUS XSocket::BindSystemLink(uint32_t address, uint16_t port) {
+X_STATUS XSocket::BindXNet(uint32_t address, uint16_t port) {
   if (bound_) {
     last_error_ = 10022;  // WSAEINVAL
     return X_STATUS_UNSUCCESSFUL;
   }
-  auto link = xam::GetSystemLink(kernel_state_);
-  if (!link) {
+  auto xnet = xam::GetXNet(kernel_state_);
+  if (!xnet) {
     last_error_ = net::kWsaNetworkDown;
     return X_STATUS_UNSUCCESSFUL;
   }
-  const uint32_t own = xe::load_and_swap<uint32_t>(link->identity().data());
+  const uint32_t own = xe::load_and_swap<uint32_t>(xnet->identity().data());
   if (address && address != own) {
     last_error_ = 10049;  // WSAEADDRNOTAVAIL
     return X_STATUS_UNSUCCESSFUL;
   }
-  if (system_link_stream_) {
-    if (const uint32_t error = system_link_stream_->Bind(port)) {
+  if (xnet_stream_) {
+    if (const uint32_t error = xnet_stream_->Bind(port)) {
       last_error_ = error;
       return X_STATUS_UNSUCCESSFUL;
     }
-    bound_port_ = system_link_stream_->port();
+    bound_port_ = xnet_stream_->port();
     bound_ = true;
     return X_STATUS_SUCCESS;
   }
   uint32_t error = 0;
-  auto bound = link->Bind(port, proto_ == Protocol::X_IPPROTO_VDP, error);
+  auto bound = xnet->Bind(port, proto_ == Protocol::X_IPPROTO_VDP, error);
   if (!bound) {
     last_error_ = error;
     return X_STATUS_UNSUCCESSFUL;
   }
-  system_link_port_ = std::move(bound);
-  overlapped_receives_ =
-      std::make_shared<OverlappedReceives>(system_link_port_.get());
-  bound_port_ = system_link_port_->port();
+  xnet_port_ = std::move(bound);
+  overlapped_receives_ = std::make_shared<OverlappedReceives>(xnet_port_.get());
+  bound_port_ = xnet_port_->port();
   bound_ = true;
   std::lock_guard<std::mutex> lock(select_mutex_);
-  ArmSystemLinkReady();
+  ArmXNetReady();
   return X_STATUS_SUCCESS;
 }
 
-// What RunCooperatively makes of a System Link error so it retries what is
+// What RunCooperatively makes of an XNet error so it retries what is
 // still under way.
 static asio::error_code RetryCode(uint32_t error) {
   switch (error) {
@@ -1873,13 +1870,13 @@ static asio::error_code RetryCode(uint32_t error) {
 
 // The error to report once RunCooperatively ends with |ec|, which is
 // timed_out past SO_RCVTIMEO or SO_SNDTIMEO.
-static uint32_t SystemLinkError(const asio::error_code& ec, uint32_t error) {
+static uint32_t XNetError(const asio::error_code& ec, uint32_t error) {
   return ec == asio::error::timed_out ? net::kWsaTimedOut : error;
 }
 
-int XSocket::SystemLinkReceive(uint8_t* buf, uint32_t buf_len, uint32_t flags,
-                               N_XSOCKADDR_IN* from, uint32_t* from_len) {
-  if (!system_link()) {
+int XSocket::XNetReceive(uint8_t* buf, uint32_t buf_len, uint32_t flags,
+                         N_XSOCKADDR_IN* from, uint32_t* from_len) {
+  if (!on_xnet()) {
     last_error_ = 10022;  // WSAEINVAL
     return -1;
   }
@@ -1890,31 +1887,30 @@ int XSocket::SystemLinkReceive(uint8_t* buf, uint32_t buf_len, uint32_t flags,
   int received = -1;
   asio::error_code ec;
   RunCooperatively(ec, RetryMode::kReceive, [&]() {
-    const uint32_t wait_ms = SystemLinkWait(RetryMode::kReceive);
-    if (system_link_stream_) {
-      received =
-          system_link_stream_->Receive({buf, buf_len}, peek, wait_ms, error);
-      source = system_link_stream_->peer();
+    const uint32_t wait_ms = XNetWait(RetryMode::kReceive);
+    if (xnet_stream_) {
+      received = xnet_stream_->Receive({buf, buf_len}, peek, wait_ms, error);
+      source = xnet_stream_->peer();
     } else if (receive_shutdown_) {
       received = -1;
       error = net::kWsaShutdown;
     } else {
       net::Endpoint datagram;
-      received = system_link_port_->Receive({buf, buf_len}, peek, datagram,
-                                            wait_ms, error);
+      received =
+          xnet_port_->Receive({buf, buf_len}, peek, datagram, wait_ms, error);
       source = datagram;
     }
     ec = RetryCode(received >= 0 ? 0 : error);
   });
   if (ec) {
-    last_error_ = SystemLinkError(ec, error);
+    last_error_ = XNetError(ec, error);
     return -1;
   }
   // Like the console, post FD_READ again while datagrams remain.
-  if (!peek && !system_link_stream_) {
+  if (!peek && !xnet_stream_) {
     std::lock_guard<std::mutex> lock(select_mutex_);
     if (selected_event_ && (selected_event_flags_ & kFD_READ) &&
-        system_link_port_->Readable()) {
+        xnet_port_->Readable()) {
       selected_event_->Set(0, false);
     }
   }
@@ -1936,9 +1932,8 @@ int XSocket::StreamSend(const uint8_t* buf, uint32_t buf_len) {
   asio::error_code ec;
   RunCooperatively(ec, RetryMode::kSend, [&]() {
     do {
-      const int written =
-          system_link_stream_->Send({buf + sent, buf_len - sent},
-                                    SystemLinkWait(RetryMode::kSend), error);
+      const int written = xnet_stream_->Send({buf + sent, buf_len - sent},
+                                             XNetWait(RetryMode::kSend), error);
       if (written < 0) {
         ec = RetryCode(error);
         return;
@@ -1949,7 +1944,7 @@ int XSocket::StreamSend(const uint8_t* buf, uint32_t buf_len) {
     ec.clear();
   });
   if (ec) {
-    last_error_ = SystemLinkError(ec, error);
+    last_error_ = XNetError(ec, error);
     return -1;
   }
   return static_cast<int>(sent);
@@ -1959,31 +1954,29 @@ X_STATUS XSocket::StreamConnect(net::Endpoint destination) {
   uint32_t error = 0;
   asio::error_code ec;
   RunCooperatively(ec, RetryMode::kConnect, [&]() {
-    error = system_link_stream_->Connect(destination,
-                                         SystemLinkWait(RetryMode::kConnect));
+    error = xnet_stream_->Connect(destination, XNetWait(RetryMode::kConnect));
     ec = RetryCode(error);
   });
   if (ec) {
-    last_error_ = SystemLinkError(ec, error);
+    last_error_ = XNetError(ec, error);
     return X_STATUS_UNSUCCESSFUL;
   }
-  bound_port_ = system_link_stream_->port();
+  bound_port_ = xnet_stream_->port();
   bound_ = true;
   return X_STATUS_SUCCESS;
 }
 
 object_ref<XSocket> XSocket::StreamAccept(N_XSOCKADDR* name, int* name_len) {
   net::Endpoint peer;
-  std::unique_ptr<net::SystemLinkStream> accepted;
+  std::unique_ptr<net::XNetStream> accepted;
   uint32_t error = 0;
   asio::error_code ec;
   RunCooperatively(ec, RetryMode::kAccept, [&]() {
-    accepted = system_link_stream_->Accept(
-        peer, SystemLinkWait(RetryMode::kAccept), error);
+    accepted = xnet_stream_->Accept(peer, XNetWait(RetryMode::kAccept), error);
     ec = RetryCode(accepted ? 0 : error);
   });
   if (!accepted) {
-    last_error_ = SystemLinkError(ec, error);
+    last_error_ = XNetError(ec, error);
     AcceptedName(name, name_len, std::nullopt);
     return nullptr;
   }
@@ -2000,13 +1993,13 @@ object_ref<XSocket> XSocket::StreamAccept(N_XSOCKADDR* name, int* name_len) {
     socket->guest_non_blocking_ = true;
     socket->selected_event_ = selected_event_;
     socket->selected_event_flags_ = selected_event_flags_;
-    socket->ArmSystemLinkReady();
+    socket->ArmXNetReady();
   }
   return socket;
 }
 
-int XSocket::SystemLinkSend(const uint8_t* buf, uint32_t buf_len,
-                            const N_XSOCKADDR_IN* to) {
+int XSocket::XNetSend(const uint8_t* buf, uint32_t buf_len,
+                      const N_XSOCKADDR_IN* to) {
   if (to) {
     if (const uint32_t error = net::DatagramDestinationError(
             {to->sin_addr, to->sin_port}, broadcast_socket_)) {
@@ -2015,24 +2008,24 @@ int XSocket::SystemLinkSend(const uint8_t* buf, uint32_t buf_len,
     }
   }
   // Sending binds an unbound socket.
-  if (!system_link_port_ && BindSystemLink(0, 0) != X_STATUS_SUCCESS) {
+  if (!xnet_port_ && BindXNet(0, 0) != X_STATUS_SUCCESS) {
     return -1;
   }
-  if (!to && !system_link_peer_) {
+  if (!to && !xnet_peer_) {
     last_error_ = 10057;  // WSAENOTCONN
     return -1;
   }
   const net::Endpoint destination =
-      to ? net::Endpoint{to->sin_addr, to->sin_port} : *system_link_peer_;
+      to ? net::Endpoint{to->sin_addr, to->sin_port} : *xnet_peer_;
   uint32_t error = 0;
-  const int sent = system_link_port_->Send(destination, {buf, buf_len}, error);
+  const int sent = xnet_port_->Send(destination, {buf, buf_len}, error);
   if (sent < 0) {
     last_error_ = error;
   }
   return sent;
 }
 
-uint32_t XSocket::SystemLinkWait(RetryMode mode) const {
+uint32_t XSocket::XNetWait(RetryMode mode) const {
   // RunCooperatively retries on a fiber so only a host thread waits here.
   if (guest_non_blocking_ || XThread::GetCurrentFiberThread()) {
     return 0;
@@ -2041,27 +2034,26 @@ uint32_t XSocket::SystemLinkWait(RetryMode mode) const {
   const uint32_t timeout_ms = mode == RetryMode::kReceive ? recv_timeout_ms_
                               : mode == RetryMode::kSend  ? send_timeout_ms_
                                                           : 0;
-  return timeout_ms ? timeout_ms : net::SystemLinkPort::kWaitForever;
+  return timeout_ms ? timeout_ms : net::XNetPort::kWaitForever;
 }
 
-bool XSocket::SystemLinkReadable() const {
-  return system_link_stream_ ? system_link_stream_->Readable()
-                             : system_link_port_->Readable();
+bool XSocket::XNetReadable() const {
+  return xnet_stream_ ? xnet_stream_->Readable() : xnet_port_->Readable();
 }
 
-bool XSocket::SystemLinkWritable() const {
+bool XSocket::XNetWritable() const {
   // A datagram socket can always send.
-  return !system_link_stream_ || system_link_stream_->Writable();
+  return !xnet_stream_ || xnet_stream_->Writable();
 }
 
-bool XSocket::SystemLinkFailed() const {
-  return system_link_stream_ && system_link_stream_->Failed();
+bool XSocket::XNetFailed() const {
+  return xnet_stream_ && xnet_stream_->Failed();
 }
 
-void XSocket::ArmSystemLinkReady() {
+void XSocket::ArmXNetReady() {
   auto event = selected_event_;
   const uint32_t flags = event ? selected_event_flags_ : 0;
-  if (system_link_stream_) {
+  if (xnet_stream_) {
     // The stream reports FD_* events itself.
     std::function<void(uint32_t)> ready;
     if (flags) {
@@ -2071,15 +2063,15 @@ void XSocket::ArmSystemLinkReady() {
         }
       };
     }
-    system_link_stream_->SetReadyCallback(std::move(ready));
+    xnet_stream_->SetReadyCallback(std::move(ready));
     return;
   }
-  system_link_port_->SetReadyCallback(
+  xnet_port_->SetReadyCallback(
       [event, flags, receives = overlapped_receives_]() {
         if (flags & kReadEvents) {
           event->Set(0, false);
         }
-        // Receiving here would call back into the System Link.
+        // Receiving here would call back into XNet.
         asio::post(GetIoContext(), [receives]() { receives->Complete(); });
       });
   // A datagram socket can always send.

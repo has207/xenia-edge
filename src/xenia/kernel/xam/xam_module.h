@@ -18,10 +18,10 @@
 #include "xenia/cpu/export_resolver.h"
 #include "xenia/kernel/kernel_module.h"
 #include "xenia/kernel/kernel_state.h"
-#include "xenia/kernel/xam/xam_system_link.h"
 #include "xenia/kernel/xam/xam_task.h"
 #include "xenia/kernel/xam/xam_xhttp.h"
-#include "xenia/net/system_link.h"
+#include "xenia/kernel/xam/xam_xnet.h"
+#include "xenia/net/xnet.h"
 
 namespace xe {
 namespace kernel {
@@ -51,13 +51,13 @@ class XamModule : public KernelModule {
   const LoaderData& loader_data() const { return loader_data_; }
   LoaderData& loader_data() { return loader_data_; }
 
-  // Started on first use, see GetSystemLink.
-  std::shared_ptr<net::SystemLink> system_link();
-  // Stops System Link for good, joining its worker, whose callbacks into the
+  // Started on first use, see GetXNet.
+  std::shared_ptr<net::XNet> xnet();
+  // Stops XNet for good, joining its worker, whose callbacks into the
   // kernel take the global critical region.
-  void ShutdownSystemLink();
-  // Moves System Link to the resolved UDP |port|, or picks the port it starts
-  // on when it hasn't started yet.
+  void ShutdownXNet();
+  // Moves XNet's System Link port to the resolved UDP |port|, or picks the port
+  // it starts on when it hasn't started yet.
   uint32_t SetSystemLinkPort(uint16_t port);
   uint16_t system_link_port();
   EthernetIntercept& ethernet_intercept() { return ethernet_intercept_; }
@@ -78,14 +78,14 @@ class XamModule : public KernelModule {
   uint32_t callback_ = 0;
   LoaderData loader_data_;
 
-  std::mutex system_link_mutex_;
-  bool system_link_started_ = false;
-  std::shared_ptr<net::SystemLink> system_link_;
+  std::mutex xnet_mutex_;
+  bool xnet_started_ = false;
+  std::shared_ptr<net::XNet> xnet_;
   uint16_t system_link_port_ = net::secure::kSystemLinkPort;
   EthernetIntercept ethernet_intercept_;
   TaskPool task_pool_;
 
-  std::mutex xnet_mutex_;
+  std::mutex xnet_wsa_startup_mutex_;
   uint32_t xnet_starts_ = 0, wsa_starts_ = 0;
   net::StartupParams xnet_startup_params_ = net::NormalizeStartupParams({});
 

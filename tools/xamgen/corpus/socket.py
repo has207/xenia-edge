@@ -10,9 +10,9 @@ handles go to variables rather than being recorded, since their values differ
 between runs. select gets its sets filled in with RtlFillMemoryUlong and only
 their counts are recorded.
 
-The XEX has a LAN key, so Xenia makes its TCP sockets System Link streams
-unless System Link is off. Run it both ways: as is, and for host sockets with
-`run.py xenia OUT --arg=--systemlink_transport=off`. A Xenia without
+The XEX has a LAN key, so Xenia makes its TCP sockets XNet streams
+unless the network is off. Run it both ways: as is, and for host sockets with
+`run.py xenia OUT --arg=--network_transport=off`. A Xenia without
 non-blocking connects blocks in the last scenario's receive.
 """
 

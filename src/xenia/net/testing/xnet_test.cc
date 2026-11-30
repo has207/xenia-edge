@@ -24,7 +24,7 @@
 #include <thread>
 #include <vector>
 
-#include "xenia/net/system_link.h"
+#include "xenia/net/xnet.h"
 #include "xenia/net/xnet_tcp.h"
 
 #include "third_party/catch/include/catch.hpp"
@@ -168,7 +168,7 @@ struct Pair {
   Key key{2, 4, 6, 8, 10, 12, 14, 16};
   ProtectionKeys broadcast;
   std::shared_ptr<TestTransport> transports[2];
-  std::unique_ptr<SystemLink> a, b;
+  std::unique_ptr<XNet> a, b;
 
   Pair() {
     auto derived = DeriveBroadcast(key, [&](auto input, auto& digest) {
@@ -183,9 +183,8 @@ struct Pair {
     REQUIRE(b->RegisterKey(id, key) == 0);
   }
 
-  std::unique_ptr<SystemLink> Make(unsigned side,
-                                   const ProtectionKeys& broadcast,
-                                   const Metadata& metadata = {}) {
+  std::unique_ptr<XNet> Make(unsigned side, const ProtectionKeys& broadcast,
+                             const Metadata& metadata = {}) {
     auto transport = std::make_shared<TestTransport>(wire, side);
     transports[side] = transport;
     AssociationConfig association;
@@ -193,15 +192,14 @@ struct Pair {
     association.metadata = metadata;
     association.mtu = transport->mtu();
     // Documentation range addresses.
-    return std::make_unique<SystemLink>(0xC0000201 + side, transport,
-                                        std::move(association));
+    return std::make_unique<XNet>(0xC0000201 + side, transport,
+                                  std::move(association));
   }
 };
 
-std::unique_ptr<SystemLinkPort> Bind(SystemLink& link, uint16_t port,
-                                     bool vdp) {
+std::unique_ptr<XNetPort> Bind(XNet& xnet, uint16_t port, bool vdp) {
   uint32_t error = 0;
-  auto bound = link.Bind(port, vdp, error);
+  auto bound = xnet.Bind(port, vdp, error);
   CHECK(error == 0);
   return bound;
 }
@@ -218,19 +216,19 @@ bool WaitFor(const std::function<bool()>& condition) {
   return true;
 }
 
-bool Ready(SystemLinkPort& port) {
+bool Ready(XNetPort& port) {
   return WaitFor([&] { return port.Readable(); });
 }
 
-std::unique_ptr<SystemLinkStream> Stream(SystemLink& link) {
+std::unique_ptr<XNetStream> Stream(XNet& xnet) {
   uint32_t error = 0;
-  auto stream = link.CreateStream(error);
+  auto stream = xnet.CreateStream(error);
   CHECK(error == 0);
   return stream;
 }
 
-std::unique_ptr<SystemLinkStream> Listen(SystemLink& link, uint16_t port) {
-  auto stream = Stream(link);
+std::unique_ptr<XNetStream> Listen(XNet& xnet, uint16_t port) {
+  auto stream = Stream(xnet);
   REQUIRE(stream);
   REQUIRE(stream->Bind(port) == 0);
   REQUIRE(stream->Listen(5) == 0);
@@ -240,7 +238,7 @@ std::unique_ptr<SystemLinkStream> Listen(SystemLink& link, uint16_t port) {
 constexpr uint32_t kWait = 5000;
 
 // Reads until |size| bytes arrived or the stream ends.
-std::vector<uint8_t> ReceiveAll(SystemLinkStream& stream, size_t size) {
+std::vector<uint8_t> ReceiveAll(XNetStream& stream, size_t size) {
   std::vector<uint8_t> received;
   std::array<uint8_t, 1500> buffer;
   while (received.size() < size) {
@@ -255,7 +253,7 @@ std::vector<uint8_t> ReceiveAll(SystemLinkStream& stream, size_t size) {
 }
 
 // Runs on other threads too so it asserts nothing itself.
-bool SendAll(SystemLinkStream& stream, std::span<const uint8_t> data) {
+bool SendAll(XNetStream& stream, std::span<const uint8_t> data) {
   while (!data.empty()) {
     uint32_t error = 0;
     const int sent = stream.Send(data, kWait, error);
@@ -361,13 +359,13 @@ FrameAddresses AddressesOf(std::span<const uint8_t> frame) {
           uint32_t(word(30)) << 16 | word(32), word(34), word(36)};
 }
 
-// System Links of a title with cross-platform System Link on 10.0.1.0/24.
+// Instances of a title with cross-platform System Link on 10.0.1.0/24.
 struct CrossPlatformPair {
   std::shared_ptr<Wire> wire = std::make_shared<Wire>();
   KeyId id{0x41, 3, 5, 7, 9, 11, 13, 15};
   Key key{2, 4, 6, 8, 10, 12, 14, 16};
   std::shared_ptr<TestTransport> transports[2];
-  std::unique_ptr<SystemLink> a, b;
+  std::unique_ptr<XNet> a, b;
 
   CrossPlatformPair() {
     a = Make(0);
@@ -376,7 +374,7 @@ struct CrossPlatformPair {
     REQUIRE(b->RegisterKey(id, key) == 0);
   }
 
-  std::unique_ptr<SystemLink> Make(unsigned side) {
+  std::unique_ptr<XNet> Make(unsigned side) {
     auto derived =
         DeriveBroadcast(kColoniesEncryptedLanKey, [](auto input, auto& digest) {
           return !mbedtls_sha1(input.data(), input.size(), digest.data());
@@ -388,8 +386,8 @@ struct CrossPlatformPair {
     association.broadcast = *derived;
     association.mtu = transport->mtu();
     association.cross_platform = CrossPlatform{0, kSubnetMask};
-    return std::make_unique<SystemLink>(kHostAddress + side, transport,
-                                        std::move(association));
+    return std::make_unique<XNet>(kHostAddress + side, transport,
+                                  std::move(association));
   }
 };
 
@@ -421,8 +419,7 @@ struct QosResults {
 
 }  // namespace
 
-TEST_CASE("System Link ports deliver broadcasts and secure datagrams",
-          "[net][system_link]") {
+TEST_CASE("XNet ports deliver broadcasts and secure datagrams", "[net][xnet]") {
   for (bool reverse : {false, true}) {
     Pair pair;
     auto& sender = reverse ? *pair.b : *pair.a;
@@ -490,7 +487,7 @@ TEST_CASE("System Link ports deliver broadcasts and secure datagrams",
   }
 }
 
-TEST_CASE("System Link VDP ports keep the guest prefix", "[net][system_link]") {
+TEST_CASE("XNet VDP ports keep the guest prefix", "[net][xnet]") {
   Pair pair;
   auto tx = Bind(*pair.a, 1000, true);
   auto rx = Bind(*pair.b, 1000, true);
@@ -514,8 +511,7 @@ TEST_CASE("System Link VDP ports keep the guest prefix", "[net][system_link]") {
   CHECK(error == kWsaInvalid);
 }
 
-TEST_CASE("System Link ports pick a free port and unblock on close",
-          "[net][system_link]") {
+TEST_CASE("XNet ports pick a free port and unblock on close", "[net][xnet]") {
   Pair pair;
   auto auto_bound = Bind(*pair.a, 0, false);
   REQUIRE(auto_bound);
@@ -527,7 +523,7 @@ TEST_CASE("System Link ports pick a free port and unblock on close",
     uint8_t byte;
     Endpoint source;
     return rx->Receive(std::span(&byte, 1), false, source,
-                       SystemLinkPort::kWaitForever, error);
+                       XNetPort::kWaitForever, error);
   });
   // Lets the receive start waiting, the result is the same either way.
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
@@ -540,8 +536,7 @@ TEST_CASE("System Link ports pick a free port and unblock on close",
   CHECK(Bind(*pair.b, 1000, false));
 }
 
-TEST_CASE("System Link releases its transport while ports outlive it",
-          "[net][system_link]") {
+TEST_CASE("XNet releases its transport while ports outlive it", "[net][xnet]") {
   Pair pair;
   auto port = Bind(*pair.a, 1000, false);
   auto listener = Listen(*pair.a, 1003);
@@ -559,8 +554,7 @@ TEST_CASE("System Link releases its transport while ports outlive it",
   listener->Close(false);
 }
 
-TEST_CASE("System Link delivers a frame that arrives twice once",
-          "[net][system_link]") {
+TEST_CASE("XNet delivers a frame that arrives twice once", "[net][xnet]") {
   Pair pair;
   pair.transports[0]->Duplicate();
   auto tx = Bind(*pair.a, 1001, false);
@@ -577,8 +571,7 @@ TEST_CASE("System Link delivers a frame that arrives twice once",
   CHECK(error == kWsaTimedOut);
 }
 
-TEST_CASE("System Link sends without waiting for a frame to arrive",
-          "[net][system_link]") {
+TEST_CASE("XNet sends without waiting for a frame to arrive", "[net][xnet]") {
   Pair pair;
   auto tx = Bind(*pair.a, 1001, false);
   auto rx = Bind(*pair.b, 1001, false);
@@ -601,8 +594,8 @@ const std::vector<uint8_t> kArpRequest{
     0x00, 0x50, 0xF2, 1,    2,    3,    10,   0,    0,    2, 0,
     0,    0,    0,    0,    0,    10,   0,    0,    3};
 
-TEST_CASE("System Link hands a frame receiver every frame that arrives",
-          "[net][system_link]") {
+TEST_CASE("XNet hands a frame receiver every frame that arrives",
+          "[net][xnet]") {
   Pair pair;
   std::mutex mutex;
   std::vector<std::vector<uint8_t>> received;
@@ -623,7 +616,7 @@ TEST_CASE("System Link hands a frame receiver every frame that arrives",
   const std::vector<uint8_t> data{1, 2, 3};
   uint32_t error = 0;
   REQUIRE(tx->Send({0xFFFFFFFF, 1001}, data, error) == 3);
-  // The System Link still reads the frames it gets.
+  // XNet still reads the frames it gets.
   REQUIRE(Ready(*rx));
   REQUIRE(WaitFor([&] { return count() == 3; }));
   {
@@ -643,8 +636,8 @@ TEST_CASE("System Link hands a frame receiver every frame that arrives",
   CHECK(count() == 3);
 }
 
-TEST_CASE("System Link releases its frame receiver while ports outlive it",
-          "[net][system_link]") {
+TEST_CASE("XNet releases its frame receiver while ports outlive it",
+          "[net][xnet]") {
   Pair pair;
   auto port = Bind(*pair.a, 1000, false);
   auto token = std::make_shared<int>();
@@ -655,8 +648,7 @@ TEST_CASE("System Link releases its frame receiver while ports outlive it",
   CHECK(receiver.expired());
 }
 
-TEST_CASE("System Link sends the frames it is handed as they are",
-          "[net][system_link]") {
+TEST_CASE("XNet sends the frames it is handed as they are", "[net][xnet]") {
   Pair pair;
   // The receive now ends only on a frame or a wake.
   pair.transports[0]->Stall();
@@ -673,8 +665,7 @@ TEST_CASE("System Link sends the frames it is handed as they are",
   pair.transports[0]->Disconnect();
 }
 
-TEST_CASE("System Link refuses frames once too many wait to go out",
-          "[net][system_link]") {
+TEST_CASE("XNet refuses frames once too many wait to go out", "[net][xnet]") {
   Pair pair;
   pair.transports[0]->Hold();
   bool refused = false;
@@ -685,15 +676,14 @@ TEST_CASE("System Link refuses frames once too many wait to go out",
   pair.transports[0]->Release();
 }
 
-TEST_CASE("System Link refuses frames once the LAN is down",
-          "[net][system_link]") {
+TEST_CASE("XNet refuses frames once the LAN is down", "[net][xnet]") {
   Pair pair;
   pair.transports[0]->Disconnect();
   CHECK(pair.a->SendFrame(kArpRequest) == kWsaNetworkDown);
 }
 
-TEST_CASE("System Link QoS lookups bring back the data a host listens with",
-          "[net][system_link][qos]") {
+TEST_CASE("XNet QoS lookups bring back the data a host listens with",
+          "[net][xnet][qos]") {
   Pair pair;
   const std::vector<uint8_t> data{9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 1, 2,
                                   3, 4, 5, 6, 7, 8, 9, 0, 1, 2, 3, 4};
@@ -721,8 +711,8 @@ TEST_CASE("System Link QoS lookups bring back the data a host listens with",
   CHECK(disabled.Get(0).data == data);
 }
 
-TEST_CASE("System Link QoS lookups give up on hosts that do not answer",
-          "[net][system_link][qos]") {
+TEST_CASE("XNet QoS lookups give up on hosts that do not answer",
+          "[net][xnet][qos]") {
   Pair pair;
   auto absent = pair.a->identity();
   absent[kEnetOffset + 5] ^= 0x40;
@@ -741,8 +731,7 @@ TEST_CASE("System Link QoS lookups give up on hosts that do not answer",
   }
 }
 
-TEST_CASE("System Link answers its own QoS lookups",
-          "[net][system_link][qos]") {
+TEST_CASE("XNet answers its own QoS lookups", "[net][xnet][qos]") {
   Pair pair;
   const std::vector<uint8_t> data{1, 2, 3};
   REQUIRE(pair.a->QosListen(pair.id, kQosListenEnable | kQosListenSetData,
@@ -763,8 +752,7 @@ TEST_CASE("System Link answers its own QoS lookups",
   CHECK_FALSE(released.Get(0).contacted);
 }
 
-TEST_CASE("System Link stops a canceled QoS lookup",
-          "[net][system_link][qos]") {
+TEST_CASE("XNet stops a canceled QoS lookup", "[net][xnet][qos]") {
   Pair pair;
   auto absent = pair.a->identity();
   absent[kEnetOffset + 5] ^= 0x40;
@@ -776,8 +764,8 @@ TEST_CASE("System Link stops a canceled QoS lookup",
   CHECK(results.Count() == 0);
 }
 
-TEST_CASE("System Link ends pending QoS lookups when the LAN goes away",
-          "[net][system_link][qos]") {
+TEST_CASE("XNet ends pending QoS lookups when the LAN goes away",
+          "[net][xnet][qos]") {
   for (bool reset : {true, false}) {
     Pair pair;
     QosResults results;
@@ -795,8 +783,7 @@ TEST_CASE("System Link ends pending QoS lookups when the LAN goes away",
   }
 }
 
-TEST_CASE("System Link answers the QoS probe pairs of a console",
-          "[net][system_link][qos]") {
+TEST_CASE("XNet answers the QoS probe pairs of a console", "[net][xnet][qos]") {
   Pair pair;
   // The test probes in place of the second console.
   pair.b.reset();
@@ -891,7 +878,7 @@ TEST_CASE("System Link answers the QoS probe pairs of a console",
   CHECK_FALSE(receive(300));
 }
 
-TEST_CASE("System Link registry checks key ids", "[net][system_link]") {
+TEST_CASE("XNet registry checks key ids", "[net][xnet]") {
   Pair pair;
   Key key;
   auto id = pair.id;
@@ -907,8 +894,7 @@ TEST_CASE("System Link registry checks key ids", "[net][system_link]") {
   CHECK(pair.a->RegisterKey(id, pair.key) == kWsaInvalid);
 }
 
-TEST_CASE("System Link unmaps a peer that never connected",
-          "[net][system_link]") {
+TEST_CASE("XNet unmaps a peer that never connected", "[net][xnet]") {
   Pair pair;
   uint32_t address;
   REQUIRE(pair.a->Map(pair.b->identity(), pair.id, address) == 0);
@@ -920,8 +906,7 @@ TEST_CASE("System Link unmaps a peer that never connected",
   CHECK(pair.a->Unmap(address) == kWsaInvalid);
 }
 
-TEST_CASE("System Link reports addresses it has not mapped as lost",
-          "[net][system_link]") {
+TEST_CASE("XNet reports addresses it has not mapped as lost", "[net][xnet]") {
   Pair pair;
   // 4D5307EA polls the broadcast address and waits while it reads idle.
   CHECK(pair.a->ConnectStatus(0xFFFFFFFF) == 3);
@@ -936,8 +921,7 @@ TEST_CASE("System Link reports addresses it has not mapped as lost",
   CHECK(pair.a->ConnectStatus(address) == 3);
 }
 
-TEST_CASE("System Link keeps a peer through a simultaneous connect",
-          "[net][system_link]") {
+TEST_CASE("XNet keeps a peer through a simultaneous connect", "[net][xnet]") {
   Pair pair;
   uint32_t to_b, to_a;
   REQUIRE(pair.a->Map(pair.b->identity(), pair.id, to_b) == 0);
@@ -962,8 +946,8 @@ TEST_CASE("System Link keeps a peer through a simultaneous connect",
   CHECK(peer == pair.a->identity());
 }
 
-TEST_CASE("System Link maps the XNADDRs of one machine to one address",
-          "[net][system_link]") {
+TEST_CASE("XNet maps the XNADDRs of one machine to one address",
+          "[net][xnet]") {
   Pair pair;
   uint32_t address, again;
   REQUIRE(pair.a->Map(pair.b->identity(), pair.id, address) == 0);
@@ -985,8 +969,7 @@ TEST_CASE("System Link maps the XNADDRs of one machine to one address",
   CHECK(pair.a->Map(unnamed, pair.id, again) == kWsaInvalid);
 }
 
-TEST_CASE("System Link maps an online peer whose XNADDR changed anew",
-          "[net][system_link]") {
+TEST_CASE("XNet maps an online peer whose XNADDR changed anew", "[net][xnet]") {
   Pair pair;
   KeyId online = pair.id;
   online[0] |= 0x80;
@@ -1007,8 +990,7 @@ TEST_CASE("System Link maps an online peer whose XNADDR changed anew",
   CHECK(pair.a->peers().size() == 1);
 }
 
-TEST_CASE("System Link maps a peer that started over anew",
-          "[net][system_link]") {
+TEST_CASE("XNet maps a peer that started over anew", "[net][xnet]") {
   Pair pair;
   uint32_t to_b, to_a;
   REQUIRE(pair.a->Map(pair.b->identity(), pair.id, to_b) == 0);
@@ -1033,9 +1015,9 @@ TEST_CASE("System Link maps a peer that started over anew",
 }
 
 TEST_CASE(
-    "System Link keeps a peer named by a garbled XNADDR through a "
+    "XNet keeps a peer named by a garbled XNADDR through a "
     "simultaneous connect",
-    "[net][system_link]") {
+    "[net][xnet]") {
   for (bool reverse : {false, true}) {
     Pair pair;
     auto& namer = reverse ? *pair.b : *pair.a;
@@ -1074,8 +1056,7 @@ TEST_CASE(
   }
 }
 
-TEST_CASE("System Link loops datagrams to its own address back",
-          "[net][system_link]") {
+TEST_CASE("XNet loops datagrams to its own address back", "[net][xnet]") {
   Pair pair;
   // The key is not looked at.
   KeyId unregistered = pair.id;
@@ -1130,8 +1111,7 @@ TEST_CASE("System Link loops datagrams to its own address back",
   CHECK(pair.a->peers().empty());
 }
 
-TEST_CASE("System Link datagrams refuse destinations sendto rejects",
-          "[net][system_link]") {
+TEST_CASE("XNet datagrams refuse destinations sendto rejects", "[net][xnet]") {
   CHECK(DatagramDestinationError({0, 1000}, true) == kWsaAddressNotAvailable);
   CHECK(DatagramDestinationError({1, 0}, true) == kWsaAddressNotAvailable);
   CHECK(DatagramDestinationError({0x7F000002, 1000}, true) ==
@@ -1145,8 +1125,7 @@ TEST_CASE("System Link datagrams refuse destinations sendto rejects",
   CHECK(DatagramDestinationError({0xA9FE0488, 1000}, false) == 0);
 }
 
-TEST_CASE("System Link socket options read a short value as one byte",
-          "[net][system_link]") {
+TEST_CASE("XNet socket options read a short value as one byte", "[net][xnet]") {
   const uint8_t dword[] = {0x00, 0x00, 0x03, 0xE8};
   CHECK(SocketOptionValue(dword, 4) == 1000);
   // A one-byte BOOL and the stack bytes after it.
@@ -1161,7 +1140,7 @@ TEST_CASE("System Link socket options read a short value as one byte",
 }
 
 TEST_CASE("XNet startup parameters take xam's defaults and limits",
-          "[net][system_link]") {
+          "[net][xnet]") {
   const StartupParams defaults{13, 0, 8, 32, 16, 16, 8, 32, 64, 2, 3, 8, 2};
   // Lost Planet 2 sets the size and leaves the rest to XNet.
   const uint8_t unset[13] = {13};
@@ -1179,8 +1158,8 @@ TEST_CASE("XNet startup parameters take xam's defaults and limits",
   CHECK(NormalizeStartupParams(extended) == from_extended);
 }
 
-TEST_CASE("System Link reports broadcasts of other builds of the title",
-          "[net][system_link]") {
+TEST_CASE("XNet reports broadcasts of other builds of the title",
+          "[net][xnet]") {
   Pair pair;
   pair.a.reset();
   pair.b.reset();
@@ -1205,8 +1184,8 @@ TEST_CASE("System Link reports broadcasts of other builds of the title",
   CHECK_FALSE(rx->Readable());
 }
 
-TEST_CASE("System Link socket options store a short value as one byte",
-          "[net][system_link]") {
+TEST_CASE("XNet socket options store a short value as one byte",
+          "[net][xnet]") {
   std::array<uint8_t, 4> dword;
   dword.fill(0xCD);
   uint32_t optlen = 4;
@@ -1221,8 +1200,7 @@ TEST_CASE("System Link socket options store a short value as one byte",
   CHECK(bool_byte == std::array<uint8_t, 4>{0x01, 0xCD, 0xCD, 0xCD});
 }
 
-TEST_CASE("System Link unregistering a key retires its peers",
-          "[net][system_link]") {
+TEST_CASE("XNet unregistering a key retires its peers", "[net][xnet]") {
   Pair pair;
   auto tx = Bind(*pair.a, 1001, false);
   auto rx = Bind(*pair.b, 1001, false);
@@ -1242,9 +1220,9 @@ TEST_CASE("System Link unregistering a key retires its peers",
 }
 
 TEST_CASE(
-    "System Link transport loss retires peers and wakes receives but keeps "
+    "XNet transport loss retires peers and wakes receives but keeps "
     "keys",
-    "[net][system_link]") {
+    "[net][xnet]") {
   Pair pair;
   auto tx = Bind(*pair.a, 1001, false);
   auto rx = Bind(*pair.b, 1001, false);
@@ -1263,7 +1241,7 @@ TEST_CASE(
     uint8_t byte;
     Endpoint source;
     return tx->Receive(std::span(&byte, 1), false, source,
-                       SystemLinkPort::kWaitForever, blocked_error);
+                       XNetPort::kWaitForever, blocked_error);
   });
   pair.transports[0]->Disconnect();
   REQUIRE(blocked.wait_for(std::chrono::seconds(5)) ==
@@ -1287,8 +1265,7 @@ TEST_CASE(
   CHECK(key == pair.key);
 }
 
-TEST_CASE("System Link streams connect, carry data and close",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams connect, carry data and close", "[net][xnet][tcp]") {
   for (bool reverse : {false, true}) {
     Pair pair;
     auto& client_link = reverse ? *pair.b : *pair.a;
@@ -1338,8 +1315,7 @@ TEST_CASE("System Link streams connect, carry data and close",
   }
 }
 
-TEST_CASE("System Link streams carry more than a window",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams carry more than a window", "[net][xnet][tcp]") {
   Pair pair;
   auto listener = Listen(*pair.b, 28001);
   uint32_t host;
@@ -1357,8 +1333,7 @@ TEST_CASE("System Link streams carry more than a window",
   CHECK(sending.get());
 }
 
-TEST_CASE("System Link streams refuse ports nobody listens on",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams refuse ports nobody listens on", "[net][xnet][tcp]") {
   Pair pair;
   uint32_t host;
   REQUIRE(pair.a->Map(pair.b->identity(), pair.id, host) == 0);
@@ -1376,8 +1351,8 @@ TEST_CASE("System Link streams refuse ports nobody listens on",
   CHECK(lost->Connect({host, 0}, kWait) == kWsaAddressNotAvailable);
 }
 
-TEST_CASE("System Link streams report readiness as Winsock events",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams report readiness as Winsock events",
+          "[net][xnet][tcp]") {
   Pair pair;
   auto listener = Listen(*pair.b, 1003);
   std::atomic<uint32_t> listener_events{0};
@@ -1444,8 +1419,7 @@ TEST_CASE("System Link streams report readiness as Winsock events",
   CHECK(accepted->Receive(buffer, false, 0, error) == 0);
 }
 
-TEST_CASE("System Link streams loop back to this console",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams loop back to this console", "[net][xnet][tcp]") {
   Pair pair;
   auto listener = Listen(*pair.a, 1003);
   uint32_t self;
@@ -1468,7 +1442,7 @@ TEST_CASE("System Link streams loop back to this console",
   CHECK(pair.a->peers().empty());
 }
 
-TEST_CASE("System Link stream ports are their own", "[net][system_link][tcp]") {
+TEST_CASE("XNet stream ports are their own", "[net][xnet][tcp]") {
   Pair pair;
   auto first = Stream(*pair.a);
   REQUIRE(first->Bind(1003) == 0);
@@ -1485,8 +1459,8 @@ TEST_CASE("System Link stream ports are their own", "[net][system_link][tcp]") {
   CHECK(second->Bind(1003) == 0);
 }
 
-TEST_CASE("System Link streams wake calls when closed or the LAN goes away",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams wake calls when closed or the LAN goes away",
+          "[net][xnet][tcp]") {
   for (bool lan : {false, true}) {
     Pair pair;
     auto listener = Listen(*pair.b, 1003);
@@ -1498,7 +1472,7 @@ TEST_CASE("System Link streams wake calls when closed or the LAN goes away",
     auto blocked = std::async(std::launch::async, [&] {
       uint8_t byte;
       return client->Receive(std::span(&byte, 1), false,
-                             SystemLinkStream::kWaitForever, error);
+                             XNetStream::kWaitForever, error);
     });
     Endpoint source;
     uint32_t accept_error = 0;
@@ -1506,8 +1480,7 @@ TEST_CASE("System Link streams wake calls when closed or the LAN goes away",
     auto accepted = listener->Accept(source, kWait, accept_error);
     REQUIRE(accepted);
     auto accepting = std::async(std::launch::async, [&] {
-      return listener->Accept(source, SystemLinkStream::kWaitForever,
-                              accept_error);
+      return listener->Accept(source, XNetStream::kWaitForever, accept_error);
     });
     std::this_thread::sleep_for(std::chrono::milliseconds(20));
     if (lan) {
@@ -1528,8 +1501,7 @@ TEST_CASE("System Link streams wake calls when closed or the LAN goes away",
   }
 }
 
-TEST_CASE("System Link streams end when the peer goes away",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams end when the peer goes away", "[net][xnet][tcp]") {
   Pair pair;
   auto listener = Listen(*pair.b, 1003);
   uint32_t host;
@@ -1552,9 +1524,9 @@ TEST_CASE("System Link streams end when the peer goes away",
 }
 
 TEST_CASE(
-    "System Link streams reach a peer mapped by a garbled XNADDR that "
+    "XNet streams reach a peer mapped by a garbled XNADDR that "
     "connected first",
-    "[net][system_link][tcp]") {
+    "[net][xnet][tcp]") {
   Pair pair;
   auto garbled = pair.b->identity();
   std::copy_n("192.0.2.", 8, garbled.begin());
@@ -1583,7 +1555,7 @@ TEST_CASE(
 // A connected stream on each side, the client on a and the host on b.
 struct StreamPair {
   Pair pair;
-  std::unique_ptr<SystemLinkStream> listener, client, accepted;
+  std::unique_ptr<XNetStream> listener, client, accepted;
   uint32_t host = 0;
   Endpoint source;
 
@@ -1601,8 +1573,8 @@ struct StreamPair {
   }
 };
 
-TEST_CASE("System Link datagrams still leave while a stream bursts",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet datagrams still leave while a stream bursts",
+          "[net][xnet][tcp]") {
   StreamPair streams;
   auto& pair = streams.pair;
   // Warm up until a burst fills the peer's whole window.
@@ -1631,8 +1603,8 @@ TEST_CASE("System Link datagrams still leave while a stream bursts",
   pair.transports[0]->Release();
 }
 
-TEST_CASE("System Link streams reconnect from the port of a closed one",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams reconnect from the port of a closed one",
+          "[net][xnet][tcp]") {
   StreamPair streams(1500);
   // The host keeps its end open after the client is done.
   streams.client->Close(false);
@@ -1648,8 +1620,8 @@ TEST_CASE("System Link streams reconnect from the port of a closed one",
   CHECK(source.port == 1500);
 }
 
-TEST_CASE("System Link streams keep data when their ports are taken again",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams keep data when their ports are taken again",
+          "[net][xnet][tcp]") {
   StreamPair streams(1500);
   // The host finishes first and waits out TIME_WAIT with data unread.
   REQUIRE(streams.accepted->Shutdown(1) == 0);
@@ -1675,8 +1647,8 @@ TEST_CASE("System Link streams keep data when their ports are taken again",
   CHECK(ReceiveAll(*streams.accepted, data.size()) == data);
 }
 
-TEST_CASE("System Link streams report a finished connect when armed",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams report a finished connect when armed",
+          "[net][xnet][tcp]") {
   StreamPair streams;
   uint32_t events = 0;
   streams.client->SetReadyCallback([&](uint32_t ready) { events |= ready; });
@@ -1688,8 +1660,7 @@ TEST_CASE("System Link streams report a finished connect when armed",
   streams.client->SetReadyCallback(nullptr);
 }
 
-TEST_CASE("System Link connects end when their peer is dropped",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet connects end when their peer is dropped", "[net][xnet][tcp]") {
   for (bool unregister : {false, true}) {
     Pair pair;
     // Nobody answers for this address so the connect stays under way.
@@ -1710,8 +1681,8 @@ TEST_CASE("System Link connects end when their peer is dropped",
   }
 }
 
-TEST_CASE("System Link streams keep what arrived before the peer left",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams keep what arrived before the peer left",
+          "[net][xnet][tcp]") {
   StreamPair streams;
   std::atomic<uint32_t> events{0};
   streams.client->SetReadyCallback(
@@ -1729,14 +1700,13 @@ TEST_CASE("System Link streams keep what arrived before the peer left",
   CHECK(streams.client->Receive(buffer, false, 0, error) == 0);
 }
 
-TEST_CASE("System Link stream shutdowns wake blocked calls",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet stream shutdowns wake blocked calls", "[net][xnet][tcp]") {
   StreamPair streams;
   uint32_t error = 0;
   auto blocked = std::async(std::launch::async, [&] {
     uint8_t byte;
     return streams.client->Receive(std::span(&byte, 1), false,
-                                   SystemLinkStream::kWaitForever, error);
+                                   XNetStream::kWaitForever, error);
   });
   std::this_thread::sleep_for(std::chrono::milliseconds(20));
   REQUIRE(streams.client->Shutdown(0) == 0);
@@ -1751,8 +1721,8 @@ TEST_CASE("System Link stream shutdowns wake blocked calls",
   }
 }
 
-TEST_CASE("System Link streams reset data sent to a closed socket",
-          "[net][system_link][tcp]") {
+TEST_CASE("XNet streams reset data sent to a closed socket",
+          "[net][xnet][tcp]") {
   StreamPair streams;
   streams.client->Close(false);
   std::array<uint8_t, 16> buffer;
@@ -1764,8 +1734,8 @@ TEST_CASE("System Link streams reset data sent to a closed socket",
   CHECK(error == kWsaConnectionReset);
 }
 
-TEST_CASE("System Link hears a console's cross-platform search",
-          "[net][system_link][cross_platform]") {
+TEST_CASE("XNet hears a console's cross-platform search",
+          "[net][xnet][cross_platform]") {
   CrossPlatformPair pair;
   auto rx = Bind(*pair.a, 1000, false);
   REQUIRE(rx);
@@ -1782,8 +1752,8 @@ TEST_CASE("System Link hears a console's cross-platform search",
   CHECK(source == Endpoint{1, 1000});
 }
 
-TEST_CASE("System Link drops cross-platform frames that aren't for it",
-          "[net][system_link][cross_platform]") {
+TEST_CASE("XNet drops cross-platform frames that aren't for it",
+          "[net][xnet][cross_platform]") {
   CrossPlatformPair pair;
   auto rx = Bind(*pair.a, 1000, false);
   REQUIRE(rx);
@@ -1824,7 +1794,7 @@ TEST_CASE("System Link drops cross-platform frames that aren't for it",
 }
 
 TEST_CASE("Cross-platform frames come only from peers of their subnet",
-          "[net][system_link][cross_platform]") {
+          "[net][xnet][cross_platform]") {
   const auto search = Hex(kConsoleSearch);
   const auto decodes = [&](uint32_t source, uint32_t destination,
                            uint32_t own = kHostAddress,
@@ -1853,8 +1823,8 @@ TEST_CASE("Cross-platform frames come only from peers of their subnet",
           .has_value());
 }
 
-TEST_CASE("System Link ignores cross-platform frames otherwise",
-          "[net][system_link][cross_platform]") {
+TEST_CASE("XNet ignores cross-platform frames otherwise",
+          "[net][xnet][cross_platform]") {
   Pair pair;
   auto rx = Bind(*pair.a, 1000, false);
   auto tx = Bind(*pair.b, 1000, false);
@@ -1873,7 +1843,7 @@ TEST_CASE("System Link ignores cross-platform frames otherwise",
 }
 
 TEST_CASE("Cross-platform System Links talk over their subnet's addresses",
-          "[net][system_link][cross_platform]") {
+          "[net][xnet][cross_platform]") {
   CrossPlatformPair pair;
   auto tx = Bind(*pair.a, 1001, false);
   auto rx = Bind(*pair.b, 1001, false);
@@ -1913,7 +1883,7 @@ TEST_CASE("Cross-platform System Links talk over their subnet's addresses",
 
 TEST_CASE(
     "Cross-platform System Link maps a peer that moved to another IP anew",
-    "[net][system_link][cross_platform]") {
+    "[net][xnet][cross_platform]") {
   CrossPlatformPair pair;
   uint32_t address, to_a, moved_address;
   REQUIRE(pair.a->Map(pair.b->identity(), pair.id, address) == 0);
@@ -1945,7 +1915,7 @@ TEST_CASE(
 TEST_CASE(
     "Cross-platform System Link keeps the address its title mapped for a peer "
     "that connects from another IP",
-    "[net][system_link][cross_platform]") {
+    "[net][xnet][cross_platform]") {
   CrossPlatformPair pair;
   auto stale = pair.b->identity();
   stale[3] += 10;
@@ -1981,7 +1951,7 @@ TEST_CASE(
 
 TEST_CASE(
     "Cross-platform System Link maps a peer anew each time its IP changes back",
-    "[net][system_link][cross_platform]") {
+    "[net][xnet][cross_platform]") {
   CrossPlatformPair pair;
   uint32_t address, stale_address, again;
   REQUIRE(pair.a->Map(pair.b->identity(), pair.id, address) == 0);
@@ -1997,7 +1967,7 @@ TEST_CASE(
 }
 
 TEST_CASE("Cross-platform System Link only reaches peers of its subnet",
-          "[net][system_link][cross_platform]") {
+          "[net][xnet][cross_platform]") {
   CrossPlatformPair pair;
   // Another subnet, the subnet's broadcast address and loopback.
   std::vector<QosTarget> outside;
@@ -2022,7 +1992,7 @@ TEST_CASE("Cross-platform System Link only reaches peers of its subnet",
 }
 
 TEST_CASE("Cross-platform System Link QoS lookups reach a host of the subnet",
-          "[net][system_link][cross_platform]") {
+          "[net][xnet][cross_platform]") {
   CrossPlatformPair pair;
   const std::vector<uint8_t> data{9, 8, 7, 6};
   REQUIRE(pair.a->QosListen(pair.id, kQosListenEnable | kQosListenSetData,
@@ -2036,7 +2006,7 @@ TEST_CASE("Cross-platform System Link QoS lookups reach a host of the subnet",
 }
 
 TEST_CASE("Cross-platform System Link keeps to its key type",
-          "[net][system_link][cross_platform]") {
+          "[net][xnet][cross_platform]") {
   CrossPlatformPair pair;
   KeyId id = pair.id;
   id[0] = 0x01;
@@ -2051,14 +2021,14 @@ TEST_CASE("Cross-platform System Link keeps to its key type",
   CHECK(normal.a->RegisterKey(id, normal.key) == kWsaInvalid);
 
   Key key;
-  SystemLink::CreateKey(id, key, true);
+  XNet::CreateSystemLinkKey(id, key, true);
   CHECK((id[0] & 0xE0) == 0x40);
-  SystemLink::CreateKey(id, key, false);
+  XNet::CreateSystemLinkKey(id, key, false);
   CHECK((id[0] & 0xE0) == 0);
 }
 
 TEST_CASE("Cross-platform System Link moves to the port the title sets",
-          "[net][system_link][cross_platform]") {
+          "[net][xnet][cross_platform]") {
   CrossPlatformPair pair;
   CHECK(pair.a->system_link_port() == kSystemLinkPort);
   CHECK(pair.a->SetSystemLinkPort(1257) == kWsaAddressInUse);
@@ -2089,8 +2059,8 @@ TEST_CASE("Cross-platform System Link moves to the port the title sets",
   CHECK(pair.a->system_link_port() == kSystemLinkPort);
 }
 
-TEST_CASE("System Link only remembers the port for other titles",
-          "[net][system_link][cross_platform]") {
+TEST_CASE("XNet only remembers the port for other titles",
+          "[net][xnet][cross_platform]") {
   Pair pair;
   REQUIRE(pair.a->SetSystemLinkPort(14000) == 0);
   CHECK(pair.a->system_link_port() == 14000);

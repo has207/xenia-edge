@@ -23,7 +23,7 @@
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_state.h"
-#include "xenia/kernel/xam/xam_system_link.h"
+#include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_memory.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_module.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_ob.h"
@@ -107,10 +107,10 @@ KernelState::~KernelState() {
     dpcs.event.reset();
   }
 
-  // The object table reset below would otherwise join the System Link worker
+  // The object table reset below would otherwise join the XNet worker
   // under the global critical region, which the worker's callbacks need.
   if (auto xam = GetKernelModule<xam::XamModule>("xam.xex")) {
-    xam->ShutdownSystemLink();
+    xam->ShutdownXNet();
   }
 
   executable_module_.reset();
@@ -1331,7 +1331,7 @@ void KernelState::RegisterNotifyListener(XNotifyListener* listener) {
     listener->EnqueueNotification(kXNotificationLiveConnectionChanged,
                                   0x001510F1L);
     listener->EnqueueNotification(kXNotificationLiveLinkStateChanged,
-                                  xam::SystemLinkEnabled());
+                                  xam::XNetEnabled());
   }
 
   // The first music player listener starts with its state and controller,

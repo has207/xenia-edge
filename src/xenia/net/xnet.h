@@ -7,8 +7,8 @@
  ******************************************************************************
  */
 
-#ifndef XENIA_NET_SYSTEM_LINK_H_
-#define XENIA_NET_SYSTEM_LINK_H_
+#ifndef XENIA_NET_XNET_H_
+#define XENIA_NET_XNET_H_
 
 #include <array>
 #include <cstdint>
@@ -106,13 +106,13 @@ struct Peer {
   uint32_t secure_address = 0;
 };
 
-// A guest UDP or VDP socket bound to a System Link port. Errors are Winsock
+// A guest UDP or VDP socket bound to an XNet port. Errors are Winsock
 // codes.
-class SystemLinkPort {
+class XNetPort {
  public:
   static constexpr uint32_t kWaitForever = UINT32_MAX;
 
-  virtual ~SystemLinkPort() = default;
+  virtual ~XNetPort() = default;
   virtual uint16_t port() const = 0;
   virtual void Close() = 0;
   // Size of the next datagram, 0 if none is queued.
@@ -121,7 +121,7 @@ class SystemLinkPort {
   virtual bool Readable() const = 0;
   // Runs on any thread when a datagram arrives at an empty queue or the LAN
   // goes down, and right away if already Readable(). It must not call back
-  // into the System Link.
+  // into XNet.
   virtual void SetReadyCallback(std::function<void()> callback) = 0;
   virtual int Send(Endpoint destination, std::span<const uint8_t> data,
                    uint32_t& error) = 0;
@@ -130,14 +130,14 @@ class SystemLinkPort {
                       uint32_t wait_ms, uint32_t& error) = 0;
 };
 
-// A guest TCP socket on the System Link LAN. Errors are Winsock codes. Calls
-// that take |wait_ms| wait up to that long to make progress. With 0 they fail
-// with kWsaWouldBlock rather than wait.
-class SystemLinkStream {
+// A guest TCP socket on XNet. Errors are Winsock codes. Calls that take
+// |wait_ms| wait up to that long to make progress. With 0 they fail with
+// kWsaWouldBlock rather than wait.
+class XNetStream {
  public:
   static constexpr uint32_t kWaitForever = UINT32_MAX;
 
-  virtual ~SystemLinkStream() = default;
+  virtual ~XNetStream() = default;
   // 0 until bound.
   virtual uint16_t port() const = 0;
   // Where a connection leads.
@@ -145,9 +145,8 @@ class SystemLinkStream {
   // Port 0 picks a free one.
   virtual uint32_t Bind(uint16_t port) = 0;
   virtual uint32_t Listen(int backlog) = 0;
-  virtual std::unique_ptr<SystemLinkStream> Accept(Endpoint& peer,
-                                                   uint32_t wait_ms,
-                                                   uint32_t& error) = 0;
+  virtual std::unique_ptr<XNetStream> Accept(Endpoint& peer, uint32_t wait_ms,
+                                             uint32_t& error) = 0;
   // Binds an unbound stream first. A connect still under way fails with
   // kWsaAlready when called again and one that finished fails with
   // kWsaIsConnected.
@@ -171,29 +170,28 @@ class SystemLinkStream {
   virtual bool Writable() const = 0;
   virtual bool Failed() const = 0;
   // Runs with the kStream* events that happened and right away with those
-  // that already hold. It must not call back into the System Link.
+  // that already hold. It must not call back into XNet.
   virtual void SetReadyCallback(
       std::function<void(uint32_t events)> callback) = 0;
 };
 
-// One console on the System Link LAN: its keys, the peers it mapped to secure
-// addresses and the secure associations with them, run over a packet
-// transport. Methods are thread safe. Secure addresses are opaque handles in
-// 0.0.0.0/8 that the guest passes to socket calls in place of a peer's IP.
-// This console's own XNADDR maps to 127.0.0.1.
-class SystemLink {
+// One console's XNet: its keys, the peers it mapped to secure addresses and
+// the secure associations with them, run over a packet transport. Methods are
+// thread safe. Secure addresses are opaque handles in 0.0.0.0/8 that the guest
+// passes to socket calls in place of a peer's IP. This console's own XNADDR
+// maps to 127.0.0.1.
+class XNet {
  public:
   // Fills in |association|'s identity and credential.
-  SystemLink(uint32_t address,
-             std::shared_ptr<secure::PacketTransport> transport,
-             secure::AssociationConfig association);
-  ~SystemLink();
+  XNet(uint32_t address, std::shared_ptr<secure::PacketTransport> transport,
+       secure::AssociationConfig association);
+  ~XNet();
 
   // This console's XNADDR.
   const secure::Address& identity() const { return identity_; }
   static uint64_t MachineId(const secure::Address& address);
 
-  static void CreateKey(KeyId& id, Key& key, bool cross_platform);
+  static void CreateSystemLinkKey(KeyId& id, Key& key, bool cross_platform);
   uint32_t RegisterKey(const KeyId& id, const Key& key);
   uint32_t UnregisterKey(const KeyId& id);
   bool GetKey(const KeyId& id, Key& key) const;
@@ -210,7 +208,7 @@ class SystemLink {
   uint32_t QosListen(const KeyId& id, uint32_t flags,
                      std::span<const uint8_t> data);
   // Asks the host of each target for the data it listens with. |done| runs
-  // once per target with the System Link locked and must not call back into
+  // once per target with XNet locked and must not call back into
   // it. It runs before this returns for a target that isn't probed, such as
   // this console's own address, otherwise on the worker. |tag| must not name a
   // lookup still running.
@@ -220,8 +218,8 @@ class SystemLink {
   // No |done| of the lookup runs after this returns.
   void CancelQos(uint32_t tag);
 
-  // Moves cross-platform frames to UDP |port|, 3074 for 0. Other System Links
-  // only remember it.
+  // Moves cross-platform frames to UDP |port|, 3074 for 0. Without
+  // cross-platform System Link it is only remembered.
   uint32_t SetSystemLinkPort(uint16_t port);
   uint16_t system_link_port() const;
   // The port SetSystemLinkPort moves to, none for a reserved one.
@@ -233,14 +231,13 @@ class SystemLink {
   uint32_t BroadcastVersionStatus(bool reset);
 
   // Port 0 picks a free one.
-  std::unique_ptr<SystemLinkPort> Bind(uint16_t port, bool vdp,
-                                       uint32_t& error);
+  std::unique_ptr<XNetPort> Bind(uint16_t port, bool vdp, uint32_t& error);
   // An unbound TCP socket. TCP ports are apart from UDP and VDP ones.
-  std::unique_ptr<SystemLinkStream> CreateStream(uint32_t& error);
+  std::unique_ptr<XNetStream> CreateStream(uint32_t& error);
   // Hands a guest that runs its own network stack, such as an emulated
-  // console, every Ethernet frame that arrives, before this System Link reads
+  // console, every Ethernet frame that arrives, before this XNet reads
   // it. |receive| runs on the worker, maybe once more after it is replaced,
-  // and must not call back into the System Link. None stops it.
+  // and must not call back into XNet. None stops it.
   void SetFrameReceiver(std::function<void(std::span<const uint8_t>)> receive);
   // Queues an Ethernet frame to go out as it is. Fails with kWsaNetworkDown
   // once the LAN is down and with kWsaNoBuffers when the frame doesn't fit
@@ -262,4 +259,4 @@ class SystemLink {
 
 }  // namespace xe::net
 
-#endif  // XENIA_NET_SYSTEM_LINK_H_
+#endif  // XENIA_NET_XNET_H_

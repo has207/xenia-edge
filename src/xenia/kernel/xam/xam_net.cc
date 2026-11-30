@@ -25,7 +25,7 @@
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_private.h"
-#include "xenia/kernel/xam/xam_system_link.h"
+#include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_error.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_memory.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_threading.h"
@@ -203,7 +203,7 @@ dword_result_t NetDll_XNetStartup_entry(dword_t caller,
          params.guest_address());
 
   // Gives the transport time to come up before the title looks for peers.
-  GetSystemLink(kernel_state());
+  GetXNet(kernel_state());
 
   auto xam = kernel_state()->GetKernelModule<XamModule>("xam.xex");
   std::span<const uint8_t> given;
@@ -238,8 +238,8 @@ dword_result_t NetDll_XNetStartupEx_entry(dword_t caller,
 DECLARE_XAM_EXPORT1(NetDll_XNetStartupEx, kNetworking, kImplemented);
 
 dword_result_t NetDll_XNetCleanup_entry(dword_t caller, lpvoid_t params) {
-  if (auto link = GetSystemLink(kernel_state())) {
-    link->Reset();
+  if (auto xnet = GetXNet(kernel_state())) {
+    xnet->Reset();
   }
 
   auto xam = kernel_state()->GetKernelModule<XamModule>("xam.xex");
@@ -619,8 +619,8 @@ struct XnAddrStatus {
 
 dword_result_t NetDll_XNetGetTitleXnAddr_entry(dword_t caller,
                                                pointer_t<XNADDR> addr_ptr) {
-  if (auto link = GetSystemLink(kernel_state())) {
-    std::memcpy(addr_ptr, link->identity().data(), sizeof(XNADDR));
+  if (auto xnet = GetXNet(kernel_state())) {
+    std::memcpy(addr_ptr, xnet->identity().data(), sizeof(XNADDR));
     return XnAddrStatus::XNET_GET_XNADDR_ETHERNET |
            XnAddrStatus::XNET_GET_XNADDR_STATIC;
   }
@@ -661,13 +661,13 @@ DECLARE_XAM_EXPORT1(NetDll_XNetGetDebugXnAddr, kNetworking, kStub);
 dword_result_t NetDll_XNetXnAddrToMachineId_entry(dword_t caller,
                                                   pointer_t<XNADDR> addr_ptr,
                                                   lpqword_t id_ptr) {
-  if (GetSystemLink(kernel_state())) {
+  if (GetXNet(kernel_state())) {
     if (!addr_ptr || !id_ptr) {
       return 10014;  // WSAEFAULT
     }
     net::secure::Address address;
     std::memcpy(address.data(), addr_ptr, address.size());
-    *id_ptr = net::SystemLink::MachineId(address);
+    *id_ptr = net::XNet::MachineId(address);
     return 0;
   }
 
@@ -701,8 +701,8 @@ DECLARE_XAM_EXPORT1(NetDll_XNetInAddrToString, kNetworking, kImplemented);
 dword_result_t NetDll_XNetXnAddrToInAddr_entry(dword_t caller,
                                                pointer_t<XNADDR> xn_addr,
                                                lpvoid_t xid, lpvoid_t in_addr) {
-  auto link = GetSystemLink(kernel_state());
-  if (!link) {
+  auto xnet = GetXNet(kernel_state());
+  if (!xnet) {
     return 1;
   }
   if (!xn_addr || !xid || !in_addr) {
@@ -713,7 +713,7 @@ dword_result_t NetDll_XNetXnAddrToInAddr_entry(dword_t caller,
   std::memcpy(address.data(), xn_addr, address.size());
   std::memcpy(id.data(), xid, id.size());
   uint32_t secure = 0;
-  const uint32_t result = link->Map(address, id, secure);
+  const uint32_t result = xnet->Map(address, id, secure);
   if (!result) {
     xe::store_and_swap<uint32_t>(in_addr, secure);
   }
@@ -725,13 +725,13 @@ DECLARE_XAM_EXPORT1(NetDll_XNetXnAddrToInAddr, kNetworking, kImplemented);
 dword_result_t NetDll_XNetInAddrToXnAddr_entry(dword_t caller, dword_t in_addr,
                                                pointer_t<XNADDR> xn_addr,
                                                lpvoid_t xid) {
-  auto link = GetSystemLink(kernel_state());
-  if (!link) {
+  auto xnet = GetXNet(kernel_state());
+  if (!xnet) {
     return 1;
   }
   net::secure::Address address;
   net::KeyId id;
-  const uint32_t result = link->Reverse(in_addr, address, id);
+  const uint32_t result = xnet->Reverse(in_addr, address, id);
   if (!result) {
     if (xn_addr) {
       std::memcpy(xn_addr, address.data(), address.size());
@@ -749,7 +749,7 @@ dword_result_t NetDll_XNetGetSystemLinkPort_entry(dword_t caller,
   if (!CrossPlatformTitle(kernel_state())) {
     return net::kWsaAccessDenied;
   }
-  if (!SystemLinkEnabled()) {
+  if (!XNetEnabled()) {
     return uint32_t(X_WSAError::X_WSANOTINITIALISED);
   }
   if (!port) {
@@ -763,17 +763,17 @@ DECLARE_XAM_EXPORT1(NetDll_XNetGetSystemLinkPort, kNetworking, kImplemented);
 
 // https://www.google.com/patents/WO2008112448A1?cl=en
 // Reserves a port for use by system link. Only titles with cross-platform
-// System Link may, while they have no sockets. Before System Link starts it
-// picks the port System Link starts on. Aliens: Colonial Marines uses 14000.
+// System Link may, while they have no sockets. Before XNet starts it picks
+// the port XNet starts on. Aliens: Colonial Marines uses 14000.
 dword_result_t NetDll_XNetSetSystemLinkPort_entry(dword_t caller,
                                                   dword_t port) {
   if (!CrossPlatformTitle(kernel_state())) {
     return net::kWsaAccessDenied;
   }
-  if (!SystemLinkEnabled()) {
+  if (!XNetEnabled()) {
     return uint32_t(X_WSAError::X_WSANOTINITIALISED);
   }
-  const auto resolved = net::SystemLink::ResolveSystemLinkPort(uint16_t(port));
+  const auto resolved = net::XNet::ResolveSystemLinkPort(uint16_t(port));
   if (!resolved) {
     return net::kWsaAddressInUse;
   }
@@ -795,15 +795,15 @@ struct XEthernetStatus {
 };
 
 dword_result_t NetDll_XNetGetEthernetLinkStatus_entry(dword_t caller) {
-  return SystemLinkEnabled() ? XEthernetStatus::XNET_ETHERNET_LINK_ACTIVE : 0;
+  return XNetEnabled() ? XEthernetStatus::XNET_ETHERNET_LINK_ACTIVE : 0;
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetGetEthernetLinkStatus, kNetworking,
                     kImplemented);
 
 dword_result_t NetDll_XNetGetBroadcastVersionStatus_entry(dword_t caller,
                                                           dword_t reset) {
-  auto link = GetSystemLink(kernel_state());
-  return link ? link->BroadcastVersionStatus(reset != 0) : 0;
+  auto xnet = GetXNet(kernel_state());
+  return xnet ? xnet->BroadcastVersionStatus(reset != 0) : 0;
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetGetBroadcastVersionStatus, kNetworking,
                     kImplemented);
@@ -814,14 +814,14 @@ DECLARE_XAM_EXPORT1(NetDll_XNetGetBroadcastVersionStatus, kNetworking,
 dword_result_t NetDll_XnpEthernetInterceptSetCallbacks_entry(
     dword_t caller, dword_t send_filter, dword_t receive, dword_t context,
     dword_t flags) {
-  auto link = GetSystemLink(kernel_state());
-  if (!link) {
+  auto xnet = GetXNet(kernel_state());
+  if (!xnet) {
     return uint32_t(X_WSAError::X_WSANOTINITIALISED);
   }
   return kernel_state()
       ->GetKernelModule<XamModule>("xam.xex")
       ->ethernet_intercept()
-      .SetCallbacks(*link, caller, receive, context);
+      .SetCallbacks(*xnet, caller, receive, context);
 }
 DECLARE_XAM_EXPORT1(NetDll_XnpEthernetInterceptSetCallbacks, kNetworking,
                     kImplemented);
@@ -829,11 +829,11 @@ DECLARE_XAM_EXPORT1(NetDll_XnpEthernetInterceptSetCallbacks, kNetworking,
 dword_result_t NetDll_XnpEthernetInterceptXmit_entry(dword_t caller,
                                                      lpvoid_t frame,
                                                      dword_t length) {
-  auto link = GetSystemLink(kernel_state());
-  if (!link) {
+  auto xnet = GetXNet(kernel_state());
+  if (!xnet) {
     return uint32_t(X_WSAError::X_WSANOTINITIALISED);
   }
-  return link->SendFrame({frame.as<const uint8_t*>(), length.value()});
+  return xnet->SendFrame({frame.as<const uint8_t*>(), length.value()});
 }
 DECLARE_XAM_EXPORT1(NetDll_XnpEthernetInterceptXmit, kNetworking, kImplemented);
 
@@ -932,8 +932,8 @@ dword_result_t NetDll_XNetQosLookup_entry(
     lpdword_t xnkeys, dword_t gateway_count, lpvoid_t gateways,
     lpvoid_t service_ids, dword_t probe_count, dword_t bits_per_sec,
     dword_t flags, dword_t event_handle, lpdword_t qos_ptr) {
-  auto link = GetSystemLink(kernel_state());
-  if (!link) {
+  auto xnet = GetXNet(kernel_state());
+  if (!xnet) {
     return X_ERROR_FUNCTION_FAILED;
   }
   // Replies name targets in 16 bits.
@@ -972,7 +972,7 @@ dword_result_t NetDll_XNetQosLookup_entry(
   std::memset(qos, 0, size);
   qos->count = count;
   qos->count_pending = uint32_t(xnaddr_count);
-  // A System Link LAN has no Live servers to probe.
+  // The LAN has no Live servers to probe.
   for (uint32_t i = xnaddr_count; i < count; ++i) {
     qos->info[i].flags = XNET_XNQOSINFO_COMPLETE;
   }
@@ -1024,7 +1024,7 @@ dword_result_t NetDll_XNetQosLookup_entry(
       event->Set(0, false);
     }
   };
-  link->QosLookup(qos_guest, std::move(targets), std::move(complete));
+  xnet->QosLookup(qos_guest, std::move(targets), std::move(complete));
   return 0;
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetQosLookup, kNetworking, kImplemented);
@@ -1034,8 +1034,8 @@ dword_result_t NetDll_XNetQosRelease_entry(dword_t caller,
   if (!qos) {
     return X_STATUS_INVALID_PARAMETER;
   }
-  if (auto link = GetSystemLink(kernel_state())) {
-    link->CancelQos(qos.guest_address());
+  if (auto xnet = GetXNet(kernel_state())) {
+    xnet->CancelQos(qos.guest_address());
   }
   kernel_memory()->SystemHeapFree(qos.guest_address());
   return 0;
@@ -1045,8 +1045,8 @@ DECLARE_XAM_EXPORT1(NetDll_XNetQosRelease, kNetworking, kImplemented);
 dword_result_t NetDll_XNetQosListen_entry(dword_t caller, lpvoid_t id,
                                           lpvoid_t data, dword_t data_size,
                                           dword_t bits_per_sec, dword_t flags) {
-  auto link = GetSystemLink(kernel_state());
-  if (!link) {
+  auto xnet = GetXNet(kernel_state());
+  if (!xnet) {
     return X_ERROR_FUNCTION_FAILED;
   }
   if (!id) {
@@ -1059,7 +1059,7 @@ dword_result_t NetDll_XNetQosListen_entry(dword_t caller, lpvoid_t id,
     bytes = {data.as<const uint8_t*>(),
              std::min<size_t>(data_size, net::kQosDataLimit)};
   }
-  return link->QosListen(key_id, flags, bytes);
+  return xnet->QosListen(key_id, flags, bytes);
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetQosListen, kNetworking, kImplemented);
 
@@ -1402,7 +1402,7 @@ static bool InHostSet(uint64_t handle) {
 #endif  // XE_PLATFORM_WIN32
 }
 
-// Which select set a host_set is, since System Link sockets answer for
+// Which select set a host_set is, since XNet sockets answer for
 // themselves.
 enum class SelectSet { kRead, kWrite, kExcept };
 
@@ -1423,7 +1423,7 @@ struct host_set {
         return false;
       }
       const auto handle = socket->native_handle();
-      if (!socket->system_link() && handle != static_cast<uint64_t>(-1) &&
+      if (!socket->on_xnet() && handle != static_cast<uint64_t>(-1) &&
           !InHostSet(handle)) {
         XELOGE("NetDll_select: host socket {} is past FD_SETSIZE", handle);
       }
@@ -1454,7 +1454,7 @@ struct host_set {
     FD_ZERO(native_set);
     uint32_t stored = 0;
     for (const auto& socket : sockets) {
-      if (socket->system_link()) {
+      if (socket->on_xnet()) {
         continue;
       }
       // Another guest thread can close a socket while select waits.
@@ -1469,38 +1469,38 @@ struct host_set {
     return stored;
   }
 
-  bool HasSystemLink() const {
+  bool HasXNet() const {
     return std::ranges::any_of(
-        sockets, [](const auto& socket) { return socket->system_link(); });
+        sockets, [](const auto& socket) { return socket->on_xnet(); });
   }
 
-  // A System Link socket answers for itself, a stream's failed connect is
+  // An XNet socket answers for itself, a stream's failed connect is
   // ready in every set.
-  bool SystemLinkReady(const XSocket& socket) const {
-    if (socket.SystemLinkFailed()) {
+  bool XNetReady(const XSocket& socket) const {
+    if (socket.XNetFailed()) {
       return true;
     }
     switch (this->set) {
       case SelectSet::kRead:
-        return socket.SystemLinkReadable();
+        return socket.XNetReadable();
       case SelectSet::kWrite:
-        return socket.SystemLinkWritable();
+        return socket.XNetWritable();
       default:
         return false;
     }
   }
 
-  uint32_t CountSystemLinkReady() const {
+  uint32_t CountXNetReady() const {
     return uint32_t(std::ranges::count_if(sockets, [&](const auto& socket) {
-      return socket->system_link() && SystemLinkReady(*socket);
+      return socket->on_xnet() && XNetReady(*socket);
     }));
   }
 
   // Keeps the ready sockets.
   void UpdateFrom(fd_set* native_set) {
     std::erase_if(sockets, [&](const object_ref<XSocket>& socket) {
-      if (socket->system_link()) {
-        return !SystemLinkReady(*socket);
+      if (socket->on_xnet()) {
+        return !XNetReady(*socket);
       }
       const auto handle = socket->native_handle();
       return !InHostSet(handle) || !FD_ISSET(handle, native_set);
@@ -1540,7 +1540,7 @@ int_result_t NetDll_select_entry(dword_t caller, dword_t nfds,
   bool failed_connect = false;
   for (const host_set* set : {&host_readfds, &host_writefds, &host_exceptfds}) {
     for (const auto& socket : set->sockets) {
-      if (socket->system_link() ||
+      if (socket->on_xnet() ||
           (!socket->connecting() && !socket->connect_failed()) ||
           std::any_of(connects.begin(), connects.end(), [&](const auto& known) {
             return known == socket.get();
@@ -1589,17 +1589,16 @@ int_result_t NetDll_select_entry(dword_t caller, dword_t nfds,
     timeout_in = &timeout;
   }
   const bool offload = GuestScheduler::CurrentThreadOffloadsBlockingCalls();
-  const bool system_link = host_readfds.HasSystemLink() ||
-                           host_writefds.HasSystemLink() ||
-                           host_exceptfds.HasSystemLink();
+  const bool xnet = host_readfds.HasXNet() || host_writefds.HasXNet() ||
+                    host_exceptfds.HasXNet();
   int ret;
-  if (!offload && !system_link) {
+  if (!offload && !xnet) {
     ret = select(native_nfds, readfds ? &native_readfds : nullptr,
                  writefds ? &native_writefds : nullptr, native_exceptfds_in,
                  timeout_in);
   } else {
     // A blocking select would stall the other guest threads on this host
-    // thread and System Link sockets have no host handle to wait on. Poll
+    // thread and XNet sockets have no host handle to wait on. Poll
     // instead and wait between polls until the timeout.
     auto* scheduler = kernel_state()->guest_scheduler();
     uint64_t deadline_ms = 0;
@@ -1612,16 +1611,15 @@ int_result_t NetDll_select_entry(dword_t caller, dword_t nfds,
     while (true) {
       ret = 0;
       // Windows fails a select with no handles at all.
-      if (native_count || !system_link) {
+      if (native_count || !xnet) {
         timeval poll_timeout = {0, 0};
         ret = select(native_nfds, readfds ? &native_readfds : nullptr,
                      writefds ? &native_writefds : nullptr, native_exceptfds_in,
                      &poll_timeout);
       }
       if (ret >= 0) {
-        ret += host_readfds.CountSystemLinkReady() +
-               host_writefds.CountSystemLinkReady() +
-               host_exceptfds.CountSystemLinkReady();
+        ret += host_readfds.CountXNetReady() + host_writefds.CountXNetReady() +
+               host_exceptfds.CountXNetReady();
       }
       if (ret != 0 ||
           (timeout_in && Clock::QueryHostUptimeMillis() >= deadline_ms)) {
@@ -1873,8 +1871,8 @@ DECLARE_XAM_EXPORT1(NetDll_getpeername, kNetworking, kImplemented);
 
 dword_result_t NetDll_XNetCreateKey_entry(dword_t caller, lpdword_t key_id,
                                           lpdword_t exchange_key) {
-  auto link = GetSystemLink(kernel_state());
-  if (!link) {
+  auto xnet = GetXNet(kernel_state());
+  if (!xnet) {
     kernel_memory()->Fill(key_id.guest_address(), 8, 0xBE);
     kernel_memory()->Fill(exchange_key.guest_address(), 16, 0xBE);
     return 0;
@@ -1884,7 +1882,7 @@ dword_result_t NetDll_XNetCreateKey_entry(dword_t caller, lpdword_t key_id,
   }
   net::KeyId id;
   net::Key key;
-  net::SystemLink::CreateKey(id, key, link->cross_platform());
+  net::XNet::CreateSystemLinkKey(id, key, xnet->cross_platform());
   std::memcpy(key_id, id.data(), id.size());
   std::memcpy(exchange_key, key.data(), key.size());
   return 0;
@@ -1893,8 +1891,8 @@ DECLARE_XAM_EXPORT1(NetDll_XNetCreateKey, kNetworking, kImplemented);
 
 dword_result_t NetDll_XNetRegisterKey_entry(dword_t caller, lpdword_t key_id,
                                             lpdword_t exchange_key) {
-  auto link = GetSystemLink(kernel_state());
-  if (!link) {
+  auto xnet = GetXNet(kernel_state());
+  if (!xnet) {
     return 0;
   }
   if (!key_id || !exchange_key) {
@@ -1904,14 +1902,14 @@ dword_result_t NetDll_XNetRegisterKey_entry(dword_t caller, lpdword_t key_id,
   net::Key key;
   std::memcpy(id.data(), key_id, id.size());
   std::memcpy(key.data(), exchange_key, key.size());
-  return link->RegisterKey(id, key);
+  return xnet->RegisterKey(id, key);
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetRegisterKey, kNetworking, kImplemented);
 
 dword_result_t NetDll_XNetUnregisterKey_entry(dword_t caller,
                                               lpdword_t key_id) {
-  auto link = GetSystemLink(kernel_state());
-  if (!link) {
+  auto xnet = GetXNet(kernel_state());
+  if (!xnet) {
     return 0;
   }
   if (!key_id) {
@@ -1919,27 +1917,27 @@ dword_result_t NetDll_XNetUnregisterKey_entry(dword_t caller,
   }
   net::KeyId id;
   std::memcpy(id.data(), key_id, id.size());
-  return link->UnregisterKey(id);
+  return xnet->UnregisterKey(id);
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetUnregisterKey, kNetworking, kImplemented);
 
 dword_result_t NetDll_XNetConnect_entry(dword_t caller, dword_t in_addr) {
-  auto link = GetSystemLink(kernel_state());
-  return link ? link->Connect(in_addr) : net::kWsaNetworkDown;
+  auto xnet = GetXNet(kernel_state());
+  return xnet ? xnet->Connect(in_addr) : net::kWsaNetworkDown;
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetConnect, kNetworking, kImplemented);
 
 dword_result_t NetDll_XNetGetConnectStatus_entry(dword_t caller,
                                                  dword_t in_addr) {
-  auto link = GetSystemLink(kernel_state());
-  return link ? link->ConnectStatus(in_addr) : net::kConnectStatusLost;
+  auto xnet = GetXNet(kernel_state());
+  return xnet ? xnet->ConnectStatus(in_addr) : net::kConnectStatusLost;
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetGetConnectStatus, kNetworking, kImplemented);
 
 dword_result_t NetDll_XNetUnregisterInAddr_entry(dword_t caller,
                                                  dword_t in_addr) {
-  auto link = GetSystemLink(kernel_state());
-  return link ? link->Unmap(in_addr) : net::kWsaNetworkDown;
+  auto xnet = GetXNet(kernel_state());
+  return xnet ? xnet->Unmap(in_addr) : net::kWsaNetworkDown;
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetUnregisterInAddr, kNetworking, kImplemented);
 

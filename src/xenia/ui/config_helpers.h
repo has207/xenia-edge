@@ -51,6 +51,10 @@ inline const std::vector<CvarAlias>& GetCvarAliases() {
       {"notification_sound_path", "*", "achievement_sound_path", "*"},
       {"vsync", "true", "guest_display_refresh_cap", "true"},
       {"vsync", "false", "guest_display_refresh_cap", "false"},
+      {"systemlink_transport", "*", "network_transport", "*"},
+      {"systemlink_kai_engine", "*", "network_kai_engine", "*"},
+      {"systemlink_tunnel_port", "*", "network_tunnel_port", "*"},
+      {"systemlink_tunnel_address", "*", "network_tunnel_address", "*"},
 #if XE_PLATFORM_WIN32
       {"gpu", "any", "gpu", "d3d12"},
       {"apu", "any", "apu", "xaudio2"},
@@ -342,7 +346,7 @@ GetKnownEnumOptions() {
         {"postprocess_antialiasing", {"off", "fxaa", "fxaa_extreme"}},
         {"postprocess_scaling_and_sharpening", {"none", "cas", "fsr"}},
         {"spirv_version_override", {"auto", "1.0", "1.3", "1.4", "1.5", "1.6"}},
-        {"systemlink_transport", {"off", "tunnel", "kai"}},
+        {"network_transport", {"off", "tunnel", "kai"}},
         {"xma_decoder", {"old", "new", "master", "fake"}},
     };
     const auto names = [](const std::vector<CvarEnumOption>& opts) {
