@@ -134,14 +134,13 @@ DEFINE_bool(
 
 DEFINE_bool(
     precise_interpolation, true,
-    "Manually interpolate pixel shader inputs with barycentric coordinates to "
-    "exactly match the guest and avoid hardware interpolation precision "
-    "differences. Fixes noise artifacts in games like Perfect Dark and Tenchu "
-    "Z "
-    "that do exact equality comparisons on interpolated values. Requires "
-    "fragment shader barycentric support (VK_KHR_fragment_shader_barycentric "
-    "on "
-    "Vulkan, SV_Barycentrics on Direct3D 12).",
+    "NVIDIA GPUs only. Manually interpolate pixel shader inputs with "
+    "barycentric coordinates to exactly match the guest and avoid NVIDIA's "
+    "hardware interpolation precision differences. Fixes noise artifacts in "
+    "games like Perfect Dark and Tenchu Z that do exact equality comparisons "
+    "on interpolated values. Requires fragment shader barycentric support "
+    "(VK_KHR_fragment_shader_barycentric on Vulkan, SV_Barycentrics on "
+    "Direct3D 12).",
     "GPU");
 
 namespace xe {

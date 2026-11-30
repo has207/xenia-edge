@@ -34,6 +34,7 @@
 #include "xenia/gpu/vulkan/vulkan_shader.h"
 #include "xenia/gpu/vulkan/vulkan_shared_memory.h"
 #include "xenia/gpu/xenos.h"
+#include "xenia/ui/graphics_provider.h"
 #include "xenia/ui/vulkan/vulkan_util.h"
 
 // Shader bytecode.
@@ -104,9 +105,10 @@ std::unique_ptr<SpirvShaderTranslator> VulkanPipelineCache::CreateTranslator()
 }
 
 bool VulkanPipelineCache::precise_interpolation_supported() const {
-  // The translator gates emission on the device barycentric feature, so the
-  // cvar is the only extra control here.
-  return cvars::precise_interpolation;
+  // The translator also gates emission on the device barycentric feature.
+  return cvars::precise_interpolation &&
+         command_processor_.GetVulkanDevice()->properties().vendorID ==
+             uint32_t(ui::GraphicsProvider::GpuVendorID::kNvidia);
 }
 
 bool VulkanPipelineCache::raw_clipping_supported() const {

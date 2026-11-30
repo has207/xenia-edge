@@ -529,10 +529,14 @@ uint64_t PipelineCache::GetCurrentSpirvPixelShaderModification(
 }
 
 bool PipelineCache::precise_interpolation_supported() const {
-  // Manual barycentric interpolation, only when the device supports
+  // Manual barycentric interpolation, only on NVIDIA when the device supports
   // SV_Barycentrics.
+  const ui::d3d12::D3D12Provider& provider =
+      command_processor_.GetD3D12Provider();
   return cvars::precise_interpolation &&
-         command_processor_.GetD3D12Provider().AreBarycentricsSupported();
+         provider.GetAdapterVendorID() ==
+             ui::GraphicsProvider::GpuVendorID::kNvidia &&
+         provider.AreBarycentricsSupported();
 }
 
 std::unique_ptr<SpirvShaderTranslator> PipelineCache::CreateTranslator() const {
