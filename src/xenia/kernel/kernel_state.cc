@@ -1406,6 +1406,20 @@ void KernelState::CompleteOverlappedEx(uint32_t overlapped_ptr, X_RESULT result,
   }
 }
 
+void KernelState::PendOverlapped(uint32_t overlapped_ptr) {
+  auto ptr = memory()->TranslateVirtual(overlapped_ptr);
+  XOverlappedSetResult(ptr, X_ERROR_IO_PENDING);
+  X_HANDLE event_handle = XOverlappedGetEvent(ptr);
+  if (event_handle) {
+    auto ev = object_table()->LookupObject<XObject>(event_handle);
+
+    assert_not_null(ev);
+    if (ev && ev->type() == XObject::Type::Event) {
+      ev.get<XEvent>()->Reset();
+    }
+  }
+}
+
 void KernelState::CompleteOverlappedImmediate(uint32_t overlapped_ptr,
                                               X_RESULT result) {
   // TODO(gibbed): there are games that check 'length' of overlapped as
@@ -1464,18 +1478,8 @@ void KernelState::CompleteOverlappedDeferredEx(
     std::function<X_RESULT(uint32_t&, uint32_t&)> completion_callback,
     uint32_t overlapped_ptr, std::function<void()> pre_callback,
     std::function<void()> post_callback) {
-  auto ptr = memory()->TranslateVirtual(overlapped_ptr);
-  XOverlappedSetResult(ptr, X_ERROR_IO_PENDING);
+  PendOverlapped(overlapped_ptr);
   const X_HANDLE thread_handle = XThread::GetCurrentThreadHandle();
-  X_HANDLE event_handle = XOverlappedGetEvent(ptr);
-  if (event_handle) {
-    auto ev = object_table()->LookupObject<XObject>(event_handle);
-
-    assert_not_null(ev);
-    if (ev && ev->type() == XObject::Type::Event) {
-      ev.get<XEvent>()->Reset();
-    }
-  }
   std::lock_guard lock(dispatch_mutex_);
   dispatch_queue_.push_back([this, completion_callback, overlapped_ptr,
                              thread_handle, pre_callback, post_callback]() {

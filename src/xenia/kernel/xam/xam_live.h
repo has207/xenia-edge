@@ -11,8 +11,16 @@
 #define XENIA_KERNEL_XAM_XAM_LIVE_H_
 
 #include <cstdint>
+#include <memory>
+#include <vector>
+
+#include "xenia/kernel/xam/live_sessions.h"
 
 namespace xe {
+namespace net {
+class LiveDirectory;
+}  // namespace net
+
 namespace kernel {
 
 class KernelState;
@@ -31,6 +39,16 @@ bool LiveConnected(KernelState* kernel_state);
 // Takes the title's XNet online or offline with the profiles signed in and
 // tells titles when the Live connection changes.
 void UpdateLiveConnection(KernelState* kernel_state);
+
+// What Live tells about the user at |user_index| in the sessions they host,
+// with their gamertag, and in their searches.
+std::vector<SessionAttribute> GamerAttributes(KernelState* kernel_state,
+                                              uint32_t user_index,
+                                              bool gamertag);
+
+// The Live sessions on the running title's LAN, served by its XNet from first
+// use. Null without an XNet.
+std::shared_ptr<net::LiveDirectory> GetLiveDirectory(KernelState* kernel_state);
 
 }  // namespace xam
 }  // namespace kernel

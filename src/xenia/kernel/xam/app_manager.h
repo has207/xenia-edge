@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <unordered_map>
 #include <vector>
 
@@ -41,6 +42,15 @@ class App {
 
   virtual X_HRESULT DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
                                         uint32_t buffer_length) = 0;
+  // Starts a request that finishes by itself, completing |overlapped_ptr| or
+  // without one returning once done. None for a message that
+  // DispatchMessageSync runs.
+  virtual std::optional<X_HRESULT> StartRequest(uint32_t message,
+                                                uint32_t buffer_ptr,
+                                                uint32_t buffer_length,
+                                                uint32_t overlapped_ptr) {
+    return std::nullopt;
+  }
   // Each app completes its own requests.
   virtual Completion CompleteRequest(X_HRESULT result) const;
 

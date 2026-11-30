@@ -8,6 +8,12 @@
  */
 
 #include "xenia/kernel/util/xlast.h"
+
+#include <algorithm>
+#include <cstdlib>
+#include <string_view>
+#include <utility>
+
 #include "third_party/zlib-ng/zlib-ng.h"
 #include "xenia/base/filesystem.h"
 #include "xenia/base/logging.h"
@@ -17,26 +23,120 @@ namespace xe {
 namespace kernel {
 namespace util {
 
-XLastMatchmakingQuery::XLastMatchmakingQuery() {}
-XLastMatchmakingQuery::XLastMatchmakingQuery(
-    const pugi::xpath_node query_node) {
-  node_ = query_node;
+namespace {
+
+// XLASTs write ids in hex and counts in decimal.
+uint64_t ReadNumber(const pugi::xml_attribute& attribute) {
+  return std::strtoull(attribute.value(), nullptr, 0);
 }
 
-std::string XLastMatchmakingQuery::GetName() const {
-  return node_.node().attribute("friendlyName").value();
+std::optional<MatchmakingQuery::Comparison> ReadComparison(
+    std::string_view op) {
+  using Comparison = MatchmakingQuery::Comparison;
+  if (op == "==") {
+    return Comparison::kEqual;
+  }
+  if (op == "!=") {
+    return Comparison::kNotEqual;
+  }
+  if (op == "<") {
+    return Comparison::kLess;
+  }
+  if (op == "<=") {
+    return Comparison::kLessOrEqual;
+  }
+  if (op == ">") {
+    return Comparison::kGreater;
+  }
+  if (op == ">=") {
+    return Comparison::kGreaterOrEqual;
+  }
+  return std::nullopt;
 }
 
-std::vector<uint32_t> XLastMatchmakingQuery::GetReturns() const {
-  return XLast::GetAllValuesFromNode(node_, "Returns", "id");
-}
+}  // namespace
 
-std::vector<uint32_t> XLastMatchmakingQuery::GetParameters() const {
-  return XLast::GetAllValuesFromNode(node_, "Parameters", "id");
-}
+std::optional<MatchmakingQuery> ReadMatchmakingQuery(
+    const pugi::xml_node& matchmaking, uint32_t id) {
+  pugi::xml_node node;
+  for (const auto& query : matchmaking.child("Queries").children("Query")) {
+    if (ReadNumber(query.attribute("id")) == id) {
+      node = query;
+      break;
+    }
+  }
+  if (!node) {
+    return std::nullopt;
+  }
+  MatchmakingQuery query;
+  query.max_results = uint32_t(ReadNumber(node.attribute("maxResults")));
+  for (const auto& entry : node.child("Filters").children("Filter")) {
+    MatchmakingQuery::Filter filter;
+    filter.attribute = uint32_t(ReadNumber(entry.attribute("left")));
+    const auto comparison = ReadComparison(entry.attribute("op").value());
+    if (!comparison) {
+      return std::nullopt;
+    }
+    filter.comparison = *comparison;
+    const uint64_t right = ReadNumber(entry.attribute("right"));
+    const std::string_view right_type = entry.attribute("rightType").value();
+    if (right_type == "Parameter") {
+      filter.parameter = uint32_t(right);
+    } else if (right_type == "ContextValue") {
+      filter.value = int64_t(right);
+    } else if (right_type == "Constant") {
+      bool found = false;
+      for (const auto& constant :
+           matchmaking.child("Constants").children("Constant")) {
+        if (ReadNumber(constant.attribute("id")) == right) {
+          filter.value =
+              std::strtoll(constant.attribute("value").value(), nullptr, 0);
+          found = true;
+          break;
+        }
+      }
+      if (!found) {
+        return std::nullopt;
+      }
+    } else {
+      return std::nullopt;
+    }
+    query.filters.push_back(filter);
+  }
 
-std::vector<uint32_t> XLastMatchmakingQuery::GetFilters() const {
-  return XLast::GetAllValuesFromNode(node_, "Filters", "left");
+  std::vector<std::pair<uint64_t, MatchmakingQuery::Sort>> sorts;
+  for (const auto& entry :
+       node.child("SortOperations").children("SortOperation")) {
+    MatchmakingQuery::Sort sort;
+    sort.attribute = uint32_t(ReadNumber(entry.attribute("id")));
+    const std::string_view type = entry.attribute("type").value();
+    if (type == "Ascending") {
+      sort.order = MatchmakingQuery::Order::kAscending;
+    } else if (type == "Descending") {
+      sort.order = MatchmakingQuery::Order::kDescending;
+    } else if (type == "Near") {
+      sort.order = MatchmakingQuery::Order::kNear;
+    } else {
+      return std::nullopt;
+    }
+    sort.parameter = uint32_t(ReadNumber(entry.attribute("distanceid")));
+    sorts.emplace_back(ReadNumber(entry.attribute("ordinal")), sort);
+  }
+  std::ranges::stable_sort(sorts, {}, &decltype(sorts)::value_type::first);
+  for (const auto& [ordinal, sort] : sorts) {
+    query.sorts.push_back(sort);
+  }
+
+  std::vector<std::pair<uint64_t, uint32_t>> returns;
+  for (const auto& entry : node.child("Returns").children("Return")) {
+    returns.emplace_back(ReadNumber(entry.attribute("ordinal")),
+                         uint32_t(ReadNumber(entry.attribute("id"))));
+  }
+  std::ranges::stable_sort(returns, {}, &decltype(returns)::value_type::first);
+  for (const auto& [ordinal, id] : returns) {
+    query.returns.push_back(id);
+  }
+  return query;
 }
 
 XLast::XLast(const uint8_t* compressed_xml_data,
@@ -281,41 +381,17 @@ const std::optional<uint32_t> XLast::GetContextStringId(
   return value;
 }
 
-XLastMatchmakingQuery* XLast::GetMatchmakingQuery(
+std::optional<MatchmakingQuery> XLast::GetMatchmakingQuery(
     const uint32_t query_id) const {
-  std::string xpath = fmt::format(
-      "/XboxLiveSubmissionProject/GameConfigProject/Matchmaking/Queries/"
-      "Query[@id = \"{}\"]",
-      query_id);
-
-  XLastMatchmakingQuery* query = nullptr;
-
   if (!HasXLast()) {
-    return query;
+    return std::nullopt;
   }
-
-  pugi::xpath_node node = parsed_xlast_->select_node(xpath.c_str());
+  const pugi::xpath_node node = parsed_xlast_->select_node(
+      "/XboxLiveSubmissionProject/GameConfigProject/Matchmaking");
   if (!node) {
-    return query;
+    return std::nullopt;
   }
-
-  return new XLastMatchmakingQuery(node);
-}
-
-std::vector<uint32_t> XLast::GetAllValuesFromNode(
-    const pugi::xpath_node node, const std::string child_name,
-    const std::string attribute_name) {
-  std::vector<uint32_t> result{};
-
-  const auto searched_child = node.node().child(child_name.c_str());
-
-  for (pugi::xml_node_iterator itr = searched_child.begin();
-       itr != searched_child.end(); itr++) {
-    result.push_back(xe::string_util::from_string<uint32_t>(
-        itr->attribute(attribute_name.c_str()).value(), true));
-  }
-
-  return result;
+  return ReadMatchmakingQuery(node.node(), query_id);
 }
 
 void XLast::Dump(std::string file_name) const {

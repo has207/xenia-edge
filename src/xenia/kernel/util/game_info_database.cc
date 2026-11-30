@@ -281,25 +281,12 @@ std::vector<uint32_t> GameInfoDatabase::GetMatchmakingAttributes(
 }
 
 // XLAST
-GameInfoDatabase::Query GameInfoDatabase::GetQueryData(
-    const uint32_t id) const {
-  Query query = {};
-
+std::optional<MatchmakingQuery> GameInfoDatabase::GetMatchmakingQuery(
+    uint32_t id) const {
   if (!xlast_gamedata_) {
-    return query;
+    return std::nullopt;
   }
-
-  const auto xlast_query = xlast_gamedata_->GetMatchmakingQuery(id);
-  if (!xlast_query) {
-    return query;
-  }
-
-  query.id = id;
-  query.name = xlast_query->GetName();
-  query.input_parameters = xlast_query->GetParameters();
-  query.filters = xlast_query->GetFilters();
-  query.expected_return = xlast_query->GetReturns();
-  return query;
+  return xlast_gamedata_->GetMatchmakingQuery(id);
 }
 
 std::vector<XLanguage> GameInfoDatabase::GetSupportedLanguages() const {

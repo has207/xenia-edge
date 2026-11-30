@@ -89,13 +89,26 @@ std::shared_ptr<net::XNet> XamModule::started_xnet() {
   return xnet_;
 }
 
+std::shared_ptr<net::LiveDirectory> XamModule::live_directory() {
+  auto xnet = this->xnet();
+  std::lock_guard lock(xnet_mutex_);
+  // Not once XNet shut down.
+  if (!live_directory_ && xnet && xnet == xnet_) {
+    live_directory_ = std::make_shared<net::LiveDirectory>(*xnet);
+    xnet->AddService(live_directory_);
+  }
+  return live_directory_;
+}
+
 void XamModule::ShutdownXNet() {
   // Destroyed once the mutex is released, as that joins the worker.
   std::shared_ptr<net::XNet> xnet;
+  std::shared_ptr<net::LiveDirectory> live_directory;
   {
     std::lock_guard lock(xnet_mutex_);
     xnet_started_ = true;
     xnet = std::move(xnet_);
+    live_directory = std::move(live_directory_);
   }
 }
 

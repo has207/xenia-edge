@@ -55,6 +55,10 @@ X_HRESULT AppManager::DispatchMessageSync(uint32_t app_id, uint32_t message,
   if (it == app_lookup_.end()) {
     return X_E_NOTFOUND;
   }
+  if (const auto result =
+          it->second->StartRequest(message, buffer_ptr, buffer_length, 0)) {
+    return *result;
+  }
   return it->second->DispatchMessageSync(message, buffer_ptr, buffer_length);
 }
 
@@ -67,6 +71,10 @@ X_HRESULT AppManager::DispatchMessageAsync(uint32_t app_id, uint32_t message,
     return X_E_NOTFOUND;
   }
   App* app = it->second;
+  if (const auto result = app->StartRequest(message, buffer_ptr, buffer_length,
+                                            overlapped_ptr)) {
+    return *result;
+  }
   if (!overlapped_ptr) {
     return app->DispatchMessageSync(message, buffer_ptr, buffer_length);
   }

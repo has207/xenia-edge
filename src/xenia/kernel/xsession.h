@@ -16,11 +16,13 @@
 #include <utility>
 #include <vector>
 
+#include "xenia/kernel/xam/live_sessions.h"
 #include "xenia/kernel/xobject.h"
 #include "xenia/net/xnet_secure.h"
 
 namespace xe {
 namespace net {
+class LiveDirectory;
 class XNet;
 }  // namespace net
 
@@ -66,6 +68,7 @@ class XSession : public XObject {
   static const Type kObjectType = Type::Session;
 
   explicit XSession(KernelState* kernel_state);
+  ~XSession() override;
 
   X_STATUS Initialize();
 
@@ -75,7 +78,9 @@ class XSession : public XObject {
 
   // A host gets a new key and its own XNADDR in the session info. A peer
   // network session keeps the key registered until DeleteSession, even after
-  // its handle closes.
+  // its handle closes. Instances on the LAN find the presence and
+  // matchmaking sessions a Live user hosts until DeleteSession or the handle
+  // closes.
   X_RESULT Create(uint32_t flags, uint32_t user_index,
                   uint32_t max_public_slots, uint32_t max_private_slots,
                   uint32_t session_info_ptr, uint32_t nonce_ptr);
@@ -108,11 +113,19 @@ class XSession : public XObject {
 
   // A context of the user who created the session, 0 when unset.
   uint32_t CreatorContext(uint32_t id) const;
-  // Public and private slots the members take, with mutex_ held.
+  // The rest expect mutex_ held.
+  // Public and private slots the members take.
   std::pair<uint32_t, uint32_t> UsedSlots() const;
+  // Public and private slots others may still join.
+  std::pair<uint32_t, uint32_t> OpenSlots() const;
+  xam::SessionDescription Describe() const;
+  // Lists the session as it is now, if it is listed.
+  void UpdateListing();
+  void Withdraw();
 
   std::weak_ptr<net::XNet> xnet_;
   std::optional<net::KeyId> registered_key_;
+  std::weak_ptr<net::LiveDirectory> directory_;
 
   // Requests for one session can arrive on several threads.
   std::mutex mutex_;
@@ -126,6 +139,7 @@ class XSession : public XObject {
   uint64_t nonce_ = 0;
   XSESSION_INFO info_{};
   std::vector<Member> members_;
+  bool listed_ = false;
 };
 
 }  // namespace kernel

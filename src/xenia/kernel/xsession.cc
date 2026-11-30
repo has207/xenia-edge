@@ -10,14 +10,19 @@
 #include "xenia/kernel/xsession.h"
 
 #include <algorithm>
+#include <cstring>
 #include <span>
 
 #include "xenia/base/logging.h"
+#include "xenia/emulator.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/util/game_info_database.h"
 #include "xenia/kernel/xam/user_profile.h"
 #include "xenia/kernel/xam/user_tracker.h"
+#include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xam_xnet.h"
+#include "xenia/net/live_directory.h"
 #include "xenia/net/xnet.h"
 
 namespace xe {
@@ -68,6 +73,11 @@ static_assert_size(XSESSION_MEMBER, 0x10);
 
 XSession::XSession(KernelState* kernel_state)
     : XObject(kernel_state, kObjectType) {}
+
+XSession::~XSession() {
+  std::lock_guard lock(mutex_);
+  Withdraw();
+}
 
 X_STATUS XSession::Initialize() {
   // ObDereferenceObject finds the object by the handle CreateNative stashes.
@@ -149,19 +159,24 @@ X_RESULT XSession::Create(uint32_t flags, uint32_t user_index,
     info_ = *info;
   }
   // Only a peer network session registers its key.
-  if (!xnet || !peer_network) {
-    return X_ERROR_SUCCESS;
+  if (xnet && peer_network) {
+    // The title may have registered the key itself.
+    const uint32_t error =
+        xnet->RegisterKey(info->session_id, info->key_exchange_key);
+    if (error && error != net::kWsaAlready) {
+      XELOGW("XSession: XNet refused the session key, error {}", error);
+      return 0x8015520D;
+    }
+    xnet_ = xnet;
+    registered_key_ = info->session_id;
   }
-
-  // The title may have registered the key itself.
-  const uint32_t error =
-      xnet->RegisterKey(info->session_id, info->key_exchange_key);
-  if (error && error != net::kWsaAlready) {
-    XELOGW("XSession: XNet refused the session key, error {}", error);
-    return 0x8015520D;
+  if (live_host) {
+    auto directory = xam::GetLiveDirectory(kernel_state_);
+    std::lock_guard lock(mutex_);
+    directory_ = directory;
+    listed_ = true;
+    UpdateListing();
   }
-  xnet_ = xnet;
-  registered_key_ = info->session_id;
   return X_ERROR_SUCCESS;
 }
 
@@ -169,6 +184,7 @@ X_RESULT XSession::DeleteSession() {
   {
     std::lock_guard lock(mutex_);
     state_ = kDeleted;
+    Withdraw();
   }
   if (registered_key_) {
     if (auto xnet = xnet_.lock()) {
@@ -213,6 +229,7 @@ void XSession::Join(uint32_t count, uint32_t xuids_ptr,
       members_.push_back(member);
     }
   }
+  UpdateListing();
 }
 
 void XSession::Leave(uint32_t count, uint32_t xuids_ptr,
@@ -232,6 +249,7 @@ void XSession::Leave(uint32_t count, uint32_t xuids_ptr,
                     [&](const Member& member) { return member.xuid == xuid; });
     }
   }
+  UpdateListing();
 }
 
 void XSession::Start() {
@@ -243,12 +261,14 @@ void XSession::Start() {
     game_mode_ = CreatorContext(kContextGameMode);
   }
   state_ = kInGame;
+  UpdateListing();
 }
 
 void XSession::End() {
   std::lock_guard lock(mutex_);
   if (state_ == kInGame) {
     state_ = kLobby;
+    UpdateListing();
   }
 }
 
@@ -278,10 +298,12 @@ X_RESULT XSession::Modify(uint32_t flags, uint32_t max_public_slots,
 
   const auto [used_public, used_private] = UsedSlots();
   if (max_public_slots < used_public || max_private_slots < used_private) {
+    UpdateListing();
     return 0x80155202;  // X_ONLINE_E_SESSION_FULL
   }
   max_public_slots_ = max_public_slots;
   max_private_slots_ = max_private_slots;
+  UpdateListing();
   return X_ERROR_SUCCESS;
 }
 
@@ -310,19 +332,10 @@ X_RESULT XSession::GetDetails(uint32_t size_ptr, uint32_t details_ptr) {
   details->max_public_slots = max_public_slots_;
   details->max_private_slots = max_private_slots_;
 
-  // Only a matchmaking session open to joiners reports free slots.
-  uint32_t available_public = 0;
-  uint32_t available_private = 0;
-  const bool closed = (flags_ & (SessionFlags::JOIN_IN_PROGRESS_DISABLED |
-                                 SessionFlags::ARBITRATION)) &&
-                      state_ == kInGame;
-  if (!closed && (flags_ & SessionFlags::MATCHMAKING) && state_ != kDeleted) {
-    const auto [used_public, used_private] = UsedSlots();
-    available_public =
-        max_public_slots_ - std::min(used_public, max_public_slots_);
-    available_private =
-        max_private_slots_ - std::min(used_private, max_private_slots_);
-  }
+  // Only a matchmaking session reports free slots.
+  const auto [available_public, available_private] =
+      flags_ & SessionFlags::MATCHMAKING ? OpenSlots()
+                                         : std::pair<uint32_t, uint32_t>{};
   details->available_public_slots = available_public;
   details->available_private_slots = available_private;
   details->state = state_;
@@ -356,6 +369,98 @@ std::pair<uint32_t, uint32_t> XSession::UsedSlots() const {
   const auto used_private = uint32_t(std::ranges::count_if(
       members_, [](const Member& member) { return member.private_slot; }));
   return {uint32_t(members_.size()) - used_private, used_private};
+}
+
+std::pair<uint32_t, uint32_t> XSession::OpenSlots() const {
+  // A session in progress may be closed to joiners.
+  const bool closed = (flags_ & (SessionFlags::JOIN_IN_PROGRESS_DISABLED |
+                                 SessionFlags::ARBITRATION)) &&
+                      state_ == kInGame;
+  if (closed || state_ == kDeleted) {
+    return {0, 0};
+  }
+  const auto [used_public, used_private] = UsedSlots();
+  return {max_public_slots_ - std::min(used_public, max_public_slots_),
+          max_private_slots_ - std::min(used_private, max_private_slots_)};
+}
+
+xam::SessionDescription XSession::Describe() const {
+  xam::SessionDescription session;
+  std::memcpy(session.info.data(), &info_, sizeof(info_));
+  session.flags = flags_;
+  std::tie(session.open_public_slots, session.open_private_slots) = OpenSlots();
+  std::tie(session.filled_public_slots, session.filled_private_slots) =
+      UsedSlots();
+  session.attributes = xam::GamerAttributes(kernel_state_, user_index_, true);
+  auto* xam = kernel_state_->xam_state();
+  const auto* profile = xam->GetUserProfile(user_index_);
+  const auto* database = kernel_state_->emulator()->game_info_database();
+  if (!profile || !database || !database->IsValid()) {
+    return session;
+  }
+  // The title's matchmaking contexts and properties as the host set them.
+  const auto schema = database->GetMatchmakingCollection();
+  const auto* tracker = xam->user_tracker();
+  for (uint32_t id : schema.contexts) {
+    std::optional<uint32_t> value;
+    if (id == kContextGameType) {
+      value = game_type_;
+    } else if (id == kContextGameMode) {
+      // The mode follows the creator's context while the session is in the
+      // lobby.
+      value = state_ == kLobby ? CreatorContext(id) : game_mode_;
+    } else {
+      value = tracker->GetUserContext(profile->xuid(), id);
+    }
+    if (value) {
+      session.attributes.push_back({id, *value, {}});
+    }
+  }
+  for (uint32_t id : schema.properties) {
+    const auto* property = tracker->GetProperty(profile->xuid(), id);
+    if (!property ||
+        std::ranges::find(session.attributes, id, &xam::SessionAttribute::id) !=
+            session.attributes.end()) {
+      continue;
+    }
+    xam::SessionAttribute attribute{id};
+    const auto type = property->get_type();
+    if (property->requires_additional_data()) {
+      const auto data = property->get_extended_data();
+      attribute.data.assign(data.begin(), data.end());
+    } else if (type == xam::X_USER_DATA_TYPE::INT64 ||
+               type == xam::X_USER_DATA_TYPE::DOUBLE ||
+               type == xam::X_USER_DATA_TYPE::DATETIME) {
+      attribute.value = property->get_data()->data.filetime;
+    } else {
+      attribute.value = property->get_data()->data.u32;
+    }
+    session.attributes.push_back(std::move(attribute));
+  }
+  return session;
+}
+
+void XSession::UpdateListing() {
+  auto directory = directory_.lock();
+  if (!listed_ || !directory) {
+    return;
+  }
+  const uint32_t error =
+      directory->Advertise(info_.session_id, SerializeSession(Describe()));
+  if (error) {
+    XELOGW("XSession: the Live directory can't list the session, error {}",
+           error);
+  }
+}
+
+void XSession::Withdraw() {
+  if (!listed_) {
+    return;
+  }
+  listed_ = false;
+  if (auto directory = directory_.lock()) {
+    directory->Withdraw(info_.session_id);
+  }
 }
 
 uint32_t XSession::CreatorContext(uint32_t id) const {

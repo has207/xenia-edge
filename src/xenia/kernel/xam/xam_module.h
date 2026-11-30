@@ -21,6 +21,7 @@
 #include "xenia/kernel/xam/xam_task.h"
 #include "xenia/kernel/xam/xam_xhttp.h"
 #include "xenia/kernel/xam/xam_xnet.h"
+#include "xenia/net/live_directory.h"
 #include "xenia/net/xnet.h"
 
 namespace xe {
@@ -55,6 +56,8 @@ class XamModule : public KernelModule {
   std::shared_ptr<net::XNet> xnet();
   // Null before XNet starts and when it could not start.
   std::shared_ptr<net::XNet> started_xnet();
+  // Serves Live sessions on the XNet from first use, see GetLiveDirectory.
+  std::shared_ptr<net::LiveDirectory> live_directory();
   // Stops XNet for good, joining its worker, whose callbacks into the
   // kernel take the global critical region.
   void ShutdownXNet();
@@ -83,6 +86,7 @@ class XamModule : public KernelModule {
   std::mutex xnet_mutex_;
   bool xnet_started_ = false;
   std::shared_ptr<net::XNet> xnet_;
+  std::shared_ptr<net::LiveDirectory> live_directory_;
   uint16_t system_link_port_ = net::secure::kSystemLinkPort;
   EthernetIntercept ethernet_intercept_;
   TaskPool task_pool_;

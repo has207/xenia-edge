@@ -8,12 +8,26 @@
  */
 
 #include "xenia/kernel/xam/apps/xgi_app.h"
+
+#include <cstring>
+#include <future>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "xenia/emulator.h"
 #include "xenia/kernel/title_id_utils.h"
+#include "xenia/kernel/util/game_info_database.h"
+#include "xenia/kernel/xam/live_sessions.h"
+#include "xenia/kernel/xam/user_property.h"
 #include "xenia/kernel/xam/user_settings.h"
+#include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xdbf/spa_info.h"
 #include "xenia/kernel/xconfig.h"
 #include "xenia/kernel/xsession.h"
+#include "xenia/kernel/xthread.h"
+#include "xenia/net/live_directory.h"
 
 #include "xenia/base/logging.h"
 #include "xenia/base/string.h"
@@ -228,6 +242,198 @@ X_HRESULT XgiApp::WriteUserPreference(uint32_t user_index, uint32_t preference,
 }
 
 XgiApp::XgiApp(KernelState* kernel_state) : App(kernel_state, 0xFB) {}
+
+std::optional<X_HRESULT> XgiApp::StartRequest(uint32_t message,
+                                              uint32_t buffer_ptr,
+                                              uint32_t buffer_length,
+                                              uint32_t overlapped_ptr) {
+  switch (message) {
+    case 0x000B0016:
+    case 0x000B001B:
+    case 0x000B001C:
+      return SearchSessions(message, buffer_ptr, overlapped_ptr);
+  }
+  return std::nullopt;
+}
+
+X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
+                                 uint32_t overlapped_ptr) {
+  constexpr uint32_t kSearchById = 0x000B001B;
+  constexpr uint32_t kSearchEx = 0x000B001C;
+  struct Search {
+    // None looks for the session |id|.
+    std::optional<util::MatchmakingQuery> query;
+    net::KeyId id{};
+    std::vector<SessionAttribute> parameters;
+    uint32_t users = 0;
+    uint32_t max_results = 0;
+    uint32_t results_size = 0;
+    uint32_t results_ptr = 0;
+  };
+  auto search = std::make_shared<Search>();
+  auto* xam = kernel_state_->xam_state();
+  const uint8_t* buffer = memory_->TranslateVirtual(buffer_ptr);
+  uint32_t user_index;
+  if (message == kSearchById) {
+    user_index = xe::load_and_swap<uint32_t>(buffer);
+    std::memcpy(search->id.data(), buffer + 4, search->id.size());
+    search->results_size = xe::load_and_swap<uint32_t>(buffer + 0xC);
+    search->results_ptr = xe::load_and_swap<uint32_t>(buffer + 0x10);
+    search->max_results = 1;
+    XELOGD("XSessionSearchByID({}, {:016X})", user_index,
+           xe::load_and_swap<uint64_t>(buffer + 4));
+  } else {
+    const uint32_t procedure = xe::load_and_swap<uint32_t>(buffer);
+    user_index = xe::load_and_swap<uint32_t>(buffer + 4);
+    search->max_results = xe::load_and_swap<uint32_t>(buffer + 8);
+    const uint16_t property_count = xe::load_and_swap<uint16_t>(buffer + 0xC);
+    const uint16_t context_count = xe::load_and_swap<uint16_t>(buffer + 0xE);
+    const auto* properties = memory_->TranslateVirtual<const XUSER_PROPERTY*>(
+        xe::load_and_swap<uint32_t>(buffer + 0x10));
+    const auto* contexts = memory_->TranslateVirtual<const XUSER_CONTEXT*>(
+        xe::load_and_swap<uint32_t>(buffer + 0x14));
+    search->results_size = xe::load_and_swap<uint32_t>(buffer + 0x18);
+    search->results_ptr = xe::load_and_swap<uint32_t>(buffer + 0x1C);
+    if (message == kSearchEx) {
+      search->users = xe::load_and_swap<uint32_t>(buffer + 0x20);
+    } else {
+      // Every signed-in user searches along.
+      for (uint32_t i = 0; i < XUserMaxUserCount; ++i) {
+        search->users += xam->GetUserProfile(i) ? 1 : 0;
+      }
+    }
+    XELOGD("XSessionSearch({}, {}, {} results, {} users)", procedure,
+           user_index, search->max_results, search->users);
+    if (const auto* database =
+            kernel_state_->emulator()->game_info_database()) {
+      search->query = database->GetMatchmakingQuery(procedure);
+    }
+    if (!search->query) {
+      XELOGW("XSessionSearch: the title has no matchmaking query {}",
+             procedure);
+      search->query.emplace();
+    }
+    // The title's parameters, then what Live tells about the searcher.
+    for (uint16_t i = 0; i < property_count; ++i) {
+      const auto& property = properties[i];
+      SessionAttribute parameter{property.property_id};
+      switch (property.data.type) {
+        case X_USER_DATA_TYPE::WSTRING:
+        case X_USER_DATA_TYPE::BINARY: {
+          const auto* data = memory_->TranslateVirtual<const uint8_t*>(
+              property.data.data.binary.ptr);
+          parameter.data.assign(
+              data, data + std::min<uint32_t>(property.data.data.binary.size,
+                                              kMaxUserDataSize));
+          break;
+        }
+        case X_USER_DATA_TYPE::INT64:
+        case X_USER_DATA_TYPE::DOUBLE:
+        case X_USER_DATA_TYPE::DATETIME:
+          parameter.value = property.data.data.filetime;
+          break;
+        default:
+          parameter.value = property.data.data.u32;
+          break;
+      }
+      search->parameters.push_back(std::move(parameter));
+    }
+    for (uint16_t i = 0; i < context_count; ++i) {
+      search->parameters.push_back(
+          {contexts[i].context_id, contexts[i].value, {}});
+    }
+    for (auto& attribute : GamerAttributes(kernel_state_, user_index, false)) {
+      search->parameters.push_back(std::move(attribute));
+    }
+  }
+
+  const auto* profile = user_index < XUserMaxUserCount
+                            ? xam->GetUserProfile(user_index)
+                            : nullptr;
+  std::shared_ptr<net::LiveDirectory> directory;
+  X_HRESULT error = X_E_SUCCESS;
+  if (!search->results_ptr) {
+    error = X_E_INVALIDARG;
+  } else if (!profile) {
+    error = X_E_NOTFOUND;
+  } else if (profile->signin_state() !=
+             static_cast<uint32_t>(SignInState::SignedInToLive)) {
+    error = 0x80155209;  // X_ONLINE_E_SESSION_NOT_LOGGED_ON
+  } else {
+    directory = GetLiveDirectory(kernel_state_);
+    if (!directory || !LiveConnected(kernel_state_)) {
+      // Live isn't connected.
+      error = 0x80150005;
+    }
+  }
+  if (error) {
+    if (!overlapped_ptr) {
+      return error;
+    }
+    const auto completion = CompleteRequest(error);
+    kernel_state_->CompleteOverlappedImmediateEx(
+        overlapped_ptr, completion.result, completion.extended_error,
+        completion.length);
+    return X_ERROR_IO_PENDING;
+  }
+
+  auto write = [memory = memory_,
+                search](std::vector<std::vector<uint8_t>> descriptions) {
+    std::vector<SessionDescription> sessions;
+    for (const auto& description : descriptions) {
+      if (auto session = ParseSession(description)) {
+        sessions.push_back(std::move(*session));
+      }
+    }
+    std::vector<SessionDescription> found;
+    if (search->query) {
+      found =
+          FindSessions(*search->query, std::move(sessions), search->parameters,
+                       search->users, search->max_results);
+    } else {
+      for (auto& session : sessions) {
+        if (std::equal(search->id.begin(), search->id.end(),
+                       session.info.begin())) {
+          session.attributes.clear();
+          found.push_back(std::move(session));
+          break;
+        }
+      }
+    }
+    // The size counts from the results, which follow the header.
+    const std::span<uint8_t> results(
+        memory->TranslateVirtual<uint8_t*>(search->results_ptr),
+        size_t(search->results_size) + 8);
+    return X_HRESULT(WriteSearchResults(found, results, search->results_ptr));
+  };
+  if (overlapped_ptr) {
+    kernel_state_->PendOverlapped(overlapped_ptr);
+    const X_HANDLE thread = XThread::GetCurrentThreadHandle();
+    directory->Search([this, write, overlapped_ptr,
+                       thread](std::vector<std::vector<uint8_t>> descriptions) {
+      const auto completion = CompleteRequest(write(std::move(descriptions)));
+      kernel_state_->CompleteOverlappedEx(overlapped_ptr, completion.result,
+                                          completion.extended_error,
+                                          completion.length, thread);
+    });
+    return X_ERROR_IO_PENDING;
+  }
+  auto done = std::make_shared<std::promise<X_HRESULT>>();
+  auto result = done->get_future();
+  directory->Search(
+      [write, done](std::vector<std::vector<uint8_t>> descriptions) {
+        done->set_value(write(std::move(descriptions)));
+      });
+  // A directory going away while this waits drops the search.
+  directory.reset();
+  kernel_state_->RunBlockingIo([&result] { result.wait(); },
+                               GuestScheduler::BlockingCallClass::kConcurrent);
+  try {
+    return result.get();
+  } catch (const std::future_error&) {
+    return X_E_FAIL;
+  }
+}
 
 // http://mb.mirage.org/bugzilla/xliveless/main.c
 

@@ -331,6 +331,8 @@ class KernelState {
                             uint32_t extended_error, uint32_t length,
                             X_HANDLE thread_handle);
 
+  // Leaves a request pending with its event reset until it completes.
+  void PendOverlapped(uint32_t overlapped_ptr);
   void CompleteOverlappedImmediate(uint32_t overlapped_ptr, X_RESULT result);
   void CompleteOverlappedImmediateEx(uint32_t overlapped_ptr, X_RESULT result,
                                      uint32_t extended_error, uint32_t length);

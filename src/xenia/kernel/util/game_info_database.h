@@ -67,20 +67,6 @@ class GameInfoDatabase {
     std::vector<PresenceMode> presence_modes;
   };
 
-  struct Query {
-    uint32_t id;
-    std::string name;
-    std::vector<uint32_t> input_parameters;
-    std::vector<uint32_t> filters;
-    std::vector<uint32_t> expected_return;
-  };
-
-  struct Filter {
-    uint32_t left_id;
-    uint32_t right_id;
-    std::string comparation_operator;
-  };
-
   struct Field {
     uint32_t property_id;
     uint32_t flags;
@@ -163,7 +149,7 @@ class GameInfoDatabase {
   std::vector<uint32_t> GetMatchmakingAttributes(const uint32_t id) const;
 
   // This is extracted from XLast.
-  Query GetQueryData(const uint32_t id) const;
+  std::optional<MatchmakingQuery> GetMatchmakingQuery(uint32_t id) const;
   std::vector<XLanguage> GetSupportedLanguages() const;
   ProductInformation GetProductInformation() const;
   PropertyBag GetMatchmakingCollection() const;
