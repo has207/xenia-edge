@@ -266,6 +266,7 @@ if(MSVC)
     $<$<CONFIG:Release>:_NO_DEBUG_HEAP=1>
   )
   add_compile_options(
+    /GT  # Fibers migrate between dispatch threads.
     $<$<CONFIG:Release>:/Gw>
     $<$<CONFIG:Release>:/GS->   # NoBufferSecurityCheck
   )
