@@ -121,14 +121,26 @@ X_RESULT XSession::Create(uint32_t flags, uint32_t user_index,
 
   auto info = memory()->TranslateVirtual<XSESSION_INFO*>(session_info_ptr);
   const bool peer_network = flags & SessionFlags::PEER_NETWORK;
-  // Only a peer network session needs XNet.
-  auto xnet = peer_network ? xam::GetXNet(kernel_state_) : nullptr;
-  if (flags & SessionFlags::HOST) {
-    net::XNet::CreateSystemLinkKey(
-        info->session_id, info->key_exchange_key,
-        xnet ? xnet->cross_platform()
-             : xam::CrossPlatformSystemLink(kernel_state_));
-    info->host_address = xnet ? xnet->identity() : net::secure::Address{};
+  const bool host = flags & SessionFlags::HOST;
+  // The host of a presence or matchmaking session gets an online key.
+  const bool live_host =
+      host && (flags & (SessionFlags::PRESENCE | SessionFlags::MATCHMAKING));
+  auto xnet = peer_network || live_host ? xam::GetXNet(kernel_state_) : nullptr;
+  if (host) {
+    if (live_host) {
+      net::XNet::CreateOnlineKey(info->session_id, info->key_exchange_key);
+    } else {
+      net::XNet::CreateSystemLinkKey(
+          info->session_id, info->key_exchange_key,
+          xnet ? xnet->cross_platform()
+               : xam::CrossPlatformSystemLink(kernel_state_));
+    }
+    // The address XNetGetTitleXnAddr gives.
+    info->host_address = {};
+    if (xnet) {
+      info->host_address =
+          xnet->online() ? xnet->online_identity() : xnet->identity();
+    }
   } else if (!peer_network) {
     *info = {};
   }
@@ -136,7 +148,8 @@ X_RESULT XSession::Create(uint32_t flags, uint32_t user_index,
     std::lock_guard lock(mutex_);
     info_ = *info;
   }
-  if (!xnet) {
+  // Only a peer network session registers its key.
+  if (!xnet || !peer_network) {
     return X_ERROR_SUCCESS;
   }
 

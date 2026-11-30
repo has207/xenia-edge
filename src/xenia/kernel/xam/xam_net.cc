@@ -23,6 +23,7 @@
 #include "xenia/kernel/guest_scheduler.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/shim_utils.h"
+#include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_private.h"
 #include "xenia/kernel/xam/xam_xnet.h"
@@ -255,11 +256,15 @@ dword_result_t NetDll_XNetCleanup_entry(dword_t caller, lpvoid_t params) {
 DECLARE_XAM_EXPORT1(NetDll_XNetCleanup, kNetworking, kImplemented);
 
 dword_result_t XNetLogonGetMachineID_entry(lpqword_t machine_id_ptr) {
-  // See Netplay
+  auto xnet = GetXNet(kernel_state());
+  if (xnet && LiveConnected(kernel_state())) {
+    *machine_id_ptr = net::XNet::MachineId(xnet->identity());
+    return 0;
+  }
   *machine_id_ptr = 0;
   return 0x80151802;  // X_ERROR_LOGON_NOT_LOGGED_ON;
 }
-DECLARE_XAM_EXPORT1(XNetLogonGetMachineID, kNetworking, kStub);
+DECLARE_XAM_EXPORT1(XNetLogonGetMachineID, kNetworking, kImplemented);
 
 dword_result_t NetDll_XNetGetOpt_entry(dword_t one, dword_t option_id,
                                        lpvoid_t buffer_ptr,
@@ -620,9 +625,17 @@ struct XnAddrStatus {
 dword_result_t NetDll_XNetGetTitleXnAddr_entry(dword_t caller,
                                                pointer_t<XNADDR> addr_ptr) {
   if (auto xnet = GetXNet(kernel_state())) {
-    std::memcpy(addr_ptr, xnet->identity().data(), sizeof(XNADDR));
-    return XnAddrStatus::XNET_GET_XNADDR_ETHERNET |
-           XnAddrStatus::XNET_GET_XNADDR_STATIC;
+    uint32_t status = XnAddrStatus::XNET_GET_XNADDR_ETHERNET |
+                      XnAddrStatus::XNET_GET_XNADDR_STATIC;
+    if (xnet->online()) {
+      std::memcpy(addr_ptr, xnet->online_identity().data(), sizeof(XNADDR));
+      status |= XnAddrStatus::XNET_GET_XNADDR_GATEWAY |
+                XnAddrStatus::XNET_GET_XNADDR_DNS |
+                XnAddrStatus::XNET_GET_XNADDR_ONLINE;
+    } else {
+      std::memcpy(addr_ptr, xnet->identity().data(), sizeof(XNADDR));
+    }
+    return status;
   }
 
   // Just return a loopback address atm.

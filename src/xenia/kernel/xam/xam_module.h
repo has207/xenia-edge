@@ -53,6 +53,8 @@ class XamModule : public KernelModule {
 
   // Started on first use, see GetXNet.
   std::shared_ptr<net::XNet> xnet();
+  // Null before XNet starts and when it could not start.
+  std::shared_ptr<net::XNet> started_xnet();
   // Stops XNet for good, joining its worker, whose callbacks into the
   // kernel take the global critical region.
   void ShutdownXNet();

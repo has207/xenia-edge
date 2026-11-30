@@ -21,6 +21,7 @@
 #include "xenia/kernel/title_id_utils.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/util/shim_utils.h"
+#include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xam_xnet.h"
@@ -1306,6 +1307,10 @@ std::vector<uint32_t> KernelState::GetAllThreadIDs() {
 }
 
 void KernelState::RegisterNotifyListener(XNotifyListener* listener) {
+  // Asked outside the global lock, which XNet callbacks take while holding
+  // XNet's own lock.
+  const bool live =
+      (listener->mask() & kXNotifyLive) && xam::LiveConnected(this);
   auto global_lock = global_critical_region_.Acquire();
   notify_listeners_.push_back(retain_object(listener));
 
@@ -1327,9 +1332,9 @@ void KernelState::RegisterNotifyListener(XNotifyListener* listener) {
   }
   if (!has_notified_live_startup_ && listener->mask() & kXNotifyLive) {
     has_notified_live_startup_ = true;
-    // X_ONLINE_S_LOGON_DISCONNECTED
-    listener->EnqueueNotification(kXNotificationLiveConnectionChanged,
-                                  0x001510F1L);
+    listener->EnqueueNotification(
+        kXNotificationLiveConnectionChanged,
+        live ? xam::kLogonConnected : xam::kLogonDisconnected);
     listener->EnqueueNotification(kXNotificationLiveLinkStateChanged,
                                   xam::XNetEnabled());
   }

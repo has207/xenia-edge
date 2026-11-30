@@ -20,6 +20,7 @@
 #include "xenia/hid/input_system.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/crypto_utils.h"
+#include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xboxkrnl/xecrypt_sha.h"
 #include "xenia/vfs/devices/host_path_device.h"
@@ -454,6 +455,7 @@ void ProfileManager::Login(const uint64_t xuid, const uint8_t user_index,
 void ProfileManager::NotifySignInChanged() {
   kernel_state_->BroadcastNotification(kXNotificationSystemSignInChanged,
                                        GetUsedUserSlots().to_ulong());
+  UpdateLiveConnection(kernel_state_);
   kernel_state_->emulator()->on_signin_changed();
 }
 

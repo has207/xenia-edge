@@ -16,6 +16,7 @@
 #include "xenia/base/math.h"
 #include "xenia/base/string_util.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_private.h"
 #include "xenia/kernel/xam/xam_xnet.h"
 
@@ -76,7 +77,15 @@ std::shared_ptr<net::XNet> XamModule::xnet() {
   if (!xnet_started_) {
     xnet_started_ = true;
     xnet_ = CreateXNet(kernel_state_, system_link_port_);
+    if (xnet_) {
+      xnet_->SetOnline(LiveProfileSignedIn(kernel_state_));
+    }
   }
+  return xnet_;
+}
+
+std::shared_ptr<net::XNet> XamModule::started_xnet() {
+  std::lock_guard lock(xnet_mutex_);
   return xnet_;
 }
 
