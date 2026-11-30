@@ -1018,16 +1018,10 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_WAIT_REG_MEM(
       if (wait >= 0x100) {
         PrepareForWait();
         if (cvars::guest_display_refresh_cap) {
-          // Fixed rate vblank mode - sleep since counter updates at 50/60Hz
-#if XE_PLATFORM_WIN32
-          // Accurate timing: 90% sleep, 10% spin
-          const uint64_t wait_ms = wait / 0x100;
-          const uint64_t sleep_ns =
-              static_cast<uint64_t>(wait_ms * 1000000 * 0.90);
-          xe::threading::NanoSleep(sleep_ns);
-#else
-          xe::threading::Sleep(std::chrono::milliseconds(wait / 0x100));
-#endif
+          // Fixed rate vblank mode. The guest's vblank callback may write what
+          // is polled, so it ends the wait early.
+          xe::threading::NanoWait(wait_reg_mem_event_.get(),
+                                  int64_t(wait / 0x100) * 1000000);
         }
         // Unlimited vblank mode (guest_display_refresh_cap=false) - spin since
         // counter updates rapidly

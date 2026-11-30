@@ -221,8 +221,10 @@ CommandProcessor::CommandProcessor(GraphicsSystem* graphics_system,
       trace_writer_(graphics_system->memory()->physical_membase()),
       worker_running_(true),
       write_ptr_index_event_(xe::threading::Event::CreateAutoResetEvent(false)),
-      write_ptr_index_(0) {
+      write_ptr_index_(0),
+      wait_reg_mem_event_(xe::threading::Event::CreateAutoResetEvent(false)) {
   assert_not_null(write_ptr_index_event_);
+  assert_not_null(wait_reg_mem_event_);
   // Parse and cache ZPD mode once.
   cached_zpd_mode_ = ParseZPDMode();
 }
@@ -275,6 +277,7 @@ void CommandProcessor::Shutdown() {
 
   worker_running_ = false;
   write_ptr_index_event_->Set();
+  wait_reg_mem_event_->Set();
   worker_thread_->Wait(0, 0, 0, nullptr);
   worker_thread_.reset();
 }

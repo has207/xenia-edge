@@ -136,6 +136,9 @@ class CommandProcessor {
   virtual ~CommandProcessor();
   uint32_t counter() const { return counter_; }
   void increment_counter() { counter_++; }
+  // Call after the guest's vblank interrupt callback has run, as it may have
+  // written what a WAIT_REG_MEM is polling.
+  void WakeWaitRegMem() { wait_reg_mem_event_->Set(); }
 
   Shader* active_vertex_shader() const { return active_vertex_shader_; }
   Shader* active_pixel_shader() const { return active_pixel_shader_; }
@@ -795,6 +798,8 @@ class CommandProcessor {
 
   std::unique_ptr<xe::threading::Event> write_ptr_index_event_;
   std::atomic<uint32_t> write_ptr_index_;
+  // Ends a WAIT_REG_MEM's wait between polls early.
+  std::unique_ptr<xe::threading::Event> wait_reg_mem_event_;
 
   uint64_t bin_select_ = 0xFFFFFFFFull;
   uint64_t bin_mask_ = 0xFFFFFFFFull;
