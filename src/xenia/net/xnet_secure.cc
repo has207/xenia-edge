@@ -174,6 +174,17 @@ Sha1Digest HmacSha1(std::span<const uint8_t> key,
   return digest;
 }
 
+std::vector<uint8_t> TripleDesCbc(const std::array<uint8_t, 24>& key,
+                                  const Block& iv,
+                                  std::span<const uint8_t> input,
+                                  bool encrypt) {
+  return Cbc(key, iv, input, encrypt, true);
+}
+
+bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b) {
+  return Equal(a, b);
+}
+
 std::optional<ProtectionKeys> DeriveBroadcast(
     const Key& executable_key, const PlatformHmac& platform_hmac) {
   if (!platform_hmac) {

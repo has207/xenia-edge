@@ -43,6 +43,12 @@ using PlatformHmac = std::function<bool(std::span<const uint8_t>, Sha1Digest&)>;
 
 Sha1Digest HmacSha1(std::span<const uint8_t> key,
                     std::initializer_list<std::span<const uint8_t>> parts);
+// Triple DES in CBC mode, |input| a whole number of blocks.
+std::vector<uint8_t> TripleDesCbc(const std::array<uint8_t, 24>& key,
+                                  const Block& iv,
+                                  std::span<const uint8_t> input, bool encrypt);
+// Compares in a time that doesn't tell where they differ.
+bool ConstantTimeEqual(std::span<const uint8_t> a, std::span<const uint8_t> b);
 
 // RFC 2409 group 1 key agreement with a 256-bit private exponent. Values on
 // the wire are little endian.

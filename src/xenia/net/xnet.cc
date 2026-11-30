@@ -371,7 +371,9 @@ struct XNet::State {
   std::map<KeyId, QosListen> qos_listens;
   std::map<uint32_t, QosLookup> qos_lookups;
   std::map<QosPair, std::chrono::steady_clock::time_point> qos_pairs;
-  std::vector<secure::Frame> qos_outbound;
+  // What QoS and the services send outside any association.
+  std::vector<secure::Frame> outbound;
+  std::vector<std::shared_ptr<XNetService>> services;
   // Frames of a guest with its own network stack.
   std::function<void(std::span<const uint8_t>)> frame_receiver;
   std::vector<std::vector<uint8_t>> frames_out;
@@ -441,23 +443,27 @@ struct XNet::State {
           CloseInboxes(kWsaNetworkDown);
           FailStreams(kWsaNetworkDown);
           FinishQos();
+          for (const auto& service : services) {
+            service->Stop();
+          }
           return;
         }
         if (received) {
           if (auto frame = secure::DecodeFrame(wire, addressing)) {
-            if (!ReceiveQos(*frame)) {
+            if (!ReceiveQos(*frame) && !ReceiveService(*frame)) {
               associations.Receive(*frame, Now());
             }
           }
         }
         associations.Tick(Now());
         TickQos(Now());
+        TickServices(Now());
         Deliver();
         TickStreams(Now());
         outbound = associations.TakeOutbound();
-        std::move(qos_outbound.begin(), qos_outbound.end(),
+        std::move(this->outbound.begin(), this->outbound.end(),
                   std::back_inserter(outbound));
-        qos_outbound.clear();
+        this->outbound.clear();
         frames = std::exchange(frames_out, {});
       }
       for (const auto& frame : outbound) {
@@ -591,7 +597,7 @@ struct XNet::State {
                const secure::RegistrationKeys& registration,
                const secure::QosReply& reply) {
     if (auto payload = secure::EncodeQosReply(registration, reply)) {
-      qos_outbound.push_back(
+      outbound.push_back(
           {Machine(identity), destination, false, std::move(*payload)});
     }
   }
@@ -655,9 +661,8 @@ struct XNet::State {
         probe.flags = secure::kQosProbeDataRequest;
         probe.id = target->id;
         probe.address = target->address;
-        qos_outbound.push_back({Machine(identity), Machine(target->address),
-                                false,
-                                secure::EncodeQosProbe(target->keys, probe)});
+        outbound.push_back({Machine(identity), Machine(target->address), false,
+                            secure::EncodeQosProbe(target->keys, probe)});
         target->next_ms = now + kQosRetryMs;
         ++target;
       }
@@ -673,6 +678,25 @@ struct XNet::State {
       for (const auto& target : lookup.probing) {
         lookup.done(target.target, {});
       }
+    }
+  }
+
+  XNetService::Context ServiceContext() {
+    return {Machine(identity), online, outbound};
+  }
+
+  // Records of the services travel outside any association too.
+  bool ReceiveService(const secure::Frame& frame) {
+    const auto context = ServiceContext();
+    return std::ranges::any_of(services, [&](const auto& service) {
+      return service->Receive(context, frame);
+    });
+  }
+
+  void TickServices(uint64_t now) {
+    const auto context = ServiceContext();
+    for (const auto& service : services) {
+      service->Tick(context, now);
     }
   }
 
@@ -1620,6 +1644,8 @@ XNet::XNet(uint32_t address, std::shared_ptr<secure::PacketTransport> transport,
   }
   association.identity = identity_;
   association.online_identity = online_identity_;
+  broadcast_ = association.broadcast;
+  mtu_ = association.mtu;
   if (association.cross_platform) {
     association.cross_platform->address = address;
   }
@@ -1635,9 +1661,11 @@ XNet::~XNet() {
   std::shared_ptr<secure::PacketTransport> transport;
   std::function<void(std::span<const uint8_t>)> receiver;
   {
-    // Lookups end without writing results once XNet is gone.
+    // Lookups end and services go without writing results once XNet is
+    // gone.
     std::lock_guard lock(state_->mutex);
     state_->qos_lookups.clear();
+    state_->services.clear();
     // The transport closes and the frame receiver goes even while ports and
     // streams keep the state alive.
     transport =
@@ -1938,6 +1966,16 @@ void XNet::CancelQos(uint32_t tag) {
   state_->qos_lookups.erase(tag);
 }
 
+void XNet::AddService(std::shared_ptr<XNetService> service) {
+  std::lock_guard lock(state_->mutex);
+  // The worker stopped with the LAN.
+  if (!state_->transport->healthy()) {
+    service->Stop();
+    return;
+  }
+  state_->services.push_back(std::move(service));
+}
+
 std::unique_ptr<XNetPort> XNet::Bind(uint16_t port, bool vdp, uint32_t& error) {
   std::lock_guard lock(state_->mutex);
   if (!state_->transport->healthy()) {
@@ -2011,7 +2049,10 @@ void XNet::Reset() {
   state_->qos_listens.clear();
   state_->FinishQos();
   state_->qos_pairs.clear();
-  state_->qos_outbound.clear();
+  state_->outbound.clear();
+  for (const auto& service : state_->services) {
+    service->Reset();
+  }
   state_->CloseInboxes(kWsaNetworkDown);
   state_->FailStreams(kWsaNetworkDown);
 }

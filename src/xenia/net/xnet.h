@@ -176,6 +176,29 @@ class XNetStream {
       std::function<void(uint32_t events)> callback) = 0;
 };
 
+// A protocol beside XNet's own, in records after a zero SPI that XNet doesn't
+// know. XNet calls it with XNet locked, mostly on its worker. It must not call
+// back into XNet.
+class XNetService {
+ public:
+  struct Context {
+    // The machine this console's frames come from.
+    secure::Mac machine{};
+    bool online = false;
+    // Frames to send once the call returns.
+    std::vector<secure::Frame>& outbound;
+  };
+
+  virtual ~XNetService() = default;
+  // False for a frame that isn't one of this service's records.
+  virtual bool Receive(const Context& context, const secure::Frame& frame) = 0;
+  virtual void Tick(const Context& context, uint64_t now_ms) = 0;
+  // XNet dropped everything it had.
+  virtual void Reset() = 0;
+  // The LAN went down for good, also before the service was added.
+  virtual void Stop() = 0;
+};
+
 // One console's XNet: its keys, the peers it mapped to secure addresses and
 // the secure associations with them, run over a packet transport. Methods are
 // thread safe. Secure addresses are opaque handles in 0.0.0.0/8 that the guest
@@ -231,6 +254,12 @@ class XNet {
   // No |done| of the lookup runs after this returns.
   void CancelQos(uint32_t tag);
 
+  // Runs |service| beside XNet's own protocols until XNet is gone.
+  void AddService(std::shared_ptr<XNetService> service);
+  // The keys of the title's broadcasts.
+  const secure::ProtectionKeys& broadcast_keys() const { return broadcast_; }
+  uint32_t mtu() const { return mtu_; }
+
   // Moves cross-platform frames to UDP |port|, 3074 for 0. Without
   // cross-platform System Link it is only remembered.
   uint32_t SetSystemLinkPort(uint16_t port);
@@ -256,8 +285,8 @@ class XNet {
   // once the LAN is down and with kWsaNoBuffers when the frame doesn't fit
   // the MTU or too many wait.
   uint32_t SendFrame(std::span<const uint8_t> frame);
-  // Drops every key, peer, association and QoS listener, ends every QoS lookup
-  // and closes every bound port and stream.
+  // Drops every key, peer, association and QoS listener, ends every QoS
+  // lookup, resets every service and closes every bound port and stream.
   void Reset();
 
  private:
@@ -267,6 +296,8 @@ class XNet {
 
   secure::Address identity_{};
   secure::Address online_identity_{};
+  secure::ProtectionKeys broadcast_{};
+  uint32_t mtu_ = 0;
   // Shared with the bound ports and streams, which can outlive this.
   std::shared_ptr<State> state_;
 };
