@@ -666,6 +666,15 @@ struct MemExportRange {
 void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
                         std::vector<MemExportRange>& ranges_out);
 
+// Narrows the buffer of a vertex fetch constant, as a range of bytes, to the
+// part the vertex shader can fetch if every fetch from it is indexed by the
+// vertex index, which is clamped to VGT_MIN_VTX_INDX and VGT_MAX_VTX_INDX.
+// Leaves the range unchanged otherwise.
+void GetVertexFetchReadRange(
+    const RegisterFile& regs, const Shader& vertex_shader,
+    Shader::HostVertexShaderType host_vertex_shader_type,
+    uint32_t fetch_constant_index, uint32_t& start, uint32_t& length);
+
 // To avoid passing values that the shader won't understand (even though
 // Direct3D 9 shouldn't pass them anyway).
 XE_NOINLINE

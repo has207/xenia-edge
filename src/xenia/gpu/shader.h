@@ -728,6 +728,9 @@ class Shader {
     struct Attribute {
       // Fetch instruction with all parameters.
       ParsedVertexFetchInstruction fetch_instr;
+      // Whether the element is fetched with the index a vertex shader starts
+      // with in r0.x - read from r0.x before anything may have written it.
+      bool fetched_with_initial_r0_x = false;
     };
 
     // Index within the vertex binding listing.
@@ -1148,6 +1151,15 @@ class Shader {
   uint32_t writes_point_size_edge_flag_kill_vertex_ = 0;
   uint32_t writes_color_targets_ = 0b0000;
   bool uses_register_dynamic_addressing_ = false;
+  // During the analysis, whether r0.x may have been written by an instruction
+  // executed before the current one. Unknown with jumps back or calls.
+  bool r0_x_may_be_written_ = false;
+  // The last vfetch_full, whose address vfetch_mini reuses: whether it read
+  // the initial r0.x and isn't predicated, its exec's control flow instruction,
+  // and whether that exec is unconditional.
+  bool vfetch_full_fetched_with_initial_r0_x_ = false;
+  uint32_t vfetch_full_exec_cf_index_ = 0;
+  bool vfetch_full_exec_is_unconditional_ = false;
   bool kills_pixels_ = false;
   bool uses_texture_fetch_instruction_results_ = false;
   bool writes_depth_ = false;
@@ -1179,6 +1191,7 @@ class Shader {
       uint32_t& unique_texture_bindings, StringBuffer& ucode_disasm_buffer);
   void GatherVertexFetchInformation(
       const ucode::VertexFetchInstruction& op, uint32_t exec_cf_index,
+      bool exec_is_unconditional,
       ucode::VertexFetchInstruction& previous_vfetch_full,
       StringBuffer& ucode_disasm_buffer);
   void GatherTextureFetchInformation(const ucode::TextureFetchInstruction& op,

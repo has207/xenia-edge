@@ -9,6 +9,8 @@
 
 #include "xenia/gpu/draw_util.h"
 
+#include <algorithm>
+
 #include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/math.h"
@@ -1155,6 +1157,74 @@ uint32_t GetNormalizedColorMask(const RegisterFile& regs,
     normalized_color_mask |= rt_write_mask << (4 * i);
   }
   return normalized_color_mask;
+}
+
+void GetVertexFetchReadRange(
+    const RegisterFile& regs, const Shader& vertex_shader,
+    Shader::HostVertexShaderType host_vertex_shader_type,
+    uint32_t fetch_constant_index, uint32_t& start, uint32_t& length) {
+  // Only where the host shader starts with r0.x = the clamped vertex index.
+  if (!length ||
+      (host_vertex_shader_type != Shader::HostVertexShaderType::kVertex &&
+       host_vertex_shader_type !=
+           Shader::HostVertexShaderType::kPointListAsTriangleStrip &&
+       host_vertex_shader_type !=
+           Shader::HostVertexShaderType::kRectangleListAsTriangleStrip)) {
+    return;
+  }
+  const Shader::VertexBinding* binding = nullptr;
+  for (const Shader::VertexBinding& vertex_binding :
+       vertex_shader.vertex_bindings()) {
+    if (vertex_binding.fetch_constant == fetch_constant_index) {
+      binding = &vertex_binding;
+      break;
+    }
+  }
+  if (!binding || binding->attributes.empty()) {
+    return;
+  }
+  // The index is min(max((index + offset) & 0xFFFFFF, min), max), so the
+  // maximum wins if it's below the minimum.
+  int64_t clamp_min = regs.Get<reg::VGT_MIN_VTX_INDX>().min_indx;
+  int64_t clamp_max = regs.Get<reg::VGT_MAX_VTX_INDX>().max_indx;
+  auto clamp_index = [clamp_min, clamp_max](int64_t index) {
+    return std::min(std::max(index, clamp_min), clamp_max);
+  };
+  int64_t index_min = std::min(clamp_min, clamp_max);
+  int64_t index_max = clamp_max;
+  // Auto-generated indices are 0 to the count - 1, and where they don't wrap
+  // with the offset, the clamp keeps their order.
+  auto vgt_draw_initiator = regs.Get<reg::VGT_DRAW_INITIATOR>();
+  if (vgt_draw_initiator.source_select == xenos::SourceSelect::kAutoIndex &&
+      vgt_draw_initiator.num_indices) {
+    int64_t first_index = regs.Get<reg::VGT_INDX_OFFSET>().indx_offset;
+    int64_t last_index = first_index + vgt_draw_initiator.num_indices - 1;
+    if (last_index <= 0xFFFFFF) {
+      index_min = clamp_index(first_index);
+      index_max = clamp_index(last_index);
+    }
+  }
+  int64_t first_word = INT64_MAX, end_word = INT64_MIN;
+  for (const Shader::VertexBinding::Attribute& attribute :
+       binding->attributes) {
+    if (!attribute.fetched_with_initial_r0_x) {
+      return;
+    }
+    const ParsedVertexFetchInstruction& fetch_instr = attribute.fetch_instr;
+    int64_t stride = fetch_instr.attributes.stride;
+    int64_t offset = fetch_instr.attributes.offset;
+    first_word = std::min(first_word, index_min * stride + offset);
+    // An element is up to 4 words.
+    end_word = std::max(end_word, index_max * stride + offset + 4);
+  }
+  int64_t buffer_start = start;
+  int64_t buffer_end = buffer_start + length;
+  int64_t read_start =
+      std::clamp(buffer_start + first_word * 4, buffer_start, buffer_end);
+  int64_t read_end =
+      std::clamp(buffer_start + end_word * 4, read_start, buffer_end);
+  start = uint32_t(read_start);
+  length = uint32_t(read_end - read_start);
 }
 
 void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,

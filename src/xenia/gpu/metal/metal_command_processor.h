@@ -262,8 +262,10 @@ class MetalCommandProcessor : public CommandProcessor {
 
   // Makes the vertex fetch and memexport ranges the draw touches resident in
   // shared memory.
-  bool RequestDrawSharedMemoryRanges(const Shader& vertex_shader,
-                                     const RegisterFile& regs);
+  bool RequestDrawSharedMemoryRanges(
+      const Shader& vertex_shader,
+      Shader::HostVertexShaderType host_vertex_shader_type,
+      const RegisterFile& regs);
   void ComputeDrawViewportInfo(const RegisterFile& regs,
                                const Shader* pixel_shader,
                                reg::RB_DEPTHCONTROL normalized_depth_control,

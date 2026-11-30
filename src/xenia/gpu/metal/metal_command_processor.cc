@@ -3107,7 +3107,9 @@ bool MetalCommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
 }
 
 bool MetalCommandProcessor::RequestDrawSharedMemoryRanges(
-    const Shader& vertex_shader, const RegisterFile& regs) {
+    const Shader& vertex_shader,
+    Shader::HostVertexShaderType host_vertex_shader_type,
+    const RegisterFile& regs) {
   SCOPE_profile_cpu_f("gpu");
   if (!shared_memory_) {
     return true;
@@ -3150,6 +3152,9 @@ bool MetalCommandProcessor::RequestDrawSharedMemoryRanges(
             vfetch_index, buffer_offset, buffer_length);
         return false;
       }
+      draw_util::GetVertexFetchReadRange(regs, vertex_shader,
+                                         host_vertex_shader_type, vfetch_index,
+                                         buffer_offset, buffer_length);
       if (!shared_memory_->RequestRange(buffer_offset, buffer_length)) {
         XELOGE(
             "Metal: Failed to request vertex buffer at 0x{:08X} (size {}) in "
@@ -3702,7 +3707,9 @@ bool MetalCommandProcessor::IssueDrawMsl(
     return true;
   }
 
-  if (!RequestDrawSharedMemoryRanges(*msl_vertex_shader, regs)) {
+  if (!RequestDrawSharedMemoryRanges(
+          *msl_vertex_shader,
+          primitive_processing_result.host_vertex_shader_type, regs)) {
     return false;
   }
 
@@ -4986,7 +4993,9 @@ bool MetalCommandProcessor::IssueDrawDxil(
     return true;
   }
 
-  if (!RequestDrawSharedMemoryRanges(*dxil_vertex_shader, regs)) {
+  if (!RequestDrawSharedMemoryRanges(
+          *dxil_vertex_shader,
+          primitive_processing_result.host_vertex_shader_type, regs)) {
     return false;
   }
 
