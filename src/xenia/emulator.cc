@@ -144,7 +144,8 @@ DEFINE_bool(allow_game_relative_writes, false,
 #define APU_OPTIONS "[xaudio2, sdl, nop]"
 #define GPU_OPTIONS "[d3d12, vulkan, null]"
 DEFINE_string(apu, "xaudio2", "Audio system. Use: " APU_OPTIONS, "APU");
-DEFINE_string(gpu, "d3d12", "Graphics system. Use: " GPU_OPTIONS, "GPU");
+DEFINE_string(gpu, "vulkan", "Graphics system. Use: " GPU_OPTIONS, "GPU");
+UPDATE_from_string(gpu, 2026, 11, 30, 1, "d3d12");
 #elif XE_PLATFORM_MAC
 #define APU_OPTIONS "[sdl, nop]"
 #define GPU_OPTIONS "[metal, vulkan, null]"
