@@ -204,6 +204,16 @@ std::unique_ptr<XNetPort> Bind(XNet& xnet, uint16_t port, bool vdp) {
   return bound;
 }
 
+// Takes both sides of |pair| online with a new online key.
+void GoOnline(Pair& pair, KeyId& id, Key& key) {
+  XNet::CreateOnlineKey(id, key);
+  REQUIRE(OnlineKeyId(id));
+  REQUIRE(pair.a->RegisterKey(id, key) == 0);
+  REQUIRE(pair.b->RegisterKey(id, key) == 0);
+  pair.a->SetOnline(true);
+  pair.b->SetOnline(true);
+}
+
 bool WaitFor(const std::function<bool()>& condition) {
   const auto deadline =
       std::chrono::steady_clock::now() + std::chrono::seconds(5);
@@ -717,16 +727,12 @@ TEST_CASE("XNet QoS lookups give up on hosts that do not answer",
   auto absent = pair.a->identity();
   absent[kEnetOffset + 5] ^= 0x40;
   QosResults results;
-  // Neither a host that never listened nor an online key gets an answer.
-  KeyId online = pair.id;
-  online[0] |= 0x80;
-  pair.b->QosLookup(1,
-                    {{pair.a->identity(), pair.id, pair.key},
-                     {absent, pair.id, pair.key},
-                     {pair.a->identity(), online, pair.key}},
-                    results.Done());
-  REQUIRE(WaitFor([&] { return results.Count() == 3; }));
-  for (size_t target : {0, 1, 2}) {
+  // A host that never listened gets no answer.
+  pair.b->QosLookup(
+      1, {{pair.a->identity(), pair.id, pair.key}, {absent, pair.id, pair.key}},
+      results.Done());
+  REQUIRE(WaitFor([&] { return results.Count() == 2; }));
+  for (size_t target : {0, 1}) {
     CHECK_FALSE(results.Get(target).contacted);
   }
 }
@@ -892,6 +898,16 @@ TEST_CASE("XNet registry checks key ids", "[net][xnet]") {
   CHECK(pair.a->UnregisterKey(id) == kWsaInvalid);
   id[0] = 0x20;
   CHECK(pair.a->RegisterKey(id, pair.key) == kWsaInvalid);
+  // Online peer and title server keys register on any title. Title server
+  // keys never map.
+  for (uint8_t type : {0x9F, 0xE0}) {
+    id[0] = type;
+    CHECK(pair.a->RegisterKey(id, pair.key) == 0);
+  }
+  uint32_t address;
+  CHECK(pair.a->Map(pair.b->identity(), id, address) == kWsaNoMore);
+  id[0] = 0xC0;
+  CHECK(pair.a->RegisterKey(id, pair.key) == kWsaInvalid);
 }
 
 TEST_CASE("XNet unmaps a peer that never connected", "[net][xnet]") {
@@ -974,11 +990,12 @@ TEST_CASE("XNet maps an online peer whose XNADDR changed anew", "[net][xnet]") {
   KeyId online = pair.id;
   online[0] |= 0x80;
   REQUIRE(pair.a->RegisterKey(online, pair.key) == 0);
+  pair.a->SetOnline(true);
   uint32_t address, again;
-  REQUIRE(pair.a->Map(pair.b->identity(), online, address) == 0);
-  REQUIRE(pair.a->Map(pair.b->identity(), online, again) == 0);
+  REQUIRE(pair.a->Map(pair.b->online_identity(), online, address) == 0);
+  REQUIRE(pair.a->Map(pair.b->online_identity(), online, again) == 0);
   CHECK(again == address);
-  auto changed = pair.b->identity();
+  auto changed = pair.b->online_identity();
   changed[4] ^= 1;
   REQUIRE(pair.a->Map(changed, online, again) == 0);
   CHECK(again != address);
@@ -988,6 +1005,173 @@ TEST_CASE("XNet maps an online peer whose XNADDR changed anew", "[net][xnet]") {
   REQUIRE(pair.a->Reverse(again, peer, id) == 0);
   CHECK(peer == changed);
   CHECK(pair.a->peers().size() == 1);
+}
+
+TEST_CASE("XNet builds the online XNADDR", "[net][xnet][online]") {
+  Pair pair;
+  const auto& offline = pair.a->identity();
+  const auto& online = pair.a->online_identity();
+  // ina and inaOnline name one address, wPortOnline is port 3074.
+  CHECK(std::equal(offline.begin(), offline.begin() + 4, online.begin()));
+  CHECK(std::equal(offline.begin(), offline.begin() + 4, online.begin() + 4));
+  CHECK(online[8] == kSystemLinkPort >> 8);
+  CHECK(online[9] == (kSystemLinkPort & 0xFF));
+  CHECK(std::equal(offline.begin() + kEnetOffset,
+                   offline.begin() + kEnetOffset + 6,
+                   online.begin() + kEnetOffset));
+  // SGADDR holds the machine id, little endian, and the platform.
+  uint64_t machine = 0;
+  for (size_t i = 0; i < 8; ++i) {
+    machine |= uint64_t(online[24 + i]) << (8 * i);
+  }
+  CHECK(machine == XNet::MachineId(offline));
+  CHECK(online[32] == offline[32]);
+  CHECK(pair.b->online_identity() != online);
+}
+
+TEST_CASE("XNet names this console by the online XNADDR while online",
+          "[net][xnet][online]") {
+  Pair pair;
+  Address self;
+  KeyId id;
+  REQUIRE(pair.a->Reverse(0x7F000001, self, id) == 0);
+  CHECK(self == pair.a->identity());
+  pair.a->SetOnline(true);
+  REQUIRE(pair.a->Reverse(0x7F000001, self, id) == 0);
+  CHECK(self == pair.a->online_identity());
+  // System Link peers learn it too.
+  uint32_t to_b;
+  REQUIRE(pair.a->Map(pair.b->identity(), pair.id, to_b) == 0);
+  auto tx = Bind(*pair.a, 1001, false);
+  auto rx = Bind(*pair.b, 1001, false);
+  REQUIRE(tx);
+  REQUIRE(rx);
+  uint32_t error = 0;
+  REQUIRE(tx->Send({to_b, 1001}, std::vector<uint8_t>{1}, error) == 1);
+  REQUIRE(Ready(*rx));
+  const auto peers = pair.b->peers();
+  REQUIRE(peers.size() == 1);
+  CHECK(peers[0].address == pair.a->online_identity());
+}
+
+TEST_CASE("XNet connects online peers with the session key alone",
+          "[net][xnet][online]") {
+  Pair pair;
+  // Another title's broadcast keys, which System Link keys can't get past.
+  auto other = pair.broadcast;
+  other.authentication[0] ^= 1;
+  pair.b = pair.Make(1, other);
+  KeyId id;
+  Key key;
+  GoOnline(pair, id, key);
+  auto tx = Bind(*pair.a, 1001, false);
+  auto rx = Bind(*pair.b, 1001, false);
+  REQUIRE(tx);
+  REQUIRE(rx);
+  uint32_t address;
+  REQUIRE(pair.a->Map(pair.b->online_identity(), id, address) == 0);
+  REQUIRE(pair.a->Connect(address) == 0);
+  const std::vector<uint8_t> data{1, 2, 3, 4};
+  const int data_size = static_cast<int>(data.size());
+  uint32_t error = 0;
+  REQUIRE(tx->Send({address, 1001}, data, error) == data_size);
+  REQUIRE(Ready(*rx));
+  std::array<uint8_t, 16> buffer{};
+  Endpoint source;
+  REQUIRE(rx->Receive(buffer, false, source, 0, error) == data_size);
+  CHECK(std::equal(data.begin(), data.end(), buffer.begin()));
+  CHECK(pair.a->ConnectStatus(address) == 2);
+  Address peer;
+  KeyId peer_id;
+  REQUIRE(pair.b->Reverse(source.address, peer, peer_id) == 0);
+  CHECK(peer == pair.a->online_identity());
+  CHECK(peer_id == id);
+}
+
+TEST_CASE("XNet keeps online peers apart while offline",
+          "[net][xnet][online]") {
+  Pair pair;
+  KeyId id;
+  Key key;
+  XNet::CreateOnlineKey(id, key);
+  REQUIRE(pair.a->RegisterKey(id, key) == 0);
+  REQUIRE(pair.b->RegisterKey(id, key) == 0);
+  uint32_t address;
+  CHECK(pair.a->Map(pair.b->online_identity(), id, address) ==
+        kWsaAddressNotAvailable);
+  pair.a->SetOnline(true);
+  CHECK(pair.a->online());
+  CHECK_FALSE(pair.b->online());
+  // An online peer needs an online address.
+  auto bare = pair.b->online_identity();
+  std::fill_n(bare.begin() + 4, 4, 0);
+  CHECK(pair.a->Map(bare, id, address) == kWsaInvalid);
+  REQUIRE(pair.a->Map(pair.b->online_identity(), id, address) == 0);
+  auto tx = Bind(*pair.a, 1001, false);
+  auto rx = Bind(*pair.b, 1001, false);
+  REQUIRE(tx);
+  REQUIRE(rx);
+  const std::vector<uint8_t> data{5, 6, 7};
+  const int data_size = static_cast<int>(data.size());
+  uint32_t error = 0;
+  REQUIRE(tx->Send({address, 1001}, data, error) == data_size);
+  // The other side drops the key exchange until it goes online too.
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  CHECK_FALSE(rx->Readable());
+  CHECK(pair.a->ConnectStatus(address) == 1);
+  pair.b->SetOnline(true);
+  REQUIRE(Ready(*rx));
+  CHECK(pair.a->ConnectStatus(address) == 2);
+  REQUIRE(pair.b->peers().size() == 1);
+  uint32_t system_link;
+  REQUIRE(pair.a->Map(pair.b->identity(), pair.id, system_link) == 0);
+  REQUIRE(tx->Send({system_link, 1001}, data, error) == data_size);
+  REQUIRE(WaitFor([&] { return pair.b->peers().size() == 2; }));
+  REQUIRE(pair.a->ConnectStatus(system_link) == 2);
+  // Going offline retires the online peers here and there and only those.
+  pair.a->SetOnline(false);
+  CHECK(pair.a->ConnectStatus(address) == 3);
+  CHECK(pair.a->ConnectStatus(system_link) == 2);
+  CHECK(pair.a->peers().size() == 1);
+  CHECK(WaitFor([&] { return pair.b->peers().size() == 1; }));
+}
+
+TEST_CASE("XNet QoS lookups reach online hosts", "[net][xnet][online][qos]") {
+  Pair pair;
+  KeyId id;
+  Key key;
+  GoOnline(pair, id, key);
+  const std::vector<uint8_t> data{4, 3, 2, 1};
+  REQUIRE(pair.a->QosListen(id, kQosListenEnable | kQosListenSetData, data) ==
+          0);
+  const QosTarget host{pair.a->online_identity(), id, key};
+  QosResults results;
+  pair.b->QosLookup(1, {host}, results.Done());
+  REQUIRE(WaitFor([&] { return results.Count() == 1; }));
+  CHECK(results.Get(0).contacted);
+  CHECK(results.Get(0).data == data);
+  // Neither does an offline host answer nor an offline console ask.
+  pair.a->SetOnline(false);
+  QosResults offline;
+  pair.b->QosLookup(2, {host}, offline.Done());
+  REQUIRE(WaitFor([&] { return offline.Count() == 1; }));
+  CHECK_FALSE(offline.Get(0).contacted);
+  pair.a->SetOnline(true);
+  pair.b->SetOnline(false);
+  QosResults asking;
+  pair.b->QosLookup(3, {host}, asking.Done());
+  REQUIRE(WaitFor([&] { return asking.Count() == 1; }));
+  CHECK_FALSE(asking.Get(0).contacted);
+  // A lookup still under way when this console goes offline ends unanswered.
+  pair.b->SetOnline(true);
+  pair.transports[0]->Hold();
+  QosResults pending;
+  pair.b->QosLookup(4, {host}, pending.Done());
+  REQUIRE(WaitFor([&] { return pair.transports[0]->held() > 0; }));
+  pair.b->SetOnline(false);
+  pair.transports[0]->Release();
+  REQUIRE(WaitFor([&] { return pending.Count() == 1; }));
+  CHECK_FALSE(pending.Get(0).contacted);
 }
 
 TEST_CASE("XNet maps a peer that started over anew", "[net][xnet]") {

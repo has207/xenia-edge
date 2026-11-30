@@ -69,8 +69,21 @@ Mac Associations::MachineOf(const Address& address) const {
   return Machine(address, config_.cross_platform.has_value());
 }
 
-bool Associations::SystemLinkKey(const KeyId& id) const {
-  return SystemLinkKeyId(id, config_.cross_platform.has_value());
+bool Associations::UsableKey(const KeyId& id) const {
+  return SystemLinkKeyId(id, config_.cross_platform.has_value()) ||
+         OnlineKeyId(id);
+}
+
+const Address& Associations::IdentityFor(const KeyId& id) const {
+  return OnlineKeyId(id) || online_ ? config_.online_identity
+                                    : config_.identity;
+}
+
+void Associations::SetOnline(bool online) { online_ = online; }
+
+bool Associations::NamesSelf(const Address& address, const KeyId& id) const {
+  return OnlineKeyId(id) ? address == config_.online_identity
+                         : SameMachine(address, config_.identity);
 }
 
 bool Associations::SameMachine(const Address& a, const Address& b) const {
@@ -144,9 +157,9 @@ bool Associations::Connect(const Address& peer, const KeyId& id, uint64_t now) {
   if (Find(peer, id)) {
     return true;
   }
-  if (peer == config_.identity || MachineOf(peer) == local_ ||
-      !SystemLinkKey(id) || states_.size() >= config_.peer_limit ||
-      events_.size() >= 96 || !config_.credential ||
+  if (peer == IdentityFor(id) || MachineOf(peer) == local_ || !UsableKey(id) ||
+      states_.size() >= config_.peer_limit || events_.size() >= 96 ||
+      !config_.credential ||
       (config_.cross_platform && !SubnetPeer(peer, *config_.cross_platform))) {
     return false;
   }
@@ -169,7 +182,7 @@ bool Associations::Connect(const Address& peer, const KeyId& id, uint64_t now) {
   request.id = id;
   request.initiator_spi = state->local_spi;
   Random(request.initiator_challenge);
-  request.initiator_address = config_.identity;
+  request.initiator_address = IdentityFor(id);
   request.responder_address = peer;
   request.public_value = state->dh->public_value();
   state->request = request;
@@ -329,7 +342,7 @@ void Associations::Receive(const Frame& frame, uint64_t now) {
     }
     KeyId id;
     std::copy_n(wire.begin() + 12, id.size(), id.begin());
-    if (!SystemLinkKey(id)) {
+    if (!UsableKey(id)) {
       return;
     }
     auto credential = config_.credential(id);
@@ -357,10 +370,9 @@ void Associations::Receive(const Frame& frame, uint64_t now) {
         return;
       }
       auto& state = *found->second;
-      const bool machines =
-          SameMachine(exchange->initiator_address, config_.identity) &&
-          SameMachine(state.request.responder_address,
-                      exchange->responder_address);
+      const bool machines = NamesSelf(exchange->initiator_address, id) &&
+                            SameMachine(state.request.responder_address,
+                                        exchange->responder_address);
       const bool source_matches = frame.source == MachineOf(state.key.first);
       if (!state.initiator || !ResponseMatches(state.request, *exchange) ||
           !machines || !source_matches ||
@@ -409,8 +421,8 @@ void Associations::Receive(const Frame& frame, uint64_t now) {
       }
       return;
     }
-    if (!SameMachine(exchange->responder_address, config_.identity) ||
-        exchange->initiator_address == config_.identity ||
+    if (!NamesSelf(exchange->responder_address, id) ||
+        exchange->initiator_address == IdentityFor(id) ||
         frame.source != MachineOf(exchange->initiator_address)) {
       return;
     }
@@ -469,7 +481,7 @@ void Associations::Receive(const Frame& frame, uint64_t now) {
     state->exchange = *exchange;
     state->exchange.response = true;
     state->exchange.initiator_address = key.first;
-    state->exchange.responder_address = config_.identity;
+    state->exchange.responder_address = IdentityFor(id);
     state->exchange.responder_spi = state->local_spi;
     Random(state->exchange.responder_challenge);
     state->exchange.public_value = state->dh->public_value();

@@ -276,4 +276,25 @@ TEST_CASE("XNet packet codecs match the synthetic vectors", "[net][secure]") {
   }
 }
 
+TEST_CASE("XNet online registration keys come from the session key alone",
+          "[net][secure]") {
+  const Key one{1}, two{2}, key{3, 4, 5};
+  for (uint8_t type : {0x80, 0x9F}) {
+    const KeyId id{type, 1, 2, 3, 4, 5, 6, 7};
+    const auto keys = DeriveRegistration(one, id, key);
+    const auto other = DeriveRegistration(two, id, key);
+    CHECK(keys.authentication == other.authentication);
+    CHECK(keys.cipher == other.cipher);
+    const auto digest = HmacSha1(key, {id, key});
+    CHECK(std::equal(keys.authentication.begin(), keys.authentication.end(),
+                     digest.begin()));
+  }
+  // System Link keys come from the title's broadcast keys.
+  for (uint8_t type : {0x00, 0x40}) {
+    const KeyId id{type, 1, 2, 3, 4, 5, 6, 7};
+    CHECK(DeriveRegistration(one, id, key).authentication !=
+          DeriveRegistration(two, id, key).authentication);
+  }
+}
+
 }  // namespace xe::net::secure::test

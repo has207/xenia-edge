@@ -41,9 +41,10 @@ using secure::Kind;
 using secure::Packet;
 
 // XNADDR is ina, inaOnline, wPortOnline, abEnet[6], abOnline[20].
+constexpr size_t kInaOnlineOffset = 4, kPortOnlineOffset = 8;
 constexpr size_t kEnetOffset = 10;
-// SGADDR.platform_type within abOnline.
-constexpr size_t kPlatformOffset = 32;
+// SGADDR.qwXboxID, little endian, and SGADDR.platform_type within abOnline.
+constexpr size_t kMachineIdOffset = 24, kPlatformOffset = 32;
 constexpr uint8_t kXbox360Platform = 1;
 
 constexpr size_t kKeyLimit = 8, kPeerLimit = 32;
@@ -94,6 +95,11 @@ uint32_t Ina(const Address& address) {
          uint32_t(address[2]) << 8 | address[3];
 }
 
+uint32_t InaOnline(const Address& address) {
+  return uint32_t(address[4]) << 24 | uint32_t(address[5]) << 16 |
+         uint32_t(address[6]) << 8 | address[7];
+}
+
 secure::Mac Enet(const Address& address) {
   secure::Mac mac;
   std::copy_n(address.begin() + kEnetOffset, mac.size(), mac.begin());
@@ -105,10 +111,12 @@ std::string MacText(const secure::Mac& mac) {
                      mac[1], mac[2], mac[3], mac[4], mac[5]);
 }
 
-// System Link keys carry their type in the top three bits. Online peer keys
-// share the registry but never get an association.
+// Keys carry their type in the top three bits. Title server keys share the
+// registry but never get an association.
 bool ValidKeyId(const KeyId& id, bool cross_platform) {
-  return secure::SystemLinkKeyId(id, cross_platform) || (id[0] & 0xF0) == 0x80;
+  return secure::SystemLinkKeyId(id, cross_platform) ||
+         secure::OnlineKeyId(id) ||
+         (id[0] & 0xE0) == secure::kTitleServerKeyType;
 }
 
 struct Datagram {
@@ -347,6 +355,7 @@ struct XNet::State {
   std::optional<secure::CrossPlatform> cross_platform;
   uint16_t system_link_port = secure::kSystemLinkPort;
   std::map<KeyId, Key> keys;
+  bool online = false;
   std::map<uint32_t, Peer> peers;
   uint32_t next_address = 1;
   Associations associations;
@@ -377,18 +386,27 @@ struct XNet::State {
         identity(config.identity),
         broadcast_auth(config.broadcast.authentication),
         cross_platform(config.cross_platform),
-        associations(WithCredential(std::move(config), keys)) {
+        associations(WithCredential(std::move(config), *this)) {
     worker = std::jthread([this](std::stop_token stop) { Run(stop); });
   }
 
   // Associations only ask for a credential with mutex held.
   static AssociationConfig WithCredential(AssociationConfig config,
-                                          const std::map<KeyId, Key>& keys) {
-    config.credential = [&keys](const KeyId& id) -> std::optional<Key> {
-      auto found = keys.find(id);
-      return found != keys.end() ? std::optional(found->second) : std::nullopt;
+                                          const State& state) {
+    config.credential = [&state](const KeyId& id) {
+      return state.Credential(id);
     };
     return config;
+  }
+
+  // The key of |id| while it may cross the LAN.
+  std::optional<Key> Credential(const KeyId& id) const {
+    if (!secure::SystemLinkKeyId(id, cross_platform.has_value()) &&
+        !(secure::OnlineKeyId(id) && online)) {
+      return std::nullopt;
+    }
+    auto found = keys.find(id);
+    return found != keys.end() ? std::optional(found->second) : std::nullopt;
   }
 
   // Only this thread sends and receives on the transport so calls that queue
@@ -506,14 +524,14 @@ struct XNet::State {
 
   void QosProbed(const secure::Frame& frame, const secure::QosHeader& header) {
     auto listen = qos_listens.find(header.id);
-    auto key = keys.find(header.id);
-    if (listen == qos_listens.end() || key == keys.end()) {
+    const auto key = Credential(header.id);
+    if (listen == qos_listens.end() || !key) {
       return;
     }
     const auto registration =
-        secure::DeriveRegistration(broadcast_auth, header.id, key->second);
+        secure::DeriveRegistration(broadcast_auth, header.id, *key);
     const auto probe = secure::DecodeQosProbe(registration, frame.payload);
-    // System Link probes name the host by its MAC.
+    // Probes name the host by its MAC.
     if (!probe || Enet(probe->address) != Enet(identity)) {
       return;
     }
@@ -690,6 +708,17 @@ struct XNet::State {
     if (!keys.contains(id) || Enet(address) == secure::Mac{} || !ina ||
         ina == kBroadcast) {
       return kWsaInvalid;
+    }
+    if (secure::OnlineKeyId(id)) {
+      if (!InaOnline(address)) {
+        return kWsaInvalid;
+      }
+      if (!online) {
+        return kWsaAddressNotAvailable;
+      }
+    } else if (!secure::SystemLinkKeyId(id, cross_platform.has_value())) {
+      // Title server keys never get an association.
+      return kWsaNoMore;
     }
     auto found =
         std::find_if(peers.begin(), peers.end(), [&](const auto& entry) {
@@ -1579,7 +1608,18 @@ XNet::XNet(uint32_t address, std::shared_ptr<secure::PacketTransport> transport,
   std::copy(mac.begin(), mac.end(), identity_.begin() + kEnetOffset);
   // Offline, but SGADDR still names the console platform.
   identity_[kPlatformOffset] = kXbox360Platform;
+  // Online peers meet on this LAN so inaOnline repeats ina.
+  online_identity_ = identity_;
+  std::copy_n(identity_.begin(), 4,
+              online_identity_.begin() + kInaOnlineOffset);
+  online_identity_[kPortOnlineOffset] = uint8_t(secure::kSystemLinkPort >> 8);
+  online_identity_[kPortOnlineOffset + 1] = uint8_t(secure::kSystemLinkPort);
+  const uint64_t machine_id = MachineId(identity_);
+  for (size_t i = 0; i < 8; ++i) {
+    online_identity_[kMachineIdOffset + i] = uint8_t(machine_id >> (8 * i));
+  }
   association.identity = identity_;
+  association.online_identity = online_identity_;
   if (association.cross_platform) {
     association.cross_platform->address = address;
   }
@@ -1620,6 +1660,55 @@ void XNet::CreateSystemLinkKey(KeyId& id, Key& key, bool cross_platform) {
   // XNKID_SYSTEM_LINK.
   id[0] = (id[0] & 0x0F) | secure::SystemLinkKeyType(cross_platform);
   Random(key);
+}
+
+void XNet::CreateOnlineKey(KeyId& id, Key& key) {
+  Random(id);
+  id[0] = (id[0] & 0x0F) | secure::kOnlinePeerKeyType;
+  Random(key);
+}
+
+bool XNet::SetOnline(bool online) {
+  std::lock_guard lock(state_->mutex);
+  if (state_->online == online) {
+    return false;
+  }
+  state_->online = online;
+  state_->associations.SetOnline(online);
+  if (online) {
+    return true;
+  }
+  for (auto lookup = state_->qos_lookups.begin();
+       lookup != state_->qos_lookups.end();) {
+    auto& probing = lookup->second.probing;
+    for (auto target = probing.begin(); target != probing.end();) {
+      if (!secure::OnlineKeyId(target->id)) {
+        ++target;
+        continue;
+      }
+      const size_t index = target->target;
+      target = probing.erase(target);
+      lookup->second.done(index, {});
+    }
+    lookup =
+        probing.empty() ? state_->qos_lookups.erase(lookup) : std::next(lookup);
+  }
+  for (const auto& [id, key] : state_->keys) {
+    if (secure::OnlineKeyId(id)) {
+      state_->associations.Unregister(id, Now());
+    }
+  }
+  state_->transport->Wake();
+  state_->Deliver();
+  std::erase_if(state_->peers, [](const auto& entry) {
+    return secure::OnlineKeyId(entry.second.key_id);
+  });
+  return true;
+}
+
+bool XNet::online() const {
+  std::lock_guard lock(state_->mutex);
+  return state_->online;
 }
 
 uint32_t XNet::RegisterKey(const KeyId& id, const Key& key) {
@@ -1671,11 +1760,11 @@ uint32_t XNet::Map(const Address& address, const KeyId& id, uint32_t& secure) {
 uint32_t XNet::Reverse(uint32_t secure, Address& address, KeyId& id) const {
   address = {};
   id = {};
+  std::lock_guard lock(state_->mutex);
   if (secure == kLoopback) {
-    address = state_->identity;
+    address = state_->online ? online_identity_ : identity_;
     return 0;
   }
-  std::lock_guard lock(state_->mutex);
   auto found = state_->peers.find(secure);
   if (found == state_->peers.end()) {
     return kWsaInvalid;
@@ -1774,10 +1863,13 @@ void XNet::QosLookup(
       done(i, state_->LocalQos(target.id));
       continue;
     }
-    // Only System Link keys cross the LAN.
+    // Only System Link keys and, while online, online peer keys cross the LAN.
     // Replies name targets in 16 bits.
     const auto& cross_platform = state_->cross_platform;
-    if (!secure::SystemLinkKeyId(target.id, cross_platform.has_value()) ||
+    const bool usable =
+        secure::SystemLinkKeyId(target.id, cross_platform.has_value()) ||
+        (secure::OnlineKeyId(target.id) && state_->online);
+    if (!usable ||
         (cross_platform &&
          !secure::SubnetPeer(target.address, *cross_platform)) ||
         host == secure::Mac{} || i > 0xFFFF || !state_->transport->healthy()) {

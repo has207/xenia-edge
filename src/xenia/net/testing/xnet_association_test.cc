@@ -54,9 +54,10 @@ struct Pair {
       KeyStore& keys, Address address, std::array<uint8_t, 4> reason = {},
       bool sequence_zero = false,
       std::optional<CrossPlatform> cross_platform = std::nullopt,
-      uint64_t freshness = 100) {
+      uint64_t freshness = 100, const Address& online_identity = {}) {
     AssociationConfig config;
     config.identity = address;
+    config.online_identity = online_identity;
     config.broadcast = broadcast;
     config.teardown_reason = reason;
     config.sequence_zero = sequence_zero;
@@ -868,6 +869,39 @@ TEST_CASE("A retried secure request gets no answer once associated",
   pair.right->Receive(WithExchange(request, registration, *retry), 1000);
   CHECK(pair.right->TakeOutbound().empty());
   CHECK(pair.right->Status(pair.aa, pair.id) == AssociationStatus::Established);
+}
+
+TEST_CASE("Online peers answer only requests that name their whole XNADDR",
+          "[net][secure][association][online]") {
+  Pair pair;
+  const KeyId id{0x81, 2, 3, 4, 5, 6, 7, 8};
+  pair.a[id] = pair.key;
+  pair.b[id] = pair.key;
+  // Online fields on top of each machine's XNADDR.
+  auto online = [](Address address) {
+    address[4] = 10;
+    address[8] = 0x0C;
+    address[9] = 0x02;
+    address[24] = address[15];
+    return address;
+  };
+  pair.left =
+      pair.Make(pair.a, pair.aa, {}, false, std::nullopt, 100, online(pair.aa));
+  pair.right =
+      pair.Make(pair.b, pair.ba, {}, false, std::nullopt, 100, online(pair.ba));
+  REQUIRE(pair.left->Connect(online(pair.ba), id, 100));
+  auto request = pair.left->TakeOutbound().at(0);
+  const auto registration =
+      DeriveRegistration(pair.broadcast.authentication, id, pair.key);
+  auto exchange = DecodeExchange(registration, id, request.payload);
+  REQUIRE(exchange);
+  // Another online XNADDR of the same machine.
+  auto other = *exchange;
+  other.responder_address[24] ^= 1;
+  pair.right->Receive(WithExchange(request, registration, other), 100);
+  CHECK(pair.right->TakeOutbound().empty());
+  pair.right->Receive(request, 100);
+  CHECK(pair.right->TakeOutbound().size() == 1);
 }
 
 TEST_CASE("Authenticated teardown preserves configurable opaque reason bytes",

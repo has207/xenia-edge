@@ -42,6 +42,7 @@ inline constexpr uint32_t kWsaShutdown = 10058;
 inline constexpr uint32_t kWsaTimedOut = 10060;
 inline constexpr uint32_t kWsaConnectionRefused = 10061;
 inline constexpr uint32_t kWsaHostUnreachable = 10065;
+inline constexpr uint32_t kWsaNoMore = 10102;
 inline constexpr uint32_t kWsaSystemNotReady = 10091;
 
 // What XNetGetConnectStatus reports for an address without a peer.
@@ -189,9 +190,21 @@ class XNet {
 
   // This console's XNADDR.
   const secure::Address& identity() const { return identity_; }
+  // The XNADDR with the online fields filled in, which names this console
+  // while it is online.
+  const secure::Address& online_identity() const { return online_identity_; }
   static uint64_t MachineId(const secure::Address& address);
 
+  // Online peer keys only map and connect while this console is online, and
+  // while online it names itself by its online identity. Going offline retires
+  // their peers and ends lookups of online hosts. Returns whether the state
+  // changed.
+  bool SetOnline(bool online);
+  bool online() const;
+
   static void CreateSystemLinkKey(KeyId& id, Key& key, bool cross_platform);
+  // A key of the online peer type, as a Live session's host gets.
+  static void CreateOnlineKey(KeyId& id, Key& key);
   uint32_t RegisterKey(const KeyId& id, const Key& key);
   uint32_t UnregisterKey(const KeyId& id);
   bool GetKey(const KeyId& id, Key& key) const;
@@ -208,10 +221,10 @@ class XNet {
   uint32_t QosListen(const KeyId& id, uint32_t flags,
                      std::span<const uint8_t> data);
   // Asks the host of each target for the data it listens with. |done| runs
-  // once per target with XNet locked and must not call back into
-  // it. It runs before this returns for a target that isn't probed, such as
-  // this console's own address, otherwise on the worker. |tag| must not name a
-  // lookup still running.
+  // once per target with XNet locked and must not call back into it. It runs
+  // before this returns for a target that isn't probed, such as this console's
+  // own address, otherwise on the worker or in SetOnline. |tag| must not name
+  // a lookup still running.
   void QosLookup(
       uint32_t tag, std::vector<QosTarget> targets,
       std::function<void(size_t target, const QosResult& result)> done);
@@ -253,6 +266,7 @@ class XNet {
   class Stream;
 
   secure::Address identity_{};
+  secure::Address online_identity_{};
   // Shared with the bound ports and streams, which can outlive this.
   std::shared_ptr<State> state_;
 };

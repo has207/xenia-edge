@@ -84,6 +84,8 @@ struct TrafficKeys {
 
 std::optional<ProtectionKeys> DeriveBroadcast(
     const Key& executable_key, const PlatformHmac& platform_hmac);
+// System Link keys mix in the title's broadcast keys, other types only use
+// |key|.
 RegistrationKeys DeriveRegistration(const Key& broadcast_auth, const KeyId& id,
                                     const Key& key);
 TrafficKeys DeriveTraffic(const Key& registration_auth, const DhValue& shared,
@@ -119,6 +121,13 @@ constexpr uint8_t SystemLinkKeyType(bool cross_platform) {
 constexpr bool SystemLinkKeyId(const KeyId& id, bool cross_platform) {
   return (id[0] & 0xE0) == SystemLinkKeyType(cross_platform);
 }
+// Keys of Live sessions, whose peers connect as online peers.
+inline constexpr uint8_t kOnlinePeerKeyType = 0x80;
+constexpr bool OnlineKeyId(const KeyId& id) {
+  return (id[0] & 0xE0) == kOnlinePeerKeyType;
+}
+// Keys of title servers, which register but never connect.
+inline constexpr uint8_t kTitleServerKeyType = 0xE0;
 
 // Frames name a machine by its MAC, cross-platform ones by IpMachine() of its
 // IP.
