@@ -675,8 +675,7 @@ void SpirvShaderTranslator::StartTranslation() {
        offsetof(SystemConstants, tessellation_vertex_index_endian), type_uint_},
       {"tessellation_vertex_index_offset",
        offsetof(SystemConstants, tessellation_vertex_index_offset), type_uint_},
-      {"tessellation_vertex_index_min_max",
-       offsetof(SystemConstants, tessellation_vertex_index_min_max),
+      {"vertex_index_min_max", offsetof(SystemConstants, vertex_index_min_max),
        type_uint2_},
       {"interpreter_ucode_base_dwords",
        offsetof(SystemConstants, interpreter_ucode_base_dwords), type_uint_},
@@ -1881,6 +1880,30 @@ void SpirvShaderTranslator::WriteVertexIndexToRegister0(spv::Id vertex_index) {
                                   var_main_registers_, id_vector_temp_));
 }
 
+spv::Id SpirvShaderTranslator::ClampVertexIndex(spv::Id vertex_index) {
+  id_vector_temp_.clear();
+  id_vector_temp_.push_back(
+      builder_->makeIntConstant(kSystemConstantVertexIndexMinMax));
+  spv::Id vertex_index_min_max = builder_->createLoad(
+      builder_->createAccessChain(spv::StorageClassUniform,
+                                  uniform_system_constants_, id_vector_temp_),
+      spv::NoPrecision);
+  // The maximum is applied last, so it wins if it's below the minimum.
+  spv::Id clamped_vertex_index = builder_->createBinBuiltinCall(
+      type_uint_, ext_inst_glsl_std_450_, GLSLstd450UMin,
+      builder_->createBinBuiltinCall(
+          type_uint_, ext_inst_glsl_std_450_, GLSLstd450UMax,
+          builder_->createBinOp(
+              spv::OpBitwiseAnd, type_uint_,
+              builder_->createUnaryOp(spv::OpBitcast, type_uint_, vertex_index),
+              builder_->makeUintConstant(0xFFFFFF)),
+          builder_->createCompositeExtract(vertex_index_min_max, type_uint_,
+                                           0)),
+      builder_->createCompositeExtract(vertex_index_min_max, type_uint_, 1));
+  return builder_->createUnaryOp(spv::OpBitcast, type_int_,
+                                 clamped_vertex_index);
+}
+
 void SpirvShaderTranslator::StartVertexOrTessEvalShaderBeforeMain() {
   // Create the inputs.
   if (IsSpirvTessEvalShader()) {
@@ -2265,10 +2288,10 @@ void SpirvShaderTranslator::StartVertexOrTessEvalShaderInMain() {
                                            vertex_index_in_bounds, vertex_index,
                                            const_uint_0_);
 
-      spv::Id guest_vertex_index = builder_->createBinOp(
+      spv::Id guest_vertex_index = ClampVertexIndex(builder_->createBinOp(
           spv::OpIAdd, type_int_,
           builder_->createUnaryOp(spv::OpBitcast, type_int_, vertex_index),
-          vertex_base_index);
+          vertex_base_index));
       id_vector_temp_.clear();
       id_vector_temp_.push_back(builder_->makeIntConstant(i));
       builder_->createStore(
@@ -2684,7 +2707,7 @@ void SpirvShaderTranslator::StartVertexOrTessEvalShaderInMain() {
                                             uniform_system_constants_,
                                             id_vector_temp_),
                 spv::NoPrecision));
-        WriteVertexIndexToRegister0(vertex_index);
+        WriteVertexIndexToRegister0(ClampVertexIndex(vertex_index));
       }
     }
   }

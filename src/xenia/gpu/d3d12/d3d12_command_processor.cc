@@ -4192,7 +4192,8 @@ bool D3D12CommandProcessor::UpdateBindingsMesa(
     }
   }
 
-  // Tessellation constants, read by the domain shader on tessellated draws.
+  // Tessellation constants, read by the domain shader on tessellated draws, and
+  // the vertex index clamp.
   sc.tessellation_factor_range[0] =
       regs.Get<float>(XE_GPU_REG_VGT_HOS_MIN_TESS_LEVEL) + 1.0f;
   sc.tessellation_factor_range[1] =
@@ -4200,8 +4201,8 @@ bool D3D12CommandProcessor::UpdateBindingsMesa(
   sc.tessellation_vertex_index_endian =
       uint32_t(primitive_processing_result.host_shader_index_endian);
   sc.tessellation_vertex_index_offset = regs[XE_GPU_REG_VGT_INDX_OFFSET];
-  sc.tessellation_vertex_index_min_max[0] = regs[XE_GPU_REG_VGT_MIN_VTX_INDX];
-  sc.tessellation_vertex_index_min_max[1] = regs[XE_GPU_REG_VGT_MAX_VTX_INDX];
+  sc.vertex_index_min_max[0] = regs.Get<reg::VGT_MIN_VTX_INDX>().min_indx;
+  sc.vertex_index_min_max[1] = regs.Get<reg::VGT_MAX_VTX_INDX>().max_indx;
 
   // Window offset carried in the EDRAM bases.
   if (window_offset_tiles) {

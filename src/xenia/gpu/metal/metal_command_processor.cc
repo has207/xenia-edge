@@ -7152,10 +7152,10 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
       static_cast<uint32_t>(index_endian);
   spirv_system_constants_.tessellation_vertex_index_offset =
       regs[XE_GPU_REG_VGT_INDX_OFFSET];
-  spirv_system_constants_.tessellation_vertex_index_min_max[0] =
-      regs[XE_GPU_REG_VGT_MIN_VTX_INDX];
-  spirv_system_constants_.tessellation_vertex_index_min_max[1] =
-      regs[XE_GPU_REG_VGT_MAX_VTX_INDX];
+  spirv_system_constants_.vertex_index_min_max[0] =
+      regs.Get<reg::VGT_MIN_VTX_INDX>().min_indx;
+  spirv_system_constants_.vertex_index_min_max[1] =
+      regs.Get<reg::VGT_MAX_VTX_INDX>().max_indx;
 
   // The system constants version bump covers clip planes and tessellation,
   // which live in the same struct.

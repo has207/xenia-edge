@@ -25,7 +25,7 @@
 // System constants read as a raw std140 uint4 array, indexed by byte-offset / 16
 // so no field-packing assumptions are needed. Only the fields below are touched:
 //   [0].x flags   [0].w vertex_index_endian   [1].x vertex_base_index
-//   [2].xyz ndc_scale   [3].xyz ndc_offset
+//   [2].xyz ndc_scale   [3].xyz ndc_offset   [33].zw vertex_index_min_max
 //   [34].x interpreter_ucode_base_dwords   [34].y interpreter_cf_instr_count
 // DXIL registers match the D3D12 Mesa (spirv_to_dxil) root signature: guest
 // constant buffers live in space1 (system b0, float-vertex b1, bool/loop b3,
@@ -41,6 +41,7 @@ XE_VK_BINDING(0, 0) ByteAddressBuffer xe_shared_memory : register(t0, space0);
 uint XeFlags() { return xe_sys[0].x; }
 uint XeVertexIndexEndian() { return xe_sys[0].w; }
 int XeVertexBaseIndex() { return asint(xe_sys[1].x); }
+uint2 XeVertexIndexMinMax() { return xe_sys[33].zw; }
 float3 XeNdcScale() { return asfloat(xe_sys[2].xyz); }
 float3 XeNdcOffset() { return asfloat(xe_sys[3].xyz); }
 uint XeUcodeBaseDwords() { return xe_sys[34].x; }
@@ -90,9 +91,13 @@ struct VSOut {
 };
 
 VSOut main(uint vid : SV_VertexID) {
-  // Match the SPIR-V VS r0 seed: endian-swapped host index plus the base index.
+  // Match the SPIR-V VS r0 seed: endian-swapped host index plus the base index,
+  // wrapped to 24 bits and clamped to the vertex index range.
   int index = int(EndianSwap(vid, XeVertexIndexEndian())) + XeVertexBaseIndex();
-  XeRunInterp(XeCfInstrCount(), float(index));
+  uint2 index_min_max = XeVertexIndexMinMax();
+  uint clamped_index =
+      min(max(uint(index) & 0xFFFFFFu, index_min_max.x), index_min_max.y);
+  XeRunInterp(XeCfInstrCount(), float(clamped_index));
 
   // Guest clip-space position to host NDC, matching the translated VS output.
   uint flags = XeFlags();

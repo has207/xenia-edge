@@ -43,7 +43,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // version number! Backends add it to their dated
     // PipelineDescription::kVersion, so bumping either one is enough. Only
     // ever raise it, a reverted layout change needs another bump.
-    static constexpr uint32_t kVersion = 23;
+    static constexpr uint32_t kVersion = 24;
 
     enum class DepthStencilMode : uint32_t {
       kNoModifiers,
@@ -438,7 +438,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
     float tessellation_padding0[2];
     uint32_t tessellation_vertex_index_endian;
     uint32_t tessellation_vertex_index_offset;
-    uint32_t tessellation_vertex_index_min_max[2];
+    // VGT_MIN_VTX_INDX and VGT_MAX_VTX_INDX, the vertex index clamp of vertex
+    // and hull shaders.
+    uint32_t vertex_index_min_max[2];
 
     // Ucode interpreter VS placeholder. Guest VS ucode location in shared
     // memory as a dword address, and its control-flow instruction count. Zero
@@ -467,15 +469,17 @@ class SpirvShaderTranslator : public ShaderTranslator {
     uint32_t param_gen_window_offset_padding[2];
   };
 
-  // xenos_draw.glsli reads these tessellation fields from the system constants
-  // UBO at these fixed std140 offsets. Keep them in sync.
-  static_assert(
-      offsetof(SystemConstants, tessellation_factor_range) == 512 &&
-          offsetof(SystemConstants, tessellation_vertex_index_endian) == 528 &&
-          offsetof(SystemConstants, tessellation_vertex_index_offset) == 532 &&
-          offsetof(SystemConstants, tessellation_vertex_index_min_max) == 536,
-      "Keep xenos_draw.glsli tessellation offsets in sync with "
-      "SystemConstants");
+  // xenos_draw.glsli reads these fields from the system constants UBO at these
+  // fixed std140 offsets, and ucode_interpreter.vs.slang the vertex index
+  // range. Keep them in sync.
+  static_assert(offsetof(SystemConstants, tessellation_factor_range) == 512 &&
+                    offsetof(SystemConstants,
+                             tessellation_vertex_index_endian) == 528 &&
+                    offsetof(SystemConstants,
+                             tessellation_vertex_index_offset) == 532 &&
+                    offsetof(SystemConstants, vertex_index_min_max) == 536,
+                "Keep xenos_draw.glsli tessellation offsets in sync with "
+                "SystemConstants");
 
   enum ConstantBuffer : uint32_t {
     kConstantBufferSystem,
@@ -844,6 +848,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
   void ResetUcodeInvocationStateInMain();
   void ResetVertexShaderInvocationStateInMain();
   void WriteVertexIndexToRegister0(spv::Id vertex_index);
+  // Wraps the index with the offset already added to 24 bits and clamps it to
+  // VGT_MIN_VTX_INDX and VGT_MAX_VTX_INDX, as the vertex grouper does. Takes
+  // and returns an int.
+  spv::Id ClampVertexIndex(spv::Id vertex_index);
 
   void StartFragmentShaderBeforeMain();
   void StartFragmentShaderInMain();
@@ -1324,7 +1332,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSystemConstantTessellationFactorRange,
     kSystemConstantTessellationVertexIndexEndian,
     kSystemConstantTessellationVertexIndexOffset,
-    kSystemConstantTessellationVertexIndexMinMax,
+    kSystemConstantVertexIndexMinMax,
     kSystemConstantInterpreterUcodeBaseDwords,
     kSystemConstantInterpreterCfInstrCount,
     kSystemConstantTextureIntegerScaleBits,
