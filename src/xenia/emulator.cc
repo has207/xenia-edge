@@ -1721,6 +1721,8 @@ void Emulator::ResetTitle() {
   ++relaunch_requests_;
   std::lock_guard<std::recursive_mutex> launch_lock(launch_mutex_);
   XELOGI("ResetTitle: stopping title and resetting kernel");
+  // Before anything is torn down, so it is the state the title was left in.
+  kernel_state_->guest_scheduler()->ReportStateOnStop();
 
   relaunching_ = true;
   on_title_closing();

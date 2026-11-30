@@ -611,6 +611,11 @@ void EmulatorApp::OnDestroy() {
 
   ShutdownEmulatorThreadFromUIThread();
 
+  // Quitting with a title running skips ResetTitle, which reports this.
+  if (emulator_ && emulator_->kernel_state()) {
+    emulator_->kernel_state()->guest_scheduler()->ReportStateOnStop();
+  }
+
   if (cvars::discord) {
     discord::DiscordPresence::Shutdown();
   }

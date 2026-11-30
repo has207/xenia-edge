@@ -21,6 +21,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "xenia/base/logging.h"
 #include "xenia/base/threading.h"
 
 namespace xe {
@@ -50,6 +51,11 @@ class GuestScheduler {
   // after).
   void EnsureStarted();
   void Shutdown();
+
+  // Logs at debug level what each CPU runs and each parked fiber waits on, so
+  // the log ends with the state the title was stopped in. No-op unless
+  // dispatching.
+  void ReportStateOnStop();
 
   // Adds |thread| to its CPU's ready queue by guest affinity and wakes that
   // CPU. Idempotent and safe to call from any host thread. A thread already
@@ -340,6 +346,8 @@ class GuestScheduler {
   uint32_t no_progress_ticks_ = 0;
   bool no_progress_reported_ = false;
   void ReportNoProgress();
+  // The CPU, fiber and recent-signal dump shared by both reports.
+  void LogFiberStates(xe::LogLevel level);
 
   // Watchdog-only stall detection state, touched under lock_.
   static constexpr uint32_t kStallReportTicks = 2000;  // ~2 s at a 1 ms period
