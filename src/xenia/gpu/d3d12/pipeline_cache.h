@@ -124,7 +124,6 @@ class PipelineCache : public GuestSpirvShaderCache::Host {
   // translator (standard feature set), one per creation thread plus the main
   // thread (the translator is not thread safe).
   std::unique_ptr<SpirvShaderTranslator> CreateTranslator() const override;
-  bool precise_interpolation_supported() const;
   bool depth_float24_round() const override {
     return render_target_cache_.depth_float24_round();
   }
@@ -261,14 +260,7 @@ class PipelineCache : public GuestSpirvShaderCache::Host {
     kTriangle,
   };
 
-  enum class PipelineGeometryShader : uint32_t {
-    kNone,
-    kPointList,
-    kRectangleList,
-    kQuadList,
-    // Lines expanded to 1 guest pixel wide for resolution-scaled draws.
-    kLineList,
-  };
+  using PipelineGeometryShader = xe::gpu::PipelineGeometryShader;
 
   enum class PipelineCullMode : uint32_t {
     kNone,
@@ -407,35 +399,7 @@ class PipelineCache : public GuestSpirvShaderCache::Host {
     PipelineDescription description;
   };
 
-  union GeometryShaderKey {
-    uint32_t key;
-    struct {
-      PipelineGeometryShader type : 3;
-      uint32_t interpolator_count : 5;
-      uint32_t user_clip_plane_count : 3;
-      uint32_t user_clip_plane_cull : 1;
-      uint32_t has_vertex_kill_and : 1;
-      uint32_t has_point_size : 1;
-      uint32_t has_point_coordinates : 1;
-      uint32_t z_clip_distances : 1;
-      uint32_t guard_band_clip_distances : 1;
-      uint32_t discard_band_cull_distances : 1;
-    };
-
-    GeometryShaderKey() : key(0) { static_assert_size(*this, sizeof(key)); }
-
-    struct Hasher {
-      size_t operator()(const GeometryShaderKey& key) const {
-        return std::hash<uint32_t>{}(key.key);
-      }
-    };
-    bool operator==(const GeometryShaderKey& other_key) const {
-      return key == other_key.key;
-    }
-    bool operator!=(const GeometryShaderKey& other_key) const {
-      return !(*this == other_key);
-    }
-  };
+  using GeometryShaderKey = GuestSpirvShaderCache::GeometryShaderKey;
 
   SpirvShader* LoadShader(xenos::ShaderType shader_type,
                           const uint32_t* host_address, uint32_t dword_count,
@@ -480,12 +444,9 @@ class PipelineCache : public GuestSpirvShaderCache::Host {
                          float& depth_bias_slope_scaled_out) const;
   float GetDepthBiasSlopeScale(bool resolution_scale_native) const;
 
-  // Modifications are raw SpirvShaderTranslator::Modification values (uint64_t
-  // to keep spirv_shader_translator.h, and glslang, out of this header).
-  static bool GetGeometryShaderKey(PipelineGeometryShader geometry_shader_type,
-                                   uint64_t vertex_shader_modification,
-                                   uint64_t pixel_shader_modification,
-                                   GeometryShaderKey& key_out);
+  // The guest shader cache's geometry shader key for a description.
+  bool GetGeometryShaderKey(const PipelineDescription& description,
+                            GeometryShaderKey& key_out) const;
 
   // Produces and caches the Mesa DXIL for the built-in geometry shader (shared
   // SPIR-V generator -> spirv_to_dxil), keyed by GeometryShaderKey, for the
@@ -519,6 +480,9 @@ class PipelineCache : public GuestSpirvShaderCache::Host {
   bool zpd_hybrid_supported_;
   // Depth bias is set on the command list instead of baked into pipelines.
   bool depth_bias_dynamic_;
+  // The cvar on NVIDIA, read once so every translator agrees with the
+  // geometry shader keys.
+  bool precise_interpolation_;
 
   // Temporary storage for AnalyzeUcode calls on the processor thread.
   StringBuffer ucode_disasm_buffer_;

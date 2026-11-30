@@ -17,6 +17,7 @@
 #include <utility>
 #include <vector>
 
+#include "xenia/base/math.h"
 #include "xenia/base/platform.h"
 #include "xenia/gpu/gpu_flags.h"
 #include "xenia/gpu/shader_translator.h"
@@ -574,6 +575,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
     bool demote_to_helper_invocation;
 
     bool fragment_shader_barycentric;
+    // The most interpolators the backend's geometry shader passes for precise
+    // interpolation without barycentrics, 0 if it has no geometry shaders.
+    uint32_t max_geometry_shader_interpolators = 0;
 
     bool allow_float_contraction = false;
   };
@@ -606,6 +610,18 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // Feature set the translator emits for, so host helper shaders (e.g. the
   // built-in geometry shader) can match the SPIR-V version and float controls.
   const Features& features() const { return features_; }
+
+  // Precise interpolation without barycentrics, where the geometry shader
+  // passes the first vertex's interpolators and which of their components are
+  // equal at every vertex, for the pixel shader to use instead of the
+  // hardware's interpolation.
+  bool UsesPreciseInterpolationGeometryShader(
+      uint32_t interpolator_mask) const {
+    uint32_t interpolator_count = xe::bit_count(interpolator_mask);
+    return precise_interpolation_ && !features_.fragment_shader_barycentric &&
+           interpolator_count &&
+           interpolator_count <= features_.max_geometry_shader_interpolators;
+  }
 
   static constexpr uint32_t GetSharedMemoryStorageBufferCountLog2(
       uint32_t max_storage_buffer_range) {
@@ -1379,6 +1395,13 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // fragment_shader_barycentric is enabled). Stores the array variable
   // (float4[3]) for each interpolator.
   std::array<spv::Id, xenos::kMaxInterpolators> input_interpolators_per_vertex_;
+
+  // PS, the geometry shader's precise interpolation inputs, the first vertex's
+  // interpolators (float4) and which components are equal (uint2, 4 bits per
+  // interpolator in mask order).
+  std::array<spv::Id, xenos::kMaxInterpolators>
+      input_interpolators_first_vertex_;
+  spv::Id input_interpolators_equal_;
 
   // VS output or PS input, only the ones that are needed (spv::NoResult for the
   // unneeded interpolators), indexed by the guest interpolator index - float4.

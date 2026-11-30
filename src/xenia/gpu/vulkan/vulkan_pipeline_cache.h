@@ -228,6 +228,10 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
     kLineListWithAdjacency,
     kPatchList,
   };
+  static bool IsPrimitiveTopologyLines(PipelinePrimitiveTopology topology) {
+    return topology == PipelinePrimitiveTopology::kLineList ||
+           topology == PipelinePrimitiveTopology::kLineStrip;
+  }
 
   enum class PipelinePolygonMode : uint32_t {
     kFill,
@@ -415,8 +419,6 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
 
   VkShaderModule GetGeometryShader(GeometryShaderKey key);
 
-  bool precise_interpolation_supported() const;
-
   // GuestSpirvShaderCache::Host.
   std::unique_ptr<SpirvShaderTranslator> CreateTranslator() const override;
   bool depth_float24_round() const override {
@@ -482,6 +484,9 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
   VulkanRenderTargetCache& render_target_cache_;
   VkShaderStageFlags guest_shader_vertex_stages_;
   bool zpd_hybrid_supported_;
+  // The cvar on NVIDIA, read once so every translator agrees with the
+  // geometry shader keys.
+  bool precise_interpolation_;
 
   // Cached device features for geometry shader creation.
   unsigned int spirv_version_;

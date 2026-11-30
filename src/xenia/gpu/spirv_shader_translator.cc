@@ -9,6 +9,7 @@
 
 #include "xenia/gpu/spirv_shader_translator.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstdlib>
@@ -223,6 +224,20 @@ SpirvShaderTranslator::Features::Features(
       allow_float_contraction(cvars::spirv_moltenvk_allow_contraction &&
                               vulkan_device->properties().driverID ==
                                   VK_DRIVER_ID_MOLTENVK) {
+  const ui::vulkan::VulkanDevice::Properties& device_properties =
+      vulkan_device->properties();
+  if (device_properties.geometryShader) {
+    // Each interpolator is passed twice, beside the equality mask and the
+    // point coordinates, 4 components per location.
+    uint32_t locations =
+        std::min(device_properties.maxGeometryOutputComponents,
+                 device_properties.maxFragmentInputComponents) /
+        4;
+    max_geometry_shader_interpolators =
+        locations > 2 ? std::min((locations - 2) / 2, xenos::kMaxInterpolators)
+                      : 0;
+  }
+
   // Check for SPIR-V version override from CVAR.
   const std::string& override_version = cvars::spirv_version_override;
   if (override_version == "1.0") {
@@ -349,6 +364,8 @@ void SpirvShaderTranslator::Reset() {
   input_barycentric_coord_ = spv::NoResult;
   input_barycentric_coord_no_persp_ = spv::NoResult;
   std::ranges::fill(input_interpolators_per_vertex_, spv::NoResult);
+  std::ranges::fill(input_interpolators_first_vertex_, spv::NoResult);
+  input_interpolators_equal_ = spv::NoResult;
   std::ranges::fill(input_output_interpolators_, spv::NoResult);
   std::ranges::fill(var_main_rect_list_guest_interpolators_, spv::NoResult);
   output_point_coordinates_ = spv::NoResult;
@@ -3558,6 +3575,35 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
     ++input_location;
   }
 
+  // Precise interpolation inputs from the geometry shader.
+  if (UsesPreciseInterpolationGeometryShader(
+          GetModificationInterpolatorMask())) {
+    uint32_t interpolators_remaining = GetModificationInterpolatorMask();
+    uint32_t interpolator_index;
+    while (xe::bit_scan_forward(interpolators_remaining, &interpolator_index)) {
+      interpolators_remaining &= ~(UINT32_C(1) << interpolator_index);
+      spv::Id interpolator_first_vertex = builder_->createVariable(
+          spv::NoPrecision, spv::StorageClassInput, type_float4_,
+          fmt::format("xe_in_interpolator_{}_first_vertex", interpolator_index)
+              .c_str());
+      input_interpolators_first_vertex_[interpolator_index] =
+          interpolator_first_vertex;
+      builder_->addDecoration(interpolator_first_vertex,
+                              spv::DecorationLocation, int(input_location));
+      builder_->addDecoration(interpolator_first_vertex, spv::DecorationFlat);
+      main_interface_.push_back(interpolator_first_vertex);
+      ++input_location;
+    }
+    input_interpolators_equal_ =
+        builder_->createVariable(spv::NoPrecision, spv::StorageClassInput,
+                                 type_uint2_, "xe_in_interpolators_equal");
+    builder_->addDecoration(input_interpolators_equal_, spv::DecorationLocation,
+                            int(input_location));
+    builder_->addDecoration(input_interpolators_equal_, spv::DecorationFlat);
+    main_interface_.push_back(input_interpolators_equal_);
+    ++input_location;
+  }
+
   // Fragment coordinates.
   // FSI: Always needed for EDRAM offset calculation and depth derivatives.
   // param_gen: Needed for PsParamGen calculation.
@@ -3948,6 +3994,12 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
     }
   }
 
+  spv::Id interpolators_equal = spv::NoResult;
+  if (UsesPreciseInterpolationGeometryShader(interpolator_mask)) {
+    interpolators_equal =
+        builder_->createLoad(input_interpolators_equal_, spv::NoPrecision);
+  }
+
   // The Xenos samples a pixel once, at its center. With resolution scaling, the
   // host pixels are up to (scale - 1) / (2 * scale) guest pixels away from it,
   // which with a coordinate bias the guest was fine with, such as the quarter
@@ -4056,6 +4108,35 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
         // Standard hardware interpolation path.
         interpolated_value = builder_->createLoad(
             input_output_interpolators_[i], spv::NoPrecision);
+        if (interpolators_equal != spv::NoResult) {
+          // Components equal at every vertex are exact, as with barycentrics.
+          uint32_t interpolator_number =
+              xe::bit_count(interpolator_mask & ((UINT32_C(1) << i) - 1));
+          uint32_t equal_shift = (interpolator_number & 7) * 4;
+          id_vector_temp_util_.clear();
+          for (uint32_t j = 0; j < 4; ++j) {
+            id_vector_temp_util_.push_back(
+                builder_->makeUintConstant(UINT32_C(1) << (equal_shift + j)));
+          }
+          spv::Id equal_component_bits = builder_->makeCompositeConstant(
+              type_uint4_, id_vector_temp_util_);
+          id_vector_temp_util_.clear();
+          id_vector_temp_util_.resize(4, builder_->createCompositeExtract(
+                                             interpolators_equal, type_uint_,
+                                             interpolator_number >> 3));
+          spv::Id components_equal = builder_->createBinOp(
+              spv::OpINotEqual, type_bool4_,
+              builder_->createBinOp(spv::OpBitwiseAnd, type_uint4_,
+                                    builder_->createCompositeConstruct(
+                                        type_uint4_, id_vector_temp_util_),
+                                    equal_component_bits),
+              const_uint4_0_);
+          interpolated_value = builder_->createTriOp(
+              spv::OpSelect, type_float4_, components_equal,
+              builder_->createLoad(input_interpolators_first_vertex_[i],
+                                   spv::NoPrecision),
+              interpolated_value);
+        }
       }
       if (guest_pixel_center_fetch &&
           (current_shader().point_fetch_coordinate_registers() &

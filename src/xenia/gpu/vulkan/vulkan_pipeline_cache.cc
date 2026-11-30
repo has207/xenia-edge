@@ -84,6 +84,10 @@ VulkanPipelineCache::VulkanPipelineCache(
       render_target_cache_(render_target_cache),
       guest_shader_vertex_stages_(guest_shader_vertex_stages),
       zpd_hybrid_supported_(zpd_hybrid_supported),
+      precise_interpolation_(
+          cvars::precise_interpolation &&
+          command_processor.GetVulkanDevice()->properties().vendorID ==
+              uint32_t(ui::GraphicsProvider::GpuVendorID::kNvidia)),
       guest_shader_cache_(*this, register_file, render_target_cache) {}
 
 VulkanPipelineCache::~VulkanPipelineCache() { Shutdown(); }
@@ -99,16 +103,9 @@ std::unique_ptr<SpirvShaderTranslator> VulkanPipelineCache::CreateTranslator()
       SpirvShaderTranslator::Features(vulkan_device),
       render_target_cache_.msaa_2x_attachments_supported(),
       render_target_cache_.msaa_2x_no_attachments_supported(),
-      edram_fragment_shader_interlock, precise_interpolation_supported(),
+      edram_fragment_shader_interlock, precise_interpolation_,
       render_target_cache_.draw_resolution_scale_x(),
       render_target_cache_.draw_resolution_scale_y());
-}
-
-bool VulkanPipelineCache::precise_interpolation_supported() const {
-  // The translator also gates emission on the device barycentric feature.
-  return cvars::precise_interpolation &&
-         command_processor_.GetVulkanDevice()->properties().vendorID ==
-             uint32_t(ui::GraphicsProvider::GpuVendorID::kNvidia);
 }
 
 bool VulkanPipelineCache::raw_clipping_supported() const {
@@ -675,11 +672,13 @@ bool VulkanPipelineCache::ConfigurePipeline(
   }
 
   VkShaderModule geometry_shader = VK_NULL_HANDLE;
-  if (description.geometry_shader != PipelineGeometryShader::kNone) {
-    GeometryShaderKey geometry_shader_key;
-    GuestSpirvShaderCache::GetGeometryShaderKey(
-        description.geometry_shader, vertex_shader->modification(),
-        pixel_shader ? pixel_shader->modification() : 0, geometry_shader_key);
+  GeometryShaderKey geometry_shader_key;
+  if (guest_shader_cache_.GetGeometryShaderKey(
+          description.geometry_shader,
+          IsPrimitiveTopologyLines(description.primitive_topology),
+          vertex_shader->modification(),
+          pixel_shader ? pixel_shader->modification() : 0,
+          geometry_shader_key)) {
     geometry_shader = GetGeometryShader(geometry_shader_key);
     if (geometry_shader == VK_NULL_HANDLE) {
       return false;
@@ -1081,7 +1080,7 @@ void VulkanPipelineCache::TranslateShadersForStorage(
       render_target_cache_.msaa_2x_no_attachments_supported();
   uint32_t draw_res_x = render_target_cache_.draw_resolution_scale_x();
   uint32_t draw_res_y = render_target_cache_.draw_resolution_scale_y();
-  bool precise_interpolation = precise_interpolation_supported();
+  bool precise_interpolation = precise_interpolation_;
 
   auto translate_function =
       [this, &translations_to_do, &translation_index, &translations_completed,
@@ -1583,8 +1582,9 @@ VkShaderModule VulkanPipelineCache::GetGeometryShader(GeometryShaderKey key) {
           bool(key.z_clip_distances), bool(key.guard_band_clip_distances),
           bool(key.discard_band_cull_distances), bool(key.has_vertex_kill_and),
           bool(key.has_point_size), bool(key.has_point_coordinates),
-          spirv_version_, denorm_flush_to_zero_float32_,
-          signed_zero_inf_nan_preserve_float32_, rounding_mode_rte_float32_);
+          bool(key.precise_interpolation), spirv_version_,
+          denorm_flush_to_zero_float32_, signed_zero_inf_nan_preserve_float32_,
+          rounding_mode_rte_float32_);
 
   // With --dump_shaders, write the built-in GS SPIR-V for signature checks.
   if (!cvars::dump_shaders.empty() && !shader_code.empty()) {
@@ -1689,9 +1689,13 @@ VkShaderModule VulkanPipelineCache::GetPlaceholderFragmentShader(
 
 bool VulkanPipelineCache::EnsurePipelineCreatedWithInterpreterPlaceholder(
     const PipelineCreationArguments& creation_arguments) {
+  // The interpreter outputs only the position, which none of the geometry
+  // shaders can take.
+  PipelineCreationArguments interpreter_arguments = creation_arguments;
+  interpreter_arguments.geometry_shader = VK_NULL_HANDLE;
   return EnsurePipelineCreated(
-      creation_arguments,
-      GetPlaceholderFragmentShader(creation_arguments,
+      interpreter_arguments,
+      GetPlaceholderFragmentShader(interpreter_arguments,
                                    /*allow_debug_color=*/true),
       ucode_interpreter_vs_);
 }
@@ -2691,13 +2695,13 @@ const char* VulkanPipelineCache::QueueStoredPipeline(
 
   // Get geometry shader if needed.
   VkShaderModule geometry_shader = VK_NULL_HANDLE;
-  if (pipeline_description.geometry_shader != PipelineGeometryShader::kNone) {
-    GeometryShaderKey geometry_shader_key;
-    GuestSpirvShaderCache::GetGeometryShaderKey(
-        pipeline_description.geometry_shader,
-        vertex_translation->modification(),
-        pixel_translation ? pixel_translation->modification() : 0,
-        geometry_shader_key);
+  GeometryShaderKey geometry_shader_key;
+  if (guest_shader_cache_.GetGeometryShaderKey(
+          pipeline_description.geometry_shader,
+          IsPrimitiveTopologyLines(pipeline_description.primitive_topology),
+          vertex_translation->modification(),
+          pixel_translation ? pixel_translation->modification() : 0,
+          geometry_shader_key)) {
     geometry_shader = GetGeometryShader(geometry_shader_key);
     if (geometry_shader == VK_NULL_HANDLE) {
       return "geometry shader failed";

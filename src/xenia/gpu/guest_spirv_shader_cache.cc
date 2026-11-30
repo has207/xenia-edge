@@ -238,18 +238,35 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
 }
 
 bool GuestSpirvShaderCache::GetGeometryShaderKey(
-    PipelineGeometryShader geometry_shader_type,
+    PipelineGeometryShader geometry_shader_type, bool lines,
     uint64_t vertex_shader_modification, uint64_t pixel_shader_modification,
-    GeometryShaderKey& key_out) {
-  if (geometry_shader_type == PipelineGeometryShader::kNone) {
-    return false;
-  }
+    GeometryShaderKey& key_out) const {
   SpirvShaderTranslator::Modification vertex_mod(vertex_shader_modification);
   SpirvShaderTranslator::Modification pixel_mod(pixel_shader_modification);
+  bool precise_interpolation =
+      translator_->UsesPreciseInterpolationGeometryShader(
+          pixel_mod.pixel.interpolator_mask);
+  if (geometry_shader_type == PipelineGeometryShader::kNone) {
+    if (!precise_interpolation) {
+      return false;
+    }
+    // Tessellation outputs triangles.
+    geometry_shader_type =
+        lines && !Shader::IsHostVertexShaderTypeDomain(
+                     vertex_mod.vertex.host_vertex_shader_type)
+            ? PipelineGeometryShader::kLinePassThrough
+            : PipelineGeometryShader::kTrianglePassThrough;
+  }
+  // The geometry shader's outputs follow the vertex shader's count and the
+  // pixel shader's inputs follow its own, so the locations only line up if
+  // they're the same.
+  assert_true(vertex_mod.vertex.interpolator_mask ==
+              pixel_mod.pixel.interpolator_mask);
   // The *AsTriangleStrip host vertex shader types are the fallback for when
   // geometry shaders are unsupported. There geometry_shader_type is kNone and
-  // this is not called. output_point_parameters means coordinates, not size,
-  // for those, so reject them.
+  // precise interpolation doesn't use a geometry shader either, so this isn't
+  // reached. output_point_parameters means coordinates, not size, for those,
+  // so reject them.
   if (vertex_mod.vertex.host_vertex_shader_type ==
           Shader::HostVertexShaderType::kPointListAsTriangleStrip ||
       vertex_mod.vertex.host_vertex_shader_type ==
@@ -271,6 +288,7 @@ bool GuestSpirvShaderCache::GetGeometryShaderKey(
   key.guard_band_clip_distances = vertex_mod.vertex.guard_band_clip_distances;
   key.discard_band_cull_distances =
       vertex_mod.vertex.discard_band_cull_distances;
+  key.precise_interpolation = uint32_t(precise_interpolation);
   key_out = key;
   return true;
 }
