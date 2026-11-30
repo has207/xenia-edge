@@ -273,6 +273,18 @@ class PosixConditionBase {
   virtual bool Signal() = 0;
 
   WaitResult Wait(std::chrono::milliseconds timeout) {
+    if (timeout == std::chrono::milliseconds::max()) {
+      return WaitFor<std::chrono::milliseconds>(nullptr);
+    }
+    return WaitFor(&timeout);
+  }
+  WaitResult Wait(std::chrono::nanoseconds timeout) {
+    return WaitFor(&timeout);
+  }
+
+  // Waits without a timeout if it's null.
+  template <typename Duration>
+  WaitResult WaitFor(const Duration* timeout) {
     bool executed;
     std::unique_lock<std::mutex> lock(mutex_);
     const uint64_t pulses_at_entry = pulse_count();
@@ -281,11 +293,11 @@ class PosixConditionBase {
       executed = true;
     } else {
       ScopedParked parked(*this);
-      if (timeout == std::chrono::milliseconds::max()) {
+      if (!timeout) {
         cond_.wait(lock, predicate);
         executed = true;  // Did not time out;
       } else {
-        executed = cond_.wait_for(lock, timeout, predicate);
+        executed = cond_.wait_for(lock, *timeout, predicate);
       }
     }
     if (executed) {
@@ -1103,6 +1115,15 @@ WaitResult Wait(WaitHandle* wait_handle, std::chrono::milliseconds timeout) {
     return WaitResult::kFailed;
   }
   return posix_wait_handle->condition().Wait(timeout);
+}
+
+WaitResult NanoWait(WaitHandle* wait_handle, int64_t ns) {
+  auto posix_wait_handle = dynamic_cast<PosixWaitHandle*>(wait_handle);
+  if (posix_wait_handle == nullptr) {
+    return WaitResult::kFailed;
+  }
+  return posix_wait_handle->condition().Wait(
+      std::chrono::nanoseconds(std::max(ns, int64_t(0))));
 }
 
 WaitResult SignalAndWait(WaitHandle* wait_handle_to_signal,

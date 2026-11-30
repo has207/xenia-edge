@@ -145,6 +145,11 @@ struct ThreadSleepTimer {
     }
   }
 };
+// Null before Windows 10 1803.
+static HANDLE GetThreadSleepTimer() {
+  thread_local ThreadSleepTimer timer;
+  return timer.handle;
+}
 
 void NanoSleep(int64_t ns) {
   // nanosleep is done in 100 nanosecond increments
@@ -156,12 +161,12 @@ void NanoSleep(int64_t ns) {
   }
   in_nt_increments = -in_nt_increments;
   if (ns > 0) {
-    thread_local ThreadSleepTimer timer;
+    HANDLE timer = GetThreadSleepTimer();
     LARGE_INTEGER due_time;
     due_time.QuadPart = in_nt_increments;
-    if (timer.handle &&
-        SetWaitableTimer(timer.handle, &due_time, 0, nullptr, nullptr, false)) {
-      WaitForSingleObject(timer.handle, INFINITE);
+    if (timer &&
+        SetWaitableTimer(timer, &due_time, 0, nullptr, nullptr, false)) {
+      WaitForSingleObject(timer, INFINITE);
       return;
     }
   }
@@ -234,6 +239,37 @@ WaitResult Wait(WaitHandle* wait_handle, std::chrono::milliseconds timeout) {
       return WaitResult::kTimeout;
     default:
     case WAIT_FAILED:
+      return WaitResult::kFailed;
+  }
+}
+
+WaitResult NanoWait(WaitHandle* wait_handle, int64_t ns) {
+  if (ns <= 0) {
+    return Wait(wait_handle, std::chrono::milliseconds(0));
+  }
+  // A wait's own timeout expires on the system timer tick, the thread's
+  // high-resolution timer closer to the due time.
+  HANDLE timer = GetThreadSleepTimer();
+  LARGE_INTEGER due_time;
+  due_time.QuadPart = -std::max(ns / 100, int64_t(1));
+  if (!timer ||
+      !SetWaitableTimer(timer, &due_time, 0, nullptr, nullptr, false)) {
+    return Wait(wait_handle,
+                std::chrono::milliseconds((ns + 999999) / 1000000));
+  }
+  HANDLE handles[] = {wait_handle->native_handle(), timer};
+  DWORD result = WaitForMultipleObjects(2, handles, FALSE, INFINITE);
+  if (result != WAIT_OBJECT_0 + 1) {
+    CancelWaitableTimer(timer);
+  }
+  switch (result) {
+    case WAIT_OBJECT_0:
+      return WaitResult::kSuccess;
+    case WAIT_ABANDONED_0:
+      return WaitResult::kAbandoned;
+    case WAIT_OBJECT_0 + 1:
+      return WaitResult::kTimeout;
+    default:
       return WaitResult::kFailed;
   }
 }

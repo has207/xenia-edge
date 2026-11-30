@@ -217,6 +217,10 @@ class WaitHandle {
 // waiting and if the timeout is max() the wait will not time out.
 WaitResult Wait(WaitHandle* wait_handle, std::chrono::milliseconds timeout =
                                              std::chrono::milliseconds::max());
+// Like Wait with a timeout in nanoseconds, which a high-resolution timer keeps
+// where waits time out only on the system timer tick. A timeout of zero or less
+// returns immediately.
+WaitResult NanoWait(WaitHandle* wait_handle, int64_t ns);
 
 // Signals one object and waits on another object as a single operation.
 // Waits until the wait handle is in the signaled state or the timeout interval
