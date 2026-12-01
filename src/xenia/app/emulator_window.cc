@@ -145,6 +145,7 @@
 #include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/profile_manager.h"
 #include "xenia/kernel/xam/ui/friends_ui.h"
+#include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/ui/file_picker.h"
@@ -2308,9 +2309,9 @@ bool EmulatorWindow::StopTitleAndReturnToList() {
   if (!emulator_->is_title_open()) {
     return false;
   }
-  // Tear down Discord presence as the game stops, before we return to the list.
+  // Clear Discord presence as the game stops, before we return to the list.
   if (cvars::discord) {
-    discord::DiscordPresence::Shutdown();
+    discord::DiscordPresence::NotPlaying();
   }
   target_pending_launch_ = false;
   // When in-process relaunch is off, spawn a fresh process with no target.
@@ -2360,7 +2361,7 @@ void EmulatorWindow::OnLaunchFailed() {
   }
   // Presence still shows the title a failed relaunch replaced.
   if (cvars::discord) {
-    discord::DiscordPresence::Shutdown();
+    discord::DiscordPresence::NotPlaying();
   }
   RestoreListWindow();
   if (const std::string missing_xefu_file = emulator_->TakeMissingXeFuFile();
@@ -4216,6 +4217,33 @@ void EmulatorWindow::OfferTitleUpdate(const std::filesystem::path& path) {
   ShowTitleUpdateDialog(wx_window ? wx_window->frame() : nullptr, *release,
                         installed, path, wxString::FromUTF8(name), folder,
                         /*at_launch=*/true);
+}
+
+void EmulatorWindow::JoinFromDiscord(const kernel::xam::JoinTicket& ticket) {
+  auto* kernel_state = emulator_->kernel_state();
+  if (!kernel_state) {
+    return;
+  }
+  kernel::xam::AcceptJoin(kernel_state, ticket);
+  // The running title is told of the invite.
+  if (emulator_->is_title_open() &&
+      kernel_state->title_id() == ticket.title_id) {
+    return;
+  }
+  const auto* entry =
+      game_library_ ? game_library_->FindByTitle(ticket.title_id) : nullptr;
+  if (!entry || entry->paths.empty()) {
+    XELOGW("Discord: title {:08X} to join isn't in the library",
+           ticket.title_id);
+    if (imgui_drawer()) {
+      new ui::HostNotificationWindow(
+          imgui_drawer(), "Can't join",
+          fmt::format("Title {:08X} isn't in your library", ticket.title_id),
+          0);
+    }
+    return;
+  }
+  RunTitle(entry->default_path().path);
 }
 
 xe::X_STATUS EmulatorWindow::RunTitle(const std::filesystem::path& path_to_file,

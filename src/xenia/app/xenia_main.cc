@@ -25,6 +25,7 @@
 #include "xenia/base/threading.h"
 #include "xenia/config.h"
 #include "xenia/emulator.h"
+#include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/ui/file_picker.h"
 #include "xenia/ui/redist_installer_wx.h"
@@ -495,6 +496,10 @@ std::vector<std::unique_ptr<hid::InputDriver>> EmulatorApp::CreateInputDrivers(
 }
 
 bool EmulatorApp::OnInitialize() {
+  // Discord's launcher on Linux passes its URL, which names no title.
+  if (xe::path_to_utf8(cvars::target).starts_with("discord-")) {
+    cvars::target.clear();
+  }
   // Nobody could answer a dialog in a window that isn't shown or close it.
   if (cvars::disable_ui && !xe::IsUnattended()) {
     xe::FatalError("disable_ui needs unattended.");
@@ -649,9 +654,20 @@ void EmulatorApp::EmulatorThread() {
 
   emulator_->MountStandardDrives();
 
+  if (cvars::discord && !xe::IsUnattended()) {
+    discord::DiscordPresence::Initialize(
+        [this](const kernel::xam::JoinTicket& ticket) {
+          app_context().CallInUIThread(
+              [this, ticket] { emulator_window_->JoinFromDiscord(ticket); });
+        });
+    emulator_->on_live_party.AddListener(
+        [](const kernel::xam::LiveParty* party) {
+          discord::DiscordPresence::SetParty(party);
+        });
+  }
+
   emulator_->on_launch.AddListener([&](auto title_id, const auto& game_title) {
     if (cvars::discord && !xe::IsUnattended()) {
-      discord::DiscordPresence::Initialize();
       discord::DiscordPresence::PlayingTitle(
           game_title.empty() ? "Unknown Title" : std::string(game_title));
     }

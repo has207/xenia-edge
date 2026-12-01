@@ -44,6 +44,7 @@ namespace xe {
 namespace kernel {
 namespace xam {
 class DashMouse;
+struct JoinTicket;
 namespace ui {
 class FriendsUI;
 }  // namespace ui
@@ -109,6 +110,9 @@ class EmulatorWindow {
                                bool boot_animation = false);
   xe::X_STATUS RunTitle(const std::filesystem::path& path_to_file,
                         bool boot_animation = false);
+  // Joins the Live session a friend let the user join from Discord, starting
+  // its game from the library unless it's running.
+  void JoinFromDiscord(const kernel::xam::JoinTicket& ticket);
   // Offers the title update dialog before the game at |path| starts when a
   // newer update is known for its release, or some are for its other releases
   // while none is installed. The game's config has to be loaded first, since it
