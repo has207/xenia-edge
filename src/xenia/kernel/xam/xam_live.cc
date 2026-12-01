@@ -80,6 +80,9 @@ void UpdateLiveConnection(KernelState* kernel_state) {
     // loaded.
     changed = online && kernel_state->GetExecutableModule() && xam->xnet();
   }
+  if (changed) {
+    XELOGI("Live: {}", online ? "connected" : "disconnected");
+  }
   if (changed && SeesLive(kernel_state)) {
     kernel_state->BroadcastNotification(
         kXNotificationLiveConnectionChanged,

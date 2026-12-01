@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstring>
 
+#include "xenia/base/logging.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xam/apps/messenger_app.h"
@@ -23,6 +24,22 @@
 namespace xe {
 namespace kernel {
 namespace xam {
+
+namespace {
+
+// Logs a failure, which titles only show as an error of their own.
+X_HRESULT Dispatch(App& app, uint32_t message, uint32_t buffer_ptr,
+                   uint32_t buffer_length) {
+  const X_HRESULT result =
+      app.DispatchMessageSync(message, buffer_ptr, buffer_length);
+  if (XFAILED(result)) {
+    XELOGD("XAM app {:02X} message {:08X} failed with {:08X}", app.app_id(),
+           message, result);
+  }
+  return result;
+}
+
+}  // namespace
 
 App::App(KernelState* kernel_state, uint32_t app_id)
     : kernel_state_(kernel_state),
@@ -59,7 +76,7 @@ X_HRESULT AppManager::DispatchMessageSync(uint32_t app_id, uint32_t message,
           it->second->StartRequest(message, buffer_ptr, buffer_length, 0)) {
     return *result;
   }
-  return it->second->DispatchMessageSync(message, buffer_ptr, buffer_length);
+  return Dispatch(*it->second, message, buffer_ptr, buffer_length);
 }
 
 X_HRESULT AppManager::DispatchMessageAsync(uint32_t app_id, uint32_t message,
@@ -76,7 +93,7 @@ X_HRESULT AppManager::DispatchMessageAsync(uint32_t app_id, uint32_t message,
     return *result;
   }
   if (!overlapped_ptr) {
-    return app->DispatchMessageSync(message, buffer_ptr, buffer_length);
+    return Dispatch(*app, message, buffer_ptr, buffer_length);
   }
 
   // A title can depend on the request staying pending for a while after this
@@ -100,7 +117,7 @@ X_HRESULT AppManager::DispatchMessageAsync(uint32_t app_id, uint32_t message,
       [app, message, copy_ptr, buffer_length](uint32_t& extended_error,
                                               uint32_t& length) -> X_RESULT {
         const App::Completion completion = app->CompleteRequest(
-            app->DispatchMessageSync(message, copy_ptr, buffer_length));
+            Dispatch(*app, message, copy_ptr, buffer_length));
         extended_error = completion.extended_error;
         length = completion.length;
         return completion.result;
