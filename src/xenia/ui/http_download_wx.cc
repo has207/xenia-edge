@@ -28,6 +28,8 @@
 #include <string>
 
 #include <curl/curl.h>
+
+#include "xenia/base/root_certificates.h"
 #endif
 
 #if XE_PLATFORM_WIN32
@@ -64,13 +66,8 @@ static void EnableIpv6FastFallback([[maybe_unused]] wxWebSessionBase& session) {
 // The bundled curl looks for root certificates only where the distribution it
 // was built on keeps them.
 static std::string FindRootCertificates() {
-  static constexpr const char* kBundles[] = {
-      "/etc/ssl/certs/ca-certificates.crt",  // Debian, Ubuntu, Arch
-      "/etc/pki/tls/certs/ca-bundle.crt",    // Fedora, RHEL
-      "/etc/ssl/ca-bundle.pem",              // openSUSE
-  };
   std::error_code ec;
-  for (const char* bundle : kBundles) {
+  for (const char* bundle : kRootCertificateBundles) {
     if (std::filesystem::exists(bundle, ec)) {
       return bundle;
     }
