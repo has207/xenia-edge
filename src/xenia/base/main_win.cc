@@ -23,9 +23,10 @@
 // For RequestWin32HighResolutionTimer.
 #include <winternl.h>
 
-DEFINE_bool(win32_high_resolution_timer, true,
-            "Requests high-resolution timer from the NT kernel", "Win32");
-DEFINE_bool(
+DEFINE_transient_bool(win32_high_resolution_timer, true,
+                      "Requests high-resolution timer from the NT kernel",
+                      "Win32");
+DEFINE_transient_bool(
     win32_mmcss, true,
     "Opt in the Multimedia Class Scheduler Service (MMCSS) scheduling for "
     "prioritized access to CPU resources",

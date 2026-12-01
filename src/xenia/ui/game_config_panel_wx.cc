@@ -116,13 +116,11 @@ EditorBuild BuildEditor(wxWindow* parent, cvar::IConfigVar* var,
         wxString current = text->GetValue();
         wxString picked;
         if (info && info->kind != xe::ui::CvarPathKind::kDirectory) {
-          long flags = info->kind == xe::ui::CvarPathKind::kFileSave
-                           ? (wxFD_SAVE | wxFD_OVERWRITE_PROMPT)
-                           : (wxFD_OPEN | wxFD_FILE_MUST_EXIST);
           wxFileDialog dlg(
               container,
               wxString::Format(_("Select %s"), wxString::FromUTF8(name)), "",
-              current, wxString::FromUTF8(info->wildcard), flags);
+              current, wxString::FromUTF8(info->wildcard),
+              wxFD_OPEN | wxFD_FILE_MUST_EXIST);
           if (dlg.ShowModal() == wxID_OK) {
             picked = dlg.GetPath();
           }

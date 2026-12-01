@@ -323,8 +323,8 @@ LONG _UnhandledExceptionFilter(_EXCEPTION_POINTERS* ExceptionInfo) {
 // supply its positional options.
 wxIMPLEMENT_APP_NO_MAIN(xe::ui::XeniaWxApp);
 
-DEFINE_bool(enable_console, false, "Open a console window with the main window",
-            "Logging");
+DEFINE_transient_bool(enable_console, false,
+                      "Open a console window with the main window", "Logging");
 
 int WINAPI wWinMain(HINSTANCE hinstance, HINSTANCE hinstance_prev,
                     LPWSTR command_line, int show_cmd) {

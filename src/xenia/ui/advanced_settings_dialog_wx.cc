@@ -318,16 +318,6 @@ wxWindow* AdvancedSettingsDialog::CreateEditor(wxWindow* parent,
         if (dlg.ShowModal() == wxID_OK) {
           picked = dlg.GetPath();
         }
-      } else if (path_info && path_info->kind == ui::CvarPathKind::kFileSave) {
-        wxFileDialog dlg(
-            this,
-            wxString::Format(_("Select %s"), wxString::FromUTF8(info->name)),
-            wxEmptyString, text->GetValue(),
-            wxString::FromUTF8(path_info->wildcard),
-            wxFD_SAVE | wxFD_OVERWRITE_PROMPT);
-        if (dlg.ShowModal() == wxID_OK) {
-          picked = dlg.GetPath();
-        }
       } else {
         wxDirDialog dlg(this,
                         wxString::Format(_("Select directory for %s"),

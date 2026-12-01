@@ -407,7 +407,6 @@ inline int GetEnumSelectionIndex(const std::vector<std::string>& options,
 enum class CvarPathKind {
   kDirectory,
   kFileOpen,
-  kFileSave,
 };
 
 struct CvarPathInfo {
@@ -431,9 +430,6 @@ inline const CvarPathInfo* GetCvarPathInfo(const std::string& name) {
       {"mappings_file",
        {CvarPathKind::kFileOpen,
         "Text Files (*.txt)|*.txt|All Files (*.*)|*.*"}},
-      {"log_file",
-       {CvarPathKind::kFileSave,
-        "Log Files (*.log;*.txt)|*.log;*.txt|All Files (*.*)|*.*"}},
   };
   auto it = kInfo.find(name);
   return it == kInfo.end() ? nullptr : &it->second;

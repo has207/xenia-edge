@@ -51,13 +51,16 @@
 DEFINE_bool(log_to_logcat, true, "Write log output to Android Logcat.",
             "Logging");
 #else
-DEFINE_path(log_file, "", "Logs are written to the given file", "Logging");
+DEFINE_transient_path(log_file, "", "Logs are written to the given file",
+                      "Logging");
 DEFINE_transient_bool(log_append, false,
                       "Append to existing log file instead of overwriting. "
                       "Set for the processes a running xenia starts.",
                       "Logging");
-DEFINE_bool(log_to_stdout, true, "Write log output to stdout", "Logging");
-DEFINE_bool(log_to_debugprint, false, "Dump the log to DebugPrint.", "Logging");
+DEFINE_transient_bool(log_to_stdout, true, "Write log output to stdout",
+                      "Logging");
+DEFINE_transient_bool(log_to_debugprint, false, "Dump the log to DebugPrint.",
+                      "Logging");
 #endif  // XE_PLATFORM_ANDROID
 DEFINE_bool(flush_log, true, "Flush log file after each log line batch.",
             "Logging");
