@@ -1804,6 +1804,43 @@ uint32_t XNet::UnregisterKey(const KeyId& id) {
   return 0;
 }
 
+uint32_t XNet::ReplaceKey(const KeyId& old_id, const KeyId& new_id,
+                          const Key& new_key) {
+  std::lock_guard lock(state_->mutex);
+  auto& keys = state_->keys;
+  auto found = keys.find(old_id);
+  if (found == keys.end() ||
+      !ValidKeyId(new_id, state_->cross_platform.has_value())) {
+    return kWsaInvalid;
+  }
+  if (keys.contains(new_id)) {
+    return kWsaAlready;
+  }
+  keys.erase(found);
+  keys.emplace(new_id, new_key);
+  if (auto listen = state_->qos_listens.extract(old_id)) {
+    listen.key() = new_id;
+    state_->qos_listens.insert(std::move(listen));
+  }
+  state_->associations.ReplaceKey(old_id, new_id);
+  for (auto& [secure, peer] : state_->peers) {
+    if (peer.key_id == old_id) {
+      peer.key_id = new_id;
+    }
+  }
+  for (auto& stream : state_->streams) {
+    if (stream->route.id == old_id) {
+      stream->route.id = new_id;
+    }
+  }
+  for (auto& held : state_->held_syns) {
+    if (held.route.id == old_id) {
+      held.route.id = new_id;
+    }
+  }
+  return 0;
+}
+
 bool XNet::GetKey(const KeyId& id, Key& key) const {
   key = {};
   std::lock_guard lock(state_->mutex);

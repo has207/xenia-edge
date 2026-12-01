@@ -66,6 +66,9 @@ class Associations {
   void Receive(const Frame& frame, uint64_t now_ms);
   void Tick(uint64_t now_ms);
   void Unregister(const KeyId& id, uint64_t now_ms);
+  // Moves the associations of |old_id| to |new_id|, whose credential is
+  // already in place.
+  void ReplaceKey(const KeyId& old_id, const KeyId& new_id);
   // Sends |reason| in place of the configured teardown reason when set.
   // |report| queues a Retired event.
   void Close(const Address& peer, const KeyId& id, uint64_t now_ms,

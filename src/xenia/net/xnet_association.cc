@@ -618,6 +618,34 @@ void Associations::Unregister(const KeyId& id, uint64_t now) {
   }
 }
 
+void Associations::ReplaceKey(const KeyId& old_id, const KeyId& new_id) {
+  const auto credential = config_.credential(new_id);
+  std::vector<PeerKey> moved;
+  for (const auto& [key, state] : states_) {
+    if (key.second == old_id) {
+      moved.push_back(key);
+    }
+  }
+  for (const auto& key : moved) {
+    auto node = states_.extract(key);
+    node.key().second = new_id;
+    State& state = *node.mapped();
+    state.key.second = new_id;
+    // Exchanges from now on use the new key, which established traffic
+    // doesn't.
+    if (credential) {
+      state.registration = DeriveRegistration(config_.broadcast.authentication,
+                                              new_id, *credential);
+    }
+    states_.insert(std::move(node));
+  }
+  for (auto& event : events_) {
+    if (event.id == old_id) {
+      event.id = new_id;
+    }
+  }
+}
+
 void Associations::Reset() {
   states_.clear();
   outbound_.clear();

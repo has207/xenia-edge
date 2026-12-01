@@ -100,6 +100,23 @@ bool SendAll(XNetStream& stream, std::span<const uint8_t> data) {
   return true;
 }
 
+// The key exchange records both sides sent.
+size_t Exchanges(const Pair& pair) {
+  size_t count = 0;
+  for (const auto& transport : pair.transports) {
+    for (const auto& wire : transport->Sent()) {
+      const auto frame = DecodeFrame(wire);
+      if (frame && frame->payload.size() >= 6 &&
+          std::all_of(frame->payload.begin(), frame->payload.begin() + 4,
+                      [](uint8_t byte) { return byte == 0; }) &&
+          frame->payload[4] <= 1 && frame->payload[5] == 0x58) {
+        ++count;
+      }
+    }
+  }
+  return count;
+}
+
 std::vector<uint8_t> Pattern(size_t size, uint8_t seed) {
   std::vector<uint8_t> bytes(size);
   for (size_t i = 0; i < size; ++i) {
@@ -1207,6 +1224,67 @@ TEST_CASE("XNet socket options store a short value as one byte",
   StoreSocketOptionValue(bool_byte.data(), optlen, 1);
   CHECK(optlen == 1);
   CHECK(bool_byte == std::array<uint8_t, 4>{0x01, 0xCD, 0xCD, 0xCD});
+}
+
+TEST_CASE("XNet replaces keys without ending what they carry", "[net][xnet]") {
+  Pair pair;
+  auto tx = Bind(*pair.a, 1001, false);
+  auto rx = Bind(*pair.b, 1001, false);
+  REQUIRE(tx);
+  REQUIRE(rx);
+  auto listener = Listen(*pair.b, 1003);
+  uint32_t address;
+  REQUIRE(pair.a->Map(pair.b->identity(), pair.id, address) == 0);
+  auto client = Stream(*pair.a);
+  REQUIRE(client->Connect({address, 1003}, kWait) == 0);
+  Endpoint source;
+  uint32_t error = 0;
+  auto accepted = listener->Accept(source, kWait, error);
+  REQUIRE(accepted);
+  REQUIRE(pair.a->QosListen(pair.id, kQosListenEnable, {}) == 0);
+  const size_t exchanges = Exchanges(pair);
+  REQUIRE(exchanges);
+
+  KeyId id;
+  Key key;
+  XNet::CreateSystemLinkKey(id, key, false);
+  // Only a registered key, and not for one already there.
+  CHECK(pair.a->ReplaceKey(id, id, key) == kWsaInvalid);
+  CHECK(pair.a->ReplaceKey(pair.id, pair.id, pair.key) == kWsaAlready);
+  REQUIRE(pair.a->ReplaceKey(pair.id, id, key) == 0);
+  REQUIRE(pair.b->ReplaceKey(pair.id, id, key) == 0);
+  Key found;
+  CHECK_FALSE(pair.a->GetKey(pair.id, found));
+  CHECK(pair.a->GetKey(id, found));
+  CHECK(found == key);
+
+  // The peer keeps its address under the new key, with what it carries.
+  Address peer;
+  KeyId peer_id;
+  REQUIRE(pair.a->Reverse(address, peer, peer_id) == 0);
+  CHECK(peer_id == id);
+  const std::array<uint8_t, 3> data{1, 3, 5};
+  REQUIRE(tx->Send({address, 1001}, data, error) == 3);
+  CHECK(Ready(*rx));
+  const auto request = Pattern(3000, 4);
+  REQUIRE(SendAll(*client, request));
+  CHECK(ReceiveAll(*accepted, request.size()) == request);
+  CHECK(pair.a->peers().size() == 1);
+  // Over the associations they had.
+  CHECK(Exchanges(pair) == exchanges);
+  // Listening for QoS under the new key.
+  std::promise<QosResult> probed;
+  pair.b->QosLookup(
+      1, {{pair.a->identity(), id, key}},
+      [&](size_t, const QosResult& result) { probed.set_value(result); });
+  auto qos = probed.get_future();
+  REQUIRE(qos.wait_for(std::chrono::seconds(5)) == std::future_status::ready);
+  const auto result = qos.get();
+  CHECK(result.contacted);
+  CHECK_FALSE(result.disabled);
+  // And goes with the new key.
+  REQUIRE(pair.a->UnregisterKey(id) == 0);
+  CHECK(pair.a->peers().empty());
 }
 
 TEST_CASE("XNet unregistering a key retires its peers", "[net][xnet]") {

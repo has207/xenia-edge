@@ -231,6 +231,10 @@ class XNet {
   static void CreateOnlineKey(KeyId& id, Key& key);
   uint32_t RegisterKey(const KeyId& id, const Key& key);
   uint32_t UnregisterKey(const KeyId& id);
+  // Puts |new_id| in place of |old_id|, as a migrated session does. Its
+  // peers, associations and connections carry on under the new key.
+  uint32_t ReplaceKey(const KeyId& old_id, const KeyId& new_id,
+                      const Key& new_key);
   bool GetKey(const KeyId& id, Key& key) const;
 
   uint32_t Map(const secure::Address& address, const KeyId& id,
