@@ -75,7 +75,25 @@ struct LiveFriend {
   std::u16string rich_presence;
   // The session to join, sealed by the friend's title.
   std::vector<uint8_t> session_info;
+  // What came with the friend's invite, sealed the same way.
+  uint32_t invite_title_id = 0;
+  std::vector<uint8_t> invite_session_info;
+  std::u16string invite_text;
   bool operator==(const LiveFriend&) const = default;
+};
+
+// An invite a local user accepted, or a friend's session they chose to join,
+// which the title it's for reads once.
+struct AcceptedInvite {
+  uint64_t invitee = 0;
+  uint64_t inviter = 0;
+  uint32_t title_id = 0;
+  // Sealed by the title.
+  std::vector<uint8_t> session_info;
+  bool from_game_invite = false;
+  // FILETIME of the accept.
+  uint64_t time = 0;
+  bool operator==(const AcceptedInvite&) const = default;
 };
 
 // Everyone seen on the LAN this run, whom every local user counts as a
@@ -88,8 +106,11 @@ class LiveFriends {
   };
 
   // A user of another console appeared, changed or went offline at |now|, a
-  // FILETIME. Offline friends stay listed.
-  Change Update(const net::presence::User& user, bool online, uint64_t now);
+  // FILETIME. Offline friends stay listed. Invites between them and local
+  // users end once they're in one of |own_sessions|, those local users are
+  // in.
+  Change Update(const net::presence::User& user, bool online, uint64_t now,
+                std::span<const net::KeyId> own_sessions = {});
   // Every friend went offline at |now|. Whether any was online.
   bool SetAllOffline(uint64_t now);
   bool Contains(uint64_t xuid) const;
@@ -98,9 +119,34 @@ class LiveFriends {
   // runs.
   std::vector<LiveFriend> List(uint32_t title_id) const;
 
+  // A friend's invite arrived at |now|.
+  void ReceiveInvite(const net::presence::Invite& invite, uint64_t now);
+  // A local user invited |xuid|.
+  void SentInvite(uint64_t xuid);
+  // A friend answered an invite a local user sent.
+  void ReceiveAnswer(const net::presence::Answer& answer);
+  // A local user answered |inviter|'s invite, which this returns with the
+  // friend. None when there's no invite from them.
+  std::optional<LiveFriend> AnswerInvite(uint64_t inviter, bool accepted);
+
+  // Keeps what a local user accepted in place of what was there.
+  void Accept(AcceptedInvite invite);
+  // The invite |invitee| accepted for |title_id| at most 15 minutes before
+  // |now|, which goes out once.
+  std::optional<AcceptedInvite> TakeAccepted(uint64_t invitee,
+                                             uint32_t title_id, uint64_t now);
+  // The invitee of such an invite not taken yet.
+  std::optional<uint64_t> PendingAccepted(uint32_t title_id,
+                                          uint64_t now) const;
+
  private:
+  static std::optional<uint64_t> PendingAccepted(const AcceptedInvite& invite,
+                                                 uint32_t title_id,
+                                                 uint64_t now);
+
   mutable std::mutex mutex_;
   std::map<uint64_t, LiveFriend> friends_;
+  std::optional<AcceptedInvite> accepted_;
 };
 
 // What titles read of a friend.

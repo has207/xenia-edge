@@ -90,6 +90,12 @@ std::shared_ptr<net::XNet> XamModule::xnet() {
                                    bool online) {
           UpdateFriend(kernel_state_, live_users_, user, online);
         };
+        handlers.invite = [this](const net::presence::Invite& invite) {
+          ReceiveFriendInvite(kernel_state_, invite);
+        };
+        handlers.answer = [this](const net::presence::Answer& answer) {
+          ReceiveInviteAnswer(kernel_state_, answer);
+        };
         auto presence = std::make_shared<net::LivePresence>(handlers);
         xnet_->AddService(presence);
         const auto& keys = xnet_->broadcast_keys();

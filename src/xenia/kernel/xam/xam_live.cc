@@ -30,6 +30,8 @@
 #include "xenia/kernel/xconfig.h"
 #include "xenia/net/live_directory.h"
 #include "xenia/net/live_presence.h"
+#include "xenia/ui/imgui_host_notification.h"
+#include "xenia/ui/window.h"
 
 namespace xe {
 namespace kernel {
@@ -188,6 +190,39 @@ void RenderPresence(KernelState* kernel_state, XamModule& xam,
   PublishPresence(kernel_state);
 }
 
+// The time accepted invites and friends' invites are stamped with.
+uint64_t Now() { return Clock::QueryGuestSystemTime(); }
+
+// User |user_index| if signed in to Live.
+const UserProfile* LiveProfile(KernelState* kernel_state, uint32_t user_index) {
+  const auto* profile = kernel_state->xam_state()->GetUserProfile(user_index);
+  return profile && profile->IsLiveEnabled() ? profile : nullptr;
+}
+
+// Shows a toast from any thread.
+void ShowToast(KernelState* kernel_state, std::string title, std::string text) {
+  auto* emulator = kernel_state->emulator();
+  if (!emulator->display_window()) {
+    return;
+  }
+  auto* imgui_drawer = emulator->imgui_drawer();
+  emulator->display_window()->app_context().CallInUIThread(
+      [imgui_drawer, title = std::move(title), text = std::move(text)]() {
+        new xe::ui::HostNotificationWindow(imgui_drawer, title, text, 0);
+      });
+}
+
+// Keeps |invite| for its title, and tells the title if it's running.
+void AcceptInvite(KernelState* kernel_state, uint32_t user_index,
+                  AcceptedInvite invite) {
+  const bool running = invite.title_id == kernel_state->title_id();
+  kernel_state->emulator()->live_friends()->Accept(std::move(invite));
+  if (running) {
+    kernel_state->BroadcastNotification(kXNotificationLiveInviteAccepted,
+                                        user_index);
+  }
+}
+
 }  // namespace
 
 void PublishPresence(KernelState* kernel_state) {
@@ -305,8 +340,17 @@ void UpdateRichPresence(KernelState* kernel_state, uint32_t user_index,
 
 void UpdateFriend(KernelState* kernel_state, uint32_t live_users,
                   const net::presence::User& user, bool online) {
+  // The sessions local users are in, where invites from friends end.
+  std::vector<net::KeyId> own_sessions;
+  if (auto xam = kernel_state->GetKernelModule<XamModule>("xam.xex")) {
+    for (const auto& local : xam->local_presence()) {
+      if (local.session != net::KeyId{}) {
+        own_sessions.push_back(local.session);
+      }
+    }
+  }
   const auto change = kernel_state->emulator()->live_friends()->Update(
-      user, online, Clock::QueryGuestSystemTime());
+      user, online, Now(), own_sessions);
   if (!change.changed) {
     return;
   }
@@ -320,6 +364,141 @@ void UpdateFriend(KernelState* kernel_state, uint32_t live_users,
     kernel_state->BroadcastNotification(kXNotificationFriendsPresenceChanged,
                                         i);
   }
+}
+
+void ReceiveFriendInvite(KernelState* kernel_state,
+                         const net::presence::Invite& invite) {
+  kernel_state->emulator()->live_friends()->ReceiveInvite(invite, Now());
+  ShowToast(kernel_state, "Game invite",
+            fmt::format("{} invited you to play. Answer from Friends.",
+                        invite.gamertag));
+}
+
+void ReceiveInviteAnswer(KernelState* kernel_state,
+                         const net::presence::Answer& answer) {
+  kernel_state->emulator()->live_friends()->ReceiveAnswer(answer);
+}
+
+std::optional<net::KeyId> InvitingSession(KernelState* kernel_state,
+                                          uint32_t user_index) {
+  auto xam = kernel_state->GetKernelModule<XamModule>("xam.xex");
+  if (!xam || !LiveProfile(kernel_state, user_index)) {
+    return std::nullopt;
+  }
+  const net::KeyId session = xam->local_presence()[user_index].session;
+  return session != net::KeyId{} ? std::optional(session) : std::nullopt;
+}
+
+void SendInvites(KernelState* kernel_state, uint32_t user_index,
+                 std::span<const uint64_t> xuids, std::u16string_view text) {
+  auto xam = kernel_state->GetKernelModule<XamModule>("xam.xex");
+  const auto* profile = LiveProfile(kernel_state, user_index);
+  if (!xam || !profile) {
+    return;
+  }
+  auto backend = xam->presence_backend();
+  if (!backend) {
+    return;
+  }
+  // Even a session friends can't join goes along, as it does on Live.
+  const auto local = xam->local_presence()[user_index];
+  net::presence::Invite invite;
+  invite.inviter = profile->GetOnlineXUID();
+  invite.gamertag = profile->name().substr(0, net::presence::kGamertagLimit);
+  invite.title_id = kernel_state->title_id();
+  invite.session = local.session;
+  invite.text = text.substr(0, net::presence::kInviteTextLimit);
+  invite.session_info = local.sealed_info;
+  auto* friends = kernel_state->emulator()->live_friends();
+  for (uint64_t xuid : xuids) {
+    invite.invitee = xuid;
+    if (backend->SendInvite(invite)) {
+      friends->SentInvite(xuid);
+    }
+  }
+}
+
+bool AnswerInvite(KernelState* kernel_state, uint32_t user_index,
+                  uint64_t inviter, bool accepted) {
+  auto xam = kernel_state->GetKernelModule<XamModule>("xam.xex");
+  const auto* profile = LiveProfile(kernel_state, user_index);
+  if (!xam || !profile) {
+    return false;
+  }
+  const auto answered =
+      kernel_state->emulator()->live_friends()->AnswerInvite(inviter, accepted);
+  if (!answered) {
+    return false;
+  }
+  if (auto backend = xam->presence_backend()) {
+    backend->SendAnswer({profile->GetOnlineXUID(), inviter,
+                         answered->invite_session, accepted});
+  }
+  if (accepted) {
+    AcceptInvite(kernel_state, user_index,
+                 {profile->GetOnlineXUID(), inviter, answered->invite_title_id,
+                  answered->invite_session_info, true, Now()});
+  }
+  return true;
+}
+
+bool JoinFriend(KernelState* kernel_state, uint32_t user_index,
+                uint64_t friend_xuid) {
+  const auto* profile = LiveProfile(kernel_state, user_index);
+  const auto entry =
+      kernel_state->emulator()->live_friends()->Find(friend_xuid);
+  if (!profile || !entry || !(entry->state & kFriendOnline) ||
+      !(entry->state & (kFriendJoinable | kFriendJoinableFriendsOnly)) ||
+      entry->session_info.empty()) {
+    return false;
+  }
+  AcceptInvite(kernel_state, user_index,
+               {profile->GetOnlineXUID(), friend_xuid, entry->title_id,
+                entry->session_info, false, Now()});
+  return true;
+}
+
+std::optional<InviteInfo> TakeAcceptedInvite(KernelState* kernel_state,
+                                             uint32_t user_index) {
+  auto xam = kernel_state->GetKernelModule<XamModule>("xam.xex");
+  const auto* profile = LiveProfile(kernel_state, user_index);
+  if (!xam || !profile) {
+    return std::nullopt;
+  }
+  const auto invite = kernel_state->emulator()->live_friends()->TakeAccepted(
+      profile->GetOnlineXUID(), kernel_state->title_id(), Now());
+  if (!invite) {
+    return std::nullopt;
+  }
+  // Only the title's XNet opens the session it's for.
+  xam->xnet();
+  const auto keys = xam->title_keys();
+  const auto session_info =
+      keys ? net::presence::OpenSessionInfo(*keys, invite->session_info)
+           : std::nullopt;
+  if (!session_info || session_info->size() != std::tuple_size_v<SessionInfo>) {
+    return std::nullopt;
+  }
+  InviteInfo info{};
+  xe::store_and_swap<uint64_t>(info.data(), invite->invitee);
+  xe::store_and_swap<uint64_t>(info.data() + 0x08, invite->inviter);
+  xe::store_and_swap<uint32_t>(info.data() + 0x10, invite->title_id);
+  std::copy(session_info->begin(), session_info->end(), info.begin() + 0x14);
+  xe::store_and_swap<uint32_t>(info.data() + 0x50, invite->from_game_invite);
+  return info;
+}
+
+std::optional<uint32_t> PendingInviteUser(KernelState* kernel_state) {
+  const auto invitee =
+      kernel_state->emulator()->live_friends()->PendingAccepted(
+          kernel_state->title_id(), Now());
+  for (uint32_t i = 0; invitee && i < XUserMaxUserCount; ++i) {
+    const auto* profile = LiveProfile(kernel_state, i);
+    if (profile && profile->GetOnlineXUID() == *invitee) {
+      return i;
+    }
+  }
+  return std::nullopt;
 }
 
 }  // namespace xam

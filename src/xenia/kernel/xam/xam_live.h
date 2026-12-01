@@ -16,6 +16,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "xenia/kernel/xam/live_sessions.h"
@@ -25,6 +26,8 @@ namespace xe {
 namespace net {
 class LiveDirectory;
 namespace presence {
+struct Answer;
+struct Invite;
 struct User;
 }  // namespace presence
 }  // namespace net
@@ -97,6 +100,36 @@ void UpdateRichPresence(KernelState* kernel_state, uint32_t user_index,
 // told of the change. Runs on XNet's worker.
 void UpdateFriend(KernelState* kernel_state, uint32_t live_users,
                   const net::presence::User& user, bool online);
+
+// A friend's invite or answer arrived. Run on XNet's worker.
+void ReceiveFriendInvite(KernelState* kernel_state,
+                         const net::presence::Invite& invite);
+void ReceiveInviteAnswer(KernelState* kernel_state,
+                         const net::presence::Answer& answer);
+// The presence session user |user_index| may invite friends to, none when
+// they're in none.
+std::optional<net::KeyId> InvitingSession(KernelState* kernel_state,
+                                          uint32_t user_index);
+// Invites the friends |xuids| to the presence session user |user_index| is
+// in, or to none.
+void SendInvites(KernelState* kernel_state, uint32_t user_index,
+                 std::span<const uint64_t> xuids, std::u16string_view text);
+// User |user_index| answered |inviter|'s invite. An accepted one waits for
+// the title it's for. False when there's no invite.
+bool AnswerInvite(KernelState* kernel_state, uint32_t user_index,
+                  uint64_t inviter, bool accepted);
+// User |user_index| joins the session of |friend_xuid| as if invited. False
+// when it can't be joined.
+bool JoinFriend(KernelState* kernel_state, uint32_t user_index,
+                uint64_t friend_xuid);
+
+// XINVITE_INFO.
+using InviteInfo = std::array<uint8_t, 0x54>;
+// What user |user_index| accepted for the running title, given out once.
+std::optional<InviteInfo> TakeAcceptedInvite(KernelState* kernel_state,
+                                             uint32_t user_index);
+// The user whose accepted invite the running title has yet to read.
+std::optional<uint32_t> PendingInviteUser(KernelState* kernel_state);
 
 }  // namespace xam
 }  // namespace kernel

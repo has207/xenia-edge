@@ -89,6 +89,10 @@ class XSession : public XObject {
   void Join(uint32_t count, uint32_t xuids_ptr, uint32_t user_indices_ptr,
             uint32_t private_slots_ptr);
   void Leave(uint32_t count, uint32_t xuids_ptr, uint32_t user_indices_ptr);
+  // XSessionGetInvitationData: the info of the presence session local user
+  // |user_index| is in, which friends may have to be told they can't join.
+  static X_RESULT GetInvitationData(KernelState* kernel_state,
+                                    uint32_t user_index, uint32_t info_ptr);
   // XSessionArbitrationRegister, which moves the session to registration
   // before it starts. Instances can't arbitrate a session between them, so
   // one with XSESSION_CREATE_USES_ARBITRATION fails.

@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <tuple>
+#include <utility>
 
 namespace xe {
 namespace kernel {
@@ -26,6 +27,9 @@ constexpr uint32_t kSessionJoinInProgressDisabled = 0x400;
 constexpr uint32_t kSessionJoinViaPresenceFriendsOnly = 0x800;
 // What an offline friend keeps of their state.
 constexpr uint32_t kOfflineMask = 0xF4000000;
+// An accepted invite is read within this many whole minutes.
+constexpr uint64_t kAcceptedMinutes = 15;
+constexpr uint64_t kMinute = 600000000;
 
 void WriteBig(std::span<uint8_t> out, size_t offset, uint64_t value,
               size_t size) {
@@ -114,8 +118,9 @@ uint32_t SessionPresenceState(const PresenceSession& session) {
   return state;
 }
 
-LiveFriends::Change LiveFriends::Update(const net::presence::User& user,
-                                        bool online, uint64_t now) {
+LiveFriends::Change LiveFriends::Update(
+    const net::presence::User& user, bool online, uint64_t now,
+    std::span<const net::KeyId> own_sessions) {
   std::lock_guard lock(mutex_);
   auto [found, added] = friends_.try_emplace(user.xuid);
   LiveFriend& entry = found->second;
@@ -136,6 +141,18 @@ LiveFriends::Change LiveFriends::Update(const net::presence::User& user,
     updated.title_id = 0;
     updated.rich_presence.clear();
     updated.session_info.clear();
+  }
+  // An invite stands while the inviter is in its session.
+  updated.state &= ~kFriendReceivedInvite;
+  if (updated.invite_session != net::KeyId{} &&
+      updated.session == updated.invite_session) {
+    updated.state |= kFriendReceivedInvite;
+  }
+  // Invites are done with once both are in one session.
+  if (updated.session != net::KeyId{} &&
+      std::ranges::find(own_sessions, updated.session) != own_sessions.end()) {
+    updated.state &= ~(kFriendSentInvite | kFriendReceivedInvite |
+                       kFriendInviteAccepted | kFriendInviteRejected);
   }
   if (added || std::tie(updated.state, updated.session, updated.title_id) !=
                    std::tie(entry.state, entry.session, entry.title_id)) {
@@ -205,6 +222,102 @@ std::vector<LiveFriend> LiveFriends::List(uint32_t title_id) const {
     list.resize(kFriendsLimit);
   }
   return list;
+}
+
+void LiveFriends::ReceiveInvite(const net::presence::Invite& invite,
+                                uint64_t now) {
+  std::lock_guard lock(mutex_);
+  LiveFriend& entry = friends_[invite.inviter];
+  entry.xuid = invite.inviter;
+  if (entry.gamertag.empty()) {
+    entry.gamertag = invite.gamertag;
+  }
+  entry.state |= kFriendReceivedInvite;
+  entry.session = invite.session;
+  entry.title_id = invite.title_id;
+  entry.invite_session = invite.session;
+  entry.invite_time = now;
+  entry.invite_title_id = invite.title_id;
+  entry.invite_session_info = invite.session_info;
+  entry.invite_text = invite.text;
+}
+
+void LiveFriends::SentInvite(uint64_t xuid) {
+  std::lock_guard lock(mutex_);
+  auto found = friends_.find(xuid);
+  if (found != friends_.end()) {
+    auto& state = found->second.state;
+    state = (state & ~(kFriendInviteAccepted | kFriendInviteRejected)) |
+            kFriendSentInvite;
+  }
+}
+
+void LiveFriends::ReceiveAnswer(const net::presence::Answer& answer) {
+  std::lock_guard lock(mutex_);
+  auto found = friends_.find(answer.invitee);
+  if (found != friends_.end()) {
+    auto& state = found->second.state;
+    state = (state & ~kFriendSentInvite) |
+            (answer.accepted ? kFriendInviteAccepted : kFriendInviteRejected);
+  }
+}
+
+std::optional<LiveFriend> LiveFriends::AnswerInvite(uint64_t inviter,
+                                                    bool accepted) {
+  std::lock_guard lock(mutex_);
+  auto found = friends_.find(inviter);
+  if (found == friends_.end() || found->second.invite_session == net::KeyId{}) {
+    return std::nullopt;
+  }
+  LiveFriend& entry = found->second;
+  const LiveFriend answered = entry;
+  entry.state &= ~kFriendReceivedInvite;
+  entry.invite_session = {};
+  entry.invite_time = 0;
+  entry.invite_title_id = 0;
+  entry.invite_session_info.clear();
+  entry.invite_text.clear();
+  // Joining one session ends every invite to others.
+  if (accepted) {
+    for (auto& [xuid, other] : friends_) {
+      other.state &=
+          ~(kFriendSentInvite | kFriendInviteAccepted | kFriendInviteRejected);
+    }
+  }
+  return answered;
+}
+
+void LiveFriends::Accept(AcceptedInvite invite) {
+  std::lock_guard lock(mutex_);
+  accepted_ = std::move(invite);
+}
+
+std::optional<AcceptedInvite> LiveFriends::TakeAccepted(uint64_t invitee,
+                                                        uint32_t title_id,
+                                                        uint64_t now) {
+  std::lock_guard lock(mutex_);
+  if (!accepted_ || PendingAccepted(*accepted_, title_id, now) != invitee) {
+    return std::nullopt;
+  }
+  return std::exchange(accepted_, std::nullopt);
+}
+
+std::optional<uint64_t> LiveFriends::PendingAccepted(uint32_t title_id,
+                                                     uint64_t now) const {
+  std::lock_guard lock(mutex_);
+  if (!accepted_) {
+    return std::nullopt;
+  }
+  return PendingAccepted(*accepted_, title_id, now);
+}
+
+std::optional<uint64_t> LiveFriends::PendingAccepted(
+    const AcceptedInvite& invite, uint32_t title_id, uint64_t now) {
+  if (!invite.invitee || invite.title_id != title_id || now < invite.time ||
+      (now - invite.time) / kMinute > kAcceptedMinutes) {
+    return std::nullopt;
+  }
+  return invite.invitee;
 }
 
 void WriteOnlineFriend(const LiveFriend& entry, std::span<uint8_t> out) {

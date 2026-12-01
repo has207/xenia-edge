@@ -9,7 +9,10 @@
 
 #include "xenia/kernel/xam/apps/xlivebase_app.h"
 
+#include <algorithm>
 #include <cstring>
+#include <string>
+#include <vector>
 
 #include "xenia/base/logging.h"
 #include "xenia/emulator.h"
@@ -48,6 +51,11 @@ constexpr uint32_t kRequestSize = 0x28;
 constexpr uint32_t kTaskRequestOffset = 0x18;
 constexpr uint32_t kTaskResultsOffset = 0x2C;
 constexpr uint32_t kStringVerifyRequest = 0x0801;
+// Titles of different XDKs send XInviteSend as either.
+constexpr uint32_t kInviteSendRequest = 0x0587;
+constexpr uint32_t kInviteSendRequestOld = 0x0583;
+// When no invite waits to be read.
+constexpr X_HRESULT kNoAcceptedInvite = 0x80155A03;
 // The most peers a title may subscribe to.
 constexpr uint32_t kPresenceSubscriptionLimit = 400;
 constexpr X_HRESULT kPresenceSelf = 0x8015200A;
@@ -166,11 +174,9 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
       return XFriendsCreateEnumerator(buffer_length);
     }
     case 0x00058023: {
-      XELOGD(
-          "CXLiveMessaging::XMessageGameInviteGetAcceptedInfo({:08X}, {:08X}) "
-          "unimplemented",
-          buffer_ptr, buffer_length);
-      return X_E_FAIL;
+      XELOGD("XInviteGetAcceptedInfo({:08X}, {:08X})", buffer_ptr,
+             buffer_length);
+      return XInviteGetAcceptedInfo(buffer_length);
     }
     case 0x00058024: {
       // A Live service request. The 17559 dashboard polls its unread message
@@ -223,6 +229,10 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
         case kStringVerifyRequest:
           XELOGD("XStringVerify({:08X})", task_ptr);
           return XStringVerify(task_ptr);
+        case kInviteSendRequest:
+        case kInviteSendRequestOld:
+          XELOGD("XInviteSend({:08X})", task_ptr);
+          return XInviteSend(task_ptr);
       }
       XELOGE("Unimplemented XLIVEBASE request {:04X}, msg={:08X}, arg1={:08X}",
              request, message, buffer_ptr);
@@ -278,6 +288,67 @@ X_HRESULT XLiveBaseApp::XStringVerify(uint32_t task_ptr) {
   std::memset(results, 0, 8 + count * 4u);
   xe::store_and_swap<uint16_t>(results, count);
   xe::store_and_swap<uint32_t>(results + 4, results_ptr + 8);
+  return X_E_SUCCESS;
+}
+
+X_HRESULT XLiveBaseApp::XInviteSend(uint32_t task_ptr) {
+  auto task = memory_->TranslateVirtual(task_ptr);
+  const uint32_t request_ptr =
+      xe::load_and_swap<uint32_t>(task + kTaskRequestOffset);
+  const uint32_t request_size =
+      xe::load_and_swap<uint32_t>(task + kTaskRequestOffset + 4);
+  if (!request_ptr) {
+    return X_E_INVALIDARG;
+  }
+  // The user, the invitees' XUIDs, the text and a message handle.
+  auto request = memory_->TranslateVirtual(request_ptr);
+  size_t offset = 0;
+  auto fits = [&](size_t size) { return offset + size <= request_size; };
+  if (!fits(8)) {
+    return X_E_INVALIDARG;
+  }
+  const uint32_t user_index = xe::load_and_swap<uint32_t>(request);
+  const uint32_t count = xe::load_and_swap<uint32_t>(request + 4);
+  offset = 8;
+  if (count > kFriendsLimit || !fits(count * 8 + 4)) {
+    return X_E_INVALIDARG;
+  }
+  std::vector<uint64_t> xuids(count);
+  for (uint64_t& xuid : xuids) {
+    xuid = xe::load_and_swap<uint64_t>(request + offset);
+    offset += 8;
+  }
+  const uint32_t length = xe::load_and_swap<uint32_t>(request + offset);
+  offset += 4;
+  if (!fits(length * 2)) {
+    return X_E_INVALIDARG;
+  }
+  std::u16string text(length, u'\0');
+  for (char16_t& unit : text) {
+    unit = char16_t(xe::load_and_swap<uint16_t>(request + offset));
+    offset += 2;
+  }
+  text.resize(std::min(text.find(u'\0'), text.size()));
+  SendInvites(kernel_state_, user_index, xuids, text);
+  return X_E_SUCCESS;
+}
+
+X_HRESULT XLiveBaseApp::XInviteGetAcceptedInfo(uint32_t args_ptr) {
+  const uint32_t info_ptr = Argument(args_ptr, 1);
+  if (!Argument(args_ptr, 0) || !info_ptr) {
+    return X_E_INVALIDARG;
+  }
+  const uint32_t user_index = ArgumentValue(args_ptr, 0);
+  if (!LiveXuid(kernel_state_, user_index)) {
+    return X_E_INVALIDARG;
+  }
+  auto out = memory_->TranslateVirtual(info_ptr);
+  std::memset(out, 0, std::tuple_size_v<InviteInfo>);
+  const auto info = TakeAcceptedInvite(kernel_state_, user_index);
+  if (!info) {
+    return kNoAcceptedInvite;
+  }
+  std::memcpy(out, info->data(), info->size());
   return X_E_SUCCESS;
 }
 

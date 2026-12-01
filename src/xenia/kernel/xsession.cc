@@ -259,6 +259,52 @@ void XSession::Leave(uint32_t count, uint32_t xuids_ptr,
   UpdatePresence();
 }
 
+X_RESULT XSession::GetInvitationData(KernelState* kernel_state,
+                                     uint32_t user_index, uint32_t info_ptr) {
+  auto* info =
+      info_ptr
+          ? kernel_state->memory()->TranslateVirtual<XSESSION_INFO*>(info_ptr)
+          : nullptr;
+  if (info) {
+    *info = {};
+  }
+  if (!kernel_state->xam_state()->GetUserProfile(user_index)) {
+    return 0x80070490;  // HRESULT_FROM_WIN32(ERROR_NOT_FOUND)
+  }
+  for (const auto& session :
+       kernel_state->object_table()->GetObjectsByType<XSession>(
+           XObject::Type::Session)) {
+    std::lock_guard lock(session->mutex_);
+    if (!(session->flags_ & SessionFlags::PRESENCE) ||
+        session->state_ == kDeleted ||
+        std::ranges::none_of(session->members_, [&](const Member& member) {
+          return member.user_index == user_index;
+        })) {
+      continue;
+    }
+    if (!info) {
+      return X_E_INVALIDARG;
+    }
+    *info = session->info_;
+    const uint32_t flags = session->flags_;
+    if (flags & SessionFlags::INVITES_DISABLED ||
+        !(flags & SessionFlags::PEER_NETWORK) || !session->game_type_ ||
+        (session->state_ == kInGame &&
+         flags & (SessionFlags::JOIN_IN_PROGRESS_DISABLED |
+                  SessionFlags::ARBITRATION))) {
+      // Friends can't join it.
+      return 0x80155203;
+    }
+    const auto [used_public, used_private] = session->UsedSlots();
+    if (used_public + used_private >=
+        session->max_public_slots_ + session->max_private_slots_) {
+      return 0x80155202;  // X_ONLINE_E_SESSION_FULL
+    }
+    return X_ERROR_SUCCESS;
+  }
+  return 0x80155200;  // X_ONLINE_E_SESSION_NOT_FOUND
+}
+
 X_RESULT XSession::RegisterArbitration() {
   std::lock_guard lock(mutex_);
   if (state_ >= kInGame) {

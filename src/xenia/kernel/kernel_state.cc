@@ -1311,6 +1311,10 @@ void KernelState::RegisterNotifyListener(XNotifyListener* listener) {
   // XNet's own lock.
   const bool live =
       (listener->mask() & kXNotifyLive) && xam::LiveConnected(this);
+  // An invite accepted before the title started waits for it.
+  const auto invited = (listener->mask() & kXNotifyLive)
+                           ? xam::PendingInviteUser(this)
+                           : std::nullopt;
   auto global_lock = global_critical_region_.Acquire();
   notify_listeners_.push_back(retain_object(listener));
 
@@ -1337,6 +1341,9 @@ void KernelState::RegisterNotifyListener(XNotifyListener* listener) {
         live ? xam::kLogonConnected : xam::kLogonDisconnected);
     listener->EnqueueNotification(kXNotificationLiveLinkStateChanged,
                                   xam::XNetEnabled());
+    if (invited) {
+      listener->EnqueueNotification(kXNotificationLiveInviteAccepted, *invited);
+    }
   }
 
   // The first music player listener starts with its state and controller,

@@ -37,8 +37,11 @@ class XLiveBaseApp : public App {
   uint32_t Argument(uint32_t args_ptr, uint32_t index) const;
   uint32_t ArgumentValue(uint32_t args_ptr, uint32_t index) const;
 
-  // A Live request by its task.
+  // Live requests by their tasks.
   X_HRESULT XStringVerify(uint32_t task_ptr);
+  X_HRESULT XInviteSend(uint32_t task_ptr);
+
+  X_HRESULT XInviteGetAcceptedInfo(uint32_t args_ptr);
   X_HRESULT XFriendsCreateEnumerator(uint32_t args_ptr);
   X_HRESULT XPresenceInitialize(uint32_t args_ptr);
   // XPresenceSubscribe and XPresenceUnsubscribe, which check more when the

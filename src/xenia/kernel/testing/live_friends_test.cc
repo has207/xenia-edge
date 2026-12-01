@@ -18,6 +18,7 @@
 
 namespace {
 
+using xe::kernel::xam::AcceptedInvite;
 using xe::kernel::xam::LiveFriend;
 using xe::kernel::xam::LiveFriends;
 using xe::kernel::xam::PresenceSession;
@@ -281,4 +282,126 @@ TEST_CASE("Live rich presence fills in a title's fields", "[live_friends]") {
         u"{c}{x1}{c3");
   CHECK(xam::RenderRichPresence(std::u16string(70, u'a'), context, property)
             .size() == 63);
+}
+
+TEST_CASE("Live friends keep the invites they send", "[live_friends]") {
+  LiveFriends friends;
+  auto alice = Online(1, "Alice");
+  alice.session = {0x80, 1};
+  friends.Update(alice, true, 100);
+
+  xe::net::presence::Invite invite;
+  invite.inviter = 1;
+  invite.invitee = 9;
+  invite.gamertag = "Alice";
+  invite.title_id = kTitle;
+  invite.session = alice.session;
+  invite.text = u"Come";
+  invite.session_info = {1, 2};
+  friends.ReceiveInvite(invite, 500);
+  auto entry = friends.Find(1);
+  REQUIRE(entry);
+  CHECK(entry->state & xam::kFriendReceivedInvite);
+  CHECK(entry->invite_session == invite.session);
+  CHECK(entry->invite_time == 500);
+  CHECK(entry->invite_title_id == kTitle);
+  CHECK(entry->invite_session_info == invite.session_info);
+  CHECK(entry->invite_text == u"Come");
+
+  // Presence keeps the invite while the inviter stays in its session.
+  alice.rich_presence = u"Lobby";
+  friends.Update(alice, true, 600);
+  CHECK(friends.Find(1)->state & xam::kFriendReceivedInvite);
+  alice.session = {0x80, 2};
+  friends.Update(alice, true, 700);
+  CHECK_FALSE(friends.Find(1)->state & xam::kFriendReceivedInvite);
+  CHECK(friends.Find(1)->invite_session == invite.session);
+  alice.session = invite.session;
+  friends.Update(alice, true, 800);
+  CHECK(friends.Find(1)->state & xam::kFriendReceivedInvite);
+
+  // Answering takes the invite away, and accepting ends every sent one.
+  friends.Update(Online(2, "Bob"), true, 100);
+  friends.SentInvite(2);
+  const auto answered = friends.AnswerInvite(1, true);
+  REQUIRE(answered);
+  CHECK(answered->invite_session_info == invite.session_info);
+  entry = friends.Find(1);
+  CHECK_FALSE(entry->state & xam::kFriendReceivedInvite);
+  CHECK(entry->invite_session == xe::net::KeyId{});
+  CHECK(entry->invite_time == 0);
+  CHECK(entry->invite_session_info.empty());
+  CHECK_FALSE(friends.Find(2)->state & xam::kFriendSentInvite);
+  CHECK_FALSE(friends.AnswerInvite(1, true));
+
+  // From someone not heard from yet too.
+  invite.inviter = 5;
+  invite.gamertag = "Eve";
+  friends.ReceiveInvite(invite, 900);
+  entry = friends.Find(5);
+  REQUIRE(entry);
+  CHECK(entry->gamertag == "Eve");
+  CHECK(entry->state == xam::kFriendReceivedInvite);
+}
+
+TEST_CASE("Live friends track the invites local users send", "[live_friends]") {
+  LiveFriends friends;
+  friends.Update(Online(2, "Carol"), true, 100);
+  friends.SentInvite(2);
+  CHECK(friends.Find(2)->state ==
+        (xam::kFriendOnline | xam::kFriendSentInvite));
+  friends.ReceiveAnswer({2, 9, {0x80, 1}, true});
+  CHECK(friends.Find(2)->state ==
+        (xam::kFriendOnline | xam::kFriendInviteAccepted));
+  friends.SentInvite(2);
+  CHECK(friends.Find(2)->state ==
+        (xam::kFriendOnline | xam::kFriendSentInvite));
+  friends.ReceiveAnswer({2, 9, {0x80, 1}, false});
+  CHECK(friends.Find(2)->state ==
+        (xam::kFriendOnline | xam::kFriendInviteRejected));
+  // Presence leaves them alone.
+  friends.Update(Online(2, "Carol"), true, 200);
+  CHECK(friends.Find(2)->state ==
+        (xam::kFriendOnline | xam::kFriendInviteRejected));
+  // Nobody to invite.
+  friends.SentInvite(7);
+  CHECK_FALSE(friends.Contains(7));
+}
+
+TEST_CASE("Live friends hand out an accepted invite once", "[live_friends]") {
+  // FILETIME units.
+  constexpr uint64_t kMinute = 600000000;
+  LiveFriends friends;
+  const AcceptedInvite invite{9, 1, kTitle, {1, 2, 3}, true, 1000};
+  friends.Accept(invite);
+  CHECK(friends.PendingAccepted(kTitle, 1000) == 9);
+  CHECK_FALSE(friends.PendingAccepted(kOtherTitle, 1000));
+  CHECK_FALSE(friends.TakeAccepted(8, kTitle, 1000));
+  CHECK_FALSE(friends.TakeAccepted(9, kOtherTitle, 1000));
+  CHECK(friends.TakeAccepted(9, kTitle, 1000 + 16 * kMinute - 1) == invite);
+  CHECK_FALSE(friends.TakeAccepted(9, kTitle, 1000));
+  CHECK_FALSE(friends.PendingAccepted(kTitle, 1000));
+
+  // For 15 whole minutes.
+  friends.Accept(invite);
+  CHECK_FALSE(friends.PendingAccepted(kTitle, 1000 + 16 * kMinute));
+  CHECK_FALSE(friends.TakeAccepted(9, kTitle, 1000 + 16 * kMinute));
+}
+
+TEST_CASE("Live friends end invites once they share a session",
+          "[live_friends]") {
+  LiveFriends friends;
+  auto alice = Online(1, "Alice");
+  alice.session = {0x80, 1};
+  friends.Update(alice, true, 100);
+  friends.SentInvite(1);
+  friends.ReceiveAnswer({1, 9, {0x80, 2}, true});
+  REQUIRE(friends.Find(1)->state & xam::kFriendInviteAccepted);
+  // Not while they're elsewhere.
+  const std::vector<xe::net::KeyId> own{{0x80, 2}};
+  friends.Update(alice, true, 200, own);
+  CHECK(friends.Find(1)->state & xam::kFriendInviteAccepted);
+  alice.session = own[0];
+  friends.Update(alice, true, 300, own);
+  CHECK(friends.Find(1)->state == xam::kFriendOnline);
 }

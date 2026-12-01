@@ -3501,8 +3501,9 @@ void EmulatorWindow::ToggleFriendsDialog() {
     return;
   }
 
-  friends_dialog_ = new kernel::xam::ui::FriendsUI(
-      imgui_drawer(), emulator()->input_system(), emulator()->live_friends());
+  friends_dialog_ =
+      new kernel::xam::ui::FriendsUI(imgui_drawer(), emulator()->input_system(),
+                                     emulator()->live_friends(), XUserIndexAny);
   friends_dialog_->set_close_callback([this]() { friends_dialog_ = nullptr; });
 }
 
