@@ -44,6 +44,9 @@ namespace xe {
 namespace kernel {
 namespace xam {
 class DashMouse;
+namespace ui {
+class FriendsUI;
+}  // namespace ui
 }  // namespace xam
 }  // namespace kernel
 namespace app {
@@ -127,6 +130,7 @@ class EmulatorWindow {
                  const xe::ui::RawImage& image);
 
   void ToggleProfilesConfigDialog();
+  void ToggleFriendsDialog();
   void ToggleAudioDialog();
   void ToggleMusicDialog();
   void ToggleConfigDialog();
@@ -298,6 +302,7 @@ class EmulatorWindow {
   ui::ImGuiPerformanceDialog* performance_dialog_ = nullptr;
   ui::ImGuiDebugDialog* debug_dialog_ = nullptr;
   ProfileConfigDialog* profile_dialog_ = nullptr;
+  kernel::xam::ui::FriendsUI* friends_dialog_ = nullptr;
   ui::ImGuiAudioDialog* audio_dialog_ = nullptr;
   ui::ImGuiMusicDialog* music_dialog_ = nullptr;
   ui::ImGuiConfirmDialog* stop_title_dialog_ = nullptr;

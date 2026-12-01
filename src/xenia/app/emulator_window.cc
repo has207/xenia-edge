@@ -143,6 +143,7 @@
 #include "xenia/kernel/xam/dash_mouse.h"
 #include "xenia/kernel/xam/indie_game.h"
 #include "xenia/kernel/xam/profile_manager.h"
+#include "xenia/kernel/xam/ui/friends_ui.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/ui/file_picker.h"
@@ -1972,6 +1973,8 @@ void EmulatorWindow::ToggleContextMenu(bool use_cursor_position) {
   context_menu->AddAction("Profiles Menu",
                           [this]() { ToggleProfilesConfigDialog(); });
 
+  context_menu->AddAction("Friends", [this]() { ToggleFriendsDialog(); });
+
   context_menu->AddAction("Volume", [this]() { ToggleAudioDialog(); });
 
   if (emulator()->host_media_session()) {
@@ -3490,6 +3493,17 @@ void EmulatorWindow::ToggleProfilesConfigDialog() {
   profile_dialog_ =
       new ProfileConfigDialog(imgui_drawer(), this, emulator()->input_system());
   profile_dialog_->SetOnCloseCallback([this]() { profile_dialog_ = nullptr; });
+}
+
+void EmulatorWindow::ToggleFriendsDialog() {
+  if (friends_dialog_) {
+    friends_dialog_->CloseDialog();
+    return;
+  }
+
+  friends_dialog_ = new kernel::xam::ui::FriendsUI(
+      imgui_drawer(), emulator()->input_system(), emulator()->live_friends());
+  friends_dialog_->set_close_callback([this]() { friends_dialog_ = nullptr; });
 }
 
 void EmulatorWindow::ToggleConfigDialog() { OpenConfigDialog(""); }

@@ -40,6 +40,7 @@
 #include "xenia/ui/imgui_guest_notification.h"
 
 #include "xenia/kernel/xam/ui/create_profile_ui.h"
+#include "xenia/kernel/xam/ui/friends_ui.h"
 #include "xenia/kernel/xam/ui/game_achievements_ui.h"
 #include "xenia/kernel/xam/ui/passcode_ui.h"
 #include "xenia/kernel/xam/ui/signin_ui.h"
@@ -1361,6 +1362,32 @@ dword_result_t XamShowAchievementsUI_entry(dword_t user_index,
       close);
 }
 DECLARE_XAM_EXPORT1(XamShowAchievementsUI, kUserProfiles, kImplemented);
+
+dword_result_t XamShowFriendsUI_entry(dword_t user_index) {
+  // The user, or any for XUSER_INDEX_ANY, must be signed in to Live.
+  auto* xam = kernel_state()->xam_state();
+  bool live = false;
+  for (uint32_t i = 0; i < XUserMaxUserCount; ++i) {
+    if (user_index == XUserIndexAny || user_index == i) {
+      const auto* profile = xam->GetUserProfile(i);
+      live |= profile && profile->IsLiveEnabled();
+    }
+  }
+  if (!live || xam->IsUIActive()) {
+    return X_ERROR_ACCESS_DENIED;
+  }
+  xam->is_xam_dialog_present_.store(true);
+
+  auto* emulator = kernel_state()->emulator();
+  return xeXamDispatchDialogAsync<ui::FriendsUI>(
+      [&]() {
+        return new ui::FriendsUI(emulator->imgui_drawer(),
+                                 emulator->input_system(),
+                                 emulator->live_friends());
+      },
+      [](ui::FriendsUI*) {});
+}
+DECLARE_XAM_EXPORT1(XamShowFriendsUI, kUserProfiles, kImplemented);
 
 // Profiles are edited in the host UI, so the gamercard and profile editor only
 // open and close the system UI for the title.
