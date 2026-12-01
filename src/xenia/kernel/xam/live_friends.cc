@@ -158,9 +158,12 @@ LiveFriends::Change LiveFriends::Update(
                    std::tie(entry.state, entry.session, entry.title_id)) {
     updated.user_time = now;
   }
+  updated.unheard = false;
   const bool changed = added || updated != entry;
+  const bool came_online =
+      online && !(entry.state & kFriendOnline) && !entry.unheard;
   entry = std::move(updated);
-  return {added, changed};
+  return {added, changed, came_online};
 }
 
 bool LiveFriends::SetAllOffline(uint64_t now) {
@@ -175,6 +178,7 @@ bool LiveFriends::SetAllOffline(uint64_t now) {
       entry.rich_presence.clear();
       entry.session_info.clear();
       entry.user_time = now;
+      entry.unheard = true;
     }
   }
   return any;
@@ -183,6 +187,13 @@ bool LiveFriends::SetAllOffline(uint64_t now) {
 bool LiveFriends::Contains(uint64_t xuid) const {
   std::lock_guard lock(mutex_);
   return friends_.contains(xuid);
+}
+
+size_t LiveFriends::OnlineCount() const {
+  std::lock_guard lock(mutex_);
+  return std::ranges::count_if(friends_, [](const auto& entry) {
+    return entry.second.state & kFriendOnline;
+  });
 }
 
 std::optional<LiveFriend> LiveFriends::Find(uint64_t xuid) const {

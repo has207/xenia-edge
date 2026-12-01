@@ -79,6 +79,8 @@ struct LiveFriend {
   uint32_t invite_title_id = 0;
   std::vector<uint8_t> invite_session_info;
   std::u16string invite_text;
+  // Offline only because this console stopped hearing the LAN.
+  bool unheard = false;
   bool operator==(const LiveFriend&) const = default;
 };
 
@@ -103,6 +105,9 @@ class LiveFriends {
   struct Change {
     bool added = false;
     bool changed = false;
+    // Online after being offline, or added, but not after this console only
+    // stopped hearing them.
+    bool came_online = false;
   };
 
   // A user of another console appeared, changed or went offline at |now|, a
@@ -114,6 +119,7 @@ class LiveFriends {
   // Every friend went offline at |now|. Whether any was online.
   bool SetAllOffline(uint64_t now);
   bool Contains(uint64_t xuid) const;
+  size_t OnlineCount() const;
   std::optional<LiveFriend> Find(uint64_t xuid) const;
   // At most kFriendsLimit, in the order titles get them while |title_id|
   // runs.

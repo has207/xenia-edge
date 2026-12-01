@@ -142,6 +142,7 @@
 #include "xenia/kernel/xam/content_manager.h"
 #include "xenia/kernel/xam/dash_mouse.h"
 #include "xenia/kernel/xam/indie_game.h"
+#include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/profile_manager.h"
 #include "xenia/kernel/xam/ui/friends_ui.h"
 #include "xenia/kernel/xam/xam_module.h"
@@ -1973,7 +1974,11 @@ void EmulatorWindow::ToggleContextMenu(bool use_cursor_position) {
   context_menu->AddAction("Profiles Menu",
                           [this]() { ToggleProfilesConfigDialog(); });
 
-  context_menu->AddAction("Friends", [this]() { ToggleFriendsDialog(); });
+  // Only with someone to see, counting those online.
+  if (const size_t online = emulator()->live_friends()->OnlineCount()) {
+    context_menu->AddAction(fmt::format("Friends ({})", online),
+                            [this]() { ToggleFriendsDialog(); });
+  }
 
   context_menu->AddAction("Volume", [this]() { ToggleAudioDialog(); });
 

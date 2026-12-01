@@ -354,6 +354,10 @@ void UpdateFriend(KernelState* kernel_state, uint32_t live_users,
   if (!change.changed) {
     return;
   }
+  if (change.came_online && live_users) {
+    ShowToast(kernel_state, "Friend online",
+              fmt::format("{} is online", user.gamertag));
+  }
   for (uint32_t i = 0; i < XUserMaxUserCount; ++i) {
     if (!(live_users & (1u << i))) {
       continue;

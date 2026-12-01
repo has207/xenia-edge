@@ -405,3 +405,23 @@ TEST_CASE("Live friends end invites once they share a session",
   friends.Update(alice, true, 300, own);
   CHECK(friends.Find(1)->state == xam::kFriendOnline);
 }
+
+TEST_CASE("Live friends tell when friends come online", "[live_friends]") {
+  LiveFriends friends;
+  auto alice = Online(1, "Alice");
+  CHECK(friends.Update(alice, true, 100).came_online);
+  CHECK(friends.OnlineCount() == 1);
+  alice.rich_presence = u"Lobby";
+  CHECK_FALSE(friends.Update(alice, true, 200).came_online);
+  CHECK_FALSE(friends.Update(alice, false, 300).came_online);
+  CHECK(friends.OnlineCount() == 0);
+  CHECK(friends.Update(alice, true, 400).came_online);
+
+  // Not when this console only stopped hearing them for a while.
+  friends.Update(Online(2, "Bob"), false, 500);
+  friends.SetAllOffline(600);
+  CHECK(friends.OnlineCount() == 0);
+  CHECK_FALSE(friends.Update(alice, true, 700).came_online);
+  CHECK(friends.OnlineCount() == 1);
+  CHECK(friends.Update(Online(2, "Bob"), true, 800).came_online);
+}
