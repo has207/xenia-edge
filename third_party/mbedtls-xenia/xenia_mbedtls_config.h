@@ -4,6 +4,9 @@
 #define XENIA_MBEDTLS_CONFIG_H_
 
 #define MBEDTLS_AES_C
+// Built at compile time, since tables built on first use race when two
+// threads start using AES at once.
+#define MBEDTLS_AES_ROM_TABLES
 #define MBEDTLS_BIGNUM_C
 #define MBEDTLS_CIPHER_MODE_CBC
 #define MBEDTLS_DES_C
