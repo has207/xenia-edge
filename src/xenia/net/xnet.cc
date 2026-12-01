@@ -684,6 +684,31 @@ struct XNet::State {
   }
 
   // Ends every lookup without an answer.
+  // Moves what |old_id| carries to |new_id|, whose credential is in place.
+  // A QoS listener of |new_id| stays over one of |old_id|.
+  void MoveKey(const KeyId& old_id, const KeyId& new_id) {
+    if (auto listen = qos_listens.extract(old_id)) {
+      listen.key() = new_id;
+      qos_listens.insert(std::move(listen));
+    }
+    associations.ReplaceKey(old_id, new_id);
+    for (auto& [secure, peer] : peers) {
+      if (peer.key_id == old_id) {
+        peer.key_id = new_id;
+      }
+    }
+    for (auto& stream : streams) {
+      if (stream->route.id == old_id) {
+        stream->route.id = new_id;
+      }
+    }
+    for (auto& held : held_syns) {
+      if (held.route.id == old_id) {
+        held.route.id = new_id;
+      }
+    }
+  }
+
   void FinishQos() {
     auto lookups = std::move(qos_lookups);
     qos_lookups.clear();
@@ -1818,26 +1843,18 @@ uint32_t XNet::ReplaceKey(const KeyId& old_id, const KeyId& new_id,
   }
   keys.erase(found);
   keys.emplace(new_id, new_key);
-  if (auto listen = state_->qos_listens.extract(old_id)) {
-    listen.key() = new_id;
-    state_->qos_listens.insert(std::move(listen));
+  state_->MoveKey(old_id, new_id);
+  return 0;
+}
+
+uint32_t XNet::ReplaceKey(const KeyId& old_id, const KeyId& new_id) {
+  std::lock_guard lock(state_->mutex);
+  auto& keys = state_->keys;
+  if (old_id == new_id || !keys.contains(old_id) || !keys.contains(new_id)) {
+    return kWsaInvalid;
   }
-  state_->associations.ReplaceKey(old_id, new_id);
-  for (auto& [secure, peer] : state_->peers) {
-    if (peer.key_id == old_id) {
-      peer.key_id = new_id;
-    }
-  }
-  for (auto& stream : state_->streams) {
-    if (stream->route.id == old_id) {
-      stream->route.id = new_id;
-    }
-  }
-  for (auto& held : state_->held_syns) {
-    if (held.route.id == old_id) {
-      held.route.id = new_id;
-    }
-  }
+  keys.erase(old_id);
+  state_->MoveKey(old_id, new_id);
   return 0;
 }
 

@@ -1958,6 +1958,24 @@ dword_result_t NetDll_XNetUnregisterKey_entry(dword_t caller,
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetUnregisterKey, kNetworking, kImplemented);
 
+dword_result_t NetDll_XNetReplaceKey_entry(dword_t caller,
+                                           lpdword_t unregister_key_id,
+                                           lpdword_t replace_key_id) {
+  auto xnet = GetXNet(kernel_state());
+  if (!xnet) {
+    return 0;
+  }
+  if (!unregister_key_id || !replace_key_id) {
+    return 10014;  // WSAEFAULT
+  }
+  net::KeyId old_id;
+  net::KeyId new_id;
+  std::memcpy(old_id.data(), unregister_key_id, old_id.size());
+  std::memcpy(new_id.data(), replace_key_id, new_id.size());
+  return xnet->ReplaceKey(old_id, new_id);
+}
+DECLARE_XAM_EXPORT1(NetDll_XNetReplaceKey, kNetworking, kImplemented);
+
 dword_result_t NetDll_XNetConnect_entry(dword_t caller, dword_t in_addr) {
   auto xnet = GetXNet(kernel_state());
   return xnet ? xnet->Connect(in_addr) : net::kWsaNetworkDown;

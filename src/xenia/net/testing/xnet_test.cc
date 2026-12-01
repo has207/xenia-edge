@@ -1287,6 +1287,84 @@ TEST_CASE("XNet replaces keys without ending what they carry", "[net][xnet]") {
   CHECK(pair.a->peers().empty());
 }
 
+TEST_CASE("XNet moves what a key carries to a registered key", "[net][xnet]") {
+  Pair pair;
+  auto tx = Bind(*pair.a, 1001, false);
+  auto rx = Bind(*pair.b, 1001, false);
+  REQUIRE(tx);
+  REQUIRE(rx);
+  auto listener = Listen(*pair.b, 1003);
+  uint32_t address;
+  REQUIRE(pair.a->Map(pair.b->identity(), pair.id, address) == 0);
+  auto client = Stream(*pair.a);
+  REQUIRE(client->Connect({address, 1003}, kWait) == 0);
+  Endpoint source;
+  uint32_t error = 0;
+  auto accepted = listener->Accept(source, kWait, error);
+  REQUIRE(accepted);
+  REQUIRE(pair.a->QosListen(pair.id, kQosListenEnable, {}) == 0);
+  const size_t exchanges = Exchanges(pair);
+  REQUIRE(exchanges);
+
+  KeyId id;
+  Key key;
+  XNet::CreateSystemLinkKey(id, key, false);
+  // Both keys must be registered, and differ.
+  CHECK(pair.a->ReplaceKey(pair.id, id) == kWsaInvalid);
+  REQUIRE(pair.a->RegisterKey(id, key) == 0);
+  REQUIRE(pair.b->RegisterKey(id, key) == 0);
+  CHECK(pair.a->ReplaceKey(id, id) == kWsaInvalid);
+  REQUIRE(pair.a->ReplaceKey(pair.id, id) == 0);
+  REQUIRE(pair.b->ReplaceKey(pair.id, id) == 0);
+  Key found;
+  CHECK_FALSE(pair.a->GetKey(pair.id, found));
+  CHECK(pair.a->GetKey(id, found));
+  CHECK(found == key);
+
+  // The peer keeps its address under the new key, with what it carries.
+  Address peer;
+  KeyId peer_id;
+  REQUIRE(pair.a->Reverse(address, peer, peer_id) == 0);
+  CHECK(peer_id == id);
+  const std::array<uint8_t, 3> data{1, 3, 5};
+  REQUIRE(tx->Send({address, 1001}, data, error) == 3);
+  CHECK(Ready(*rx));
+  const auto request = Pattern(3000, 4);
+  REQUIRE(SendAll(*client, request));
+  CHECK(ReceiveAll(*accepted, request.size()) == request);
+  CHECK(pair.a->peers().size() == 1);
+  // Over the associations they had.
+  CHECK(Exchanges(pair) == exchanges);
+  // The new key had no QoS listener so it takes the old one.
+  QosResults results;
+  pair.b->QosLookup(1, {{pair.a->identity(), id, key}}, results.Done());
+  REQUIRE(WaitFor([&] { return results.Count() == 1; }));
+  CHECK(results.Get(0).contacted);
+  CHECK_FALSE(results.Get(0).disabled);
+  // And goes with the new key.
+  REQUIRE(pair.a->UnregisterKey(id) == 0);
+  CHECK(pair.a->peers().empty());
+}
+
+TEST_CASE("XNet keeps a registered key's QoS listener when moving onto it",
+          "[net][xnet]") {
+  Pair pair;
+  KeyId id;
+  Key key;
+  XNet::CreateSystemLinkKey(id, key, false);
+  REQUIRE(pair.a->RegisterKey(id, key) == 0);
+  const std::vector<uint8_t> old_data{1}, new_data{2};
+  REQUIRE(pair.a->QosListen(pair.id, kQosListenEnable | kQosListenSetData,
+                            old_data) == 0);
+  REQUIRE(pair.a->QosListen(id, kQosListenEnable | kQosListenSetData,
+                            new_data) == 0);
+  REQUIRE(pair.a->ReplaceKey(pair.id, id) == 0);
+  QosResults results;
+  pair.b->QosLookup(1, {{pair.a->identity(), id, key}}, results.Done());
+  REQUIRE(WaitFor([&] { return results.Count() == 1; }));
+  CHECK(results.Get(0).data == new_data);
+}
+
 TEST_CASE("XNet unregistering a key retires its peers", "[net][xnet]") {
   Pair pair;
   auto tx = Bind(*pair.a, 1001, false);

@@ -235,6 +235,10 @@ class XNet {
   // peers, associations and connections carry on under the new key.
   uint32_t ReplaceKey(const KeyId& old_id, const KeyId& new_id,
                       const Key& new_key);
+  // Unregisters |old_id| and moves its peers, associations and connections to
+  // |new_id|, which is registered already. Its QoS listener moves too unless
+  // |new_id| has its own.
+  uint32_t ReplaceKey(const KeyId& old_id, const KeyId& new_id);
   bool GetKey(const KeyId& id, Key& key) const;
 
   uint32_t Map(const secure::Address& address, const KeyId& id,
