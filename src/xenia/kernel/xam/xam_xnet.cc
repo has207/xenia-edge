@@ -42,11 +42,13 @@
 
 DEFINE_string(network_transport, "tunnel",
               "How the console's network traffic travels. \"tunnel\" sends "
-              "it straight to other Xenia instances on this LAN and is the "
-              "better choice for Xenia-to-Xenia play. \"kai\" goes through an "
-              "XLink Kai engine, which reaches Xbox 360 consoles and players "
-              "over the internet. \"off\" turns the network off for every "
-              "title. While systemlink_cross_platform is on, titles with "
+              "it straight to other Xenia instances on this LAN and, through "
+              "network_nostr_relays, to those in this console's Live sessions "
+              "over the internet. It is the better choice for Xenia-to-Xenia "
+              "play. \"kai\" goes through an XLink Kai engine, which reaches "
+              "Xbox 360 consoles and players over the internet. \"off\" turns "
+              "the network off for every title. While "
+              "systemlink_cross_platform is on, titles with "
               "cross-platform System Link use the local network in place of "
               "the tunnel or Kai.",
               "Network");
@@ -74,6 +76,11 @@ DEFINE_string(network_tunnel_address, "255.255.255.255",
               "Where the network tunnel sends: the LAN broadcast address "
               "or the IPv4 address of one other instance.",
               "Network");
+DEFINE_bool(network_live_local_only, false,
+            "Keeps Live sessions on the local network. They aren't announced "
+            "on the Nostr relays and players over the internet can't join "
+            "them.",
+            "Network");
 DEFINE_string(network_test_room, "",
               "For testing play over the internet: Xenia instances that set "
               "the same room name join each other's network, as if they were "
@@ -207,9 +214,9 @@ std::unique_ptr<net::secure::PacketTransport> OpenTransport(
   return transport;
 }
 
-// Adds the instances in network_test_room to |lan| or leaves it as it is
-// when the settings don't parse.
-std::unique_ptr<net::secure::PacketTransport> JoinTestRoom(
+// Adds the instances in this console's Live sessions and network_test_room to
+// |lan| unless there are no relays or the STUN server doesn't parse.
+std::unique_ptr<net::secure::PacketTransport> AddInternet(
     std::unique_ptr<net::secure::PacketTransport> lan) {
   net::InternetConfig config;
   std::string_view relays = cvars::network_nostr_relays;
@@ -224,7 +231,7 @@ std::unique_ptr<net::secure::PacketTransport> JoinTestRoom(
     relays.remove_prefix(end);
   }
   if (config.relays.empty()) {
-    XELOGE("XNet: no Nostr relays to find the test room through");
+    XELOGE("XNet: no Nostr relays to find other instances through");
     return lan;
   }
   const std::string& stun = cvars::network_stun_server;
@@ -246,7 +253,7 @@ std::unique_ptr<net::secure::PacketTransport> JoinTestRoom(
     config.room.stun_host = stun.substr(0, colon);
     config.room.stun_port = uint16_t(port);
   }
-  XELOGI("XNet: looking for the test room through {} Nostr relays",
+  XELOGI("XNet: Live sessions reach the internet through {} Nostr relays",
          config.relays.size());
   const std::string& room = cvars::network_test_room;
   config.test_room.assign(room.begin(), room.end());
@@ -358,8 +365,9 @@ std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state,
     transport = OpenCrossPlatformTransport(*association.cross_platform, port);
   } else {
     transport = OpenTransport(kernel_state->xconfig()->mac_address());
-    if (transport && !cvars::network_test_room.empty()) {
-      transport = JoinTestRoom(std::move(transport));
+    if (transport && cvars::network_transport == "tunnel" &&
+        !cvars::network_live_local_only) {
+      transport = AddInternet(std::move(transport));
     }
   }
   if (!transport) {
