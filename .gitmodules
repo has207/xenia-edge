@@ -137,3 +137,6 @@
 [submodule "third_party/secp256k1"]
 	path = third_party/secp256k1
 	url = https://github.com/bitcoin-core/secp256k1.git
+[submodule "third_party/libjuice"]
+	path = third_party/libjuice
+	url = https://github.com/paullouisageneau/libjuice.git

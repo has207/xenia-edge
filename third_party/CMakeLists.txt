@@ -460,6 +460,42 @@ add_library(imgui STATIC
 target_include_directories(imgui PUBLIC imgui PRIVATE stb)
 
 # ==============================================================================
+# libjuice (ICE connections between Xenia instances over the internet)
+# ==============================================================================
+add_library(juice STATIC
+  libjuice/src/addr.c
+  libjuice/src/agent.c
+  libjuice/src/base64.c
+  libjuice/src/conn.c
+  libjuice/src/conn_mux.c
+  libjuice/src/conn_poll.c
+  libjuice/src/conn_thread.c
+  libjuice/src/const_time.c
+  libjuice/src/crc32.c
+  libjuice/src/hash.c
+  libjuice/src/hmac.c
+  libjuice/src/ice.c
+  libjuice/src/juice.c
+  libjuice/src/log.c
+  libjuice/src/random.c
+  libjuice/src/stun.c
+  libjuice/src/tcp.c
+  libjuice/src/timestamp.c
+  libjuice/src/turn.c
+  libjuice/src/udp.c
+)
+target_include_directories(juice PUBLIC libjuice/include
+  PRIVATE libjuice/include/juice)
+target_compile_definitions(juice PUBLIC JUICE_STATIC
+  PRIVATE NO_SERVER USE_NETTLE=0)
+if(WIN32)
+  target_link_libraries(juice PRIVATE bcrypt ws2_32)
+else()
+  find_package(Threads REQUIRED)
+  target_link_libraries(juice PRIVATE Threads::Threads)
+endif()
+
+# ==============================================================================
 # mbedtls (modules chosen in mbedtls-xenia/xenia_mbedtls_config.h)
 # ==============================================================================
 add_library(mbedtls STATIC
