@@ -920,25 +920,54 @@ dword_result_t NetDll_XNetDnsRelease_entry(dword_t caller,
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetDnsRelease, kNetworking, kStub);
 
+// Live's QoS service is probed this many times.
+constexpr uint16_t kQosServiceProbes = 24;
+
+// Fills in a target that answered every probe. Targets on the LAN are reported
+// close and fast since the path is not timed.
+static void ReportLanTarget(XNQOSINFO& info, uint16_t probes) {
+  info.probes_xmit = probes;
+  info.probes_recv = probes;
+  info.rtt_min_in_msecs = 1;
+  info.rtt_med_in_msecs = 1;
+  info.up_bits_per_sec = 100000000;
+  info.down_bits_per_sec = 100000000;
+}
+
 dword_result_t NetDll_XNetQosServiceLookup_entry(dword_t caller, dword_t flags,
                                                  dword_t event_handle,
-                                                 lpdword_t pqos) {
-  // Set pqos as some games will try accessing it despite non-successful result
-  if (pqos) {
-    auto qos_guest = kernel_memory()->SystemHeapAlloc(sizeof(XNQOS));
-    auto qos = kernel_memory()->TranslateVirtual<XNQOS*>(qos_guest);
-    qos->count = qos->count_pending = 0;
-    *pqos = qos_guest;
+                                                 lpdword_t qos_ptr) {
+  if (!GetXNet(kernel_state())) {
+    return uint32_t(X_WSAError::X_WSANOTINITIALISED);
   }
+  // Live is the service, which instances reach on the LAN.
+  if (!LiveConnected(kernel_state())) {
+    return net::kWsaAccessDenied;
+  }
+  if (!qos_ptr) {
+    return net::kWsaInvalid;
+  }
+  auto memory = kernel_memory();
+  const uint32_t qos_guest = memory->SystemHeapAlloc(sizeof(XNQOS));
+  if (!qos_guest) {
+    return net::kWsaNoBuffers;
+  }
+  auto qos = memory->TranslateVirtual<XNQOS*>(qos_guest);
+  std::memset(qos, 0, sizeof(XNQOS));
+  qos->count = 1;
+  auto& info = qos->info[0];
+  info.flags = XNET_XNQOSINFO_COMPLETE | XNET_XNQOSINFO_TARGET_CONTACTED;
+  ReportLanTarget(info, kQosServiceProbes);
+  *qos_ptr = qos_guest;
   if (event_handle) {
-    auto ev =
-        kernel_state()->object_table()->LookupObject<XEvent>(event_handle);
-    assert_not_null(ev);
-    ev->Set(0, false);
+    if (auto event = kernel_state()->object_table()->LookupObject<XEvent>(
+            event_handle)) {
+      event->Set(0, false);
+    }
   }
   return 0;
 }
-DECLARE_XAM_EXPORT1(NetDll_XNetQosServiceLookup, kNetworking, kStub);
+DECLARE_XAM_EXPORT1(NetDll_XNetQosServiceLookup, kNetworking, kImplemented);
 
 dword_result_t NetDll_XNetQosLookup_entry(
     dword_t caller, dword_t xnaddr_count, lpdword_t xnaddrs, lpdword_t xnkids,
@@ -1012,12 +1041,7 @@ dword_result_t NetDll_XNetQosLookup_entry(
       if (result.disabled) {
         info_flags |= XNET_XNQOSINFO_TARGET_DISABLED;
       }
-      // LAN hosts are reported close and fast since the path is not timed.
-      info.probes_recv = probes;
-      info.rtt_min_in_msecs = 1;
-      info.rtt_med_in_msecs = 1;
-      info.up_bits_per_sec = 100000000;
-      info.down_bits_per_sec = 100000000;
+      ReportLanTarget(info, probes);
       if (!result.data.empty()) {
         const uint32_t data_guest =
             qos_guest + data_offset +
