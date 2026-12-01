@@ -79,4 +79,51 @@ void AttachConsoleForStdio() {
   }
 }
 
+// Whether BeginConsoleOutput bound stdout to the console of the shell that
+// started this GUI program.
+static bool output_in_parent_console_ = false;
+
+bool BeginConsoleOutput() {
+  // A console build writes to the console the shell waits on.
+  if (IsStdHandleRedirected(STD_OUTPUT_HANDLE) || GetConsoleWindow()) {
+    return true;
+  }
+  AttachConsoleForStdio();
+  if (!has_console_attached_) {
+    return false;
+  }
+  output_in_parent_console_ = true;
+  // Below the prompt the shell already drew.
+  fputc('\n', stdout);
+  return true;
+}
+
+void EndConsoleOutput() {
+  if (!output_in_parent_console_) {
+    return;
+  }
+  fflush(stdout);
+  // An Enter in the console's input has the shell draw its prompt again.
+  HANDLE input = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE,
+                             FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
+                             OPEN_EXISTING, 0, nullptr);
+  if (input == INVALID_HANDLE_VALUE) {
+    return;
+  }
+  INPUT_RECORD records[2] = {};
+  for (size_t i = 0; i < 2; ++i) {
+    records[i].EventType = KEY_EVENT;
+    KEY_EVENT_RECORD& key = records[i].Event.KeyEvent;
+    key.bKeyDown = i == 0;
+    key.wRepeatCount = 1;
+    key.wVirtualKeyCode = VK_RETURN;
+    key.wVirtualScanCode =
+        static_cast<WORD>(MapVirtualKeyW(VK_RETURN, MAPVK_VK_TO_VSC));
+    key.uChar.UnicodeChar = L'\r';
+  }
+  DWORD written;
+  WriteConsoleInputW(input, records, 2, &written);
+  CloseHandle(input);
+}
+
 }  // namespace xe

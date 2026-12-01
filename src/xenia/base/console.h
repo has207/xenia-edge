@@ -21,6 +21,15 @@ void AttachConsole();
 // them (a file or pipe) and binds the others to the launching console.
 void AttachConsoleForStdio();
 
+// Readies stdout for text a person reads before this process exits, such as
+// --help: a redirect, this program's console or the console of the shell that
+// started it. Returns false when stdout reaches none of them.
+bool BeginConsoleOutput();
+
+// Ends that text. A shell doesn't wait for a GUI program and drew its prompt
+// before the text so it is asked to draw it again.
+void EndConsoleOutput();
+
 }  // namespace xe
 
 #endif  // XENIA_BASE_CONSOLE_H_

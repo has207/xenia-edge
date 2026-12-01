@@ -8,6 +8,7 @@
  */
 
 #include "xenia/base/cvar.h"
+#include <algorithm>
 #include <iostream>
 // https://github.com/nemtrif/utfcpp/issues/85
 #if defined(_MSVC_LANG) && _MSVC_LANG > __cplusplus
@@ -32,17 +33,37 @@ std::map<std::string, IConfigVar*>* ConfigVars;
 std::multimap<uint32_t, const IConfigVarUpdate*>* IConfigVarUpdate::updates_;
 std::vector<std::string>* config_type_mismatch_warnings = nullptr;
 
-void PrintHelpAndExit() {
-  std::cout << options.help({""}) << std::endl;
-  std::cout << "For the full list of command line arguments, see xenia.cfg."
-            << std::endl;
+// The ungrouped options are the command-line-only ones. With all, every config
+// cvar follows by category.
+static std::string LaunchOptionsHelp(bool all) {
+  std::vector<std::string> groups = {""};
+  if (all) {
+    std::vector<std::string> categories = options.groups();
+    std::erase(categories, "");
+    std::ranges::sort(categories);
+    groups.insert(groups.end(), categories.begin(), categories.end());
+  }
+  return options.help(groups);
+}
+
+// Prints the text, or shows it in a message box when stdout reaches nobody.
+[[noreturn]] static void ShowTextAndExit(xe::SimpleMessageBoxType type,
+                                         const std::string& text) {
+  if (xe::BeginConsoleOutput()) {
+    std::cout << text << std::endl;
+    xe::EndConsoleOutput();
+  } else {
+    xe::ShowSimpleMessageBox(type, text);
+  }
   exit(0);
 }
 
 void ParseLaunchArguments(int& argc, char**& argv,
                           const std::string_view positional_help,
                           const std::vector<std::string>& positional_options) {
-  options.add_options()("help", "Prints help and exit.");
+  options.add_options()(
+      "help", "Prints the options that can only be set on the command line.")(
+      "helpall", "Prints every option.");
 
   if (!CmdVars) {
     CmdVars = new std::map<std::string, ICommandVar*>();
@@ -67,15 +88,9 @@ void ParseLaunchArguments(int& argc, char**& argv,
     options.parse_positional(positional_options);
 
     auto result = options.parse(argc, argv);
-    if (result.count("help")) {
-      xe::AttachConsole();
-      if (xe::has_console_attached()) {
-        PrintHelpAndExit();
-      } else {
-        xe::ShowSimpleMessageBox(xe::SimpleMessageBoxType::Help,
-                                 options.help({""}));
-        exit(0);
-      }
+    if (result.count("help") || result.count("helpall")) {
+      ShowTextAndExit(xe::SimpleMessageBoxType::Help,
+                      LaunchOptionsHelp(result.count("helpall") != 0));
     }
 
     for (auto& it : *CmdVars) {
@@ -92,16 +107,8 @@ void ParseLaunchArguments(int& argc, char**& argv,
       }
     }
   } catch (const cxxopts::exceptions::exception& e) {
-    xe::AttachConsole();
-    if (xe::has_console_attached()) {
-      std::cout << e.what() << std::endl;
-      PrintHelpAndExit();
-    } else {
-      std::string m =
-          "Invalid launch options were given.\n" + options.help({""});
-      xe::ShowSimpleMessageBox(xe::SimpleMessageBoxType::Error, m);
-      exit(0);
-    }
+    ShowTextAndExit(xe::SimpleMessageBoxType::Error,
+                    std::string(e.what()) + "\n" + LaunchOptionsHelp(false));
   }
 }
 

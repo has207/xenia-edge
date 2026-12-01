@@ -21,4 +21,9 @@ void AttachConsole() {}
 // stdout already goes wherever the launcher pointed it.
 void AttachConsoleForStdio() {}
 
+bool BeginConsoleOutput() { return has_console_attached(); }
+
+// The shell waits for this process.
+void EndConsoleOutput() {}
+
 }  // namespace xe
