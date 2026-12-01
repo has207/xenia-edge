@@ -376,6 +376,25 @@ uint32_t WriteSearchResults(std::span<const SessionDescription> sessions,
   return 0;
 }
 
+bool WriteStatsResults(std::span<const uint32_t> view_ids,
+                       std::span<uint8_t> buffer, uint32_t guest_address) {
+  // XUSER_STATS_READ_RESULTS, then the XUSER_STATS_VIEWs.
+  constexpr size_t kViewSize = 0x10;
+  const size_t rows = 8 + view_ids.size() * kViewSize;
+  if (buffer.size() < rows) {
+    return false;
+  }
+  std::ranges::fill(buffer, uint8_t(0));
+  Store32(buffer, 0, uint32_t(view_ids.size()));
+  Store32(buffer, 4, guest_address + 8);
+  for (size_t i = 0; i < view_ids.size(); ++i) {
+    const size_t view = 8 + i * kViewSize;
+    Store32(buffer, view, view_ids[i]);
+    Store32(buffer, view + 0xC, guest_address + uint32_t(rows));
+  }
+  return true;
+}
+
 }  // namespace xam
 }  // namespace kernel
 }  // namespace xe

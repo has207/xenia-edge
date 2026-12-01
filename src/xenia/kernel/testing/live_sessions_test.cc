@@ -7,6 +7,7 @@
  ******************************************************************************
  */
 
+#include <algorithm>
 #include <bit>
 #include <cstdint>
 #include <limits>
@@ -28,6 +29,7 @@ using xe::kernel::xam::SerializeSession;
 using xe::kernel::xam::SessionAttribute;
 using xe::kernel::xam::SessionDescription;
 using xe::kernel::xam::WriteSearchResults;
+using xe::kernel::xam::WriteStatsResults;
 
 constexpr uint32_t kMatchmaking = 0x08;
 constexpr uint32_t kGameMode = 0x800B;
@@ -333,4 +335,27 @@ TEST_CASE("Search results lay out as the guest reads them", "[live_sessions]") {
   CHECK(WriteSearchResults(sessions, buffer, kGuest) == 0x80155207);
   std::vector<uint8_t> small(8 + 0x5C);
   CHECK(WriteSearchResults(sessions, small, kGuest) == 0x80155207);
+}
+
+TEST_CASE("Stats reads give every view no rows", "[live_sessions]") {
+  constexpr uint32_t kGuest = 0x40001000;
+  const std::vector<uint32_t> views{3, 0xFFFF0000};
+  const size_t rows = 8 + 2 * 0x10;
+  std::vector<uint8_t> buffer(rows + 0x30, 0xCD);
+  REQUIRE(WriteStatsResults(views, buffer, kGuest));
+  CHECK(Be32(buffer, 0) == 2);
+  CHECK(Be32(buffer, 4) == kGuest + 8);
+  for (size_t i = 0; i < views.size(); ++i) {
+    const size_t view = 8 + i * 0x10;
+    CHECK(Be32(buffer, view) == views[i]);
+    CHECK(Be32(buffer, view + 4) == 0);
+    CHECK(Be32(buffer, view + 8) == 0);
+    // Rows start past the views even when there are none.
+    CHECK(Be32(buffer, view + 0xC) == kGuest + rows);
+  }
+  CHECK(std::all_of(buffer.begin() + rows, buffer.end(),
+                    [](uint8_t byte) { return byte == 0; }));
+
+  std::vector<uint8_t> small(rows - 1);
+  CHECK_FALSE(WriteStatsResults(views, small, kGuest));
 }

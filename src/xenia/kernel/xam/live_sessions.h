@@ -65,6 +65,14 @@ std::vector<SessionDescription> FindSessions(
 uint32_t WriteSearchResults(std::span<const SessionDescription> sessions,
                             std::span<uint8_t> buffer, uint32_t guest_address);
 
+// Lays out XUSER_STATS_READ_RESULTS at the start of |buffer|, which the guest
+// sees at |guest_address|, with a view for each of |view_ids| holding no rows.
+// Titles read a view's first row without checking how many there are so the
+// rest of the buffer is zeroed and each view's rows point past the views.
+// False when the views don't fit.
+bool WriteStatsResults(std::span<const uint32_t> view_ids,
+                       std::span<uint8_t> buffer, uint32_t guest_address);
+
 }  // namespace xam
 }  // namespace kernel
 }  // namespace xe

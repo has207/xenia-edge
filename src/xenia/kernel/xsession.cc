@@ -432,6 +432,14 @@ X_RESULT XSession::WriteStats(uint64_t xuid) {
   return X_ERROR_SUCCESS;
 }
 
+X_RESULT XSession::FlushStats() {
+  std::lock_guard lock(mutex_);
+  if (state_ != kInGame) {
+    return 0x80155206;  // X_ONLINE_E_SESSION_WRONG_STATE
+  }
+  return X_ERROR_SUCCESS;
+}
+
 X_RESULT XSession::Modify(uint32_t flags, uint32_t max_public_slots,
                           uint32_t max_private_slots) {
   std::lock_guard lock(mutex_);

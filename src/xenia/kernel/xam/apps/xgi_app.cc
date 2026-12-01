@@ -25,6 +25,7 @@
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xdbf/spa_info.h"
 #include "xenia/kernel/xconfig.h"
+#include "xenia/kernel/xenumerator.h"
 #include "xenia/kernel/xsession.h"
 #include "xenia/kernel/xthread.h"
 #include "xenia/net/live_directory.h"
@@ -712,6 +713,15 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
       }
       return session->WriteStats(xuid);
     }
+    case 0x000B0026: {
+      const uint32_t session_ptr = xe::load_and_swap<uint32_t>(buffer + 0x0);
+      XELOGD("XSessionFlushStats({:08X})", session_ptr);
+      auto session = XSession::FromGuest(kernel_state_, session_ptr);
+      if (!session) {
+        return X_E_INVALIDARG;
+      }
+      return session->FlushStats();
+    }
     case 0x000B001D: {
       assert_true(!buffer_length || buffer_length == 0x18);
       uint32_t session_ptr = xe::load_and_swap<uint32_t>(buffer + 0x0);
@@ -725,20 +735,58 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
       }
       return session->GetDetails(size_ptr, details_ptr);
     }
+    case 0x000B0020: {
+      const uint32_t user_index = xe::load_and_swap<uint32_t>(buffer + 0x0);
+      const uint32_t view_id = xe::load_and_swap<uint32_t>(buffer + 0x4);
+      XELOGD("XUserResetStatsView({:08X}, {:08X})", user_index, view_id);
+      // XUserResetStatsViewAllUsers names no user.
+      if (user_index != 0xFFFFFFFF) {
+        const auto* profile =
+            user_index < XUserMaxUserCount
+                ? kernel_state_->xam_state()->GetUserProfile(user_index)
+                : nullptr;
+        if (!profile ||
+            profile->signin_state() !=
+                static_cast<uint32_t>(SignInState::SignedInToLive)) {
+          return X_E_NOTFOUND;
+        }
+      }
+      if (!LiveConnected(kernel_state_)) {
+        // Live isn't connected.
+        return 0x80150005;
+      }
+      // No leaderboard keeps the view so there is nothing to reset.
+      return X_E_SUCCESS;
+    }
     case 0x000B0021: {
-      XELOGD("XUserReadStats");
-
-      struct XUserReadStats {
-        xe::be<uint32_t> titleId;
-        xe::be<uint32_t> xuids_count;
-        xe::be<uint32_t> xuids_guest_address;
-        xe::be<uint32_t> specs_count;
-        xe::be<uint32_t> specs_guest_address;
-        xe::be<uint32_t> results_size;
-        xe::be<uint32_t> results_guest_address;
-      }* data = reinterpret_cast<XUserReadStats*>(buffer);
-
-      return 0x80151802;  // X_ONLINE_E_LOGON_NOT_LOGGED_ON
+      assert_true(!buffer_length || buffer_length == 0x1C);
+      const uint32_t title_id = xe::load_and_swap<uint32_t>(buffer + 0x0);
+      const uint32_t spec_count = xe::load_and_swap<uint32_t>(buffer + 0xC);
+      const uint32_t specs_ptr = xe::load_and_swap<uint32_t>(buffer + 0x10);
+      const uint32_t results_size = xe::load_and_swap<uint32_t>(buffer + 0x14);
+      const uint32_t results_ptr = xe::load_and_swap<uint32_t>(buffer + 0x18);
+      XELOGD("XUserReadStats({:08X}, {}, {:08X}, {:08X})", title_id, spec_count,
+             results_size, results_ptr);
+      if (!LiveConnected(kernel_state_)) {
+        // Live isn't connected.
+        return 0x80150005;
+      }
+      // No leaderboard keeps stats so every view reads back with no rows.
+      const auto* specs =
+          memory_
+              ->TranslateVirtual<const XUserStatsEnumerator::XUSER_STATS_SPEC*>(
+                  specs_ptr);
+      std::vector<uint32_t> view_ids(spec_count);
+      for (uint32_t i = 0; i < spec_count; ++i) {
+        view_ids[i] = specs[i].ViewId;
+      }
+      if (!WriteStatsResults(
+              view_ids,
+              {memory_->TranslateVirtual<uint8_t*>(results_ptr), results_size},
+              results_ptr)) {
+        return X_E_INSUFFICIENT_BUFFER;
+      }
+      return X_E_SUCCESS;
     }
     case 0x000B0036: {
       // Called after opening xbox live arcade and clicking on xbox live v5759
