@@ -470,7 +470,7 @@ struct XNet::State {
         }
         associations.Tick(Now());
         TickQos(Now());
-        TickServices(Now());
+        TickServices();
         Deliver();
         TickStreams(Now());
         outbound = associations.TakeOutbound();
@@ -695,7 +695,7 @@ struct XNet::State {
   }
 
   XNetService::Context ServiceContext() {
-    return {Machine(identity), online, outbound};
+    return {Machine(identity), online, Now(), outbound};
   }
 
   // Records of the services travel outside any association too.
@@ -706,10 +706,10 @@ struct XNet::State {
     });
   }
 
-  void TickServices(uint64_t now) {
+  void TickServices() {
     const auto context = ServiceContext();
     for (const auto& service : services) {
-      service->Tick(context, now);
+      service->Tick(context);
     }
   }
 

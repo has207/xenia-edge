@@ -76,7 +76,7 @@ class LiveDirectory final : public XNetService {
   void Search(std::function<void(Descriptions descriptions)> done);
 
   bool Receive(const Context& context, const secure::Frame& frame) override;
-  void Tick(const Context& context, uint64_t now_ms) override;
+  void Tick(const Context& context) override;
   void Reset() override;
   void Stop() override;
 

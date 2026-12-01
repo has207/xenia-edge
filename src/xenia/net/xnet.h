@@ -185,6 +185,7 @@ class XNetService {
     // The machine this console's frames come from.
     secure::Mac machine{};
     bool online = false;
+    uint64_t now_ms = 0;
     // Frames to send once the call returns.
     std::vector<secure::Frame>& outbound;
   };
@@ -192,7 +193,7 @@ class XNetService {
   virtual ~XNetService() = default;
   // False for a frame that isn't one of this service's records.
   virtual bool Receive(const Context& context, const secure::Frame& frame) = 0;
-  virtual void Tick(const Context& context, uint64_t now_ms) = 0;
+  virtual void Tick(const Context& context) = 0;
   // XNet dropped everything it had.
   virtual void Reset() = 0;
   // The LAN went down for good, also before the service was added.

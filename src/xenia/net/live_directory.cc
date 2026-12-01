@@ -243,7 +243,8 @@ bool LiveDirectory::Receive(const Context& context,
   return true;
 }
 
-void LiveDirectory::Tick(const Context& context, uint64_t now_ms) {
+void LiveDirectory::Tick(const Context& context) {
+  const uint64_t now_ms = context.now_ms;
   std::vector<std::pair<std::function<void(Descriptions)>, Descriptions>>
       finished;
   {
