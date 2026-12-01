@@ -19,6 +19,7 @@
 #include "xenia/emulator.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/shim_utils.h"
+#include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/user_profile.h"
 #include "xenia/kernel/xam/user_settings.h"
 #include "xenia/kernel/xam/xam_private.h"
@@ -768,8 +769,13 @@ dword_result_t XamUserAreUsersFriends_entry(
       if (user_profile->signin_state() != 2) {
         result = X_ERROR_NOT_LOGGED_ON;
       } else {
-        // No friends!
-        result = X_ERROR_SUCCESS;
+        // Everyone seen on the LAN is a friend.
+        const auto* friends = kernel_state()->emulator()->live_friends();
+        const xe::be<uint64_t>* xuids = xuids_ptr;
+        are_friends = xuids && xuids_count > 0;
+        for (uint32_t i = 0; are_friends && i < xuids_count; ++i) {
+          are_friends = friends->Contains(xuids[i]);
+        }
       }
     } else {
       result = X_ERROR_NO_SUCH_USER;

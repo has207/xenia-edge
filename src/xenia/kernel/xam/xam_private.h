@@ -25,6 +25,10 @@ namespace xam {
 
 xe::cpu::Export* RegisterExport_xam(xe::cpu::Export* export_entry);
 
+// What XamGetLanguage returns, or XGetLanguage without
+// |extended_languages_support|.
+XLanguage xeGetLanguage(bool extended_languages_support);
+
 // XamLoaderLaunchTitleEx, which doesn't return.
 void LaunchTitle(std::string path, std::string_view d_drive_path,
                  uint32_t flags);

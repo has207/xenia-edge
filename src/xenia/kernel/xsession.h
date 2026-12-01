@@ -126,6 +126,8 @@ class XSession : public XObject {
   // Lists the session as it is now, if it is listed.
   void UpdateListing();
   void Withdraw();
+  // Tells friends what the local members of a presence session do in it.
+  void UpdatePresence();
 
   std::weak_ptr<net::XNet> xnet_;
   std::optional<net::KeyId> registered_key_;
@@ -144,6 +146,8 @@ class XSession : public XObject {
   XSESSION_INFO info_{};
   std::vector<Member> members_;
   bool listed_ = false;
+  // Local users whose presence the session sets.
+  std::vector<uint32_t> presence_users_;
 };
 
 }  // namespace kernel

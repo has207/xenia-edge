@@ -55,6 +55,9 @@ namespace hid {
 class InputDriver;
 class InputSystem;
 }  // namespace hid
+namespace kernel::xam {
+class LiveFriends;
+}  // namespace kernel::xam
 namespace ui {
 class ImGuiDrawer;
 class Window;
@@ -257,6 +260,9 @@ class Emulator {
   kernel::util::GameInfoDatabase* game_info_database() const {
     return game_info_database_.get();
   }
+
+  // Everyone seen on the LAN, kept across titles.
+  kernel::xam::LiveFriends* live_friends() const { return live_friends_.get(); }
   // Bare-essentials init: memory, cpu, vfs, kernel state, input system shell.
   // Stores the subsystem factories but does not create graphics/audio or
   // attach input drivers — call SetupSubsystems for that, after any per-game
@@ -712,6 +718,7 @@ class Emulator {
   std::optional<uint32_t> title_id_;  // Currently running title ID
   uint8_t current_disc_number_ = 0;
   std::unique_ptr<kernel::util::GameInfoDatabase> game_info_database_;
+  std::unique_ptr<kernel::xam::LiveFriends> live_friends_;
 
   std::atomic<bool> relaunching_{false};
   bool boot_animation_requested_ = false;

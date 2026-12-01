@@ -10,15 +10,23 @@
 #ifndef XENIA_KERNEL_XAM_XAM_LIVE_H_
 #define XENIA_KERNEL_XAM_XAM_LIVE_H_
 
+#include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
+#include <span>
+#include <string>
 #include <vector>
 
 #include "xenia/kernel/xam/live_sessions.h"
+#include "xenia/net/xnet_secure.h"
 
 namespace xe {
 namespace net {
 class LiveDirectory;
+namespace presence {
+struct User;
+}  // namespace presence
 }  // namespace net
 
 namespace kernel {
@@ -49,6 +57,46 @@ std::vector<SessionAttribute> GamerAttributes(KernelState* kernel_state,
 // The Live sessions on the running title's LAN, served by its XNet from first
 // use. Null without an XNet.
 std::shared_ptr<net::LiveDirectory> GetLiveDirectory(KernelState* kernel_state);
+
+// XSESSION_INFO.
+using SessionInfo = std::array<uint8_t, 0x3C>;
+
+// What a local user's presence is made of while the title runs.
+struct LocalPresence {
+  // X_CONTEXT_PRESENCE, none until the title sets it, with the rich presence
+  // the title words it as and what that reads as now.
+  std::optional<uint32_t> mode;
+  std::u16string format;
+  std::u16string rich_presence;
+  // The presence session the user is in, zero for none, with the state bits
+  // it gives them and its info sealed with the title's keys.
+  net::KeyId session{};
+  uint32_t state = 0;
+  SessionInfo session_info{};
+  std::vector<uint8_t> sealed_info;
+};
+
+// Tells the LAN what each user signed in to Live is doing.
+void PublishPresence(KernelState* kernel_state);
+// User |user_index| is in the presence session of |info|, which gives them
+// the kFriendSessionMask bits |state|.
+void SetPresenceSession(KernelState* kernel_state, uint32_t user_index,
+                        const SessionInfo& info, uint32_t state);
+// User |user_index| left presence session |session|, if still in it.
+void LeavePresenceSession(KernelState* kernel_state, uint32_t user_index,
+                          const net::KeyId& session);
+// User |user_index| set X_CONTEXT_PRESENCE to |mode|.
+void SetPresenceMode(KernelState* kernel_state, uint32_t user_index,
+                     uint32_t mode);
+// User |user_index| set context or property |id|, which their rich presence
+// may show.
+void UpdateRichPresence(KernelState* kernel_state, uint32_t user_index,
+                        uint32_t id);
+// A user of another console appeared, changed or went offline. Bit i of
+// |live_users| is set while local user i is signed in to Live, as they are
+// told of the change. Runs on XNet's worker.
+void UpdateFriend(KernelState* kernel_state, uint32_t live_users,
+                  const net::presence::User& user, bool online);
 
 }  // namespace xam
 }  // namespace kernel

@@ -1,0 +1,122 @@
+/**
+ ******************************************************************************
+ * Xenia : Xbox 360 Emulator Research Project                                 *
+ ******************************************************************************
+ * Copyright 2026 Ben Vanik. All rights reserved.                             *
+ * Released under the BSD license - see LICENSE in the root for more details. *
+ ******************************************************************************
+ */
+
+#ifndef XENIA_KERNEL_XAM_LIVE_FRIENDS_H_
+#define XENIA_KERNEL_XAM_LIVE_FRIENDS_H_
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <span>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "xenia/net/live_presence.h"
+
+namespace xe {
+namespace kernel {
+namespace xam {
+
+// XONLINE_FRIENDSTATE_FLAG_* bits of a friend's state.
+inline constexpr uint32_t kFriendOnline = 0x00000001;
+inline constexpr uint32_t kFriendPlaying = 0x00000002;
+inline constexpr uint32_t kFriendCloaked = 0x00000004;
+inline constexpr uint32_t kFriendJoinable = 0x00000010;
+inline constexpr uint32_t kFriendJoinableFriendsOnly = 0x00000100;
+inline constexpr uint32_t kFriendSentInvite = 0x04000000;
+inline constexpr uint32_t kFriendReceivedInvite = 0x08000000;
+inline constexpr uint32_t kFriendInviteAccepted = 0x10000000;
+inline constexpr uint32_t kFriendInviteRejected = 0x20000000;
+inline constexpr uint32_t kFriendSentRequest = 0x40000000;
+inline constexpr uint32_t kFriendReceivedRequest = 0x80000000;
+// What a presence session sets of its local members' state.
+inline constexpr uint32_t kFriendSessionMask =
+    kFriendPlaying | kFriendJoinable | kFriendJoinableFriendsOnly;
+// Invites and friend requests, which presence leaves alone.
+inline constexpr uint32_t kFriendRequestMask = 0xFC000000;
+
+inline constexpr size_t kFriendsLimit = 100;
+// X_ONLINE_FRIEND and X_ONLINE_PRESENCE.
+inline constexpr size_t kOnlineFriendSize = 0xC4;
+inline constexpr size_t kOnlinePresenceSize = 0xA4;
+
+// A session with XSESSION_CREATE_USES_PRESENCE as its local members are in.
+struct PresenceSession {
+  uint32_t flags = 0;
+  bool in_progress = false;
+  bool deleted = false;
+  uint32_t max_public_slots = 0;
+  uint32_t filled_public_slots = 0;
+  // X_CONTEXT_GAME_TYPE, 0 for ranked.
+  uint32_t game_type = 0;
+};
+// Its kFriendSessionMask bits, which say whether friends may join it.
+uint32_t SessionPresenceState(const PresenceSession& session);
+
+struct LiveFriend {
+  uint64_t xuid = 0;
+  std::string gamertag;
+  uint32_t state = 0;
+  net::KeyId session{};
+  uint32_t title_id = 0;
+  // FILETIME of the last change of state, title or session.
+  uint64_t user_time = 0;
+  net::KeyId invite_session{};
+  uint64_t invite_time = 0;
+  std::u16string rich_presence;
+  // The session to join, sealed by the friend's title.
+  std::vector<uint8_t> session_info;
+  bool operator==(const LiveFriend&) const = default;
+};
+
+// Everyone seen on the LAN this run, whom every local user counts as a
+// friend. Thread safe.
+class LiveFriends {
+ public:
+  struct Change {
+    bool added = false;
+    bool changed = false;
+  };
+
+  // A user of another console appeared, changed or went offline at |now|, a
+  // FILETIME. Offline friends stay listed.
+  Change Update(const net::presence::User& user, bool online, uint64_t now);
+  // Every friend went offline at |now|. Whether any was online.
+  bool SetAllOffline(uint64_t now);
+  bool Contains(uint64_t xuid) const;
+  std::optional<LiveFriend> Find(uint64_t xuid) const;
+  // At most kFriendsLimit, in the order titles get them while |title_id|
+  // runs.
+  std::vector<LiveFriend> List(uint32_t title_id) const;
+
+ private:
+  mutable std::mutex mutex_;
+  std::map<uint64_t, LiveFriend> friends_;
+};
+
+// What titles read of a friend.
+void WriteOnlineFriend(const LiveFriend& entry, std::span<uint8_t> out);
+void WriteOnlinePresence(const LiveFriend& entry, std::span<uint8_t> out);
+
+// A rich presence string from a title's format, which names contexts as
+// {c<decimal id>} and properties as {p0x<hex id>}. Fields that render empty
+// are dropped. At most net::presence::kRichPresenceLimit units.
+std::u16string RenderRichPresence(
+    std::u16string_view format,
+    const std::function<std::u16string(uint32_t id)>& context,
+    const std::function<std::u16string(uint32_t id)>& property);
+
+}  // namespace xam
+}  // namespace kernel
+}  // namespace xe
+
+#endif  // XENIA_KERNEL_XAM_LIVE_FRIENDS_H_

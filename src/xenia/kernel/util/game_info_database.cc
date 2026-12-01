@@ -289,6 +289,34 @@ std::optional<MatchmakingQuery> GameInfoDatabase::GetMatchmakingQuery(
   return xlast_gamedata_->GetMatchmakingQuery(id);
 }
 
+std::u16string GameInfoDatabase::GetRichPresenceFormat(
+    uint32_t mode, XLanguage language) const {
+  if (!xlast_gamedata_) {
+    return {};
+  }
+  auto format = xlast_gamedata_->GetPresenceRawString(mode, language);
+  if (format.empty() && language != XLanguage::kEnglish) {
+    format = xlast_gamedata_->GetPresenceRawString(mode, XLanguage::kEnglish);
+  }
+  return format;
+}
+
+std::u16string GameInfoDatabase::GetContextValueString(
+    uint32_t id, uint32_t value, XLanguage language) const {
+  if (!xlast_gamedata_) {
+    return {};
+  }
+  const auto string_id = xlast_gamedata_->GetContextStringId(id, value);
+  if (!string_id) {
+    return {};
+  }
+  auto text = xlast_gamedata_->GetLocalizedString(*string_id, language);
+  if (text.empty() && language != XLanguage::kEnglish) {
+    text = xlast_gamedata_->GetLocalizedString(*string_id, XLanguage::kEnglish);
+  }
+  return text;
+}
+
 std::vector<XLanguage> GameInfoDatabase::GetSupportedLanguages() const {
   if (!xlast_gamedata_) {
     return {};

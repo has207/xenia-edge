@@ -17,6 +17,7 @@
 #include "xenia/emulator.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/game_info_database.h"
+#include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/user_profile.h"
 #include "xenia/kernel/xam/user_tracker.h"
 #include "xenia/kernel/xam/xam_live.h"
@@ -77,6 +78,9 @@ XSession::XSession(KernelState* kernel_state)
 XSession::~XSession() {
   std::lock_guard lock(mutex_);
   Withdraw();
+  // Closing the session without deleting it leaves its presence too.
+  state_ = kDeleted;
+  UpdatePresence();
 }
 
 X_STATUS XSession::Initialize() {
@@ -185,6 +189,7 @@ X_RESULT XSession::DeleteSession() {
     std::lock_guard lock(mutex_);
     state_ = kDeleted;
     Withdraw();
+    UpdatePresence();
   }
   if (registered_key_) {
     if (auto xnet = xnet_.lock()) {
@@ -230,6 +235,7 @@ void XSession::Join(uint32_t count, uint32_t xuids_ptr,
     }
   }
   UpdateListing();
+  UpdatePresence();
 }
 
 void XSession::Leave(uint32_t count, uint32_t xuids_ptr,
@@ -250,6 +256,7 @@ void XSession::Leave(uint32_t count, uint32_t xuids_ptr,
     }
   }
   UpdateListing();
+  UpdatePresence();
 }
 
 X_RESULT XSession::RegisterArbitration() {
@@ -262,6 +269,7 @@ X_RESULT XSession::RegisterArbitration() {
     return X_E_FAIL;
   }
   state_ = kRegistration;
+  UpdatePresence();
   return X_ERROR_SUCCESS;
 }
 
@@ -275,6 +283,7 @@ void XSession::Start() {
   }
   state_ = kInGame;
   UpdateListing();
+  UpdatePresence();
 }
 
 void XSession::End() {
@@ -282,6 +291,7 @@ void XSession::End() {
   if (state_ == kInGame) {
     state_ = kLobby;
     UpdateListing();
+    UpdatePresence();
   }
 }
 
@@ -312,11 +322,13 @@ X_RESULT XSession::Modify(uint32_t flags, uint32_t max_public_slots,
   const auto [used_public, used_private] = UsedSlots();
   if (max_public_slots < used_public || max_private_slots < used_private) {
     UpdateListing();
+    UpdatePresence();
     return 0x80155202;  // X_ONLINE_E_SESSION_FULL
   }
   max_public_slots_ = max_public_slots;
   max_private_slots_ = max_private_slots;
   UpdateListing();
+  UpdatePresence();
   return X_ERROR_SUCCESS;
 }
 
@@ -474,6 +486,39 @@ void XSession::Withdraw() {
   if (auto directory = directory_.lock()) {
     directory->Withdraw(info_.session_id);
   }
+}
+
+void XSession::UpdatePresence() {
+  if (!(flags_ & SessionFlags::PRESENCE)) {
+    return;
+  }
+  std::vector<uint32_t> users;
+  if (state_ != kDeleted) {
+    for (const auto& member : members_) {
+      if (member.user_index < XUserMaxUserCount) {
+        users.push_back(member.user_index);
+      }
+    }
+  }
+  for (uint32_t user : presence_users_) {
+    if (std::ranges::find(users, user) == users.end()) {
+      xam::LeavePresenceSession(kernel_state_, user, info_.session_id);
+    }
+  }
+  xam::PresenceSession session;
+  session.flags = flags_;
+  session.in_progress = state_ == kInGame;
+  session.deleted = state_ == kDeleted;
+  session.max_public_slots = max_public_slots_;
+  session.filled_public_slots = UsedSlots().first;
+  session.game_type = game_type_;
+  const uint32_t state = xam::SessionPresenceState(session);
+  xam::SessionInfo info;
+  std::memcpy(info.data(), &info_, sizeof(info_));
+  for (uint32_t user : users) {
+    xam::SetPresenceSession(kernel_state_, user, info, state);
+  }
+  presence_users_ = std::move(users);
 }
 
 uint32_t XSession::CreatorContext(uint32_t id) const {

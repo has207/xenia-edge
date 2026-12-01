@@ -47,6 +47,7 @@
 #include "xenia/kernel/xam/achievement_manager.h"
 #include "xenia/kernel/xam/content_manager.h"
 #include "xenia/kernel/xam/indie_game.h"
+#include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/system_manifest.h"
 #include "xenia/kernel/xam/title_image_device.h"
 #include "xenia/kernel/xam/ui/disc_swap_ui.h"
@@ -214,7 +215,8 @@ Emulator::Emulator(const std::filesystem::path& command_line,
       kernel_state_(),
       main_thread_(),
       title_id_(std::nullopt),
-      game_info_database_() {
+      game_info_database_(),
+      live_friends_(std::make_unique<kernel::xam::LiveFriends>()) {
   if (cvars::priority_class != 0) {
     if (SetProcessPriorityClass(cvars::priority_class)) {
       XELOGI("Higher priority class request: Successful. New priority: {}",

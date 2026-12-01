@@ -10,18 +10,24 @@
 #ifndef XENIA_KERNEL_XAM_XAM_MODULE_H_
 #define XENIA_KERNEL_XAM_XAM_MODULE_H_
 
+#include <array>
+#include <atomic>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 
 #include "xenia/cpu/export_resolver.h"
 #include "xenia/kernel/kernel_module.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_task.h"
 #include "xenia/kernel/xam/xam_xhttp.h"
 #include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/net/live_directory.h"
+#include "xenia/net/live_presence.h"
 #include "xenia/net/xnet.h"
 
 namespace xe {
@@ -58,6 +64,12 @@ class XamModule : public KernelModule {
   std::shared_ptr<net::XNet> started_xnet();
   // Serves Live sessions on the XNet from first use, see GetLiveDirectory.
   std::shared_ptr<net::LiveDirectory> live_directory();
+  // Carries presence and invites over the LAN from when XNet starts. Never
+  // waits on XNet, as presence changes under the global critical region.
+  std::shared_ptr<net::PresenceBackend> presence_backend();
+  // The keys that seal sessions for consoles of the title, none before XNet
+  // starts.
+  std::optional<net::secure::RegistrationKeys> title_keys();
   // Stops XNet for good, joining its worker, whose callbacks into the
   // kernel take the global critical region.
   void ShutdownXNet();
@@ -79,6 +91,17 @@ class XamModule : public KernelModule {
     return xhttp_state_;
   }
 
+  using LocalPresences = std::array<LocalPresence, XUserMaxUserCount>;
+  LocalPresences local_presence();
+  // Changes user |user_index|'s presence with it locked. |edit| must not call
+  // into XNet.
+  void EditLocalPresence(uint32_t user_index,
+                         const std::function<void(LocalPresence&)>& edit);
+  // Bit i is set while user i is signed in to Live, as of the presence last
+  // published.
+  uint32_t live_users() const { return live_users_; }
+  void set_live_users(uint32_t users) { live_users_ = users; }
+
  private:
   uint32_t callback_ = 0;
   LoaderData loader_data_;
@@ -96,6 +119,13 @@ class XamModule : public KernelModule {
   net::StartupParams xnet_startup_params_ = net::NormalizeStartupParams({});
 
   std::shared_ptr<XHttpState> xhttp_state_ = CreateXHttpState();
+
+  // Never held while waiting on anything else.
+  std::mutex presence_mutex_;
+  std::shared_ptr<net::LivePresence> live_presence_;
+  std::optional<net::secure::RegistrationKeys> title_keys_;
+  LocalPresences local_presence_;
+  std::atomic<uint32_t> live_users_{0};
 };
 
 }  // namespace xam

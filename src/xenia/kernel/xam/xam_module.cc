@@ -13,9 +13,12 @@
 #include <iomanip>
 #include <sstream>
 
+#include "xenia/base/clock.h"
 #include "xenia/base/math.h"
 #include "xenia/base/string_util.h"
+#include "xenia/emulator.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_private.h"
 #include "xenia/kernel/xam/xam_xnet.h"
@@ -73,15 +76,36 @@ void XamModule::RegisterExportTable(xe::cpu::ExportResolver* export_resolver) {
 XamModule::~XamModule() {}
 
 std::shared_ptr<net::XNet> XamModule::xnet() {
-  std::lock_guard lock(xnet_mutex_);
-  if (!xnet_started_) {
-    xnet_started_ = true;
-    xnet_ = CreateXNet(kernel_state_, system_link_port_);
-    if (xnet_) {
-      xnet_->SetOnline(LiveProfileSignedIn(kernel_state_));
+  std::shared_ptr<net::XNet> xnet;
+  bool started = false;
+  {
+    std::lock_guard lock(xnet_mutex_);
+    if (!xnet_started_) {
+      xnet_started_ = true;
+      xnet_ = CreateXNet(kernel_state_, system_link_port_);
+      if (xnet_) {
+        xnet_->SetOnline(LiveProfileSignedIn(kernel_state_));
+        net::LivePresence::Handlers handlers;
+        handlers.presence = [this](const net::presence::User& user,
+                                   bool online) {
+          UpdateFriend(kernel_state_, live_users_, user, online);
+        };
+        auto presence = std::make_shared<net::LivePresence>(handlers);
+        xnet_->AddService(presence);
+        const auto& keys = xnet_->broadcast_keys();
+        std::lock_guard presence_lock(presence_mutex_);
+        live_presence_ = std::move(presence);
+        title_keys_ = {keys.authentication, keys.cipher};
+        started = true;
+      }
     }
+    xnet = xnet_;
   }
-  return xnet_;
+  // Users already signed in to Live show up on the LAN.
+  if (started) {
+    PublishPresence(kernel_state_);
+  }
+  return xnet;
 }
 
 std::shared_ptr<net::XNet> XamModule::started_xnet() {
@@ -100,16 +124,45 @@ std::shared_ptr<net::LiveDirectory> XamModule::live_directory() {
   return live_directory_;
 }
 
+std::shared_ptr<net::PresenceBackend> XamModule::presence_backend() {
+  std::lock_guard lock(presence_mutex_);
+  return live_presence_;
+}
+
+std::optional<net::secure::RegistrationKeys> XamModule::title_keys() {
+  std::lock_guard lock(presence_mutex_);
+  return title_keys_;
+}
+
 void XamModule::ShutdownXNet() {
-  // Destroyed once the mutex is released, as that joins the worker.
-  std::shared_ptr<net::XNet> xnet;
-  std::shared_ptr<net::LiveDirectory> live_directory;
   {
-    std::lock_guard lock(xnet_mutex_);
+    // Destroyed once the mutexes are released, as that joins the worker.
+    std::shared_ptr<net::XNet> xnet;
+    std::shared_ptr<net::LiveDirectory> live_directory;
+    std::shared_ptr<net::LivePresence> live_presence;
+    std::scoped_lock lock(xnet_mutex_, presence_mutex_);
     xnet_started_ = true;
     xnet = std::move(xnet_);
     live_directory = std::move(live_directory_);
+    live_presence = std::move(live_presence_);
   }
+  // Nobody's presence is heard until the next title's XNet starts.
+  kernel_state_->emulator()->live_friends()->SetAllOffline(
+      Clock::QueryGuestSystemTime());
+}
+
+XamModule::LocalPresences XamModule::local_presence() {
+  std::lock_guard lock(presence_mutex_);
+  return local_presence_;
+}
+
+void XamModule::EditLocalPresence(
+    uint32_t user_index, const std::function<void(LocalPresence&)>& edit) {
+  if (user_index >= XUserMaxUserCount) {
+    return;
+  }
+  std::lock_guard lock(presence_mutex_);
+  edit(local_presence_[user_index]);
 }
 
 uint32_t XamModule::SetSystemLinkPort(uint16_t port) {

@@ -150,6 +150,12 @@ class GameInfoDatabase {
 
   // This is extracted from XLast.
   std::optional<MatchmakingQuery> GetMatchmakingQuery(uint32_t id) const;
+  // The rich presence of presence mode |mode| as the title words it, in
+  // |language| or else English. Empty without one.
+  std::u16string GetRichPresenceFormat(uint32_t mode, XLanguage language) const;
+  // How value |value| of context |id| reads, the same way.
+  std::u16string GetContextValueString(uint32_t id, uint32_t value,
+                                       XLanguage language) const;
   std::vector<XLanguage> GetSupportedLanguages() const;
   ProductInformation GetProductInformation() const;
   PropertyBag GetMatchmakingCollection() const;

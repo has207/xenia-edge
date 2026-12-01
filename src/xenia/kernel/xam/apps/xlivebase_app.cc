@@ -12,6 +12,9 @@
 #include <cstring>
 
 #include "xenia/base/logging.h"
+#include "xenia/emulator.h"
+#include "xenia/kernel/xam/live_friends.h"
+#include "xenia/kernel/xam/user_profile.h"
 #include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xenumerator.h"
@@ -31,21 +34,13 @@ struct X_ARGUMENT_ENTRY {
 };
 static_assert_size(X_ARGUMENT_ENTRY, 0x10);
 
-struct X_CREATE_FRIENDS_ENUMERATOR {
-  X_ARGUMENT_ENTRY user_index;
-  X_ARGUMENT_ENTRY friends_starting_index;
-  X_ARGUMENT_ENTRY friends_amount;
-  X_ARGUMENT_ENTRY buffer_size_ptr;
-  X_ARGUMENT_ENTRY handle_ptr;
-};
-
 namespace xe {
 namespace kernel {
 namespace xam {
 namespace apps {
 
-constexpr uint32_t kOnlineMaxFriends = 100;
-constexpr uint32_t kOnlineFriendSize = 0xC4;  // X_ONLINE_FRIEND
+// The argument count follows room for 32 arguments.
+constexpr uint32_t kArgumentCountOffset = 0x200;
 // What titles send a Live request with: its task, then progress counters.
 constexpr uint32_t kRequestSize = 0x28;
 // The task's request ID, the request it marshalled and the buffer for its
@@ -53,6 +48,22 @@ constexpr uint32_t kRequestSize = 0x28;
 constexpr uint32_t kTaskRequestOffset = 0x18;
 constexpr uint32_t kTaskResultsOffset = 0x2C;
 constexpr uint32_t kStringVerifyRequest = 0x0801;
+// The most peers a title may subscribe to.
+constexpr uint32_t kPresenceSubscriptionLimit = 400;
+constexpr X_HRESULT kPresenceSelf = 0x8015200A;
+constexpr X_HRESULT kPresenceUninitialized = 0x8015200D;
+constexpr X_HRESULT kPresenceTooManySubscriptions = 0x8015200E;
+
+// The online XUID a user signed in to Live has, 0 for others.
+static uint64_t LiveXuid(KernelState* kernel_state, uint32_t user_index) {
+  const auto* profile =
+      user_index < XUserMaxUserCount
+          ? kernel_state->xam_state()->GetUserProfile(user_index)
+          : nullptr;
+  return profile && profile->IsLiveEnabled() ? profile->GetOnlineXUID() : 0;
+}
+
+static bool OnlineXuid(uint64_t xuid) { return xuid >> 48 == 0x0009; }
 
 XLiveBaseApp::XLiveBaseApp(KernelState* kernel_state)
     : App(kernel_state, 0xFC) {}
@@ -131,6 +142,24 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
       }
       return X_E_SUCCESS;
     }
+    case 0x00058019: {
+      XELOGD("XPresenceCreateEnumerator({:08X}, {:08X})", buffer_ptr,
+             buffer_length);
+      return XPresenceCreateEnumerator(buffer_length);
+    }
+    case 0x0005801E: {
+      XELOGD("XPresenceSubscribe({:08X}, {:08X})", buffer_ptr, buffer_length);
+      return XPresenceSubscribe(buffer_length, true, true);
+    }
+    case 0x0005801F: {
+      XELOGD("XPresenceUnsubscribe({:08X}, {:08X})", buffer_ptr, buffer_length);
+      return XPresenceSubscribe(buffer_length, false, true);
+    }
+    case 0x00058044: {
+      XELOGD("XLiveBasePresenceUnsubscribe({:08X}, {:08X})", buffer_ptr,
+             buffer_length);
+      return XPresenceSubscribe(buffer_length, false, false);
+    }
     case 0x00058020: {
       XELOGD("XFriendsCreateEnumerator({:08X}, {:08X})", buffer_ptr,
              buffer_length);
@@ -150,17 +179,12 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
              buffer_length);
       return 0x80151802;  // X_ONLINE_E_LOGON_NOT_LOGGED_ON
     }
-    case 0x00058037: {
-      XELOGD("XPresenceInitialize({:08X}, {:08X})", buffer_ptr, buffer_length);
-      return X_E_SUCCESS;
-    }
-    case 0x00058046: {
-      // Required to be successful for 4D530910 to detect signed-in profile
-      // Doesn't seem to set anything in the given buffer, probably only takes
-      // input
-      XELOGD("XLiveBaseUnk58046({:08X}, {:08X}) unimplemented", buffer_ptr,
+    case 0x00058037:
+    case 0x00058046:
+    case 0x00058056: {
+      XELOGD("XPresenceInitialize({:08X}, {:08X}, {:08X})", message, buffer_ptr,
              buffer_length);
-      return X_E_SUCCESS;
+      return XPresenceInitialize(buffer_length);
     }
     case 0x00058017: {
       XELOGD("UserFindUsers({:08X}, {:08X})", buffer_ptr, buffer_length);
@@ -212,6 +236,23 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
   return X_E_FAIL;
 }
 
+uint32_t XLiveBaseApp::Argument(uint32_t args_ptr, uint32_t index) const {
+  if (!args_ptr || xe::load_and_swap<uint32_t>(memory_->TranslateVirtual(
+                       args_ptr + kArgumentCountOffset)) <= index) {
+    return 0;
+  }
+  const auto* entries =
+      memory_->TranslateVirtual<const X_ARGUMENT_ENTRY*>(args_ptr);
+  return static_cast<uint32_t>(entries[index].argument_value_ptr);
+}
+
+uint32_t XLiveBaseApp::ArgumentValue(uint32_t args_ptr, uint32_t index) const {
+  const uint32_t address = Argument(args_ptr, index);
+  return address
+             ? xe::load_and_swap<uint32_t>(memory_->TranslateVirtual(address))
+             : 0;
+}
+
 // No service judges the strings, so every one passes.
 X_HRESULT XLiveBaseApp::XStringVerify(uint32_t task_ptr) {
   auto task = memory_->TranslateVirtual(task_ptr);
@@ -241,50 +282,151 @@ X_HRESULT XLiveBaseApp::XStringVerify(uint32_t task_ptr) {
 }
 
 X_HRESULT XLiveBaseApp::XFriendsCreateEnumerator(uint32_t args_ptr) {
-  if (!args_ptr) {
+  const uint32_t buffer_size_ptr = Argument(args_ptr, 3);
+  const uint32_t handle_ptr = Argument(args_ptr, 4);
+  if (!Argument(args_ptr, 0) || !Argument(args_ptr, 1) ||
+      !Argument(args_ptr, 2) || !buffer_size_ptr || !handle_ptr) {
     return X_E_INVALIDARG;
   }
-  const auto args =
-      memory_->TranslateVirtual<X_CREATE_FRIENDS_ENUMERATOR*>(args_ptr);
-  const uint32_t user_index_ptr =
-      static_cast<uint32_t>(args->user_index.argument_value_ptr);
-  const uint32_t starting_index_ptr =
-      static_cast<uint32_t>(args->friends_starting_index.argument_value_ptr);
-  const uint32_t amount_ptr =
-      static_cast<uint32_t>(args->friends_amount.argument_value_ptr);
-  const uint32_t buffer_size_ptr =
-      static_cast<uint32_t>(args->buffer_size_ptr.argument_value_ptr);
-  const uint32_t handle_ptr =
-      static_cast<uint32_t>(args->handle_ptr.argument_value_ptr);
-  if (!user_index_ptr || !starting_index_ptr || !amount_ptr ||
-      !buffer_size_ptr || !handle_ptr) {
+  // Some titles use the handle even when this fails.
+  xe::store_and_swap<uint32_t>(memory_->TranslateVirtual(handle_ptr), 0);
+  const uint32_t user_index = ArgumentValue(args_ptr, 0);
+  const uint32_t starting_index = ArgumentValue(args_ptr, 1);
+  const uint32_t amount = ArgumentValue(args_ptr, 2);
+  if (starting_index >= kFriendsLimit || amount > kFriendsLimit ||
+      !LiveXuid(kernel_state_, user_index)) {
     return X_E_INVALIDARG;
   }
 
-  const uint32_t user_index =
-      xe::load_and_swap<uint32_t>(memory_->TranslateVirtual(user_index_ptr));
-  const uint32_t starting_index = xe::load_and_swap<uint32_t>(
-      memory_->TranslateVirtual(starting_index_ptr));
-  const uint32_t amount =
-      xe::load_and_swap<uint32_t>(memory_->TranslateVirtual(amount_ptr));
-  if (user_index >= XUserMaxUserCount || starting_index >= kOnlineMaxFriends ||
-      amount > kOnlineMaxFriends) {
-    return X_E_INVALIDARG;
-  }
-  if (!kernel_state_->xam_state()->IsUserSignedIn(user_index)) {
-    return X_E_NO_SUCH_USER;
-  }
-
-  // No friends list is kept so the enumerator is always empty.
+  // Everyone on the LAN.
   auto e = make_object<XStaticUntypedEnumerator>(kernel_state_, amount,
                                                  kOnlineFriendSize);
   auto result = e->Initialize(user_index, app_id(), 0x58021, 0x58022, 0);
   if (XFAILED(result)) {
     return result;
   }
+  const auto friends = kernel_state_->emulator()->live_friends()->List(
+      kernel_state_->title_id());
+  for (size_t i = starting_index; i < friends.size(); ++i) {
+    WriteOnlineFriend(friends[i],
+                      std::span(e->AppendItem(), kOnlineFriendSize));
+  }
 
   xe::store_and_swap<uint32_t>(memory_->TranslateVirtual(buffer_size_ptr),
                                amount * kOnlineFriendSize);
+  xe::store_and_swap<uint32_t>(memory_->TranslateVirtual(handle_ptr),
+                               e->handle());
+  return X_E_SUCCESS;
+}
+
+X_HRESULT XLiveBaseApp::XPresenceInitialize(uint32_t args_ptr) {
+  if (!Argument(args_ptr, 0)) {
+    return X_E_INVALIDARG;
+  }
+  const uint32_t limit = ArgumentValue(args_ptr, 0);
+  if (!limit) {
+    return X_E_INVALIDARG;
+  }
+  if (limit > kPresenceSubscriptionLimit) {
+    return kPresenceTooManySubscriptions;
+  }
+  std::lock_guard lock(presence_mutex_);
+  if (presence_limit_) {
+    return X_E_FAIL;
+  }
+  presence_limit_ = limit;
+  return X_E_SUCCESS;
+}
+
+X_HRESULT XLiveBaseApp::XPresenceSubscribe(uint32_t args_ptr, bool subscribe,
+                                           bool from_title) {
+  const uint32_t peers_ptr = Argument(args_ptr, 2);
+  if (!Argument(args_ptr, 0) || !Argument(args_ptr, 1)) {
+    return X_E_INVALIDARG;
+  }
+  const uint32_t user_index = ArgumentValue(args_ptr, 0);
+  const uint32_t count = ArgumentValue(args_ptr, 1);
+  if (count && !peers_ptr) {
+    return X_E_INVALIDARG;
+  }
+  const uint64_t xuid = LiveXuid(kernel_state_, user_index);
+  if (!xuid) {
+    return X_E_NO_SUCH_USER;
+  }
+  std::vector<uint64_t> peers;
+  for (uint32_t i = 0; i < count; ++i) {
+    const uint64_t peer = xe::load_and_swap<uint64_t>(
+        memory_->TranslateVirtual(peers_ptr + i * 8));
+    if (peer == xuid && subscribe) {
+      return kPresenceSelf;
+    }
+    if (OnlineXuid(peer)) {
+      peers.push_back(peer);
+    }
+  }
+  std::lock_guard lock(presence_mutex_);
+  if (from_title && !presence_limit_) {
+    return kPresenceUninitialized;
+  }
+  if (!subscribe) {
+    for (uint64_t peer : peers) {
+      subscriptions_.erase({user_index, peer});
+    }
+    return X_E_SUCCESS;
+  }
+  auto subscriptions = subscriptions_;
+  for (uint64_t peer : peers) {
+    subscriptions.insert({user_index, peer});
+  }
+  if (subscriptions.size() > presence_limit_.value_or(0)) {
+    return kPresenceTooManySubscriptions;
+  }
+  subscriptions_ = std::move(subscriptions);
+  return X_E_SUCCESS;
+}
+
+X_HRESULT XLiveBaseApp::XPresenceCreateEnumerator(uint32_t args_ptr) {
+  const uint32_t peers_ptr = Argument(args_ptr, 2);
+  const uint32_t buffer_size_ptr = Argument(args_ptr, 5);
+  const uint32_t handle_ptr = Argument(args_ptr, 6);
+  if (!Argument(args_ptr, 0) || !Argument(args_ptr, 1) ||
+      !Argument(args_ptr, 3) || !Argument(args_ptr, 4) || !buffer_size_ptr ||
+      !handle_ptr) {
+    return X_E_INVALIDARG;
+  }
+  xe::store_and_swap<uint32_t>(memory_->TranslateVirtual(handle_ptr), 0);
+  const uint32_t user_index = ArgumentValue(args_ptr, 0);
+  const uint32_t count = ArgumentValue(args_ptr, 1);
+  const uint32_t starting_index = ArgumentValue(args_ptr, 3);
+  const uint32_t amount = ArgumentValue(args_ptr, 4);
+  if (!count || count > kFriendsLimit || !peers_ptr || starting_index > count ||
+      amount > kFriendsLimit) {
+    return X_E_INVALIDARG;
+  }
+  if (!LiveXuid(kernel_state_, user_index)) {
+    return X_E_NO_SUCH_USER;
+  }
+
+  auto e = make_object<XStaticUntypedEnumerator>(kernel_state_, amount,
+                                                 kOnlinePresenceSize);
+  auto result = e->Initialize(user_index, app_id(), 0x5801A, 0x5801B, 0);
+  if (XFAILED(result)) {
+    return result;
+  }
+  // Everyone on the LAN is a friend, so their presence is known.
+  const auto* friends = kernel_state_->emulator()->live_friends();
+  for (uint32_t i = starting_index; i < count; ++i) {
+    LiveFriend entry;
+    entry.xuid = xe::load_and_swap<uint64_t>(
+        memory_->TranslateVirtual(peers_ptr + i * 8));
+    if (auto found = friends->Find(entry.xuid)) {
+      entry = std::move(*found);
+    }
+    WriteOnlinePresence(entry, std::span(e->AppendItem(), kOnlinePresenceSize));
+  }
+
+  xe::store_and_swap<uint32_t>(memory_->TranslateVirtual(buffer_size_ptr),
+                               amount * kOnlinePresenceSize);
   xe::store_and_swap<uint32_t>(memory_->TranslateVirtual(handle_ptr),
                                e->handle());
   return X_E_SUCCESS;

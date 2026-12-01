@@ -10,6 +10,12 @@
 #ifndef XENIA_KERNEL_XAM_APPS_XLIVEBASE_APP_H_
 #define XENIA_KERNEL_XAM_APPS_XLIVEBASE_APP_H_
 
+#include <cstdint>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <utility>
+
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/xam/app_manager.h"
 
@@ -26,9 +32,26 @@ class XLiveBaseApp : public App {
                                 uint32_t buffer_length) override;
 
  private:
+  // The address of argument |index| of an in-process call: of its value, or
+  // of the buffer it names. 0 when the call has fewer arguments.
+  uint32_t Argument(uint32_t args_ptr, uint32_t index) const;
+  uint32_t ArgumentValue(uint32_t args_ptr, uint32_t index) const;
+
   // A Live request by its task.
   X_HRESULT XStringVerify(uint32_t task_ptr);
   X_HRESULT XFriendsCreateEnumerator(uint32_t args_ptr);
+  X_HRESULT XPresenceInitialize(uint32_t args_ptr);
+  // XPresenceSubscribe and XPresenceUnsubscribe, which check more when the
+  // title calls them.
+  X_HRESULT XPresenceSubscribe(uint32_t args_ptr, bool subscribe,
+                               bool from_title);
+  X_HRESULT XPresenceCreateEnumerator(uint32_t args_ptr);
+
+  std::mutex presence_mutex_;
+  // How many peers XPresenceInitialize lets users subscribe to, none before.
+  std::optional<uint32_t> presence_limit_;
+  // Users and the peers they subscribed to.
+  std::set<std::pair<uint32_t, uint64_t>> subscriptions_;
 };
 
 }  // namespace apps

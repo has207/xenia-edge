@@ -145,6 +145,19 @@ struct XGI_USER_PREFERENCE {
 };
 static_assert_size(XGI_USER_PREFERENCE, 0xC);
 
+// X_CONTEXT_PRESENCE.
+constexpr uint32_t kContextPresence = 0x8001;
+
+// The index |user| is signed in at.
+static uint32_t UserIndex(KernelState* kernel_state, const UserProfile* user) {
+  for (uint32_t i = 0; i < XUserMaxUserCount; ++i) {
+    if (kernel_state->xam_state()->GetUserProfile(i) == user) {
+      return i;
+    }
+  }
+  return XUserIndexNone;
+}
+
 // The console keeps user preferences as bits of one of the dashboard's
 // profile settings, read and written by mask. Masks 6 and 0x18 have a bit of
 // their own that a write sets, and a read of one never written returns 1.
@@ -462,9 +475,16 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
       }
 
       if (user) {
-        kernel_state_->xam_state()->user_tracker()->UpdateContext(
-            user->xuid(), xgi_context->context.context_id,
-            xgi_context->context.value);
+        const uint32_t id = xgi_context->context.context_id;
+        const uint32_t value = xgi_context->context.value;
+        kernel_state_->xam_state()->user_tracker()->UpdateContext(user->xuid(),
+                                                                  id, value);
+        const uint32_t user_index = UserIndex(kernel_state_, user);
+        if (id == kContextPresence) {
+          SetPresenceMode(kernel_state_, user_index, value);
+        } else {
+          UpdateRichPresence(kernel_state_, user_index, id);
+        }
       }
       return X_E_SUCCESS;
     }
@@ -495,6 +515,8 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
 
         kernel_state_->xam_state()->user_tracker()->AddProperty(user->xuid(),
                                                                 &property);
+        UpdateRichPresence(kernel_state_, UserIndex(kernel_state_, user),
+                           xgi_property->property_id);
       }
       return X_E_SUCCESS;
     }
