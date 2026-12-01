@@ -647,6 +647,18 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
       }
       return session->Modify(flags, max_public_slots, max_private_slots);
     }
+    case 0x000B001A: {
+      assert_true(!buffer_length || buffer_length == 0x20);
+      const uint32_t session_ptr = xe::load_and_swap<uint32_t>(buffer + 0x0);
+      const uint64_t nonce = xe::load_and_swap<uint64_t>(buffer + 0x8);
+      XELOGD("XSessionArbitrationRegister({:08X}, {:016X})", session_ptr,
+             nonce);
+      auto session = XSession::FromGuest(kernel_state_, session_ptr);
+      if (!session) {
+        return X_E_INVALIDARG;
+      }
+      return session->RegisterArbitration();
+    }
     case 0x000B001D: {
       assert_true(!buffer_length || buffer_length == 0x18);
       uint32_t session_ptr = xe::load_and_swap<uint32_t>(buffer + 0x0);

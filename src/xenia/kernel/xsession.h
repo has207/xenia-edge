@@ -89,6 +89,10 @@ class XSession : public XObject {
   void Join(uint32_t count, uint32_t xuids_ptr, uint32_t user_indices_ptr,
             uint32_t private_slots_ptr);
   void Leave(uint32_t count, uint32_t xuids_ptr, uint32_t user_indices_ptr);
+  // XSessionArbitrationRegister, which moves the session to registration
+  // before it starts. Instances can't arbitrate a session between them, so
+  // one with XSESSION_CREATE_USES_ARBITRATION fails.
+  X_RESULT RegisterArbitration();
   void Start();
   void End();
   X_RESULT Modify(uint32_t flags, uint32_t max_public_slots,

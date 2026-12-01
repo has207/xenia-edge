@@ -252,6 +252,19 @@ void XSession::Leave(uint32_t count, uint32_t xuids_ptr,
   UpdateListing();
 }
 
+X_RESULT XSession::RegisterArbitration() {
+  std::lock_guard lock(mutex_);
+  if (state_ >= kInGame) {
+    return 0x80155206;  // X_ONLINE_E_SESSION_WRONG_STATE
+  }
+  if (flags_ & SessionFlags::ARBITRATION) {
+    XELOGW("XSession: instances can't arbitrate a session between them");
+    return X_E_FAIL;
+  }
+  state_ = kRegistration;
+  return X_ERROR_SUCCESS;
+}
+
 void XSession::Start() {
   std::lock_guard lock(mutex_);
   if (state_ >= kInGame) {
