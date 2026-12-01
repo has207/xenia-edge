@@ -26,6 +26,8 @@ class XLiveBaseApp : public App {
                                 uint32_t buffer_length) override;
 
  private:
+  // A Live request by its task.
+  X_HRESULT XStringVerify(uint32_t task_ptr);
   X_HRESULT XFriendsCreateEnumerator(uint32_t args_ptr);
 };
 
