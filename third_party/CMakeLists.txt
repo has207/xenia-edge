@@ -460,21 +460,47 @@ add_library(imgui STATIC
 target_include_directories(imgui PUBLIC imgui PRIVATE stb)
 
 # ==============================================================================
-# mbedtls (crypto modules only, chosen in mbedtls-xenia/xenia_mbedtls_config.h)
+# mbedtls (modules chosen in mbedtls-xenia/xenia_mbedtls_config.h)
 # ==============================================================================
 add_library(mbedtls STATIC
   mbedtls/library/aes.c
+  mbedtls/library/asn1parse.c
+  mbedtls/library/asn1write.c
+  mbedtls/library/base64.c
   mbedtls/library/bignum.c
   mbedtls/library/bignum_core.c
+  mbedtls/library/cipher.c
+  mbedtls/library/cipher_wrap.c
   mbedtls/library/constant_time.c
   mbedtls/library/des.c
   mbedtls/library/dhm.c
+  mbedtls/library/ecdh.c
+  mbedtls/library/ecdsa.c
+  mbedtls/library/ecp.c
+  mbedtls/library/ecp_curves.c
+  mbedtls/library/gcm.c
+  mbedtls/library/hkdf.c
   mbedtls/library/md.c
   mbedtls/library/md5.c
+  mbedtls/library/oid.c
+  mbedtls/library/pem.c
+  mbedtls/library/pk.c
+  mbedtls/library/pk_ecc.c
+  mbedtls/library/pk_wrap.c
+  mbedtls/library/pkparse.c
   mbedtls/library/platform_util.c
+  mbedtls/library/rsa.c
+  mbedtls/library/rsa_alt_helpers.c
   mbedtls/library/sha1.c
   mbedtls/library/sha256.c
   mbedtls/library/sha512.c
+  mbedtls/library/ssl_ciphersuites.c
+  mbedtls/library/ssl_client.c
+  mbedtls/library/ssl_msg.c
+  mbedtls/library/ssl_tls.c
+  mbedtls/library/ssl_tls12_client.c
+  mbedtls/library/x509.c
+  mbedtls/library/x509_crt.c
 )
 target_include_directories(mbedtls PUBLIC mbedtls/include mbedtls-xenia)
 target_compile_definitions(mbedtls PUBLIC
