@@ -295,6 +295,27 @@ void XSession::End() {
   }
 }
 
+X_RESULT XSession::WriteStats(uint64_t xuid) {
+  std::lock_guard lock(mutex_);
+  if (!(flags_ & SessionFlags::STATS)) {
+    return 0x80155204;  // X_ONLINE_E_SESSION_INVALID_FLAGS
+  }
+  if (state_ != kInGame) {
+    return 0x80155206;  // X_ONLINE_E_SESSION_WRONG_STATE
+  }
+  // A member by either of their XUIDs.
+  auto* xam = kernel_state_->xam_state();
+  if (xuid && std::ranges::none_of(members_, [&](const Member& member) {
+        const auto* profile = member.user_index < XUserMaxUserCount
+                                  ? xam->GetUserProfile(member.user_index)
+                                  : nullptr;
+        return member.xuid == xuid || (profile && profile->xuid() == xuid);
+      })) {
+    return 0x80159003;
+  }
+  return X_ERROR_SUCCESS;
+}
+
 X_RESULT XSession::Modify(uint32_t flags, uint32_t max_public_slots,
                           uint32_t max_private_slots) {
   std::lock_guard lock(mutex_);

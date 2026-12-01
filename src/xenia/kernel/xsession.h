@@ -95,6 +95,9 @@ class XSession : public XObject {
   X_RESULT RegisterArbitration();
   void Start();
   void End();
+  // XSessionWriteStats for |xuid|, or every member for 0. No leaderboard
+  // takes them, so they go nowhere.
+  X_RESULT WriteStats(uint64_t xuid);
   X_RESULT Modify(uint32_t flags, uint32_t max_public_slots,
                   uint32_t max_private_slots);
   // Fills XSESSION_LOCAL_DETAILS and as many members as fit in the buffer.
