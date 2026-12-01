@@ -1,7 +1,7 @@
 add_library(xenia-net STATIC)
 xe_platform_sources(xenia-net ${CMAKE_CURRENT_SOURCE_DIR})
 xe_platform_sources(xenia-net ${CMAKE_CURRENT_SOURCE_DIR}/nostr)
-target_link_libraries(xenia-net PUBLIC mbedtls xenia-base PRIVATE asio secp256k1)
+target_link_libraries(xenia-net PUBLIC mbedtls xenia-base PRIVATE asio juice secp256k1)
 if(WIN32)
   target_link_libraries(xenia-net PRIVATE crypt32 iphlpapi)
 endif()

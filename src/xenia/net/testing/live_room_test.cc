@@ -1,0 +1,317 @@
+/**
+ ******************************************************************************
+ * Xenia : Xbox 360 Emulator Research Project                                 *
+ ******************************************************************************
+ * Copyright 2026 Ben Vanik. All rights reserved.                             *
+ * Released under the BSD license - see LICENSE in the root for more details. *
+ ******************************************************************************
+ */
+
+#include <chrono>
+#include <condition_variable>
+#include <deque>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "xenia/net/internet_transport.h"
+#include "xenia/net/live_room.h"
+#include "xenia/net/nostr/relay_pool.h"
+#include "xenia/net/nostr/testing/fake_relay.h"
+
+#include "third_party/catch/include/catch.hpp"
+
+namespace xe::net::test {
+namespace {
+
+using namespace std::chrono_literals;
+using nostr::test::FakeRelay;
+using nostr::test::WaitFor;
+using secure::Mac;
+using PeerId = LiveRoom::PeerId;
+
+std::span<const uint8_t> AsBytes(std::string_view text) {
+  return {reinterpret_cast<const uint8_t*>(text.data()), text.size()};
+}
+
+// Host candidates only so members reach each other on this machine.
+LiveRoom::Config Fast() {
+  LiveRoom::Config config;
+  config.hello_interval = 1s;
+  config.connect_timeout = 10s;
+  return config;
+}
+
+nostr::RelayPool::Timing FastRelays() {
+  nostr::RelayPool::Timing timing;
+  timing.first_retry = 20ms;
+  timing.max_retry = 100ms;
+  return timing;
+}
+
+// A room member with its own relay connections.
+struct Member {
+  Member(const FakeRelay& relay, std::string_view secret)
+      : relays({relay.url()}, FastRelays()) {
+    room = std::make_unique<LiveRoom>(
+        relays, AsBytes(secret), Fast(),
+        LiveRoom::Handlers{[this](PeerId peer, std::span<const uint8_t> data) {
+                             std::lock_guard lock(mutex);
+                             received.emplace_back(
+                                 peer, std::string(data.begin(), data.end()));
+                           },
+                           {},
+                           [this](PeerId peer) {
+                             std::lock_guard lock(mutex);
+                             gone.push_back(peer);
+                           }});
+  }
+
+  size_t connected() const { return room->connected().size(); }
+  bool Heard(PeerId peer, std::string_view text) {
+    std::lock_guard lock(mutex);
+    for (const auto& [from, data] : received) {
+      if (from == peer && data == text) {
+        return true;
+      }
+    }
+    return false;
+  }
+  bool Lost(PeerId peer) {
+    std::lock_guard lock(mutex);
+    return std::find(gone.begin(), gone.end(), peer) != gone.end();
+  }
+
+  std::mutex mutex;
+  std::vector<std::pair<PeerId, std::string>> received;
+  std::vector<PeerId> gone;
+  nostr::RelayPool relays;
+  std::unique_ptr<LiveRoom> room;
+};
+
+TEST_CASE("Two room members connect and exchange data", "[live_room]") {
+  FakeRelay relay;
+  Member a(relay, "room"), b(relay, "room");
+  REQUIRE(
+      WaitFor([&] { return a.connected() == 1 && b.connected() == 1; }, 15s));
+  CHECK(a.room->connected()[0] == b.room->id());
+  REQUIRE(a.room->Send(b.room->id(), AsBytes("to b")));
+  b.room->SendAll(AsBytes("to all"));
+  CHECK(WaitFor([&] { return b.Heard(a.room->id(), "to b"); }));
+  CHECK(WaitFor([&] { return a.Heard(b.room->id(), "to all"); }));
+}
+
+TEST_CASE("Three room members connect to each other", "[live_room]") {
+  FakeRelay relay;
+  Member a(relay, "room"), b(relay, "room"), c(relay, "room");
+  REQUIRE(WaitFor(
+      [&] {
+        return a.connected() == 2 && b.connected() == 2 && c.connected() == 2;
+      },
+      20s));
+  c.room->SendAll(AsBytes("from c"));
+  CHECK(WaitFor([&] {
+    return a.Heard(c.room->id(), "from c") && b.Heard(c.room->id(), "from c");
+  }));
+}
+
+TEST_CASE("Rooms with different secrets stay apart", "[live_room]") {
+  FakeRelay relay;
+  Member a(relay, "one"), b(relay, "two");
+  REQUIRE(WaitFor([&] { return relay.events().size() >= 2; }));
+  std::this_thread::sleep_for(2s);
+  CHECK(a.connected() == 0);
+  CHECK(b.connected() == 0);
+  CHECK_FALSE(a.room->Send(b.room->id(), AsBytes("x")));
+}
+
+TEST_CASE("A member that leaves is dropped", "[live_room]") {
+  FakeRelay relay;
+  Member a(relay, "room"), b(relay, "room");
+  REQUIRE(
+      WaitFor([&] { return a.connected() == 1 && b.connected() == 1; }, 15s));
+  const PeerId b_id = b.room->id();
+  b.room.reset();
+  REQUIRE(WaitFor([&] { return a.Lost(b_id); }));
+  CHECK(a.connected() == 0);
+  CHECK_FALSE(a.room->Send(b_id, AsBytes("x")));
+}
+
+// A LAN for one transport, or shared by two when linked.
+class FakeLan final : public secure::PacketTransport {
+ public:
+  explicit FakeLan(const Mac& mac) : mac_(mac) {}
+
+  Mac identity() const override { return mac_; }
+  uint32_t mtu() const override { return 1514; }
+
+  int Send(std::span<const uint8_t> frame) override {
+    {
+      std::lock_guard lock(mutex_);
+      sent_.emplace_back(frame.begin(), frame.end());
+    }
+    if (link_) {
+      link_->Deliver(frame);
+    }
+    return int(frame.size());
+  }
+
+  bool Receive(std::vector<uint8_t>& frame, uint32_t timeout_ms) override {
+    std::unique_lock lock(mutex_);
+    cv_.wait_for(lock, std::chrono::milliseconds(timeout_ms),
+                 [&] { return woken_ || !inbox_.empty(); });
+    if (std::exchange(woken_, false) || inbox_.empty()) {
+      return false;
+    }
+    frame = std::move(inbox_.front());
+    inbox_.pop_front();
+    return true;
+  }
+
+  void Wake() override {
+    {
+      std::lock_guard lock(mutex_);
+      woken_ = true;
+    }
+    cv_.notify_all();
+  }
+
+  void Deliver(std::span<const uint8_t> frame) {
+    {
+      std::lock_guard lock(mutex_);
+      inbox_.emplace_back(frame.begin(), frame.end());
+    }
+    cv_.notify_all();
+  }
+
+  size_t sent_count() {
+    std::lock_guard lock(mutex_);
+    return sent_.size();
+  }
+
+  FakeLan* link_ = nullptr;
+
+ private:
+  const Mac mac_;
+  std::mutex mutex_;
+  std::condition_variable cv_;
+  std::deque<std::vector<uint8_t>> inbox_;
+  std::vector<std::vector<uint8_t>> sent_;
+  bool woken_ = false;
+};
+
+constexpr Mac kBroadcast = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+constexpr Mac kMacA = {0x00, 0x22, 0x48, 0x00, 0x00, 0x0A};
+constexpr Mac kMacB = {0x00, 0x22, 0x48, 0x00, 0x00, 0x0B};
+
+std::vector<uint8_t> Frame(const Mac& to, const Mac& from,
+                           std::string_view payload) {
+  std::vector<uint8_t> frame(to.begin(), to.end());
+  frame.insert(frame.end(), from.begin(), from.end());
+  frame.push_back(0x88);
+  frame.push_back(0x86);
+  frame.insert(frame.end(), payload.begin(), payload.end());
+  return frame;
+}
+
+std::string Payload(const std::vector<uint8_t>& frame) {
+  return {frame.begin() + 14, frame.end()};
+}
+
+struct Machine {
+  Machine(const FakeRelay& relay, const Mac& mac) {
+    auto owned = std::make_unique<FakeLan>(mac);
+    lan = owned.get();
+    InternetConfig config;
+    config.relays = {relay.url()};
+    config.room = Fast();
+    transport =
+        OpenInternetTransport(std::move(owned), AsBytes("room"), config);
+  }
+
+  // The next frame whose payload starts with |prefix|.
+  std::optional<std::string> Next(std::string_view prefix,
+                                  uint32_t timeout_ms = 100) {
+    std::vector<uint8_t> frame;
+    const auto deadline = std::chrono::steady_clock::now() +
+                          std::chrono::milliseconds(timeout_ms);
+    while (std::chrono::steady_clock::now() < deadline) {
+      if (transport->Receive(frame, 20) && Payload(frame).starts_with(prefix)) {
+        return Payload(frame);
+      }
+    }
+    return std::nullopt;
+  }
+
+  FakeLan* lan;
+  std::unique_ptr<secure::PacketTransport> transport;
+};
+
+TEST_CASE("Room members join the LAN", "[live_room]") {
+  FakeRelay relay;
+  Machine a(relay, kMacA), b(relay, kMacB);
+  CHECK(a.transport->identity() == kMacA);
+  // Broadcasts go to the LAN and the room.
+  REQUIRE(WaitFor(
+      [&] {
+        a.transport->Send(Frame(kBroadcast, kMacA, "hello"));
+        return b.Next("hello").has_value();
+      },
+      15s));
+  CHECK(a.lan->sent_count() > 0);
+
+  // B heard A through the room so its answer goes there and not to its LAN.
+  const size_t b_lan_sent = b.lan->sent_count();
+  b.transport->Send(Frame(kMacA, kMacB, "answer"));
+  CHECK(a.Next("answer", 5000) == "answer");
+  CHECK(b.lan->sent_count() == b_lan_sent);
+
+  // Frames for machines the room hasn't seen stay on the LAN.
+  const Mac stranger = {0x00, 0x22, 0x48, 0x00, 0x00, 0x0C};
+  a.transport->Send(Frame(stranger, kMacA, "lan"));
+  CHECK_FALSE(b.Next("lan", 300));
+
+  // The LAN's own frames still arrive.
+  a.lan->Deliver(Frame(kMacA, stranger, "local"));
+  CHECK(a.Next("local", 1000) == "local");
+
+  // Wake ends a Receive early.
+  std::thread waker([&] {
+    std::this_thread::sleep_for(50ms);
+    a.transport->Wake();
+  });
+  std::vector<uint8_t> frame;
+  const auto start = std::chrono::steady_clock::now();
+  CHECK_FALSE(a.transport->Receive(frame, 5000));
+  CHECK(std::chrono::steady_clock::now() - start < 2s);
+  waker.join();
+}
+
+TEST_CASE("Machines on both the LAN and the room are heard once",
+          "[live_room]") {
+  FakeRelay relay;
+  Machine a(relay, kMacA), b(relay, kMacB);
+  REQUIRE(WaitFor(
+      [&] {
+        a.transport->Send(Frame(kBroadcast, kMacA, "probe"));
+        return b.Next("probe").has_value();
+      },
+      15s));
+  a.lan->link_ = b.lan;
+  b.lan->link_ = a.lan;
+  // Only the LAN carries this one, which tells B that A is on it.
+  const Mac stranger = {0x00, 0x22, 0x48, 0x00, 0x00, 0x0C};
+  a.transport->Send(Frame(stranger, kMacA, "lan"));
+  REQUIRE(b.Next("lan", 2000));
+  while (b.Next("probe", 300)) {
+  }
+  a.transport->Send(Frame(kBroadcast, kMacA, "once"));
+  CHECK(b.Next("once", 2000) == "once");
+  CHECK_FALSE(b.Next("once", 1000));
+}
+
+}  // namespace
+}  // namespace xe::net::test

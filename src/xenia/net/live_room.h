@@ -1,0 +1,69 @@
+/**
+ ******************************************************************************
+ * Xenia : Xbox 360 Emulator Research Project                                 *
+ ******************************************************************************
+ * Copyright 2026 Ben Vanik. All rights reserved.                             *
+ * Released under the BSD license - see LICENSE in the root for more details. *
+ ******************************************************************************
+ */
+
+#ifndef XENIA_NET_LIVE_ROOM_H_
+#define XENIA_NET_LIVE_ROOM_H_
+
+#include <chrono>
+#include <cstdint>
+#include <functional>
+#include <memory>
+#include <span>
+#include <string>
+#include <vector>
+
+namespace xe::net {
+
+namespace nostr {
+class RelayPool;
+}  // namespace nostr
+
+// The Xenia instances that share a secret, which find each other through Nostr
+// relays and connect peer to peer with ICE. Every member connects to every
+// other one and what they say on the relays only members can read.
+class LiveRoom {
+ public:
+  using PeerId = uint64_t;
+
+  struct Config {
+    // Without one, peers only reach each other on the same network.
+    std::string stun_host;
+    uint16_t stun_port = 3478;
+    std::chrono::milliseconds hello_interval{30000};
+    // A peer that hasn't connected by then is dropped until it says hello
+    // again.
+    std::chrono::milliseconds connect_timeout{30000};
+  };
+
+  struct Handlers {
+    // On libjuice's thread.
+    std::function<void(PeerId peer, std::span<const uint8_t> data)> received;
+    // These two on the room's thread.
+    std::function<void(PeerId peer)> connected;
+    std::function<void(PeerId peer)> gone;
+  };
+
+  LiveRoom(nostr::RelayPool& relays, std::span<const uint8_t> secret,
+           Config config, Handlers handlers);
+  ~LiveRoom();
+
+  PeerId id() const;
+  // False unless |peer| is connected.
+  bool Send(PeerId peer, std::span<const uint8_t> data);
+  void SendAll(std::span<const uint8_t> data);
+  std::vector<PeerId> connected() const;
+
+ private:
+  struct State;
+  std::unique_ptr<State> state_;
+};
+
+}  // namespace xe::net
+
+#endif  // XENIA_NET_LIVE_ROOM_H_
