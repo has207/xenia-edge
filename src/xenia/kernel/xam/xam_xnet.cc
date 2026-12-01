@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <charconv>
 #include <cstring>
 #include <deque>
 #include <iterator>
@@ -36,6 +37,7 @@
 #include "xenia/kernel/xthread.h"
 #include "xenia/memory.h"
 #include "xenia/net/host_interfaces.h"
+#include "xenia/net/internet_transport.h"
 #include "xenia/net/packet_transport.h"
 
 DEFINE_string(network_transport, "tunnel",
@@ -71,6 +73,24 @@ DEFINE_int32(network_tunnel_port, 36020,
 DEFINE_string(network_tunnel_address, "255.255.255.255",
               "Where the network tunnel sends: the LAN broadcast address "
               "or the IPv4 address of one other instance.",
+              "Network");
+DEFINE_string(network_test_room, "",
+              "For testing play over the internet: Xenia instances that set "
+              "the same room name join each other's network, as if they were "
+              "on one LAN. Anyone who knows the name can join. Empty leaves "
+              "it off.",
+              "Network");
+DEFINE_string(network_nostr_relays,
+              "wss://nos.lol wss://nostr.mom wss://offchain.pub "
+              "wss://nostr.bitcoiner.social wss://relay.nostr.net "
+              "wss://yabu.me wss://relay.ditto.pub wss://relay.snort.social",
+              "Nostr relays, separated by spaces, through which Xenia "
+              "instances find each other to play over the internet.",
+              "Network");
+DEFINE_string(network_stun_server, "stun.cloudflare.com:3478",
+              "STUN server, as host:port, that tells Xenia its public address "
+              "for play over the internet. Empty reaches only instances on "
+              "the same network.",
               "Network");
 
 namespace xe {
@@ -187,6 +207,54 @@ std::unique_ptr<net::secure::PacketTransport> OpenTransport(
   return transport;
 }
 
+// Adds the instances in network_test_room to |lan| or leaves it as it is
+// when the settings don't parse.
+std::unique_ptr<net::secure::PacketTransport> JoinTestRoom(
+    std::unique_ptr<net::secure::PacketTransport> lan) {
+  net::InternetConfig config;
+  std::string_view relays = cvars::network_nostr_relays;
+  while (true) {
+    const size_t start = relays.find_first_not_of(" ,");
+    if (start == std::string_view::npos) {
+      break;
+    }
+    relays.remove_prefix(start);
+    const size_t end = std::min(relays.find_first_of(" ,"), relays.size());
+    config.relays.emplace_back(relays.substr(0, end));
+    relays.remove_prefix(end);
+  }
+  if (config.relays.empty()) {
+    XELOGE("XNet: no Nostr relays to find the test room through");
+    return lan;
+  }
+  const std::string& stun = cvars::network_stun_server;
+  if (!stun.empty()) {
+    const size_t colon = stun.rfind(':');
+    uint32_t port = 0;
+    bool valid = colon != std::string::npos && colon;
+    if (valid) {
+      const char* digits_end = stun.data() + stun.size();
+      const auto [end, error] =
+          std::from_chars(stun.data() + colon + 1, digits_end, port);
+      valid =
+          error == std::errc() && end == digits_end && port && port <= 0xFFFF;
+    }
+    if (!valid) {
+      XELOGE("XNet: \"{}\" is not a STUN server as host:port", stun);
+      return lan;
+    }
+    config.room.stun_host = stun.substr(0, colon);
+    config.room.stun_port = uint16_t(port);
+  }
+  XELOGI("XNet: looking for the test room through {} Nostr relays",
+         config.relays.size());
+  const std::string& room = cvars::network_test_room;
+  return net::OpenInternetTransport(
+      std::move(lan),
+      {reinterpret_cast<const uint8_t*>(room.data()), room.size()},
+      std::move(config));
+}
+
 // Titles with cross-platform System Link play on the host network as a
 // machine of the interface's subnet.
 std::unique_ptr<net::secure::PacketTransport> OpenCrossPlatformTransport(
@@ -292,6 +360,9 @@ std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state,
     transport = OpenCrossPlatformTransport(*association.cross_platform, port);
   } else {
     transport = OpenTransport(kernel_state->xconfig()->mac_address());
+    if (transport && !cvars::network_test_room.empty()) {
+      transport = JoinTestRoom(std::move(transport));
+    }
   }
   if (!transport) {
     return nullptr;
