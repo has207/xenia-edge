@@ -222,15 +222,30 @@ std::string Payload(const std::vector<uint8_t>& frame) {
 }
 
 struct Machine {
-  Machine(const FakeRelay& relay, const Mac& mac) {
+  // In the test room |test_room| when it isn't empty.
+  Machine(const FakeRelay& relay, const Mac& mac,
+          std::string_view test_room = "room") {
     auto owned = std::make_unique<FakeLan>(mac);
     lan = owned.get();
     InternetConfig config;
     config.relays = {relay.url()};
     config.room = Fast();
-    transport =
-        OpenInternetTransport(std::move(owned), AsBytes("room"), config);
+    config.test_room.assign(test_room.begin(), test_room.end());
+    transport = OpenInternetTransport(std::move(owned), std::move(config));
   }
+
+  // Broadcasts |payload| until |other| hears it.
+  bool Reaches(Machine& other, std::string_view payload,
+               std::chrono::milliseconds timeout = 15s) {
+    return WaitFor(
+        [&] {
+          transport->Send(Frame(kBroadcast, identity(), payload));
+          return other.Next(payload).has_value();
+        },
+        timeout);
+  }
+
+  Mac identity() const { return lan->identity(); }
 
   // The next frame whose payload starts with |prefix|.
   std::optional<std::string> Next(std::string_view prefix,
@@ -306,6 +321,54 @@ TEST_CASE("Machines on both the LAN and the room are heard once",
   const Mac stranger = {0x00, 0x22, 0x48, 0x00, 0x00, 0x0C};
   a.transport->Send(Frame(stranger, kMacA, "lan"));
   REQUIRE(b.Next("lan", 2000));
+  while (b.Next("probe", 300)) {
+  }
+  a.transport->Send(Frame(kBroadcast, kMacA, "once"));
+  CHECK(b.Next("once", 2000) == "once");
+  CHECK_FALSE(b.Next("once", 1000));
+}
+
+KeyId SessionId(uint8_t n) { return {0x80, n, 0, 0, 0, 0, 0, 0}; }
+constexpr Key kSessionKey = {1, 2,  3,  4,  5,  6,  7,  8,
+                             9, 10, 11, 12, 13, 14, 15, 16};
+
+TEST_CASE("Machines in the same Live session reach each other", "[live_room]") {
+  FakeRelay relay;
+  Machine a(relay, kMacA, ""), b(relay, kMacB, "");
+  a.transport->JoinSession(SessionId(1), kSessionKey);
+  b.transport->JoinSession(SessionId(1), kSessionKey);
+  REQUIRE(a.Reaches(b, "hello"));
+  REQUIRE(b.Reaches(a, "back"));
+
+  // Once B leaves, A's frames no longer reach it.
+  b.transport->LeaveSession(SessionId(1));
+  while (b.Next("hello", 300)) {
+  }
+  a.transport->Send(Frame(kBroadcast, kMacA, "gone"));
+  CHECK_FALSE(b.Next("gone", 1000));
+
+  // And it can come back.
+  b.transport->JoinSession(SessionId(1), kSessionKey);
+  CHECK(a.Reaches(b, "again"));
+}
+
+TEST_CASE("Different Live sessions stay apart", "[live_room]") {
+  FakeRelay relay;
+  Machine a(relay, kMacA, ""), b(relay, kMacB, "");
+  a.transport->JoinSession(SessionId(1), kSessionKey);
+  b.transport->JoinSession(SessionId(2), kSessionKey);
+  CHECK_FALSE(a.Reaches(b, "hello", 3s));
+}
+
+TEST_CASE("A machine in two shared rooms hears each broadcast once",
+          "[live_room]") {
+  FakeRelay relay;
+  Machine a(relay, kMacA), b(relay, kMacB);
+  REQUIRE(a.Reaches(b, "probe"));
+  a.transport->JoinSession(SessionId(1), kSessionKey);
+  b.transport->JoinSession(SessionId(1), kSessionKey);
+  // Gives the session's room time to connect alongside the test room.
+  std::this_thread::sleep_for(3s);
   while (b.Next("probe", 300)) {
   }
   a.transport->Send(Frame(kBroadcast, kMacA, "once"));

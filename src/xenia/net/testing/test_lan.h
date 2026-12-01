@@ -15,6 +15,7 @@
 #include <condition_variable>
 #include <deque>
 #include <functional>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <thread>
@@ -118,6 +119,20 @@ class TestTransport : public PacketTransport {
     return ports_;
   }
 
+  void JoinSession(const KeyId& id, const Key& key) override {
+    std::lock_guard lock(wire_->mutex);
+    sessions_[id] = key;
+  }
+  void LeaveSession(const KeyId& id) override {
+    std::lock_guard lock(wire_->mutex);
+    sessions_.erase(id);
+  }
+  // The sessions XNet has this side in.
+  std::map<KeyId, Key> Sessions() const {
+    std::lock_guard lock(wire_->mutex);
+    return sessions_;
+  }
+
   // Delivers |frame| to this side as if it came over the wire.
   void Inject(std::vector<uint8_t> frame) {
     {
@@ -162,6 +177,7 @@ class TestTransport : public PacketTransport {
   bool hold_ = false;
   std::vector<std::vector<uint8_t>> sent_;
   std::vector<uint16_t> ports_;
+  std::map<KeyId, Key> sessions_;
 };
 
 struct Pair {

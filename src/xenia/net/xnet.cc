@@ -1811,6 +1811,9 @@ uint32_t XNet::RegisterKey(const KeyId& id, const Key& key) {
     return kWsaNoBuffers;
   }
   state_->keys.emplace(id, key);
+  if (secure::OnlineKeyId(id)) {
+    state_->transport->JoinSession(id, key);
+  }
   return 0;
 }
 
@@ -1818,6 +1821,9 @@ uint32_t XNet::UnregisterKey(const KeyId& id) {
   std::lock_guard lock(state_->mutex);
   if (!state_->keys.erase(id)) {
     return kWsaInvalid;
+  }
+  if (secure::OnlineKeyId(id)) {
+    state_->transport->LeaveSession(id);
   }
   state_->qos_listens.erase(id);
   // Retiring the associations also drops the datagrams they queued.
@@ -1844,6 +1850,12 @@ uint32_t XNet::ReplaceKey(const KeyId& old_id, const KeyId& new_id,
   keys.erase(found);
   keys.emplace(new_id, new_key);
   state_->MoveKey(old_id, new_id);
+  if (secure::OnlineKeyId(old_id)) {
+    state_->transport->LeaveSession(old_id);
+  }
+  if (secure::OnlineKeyId(new_id)) {
+    state_->transport->JoinSession(new_id, new_key);
+  }
   return 0;
 }
 
@@ -1855,6 +1867,9 @@ uint32_t XNet::ReplaceKey(const KeyId& old_id, const KeyId& new_id) {
   }
   keys.erase(old_id);
   state_->MoveKey(old_id, new_id);
+  if (secure::OnlineKeyId(old_id)) {
+    state_->transport->LeaveSession(old_id);
+  }
   return 0;
 }
 
@@ -2133,6 +2148,11 @@ uint32_t XNet::SendFrame(std::span<const uint8_t> frame) {
 void XNet::Reset() {
   std::lock_guard lock(state_->mutex);
   state_->associations.Reset();
+  for (const auto& [id, key] : state_->keys) {
+    if (secure::OnlineKeyId(id)) {
+      state_->transport->LeaveSession(id);
+    }
+  }
   state_->keys.clear();
   state_->peers.clear();
   state_->qos_listens.clear();

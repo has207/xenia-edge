@@ -180,10 +180,13 @@ struct LiveRoom::State {
         keys(nostr::Keys::Generate()),
         tag(nostr::ToHex(nostr::Derive(secret, "xenia room tag"))),
         key(nostr::Derive(secret, "xenia room key")) {
-    std::array<uint8_t, sizeof(PeerId)> id_bytes;
-    Random(id_bytes);
-    for (uint8_t byte : id_bytes) {
-      self = self << 8 | byte;
+    self = this->config.id;
+    while (!self) {
+      std::array<uint8_t, sizeof(PeerId)> id_bytes;
+      Random(id_bytes);
+      for (uint8_t byte : id_bytes) {
+        self = self << 8 | byte;
+      }
     }
   }
 

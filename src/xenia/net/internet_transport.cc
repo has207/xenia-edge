@@ -10,6 +10,7 @@
 #include "xenia/net/internet_transport.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -17,6 +18,7 @@
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <thread>
 #include <utility>
 
@@ -28,14 +30,17 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 using secure::Mac;
+using PeerId = LiveRoom::PeerId;
 
 constexpr size_t kHeaderSize = 14;
-// Instances heard on the LAN this recently are reached there, not through the
-// room as well.
-constexpr auto kLanPreference = std::chrono::seconds(10);
 // Frames from either side that wait for Receive.
 constexpr size_t kQueueLimit = 512;
 constexpr uint32_t kPumpWaitMs = 250;
+// Instances heard on the LAN this recently are reached there, not through the
+// rooms as well.
+constexpr auto kLanPreference = std::chrono::seconds(10);
+// Never a session's, whose keys have the online type bits.
+constexpr KeyId kTestRoom = {};
 
 Mac Destination(std::span<const uint8_t> frame) {
   Mac mac;
@@ -51,16 +56,18 @@ Mac Source(std::span<const uint8_t> frame) {
 
 class InternetTransport final : public secure::PacketTransport {
  public:
-  InternetTransport(std::unique_ptr<PacketTransport> lan,
-                    std::span<const uint8_t> secret, InternetConfig config)
-      : lan_(std::move(lan)),
-        relays_(config.relays),
-        room_(relays_, secret, std::move(config.room),
-              {[this](LiveRoom::PeerId peer, std::span<const uint8_t> frame) {
-                 Arrived(frame, peer);
-               },
-               {},
-               [this](LiveRoom::PeerId peer) { Forget(peer); }}) {
+  InternetTransport(std::unique_ptr<PacketTransport> lan, InternetConfig config)
+      : lan_(std::move(lan)), config_(std::move(config)) {
+    while (!config_.room.id) {
+      std::array<uint8_t, sizeof(PeerId)> bytes;
+      Random(bytes);
+      for (uint8_t byte : bytes) {
+        config_.room.id = config_.room.id << 8 | byte;
+      }
+    }
+    if (!config_.test_room.empty()) {
+      Join(kTestRoom, config_.test_room);
+    }
     pump_ = std::thread([this] { Pump(); });
   }
 
@@ -68,6 +75,14 @@ class InternetTransport final : public secure::PacketTransport {
     stopping_ = true;
     lan_->Wake();
     pump_.join();
+    std::map<KeyId, std::shared_ptr<LiveRoom>> rooms;
+    {
+      std::lock_guard lock(mutex_);
+      rooms.swap(rooms_);
+    }
+    // The rooms use the relays and call back into this until they're gone.
+    rooms.clear();
+    relays_.reset();
   }
 
   secure::Mac identity() const override { return lan_->identity(); }
@@ -80,10 +95,18 @@ class InternetTransport final : public secure::PacketTransport {
     }
     const Mac destination = Destination(frame);
     if (destination[0] & 1) {
-      room_.SendAll(frame);
+      // Each instance once, however many rooms it shares with this one.
+      std::set<PeerId> sent;
+      for (const auto& room : Rooms()) {
+        for (PeerId peer : room->connected()) {
+          if (sent.insert(peer).second) {
+            room->Send(peer, frame);
+          }
+        }
+      }
       return lan_->Send(frame);
     }
-    std::optional<LiveRoom::PeerId> peer;
+    std::optional<PeerId> peer;
     {
       std::lock_guard lock(mutex_);
       const auto found = peers_.find(destination);
@@ -96,7 +119,11 @@ class InternetTransport final : public secure::PacketTransport {
     }
     // A peer that just left takes the frame nowhere, as a LAN without the
     // machine would.
-    room_.Send(*peer, frame);
+    for (const auto& room : Rooms()) {
+      if (room->Send(*peer, frame)) {
+        break;
+      }
+    }
     return int(frame.size());
   }
 
@@ -122,7 +149,54 @@ class InternetTransport final : public secure::PacketTransport {
 
   bool SetPort(uint16_t port) override { return lan_->SetPort(port); }
 
+  void JoinSession(const KeyId& id, const Key& key) override {
+    std::vector<uint8_t> secret(id.begin(), id.end());
+    secret.insert(secret.end(), key.begin(), key.end());
+    Join(id, secret);
+  }
+
+  void LeaveSession(const KeyId& id) override {
+    std::shared_ptr<LiveRoom> room;
+    {
+      std::lock_guard lock(mutex_);
+      const auto found = rooms_.find(id);
+      if (found == rooms_.end()) {
+        return;
+      }
+      room = std::move(found->second);
+      rooms_.erase(found);
+    }
+    // Gone here unless a Send still holds it, outside the lock its threads
+    // take.
+  }
+
  private:
+  void Join(const KeyId& id, std::span<const uint8_t> secret) {
+    std::lock_guard lock(mutex_);
+    if (rooms_.contains(id)) {
+      return;
+    }
+    if (!relays_) {
+      relays_ = std::make_unique<nostr::RelayPool>(config_.relays);
+    }
+    rooms_[id] = std::make_shared<LiveRoom>(
+        *relays_, secret, config_.room,
+        LiveRoom::Handlers{[this](PeerId peer, std::span<const uint8_t> frame) {
+                             Arrived(frame, peer);
+                           },
+                           {},
+                           [this](PeerId peer) { Forget(peer); }});
+  }
+
+  std::vector<std::shared_ptr<LiveRoom>> Rooms() {
+    std::lock_guard lock(mutex_);
+    std::vector<std::shared_ptr<LiveRoom>> rooms;
+    for (const auto& [id, room] : rooms_) {
+      rooms.push_back(room);
+    }
+    return rooms;
+  }
+
   void Pump() {
     xe::threading::set_name("Internet Transport LAN");
     std::vector<uint8_t> frame;
@@ -134,8 +208,7 @@ class InternetTransport final : public secure::PacketTransport {
   }
 
   // From the LAN when |peer| is empty.
-  void Arrived(std::span<const uint8_t> frame,
-               std::optional<LiveRoom::PeerId> peer) {
+  void Arrived(std::span<const uint8_t> frame, std::optional<PeerId> peer) {
     if (frame.size() < kHeaderSize) {
       return;
     }
@@ -161,24 +234,35 @@ class InternetTransport final : public secure::PacketTransport {
     cv_.notify_one();
   }
 
-  void Forget(LiveRoom::PeerId peer) {
+  // Unless another room still reaches the peer. On a room's thread so it
+  // takes no reference that could be the room's last.
+  void Forget(PeerId peer) {
     std::lock_guard lock(mutex_);
+    for (const auto& [id, room] : rooms_) {
+      const auto connected = room->connected();
+      if (std::find(connected.begin(), connected.end(), peer) !=
+          connected.end()) {
+        return;
+      }
+    }
     std::erase_if(peers_,
                   [&](const auto& entry) { return entry.second == peer; });
   }
 
   std::unique_ptr<PacketTransport> lan_;
-  // The room calls into these until it's gone so they go after it.
+  InternetConfig config_;
+
   std::mutex mutex_;
   std::condition_variable cv_;
   std::deque<std::vector<uint8_t>> frames_;
   bool woken_ = false;
-  // Where each MAC heard from the room was last heard.
-  std::map<Mac, LiveRoom::PeerId> peers_;
+  // Where each MAC heard from a room was last heard.
+  std::map<Mac, PeerId> peers_;
   std::map<Mac, Clock::time_point> lan_heard_;
+  // Made with the first room. Both are only changed under the lock.
+  std::unique_ptr<nostr::RelayPool> relays_;
+  std::map<KeyId, std::shared_ptr<LiveRoom>> rooms_;
 
-  nostr::RelayPool relays_;
-  LiveRoom room_;
   std::atomic<bool> stopping_{false};
   std::thread pump_;
 };
@@ -186,10 +270,8 @@ class InternetTransport final : public secure::PacketTransport {
 }  // namespace
 
 std::unique_ptr<secure::PacketTransport> OpenInternetTransport(
-    std::unique_ptr<secure::PacketTransport> lan,
-    std::span<const uint8_t> secret, InternetConfig config) {
-  return std::make_unique<InternetTransport>(std::move(lan), secret,
-                                             std::move(config));
+    std::unique_ptr<secure::PacketTransport> lan, InternetConfig config) {
+  return std::make_unique<InternetTransport>(std::move(lan), std::move(config));
 }
 
 }  // namespace xe::net

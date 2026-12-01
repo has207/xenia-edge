@@ -12,7 +12,6 @@
 
 #include <cstdint>
 #include <memory>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -25,14 +24,16 @@ struct InternetConfig {
   // Nostr relay URLs.
   std::vector<std::string> relays;
   LiveRoom::Config room;
+  // The secret of a room to join from the start for testing, empty for none.
+  std::vector<uint8_t> test_room;
 };
 
-// Puts the Xenia instances in the room |secret| names on |lan| as if they
-// were on it too. Broadcasts go to the LAN and every instance in the room
-// and other frames to wherever their destination was last heard from.
+// Puts the Xenia instances in this console's Live sessions on |lan| as if
+// they were on it too, through a room for each session. Broadcasts go to the
+// LAN and every instance in the rooms. Other frames go to wherever their
+// destination was last heard from.
 std::unique_ptr<secure::PacketTransport> OpenInternetTransport(
-    std::unique_ptr<secure::PacketTransport> lan,
-    std::span<const uint8_t> secret, InternetConfig config);
+    std::unique_ptr<secure::PacketTransport> lan, InternetConfig config);
 
 }  // namespace xe::net
 

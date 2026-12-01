@@ -37,6 +37,10 @@ class PacketTransport {
   virtual void Wake() = 0;
   // Moves a transport on the host network to another UDP port.
   virtual bool SetPort(uint16_t port) { return false; }
+  // A Live session this console takes part in, by its key, whose other
+  // members an internet transport reaches.
+  virtual void JoinSession(const KeyId& id, const Key& key) {}
+  virtual void LeaveSession(const KeyId& id) {}
 };
 
 // Host byte order.

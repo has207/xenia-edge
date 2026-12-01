@@ -32,6 +32,9 @@ class LiveRoom {
   using PeerId = uint64_t;
 
   struct Config {
+    // This instance in the room, the same in every room it joins so peers can
+    // tell it apart from another instance. Zero picks one at random.
+    PeerId id = 0;
     // Without one, peers only reach each other on the same network.
     std::string stun_host;
     uint16_t stun_port = 3478;

@@ -1226,6 +1226,38 @@ TEST_CASE("XNet socket options store a short value as one byte",
   CHECK(bool_byte == std::array<uint8_t, 4>{0x01, 0xCD, 0xCD, 0xCD});
 }
 
+TEST_CASE("XNet tells its transport which Live sessions it's in",
+          "[net][xnet]") {
+  Pair pair;
+  auto& transport = *pair.transports[0];
+  // System Link keys aren't sessions.
+  CHECK(transport.Sessions().empty());
+
+  KeyId first, second, third;
+  Key first_key, second_key, third_key;
+  XNet::CreateOnlineKey(first, first_key);
+  XNet::CreateOnlineKey(second, second_key);
+  XNet::CreateOnlineKey(third, third_key);
+  REQUIRE(pair.a->RegisterKey(first, first_key) == 0);
+  CHECK(transport.Sessions() == std::map<KeyId, Key>{{first, first_key}});
+
+  // A migrated session goes on under its new key.
+  REQUIRE(pair.a->ReplaceKey(first, second, second_key) == 0);
+  CHECK(transport.Sessions() == std::map<KeyId, Key>{{second, second_key}});
+  REQUIRE(pair.a->RegisterKey(third, third_key) == 0);
+  REQUIRE(pair.a->ReplaceKey(second, third) == 0);
+  CHECK(transport.Sessions() == std::map<KeyId, Key>{{third, third_key}});
+
+  REQUIRE(pair.a->UnregisterKey(third) == 0);
+  CHECK(transport.Sessions().empty());
+  CHECK(pair.transports[1]->Sessions().empty());
+
+  // A reset drops them all.
+  REQUIRE(pair.a->RegisterKey(first, first_key) == 0);
+  pair.a->Reset();
+  CHECK(transport.Sessions().empty());
+}
+
 TEST_CASE("XNet replaces keys without ending what they carry", "[net][xnet]") {
   Pair pair;
   auto tx = Bind(*pair.a, 1001, false);

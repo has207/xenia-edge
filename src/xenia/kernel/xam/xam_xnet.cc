@@ -249,10 +249,8 @@ std::unique_ptr<net::secure::PacketTransport> JoinTestRoom(
   XELOGI("XNet: looking for the test room through {} Nostr relays",
          config.relays.size());
   const std::string& room = cvars::network_test_room;
-  return net::OpenInternetTransport(
-      std::move(lan),
-      {reinterpret_cast<const uint8_t*>(room.data()), room.size()},
-      std::move(config));
+  config.test_room.assign(room.begin(), room.end());
+  return net::OpenInternetTransport(std::move(lan), std::move(config));
 }
 
 // Titles with cross-platform System Link play on the host network as a
