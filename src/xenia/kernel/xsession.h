@@ -95,6 +95,10 @@ class XSession : public XObject {
   X_RESULT RegisterArbitration();
   void Start();
   void End();
+  // XSessionMigrateHost: local user |user_index| hosts the session anew and
+  // gets its info to pass on, or for no user the info passed on is taken.
+  // Connections carry on under the new key.
+  X_RESULT MigrateHost(uint32_t user_index, uint32_t info_ptr);
   // XSessionWriteStats for |xuid|, or every member for 0. No leaderboard
   // takes them, so they go nowhere.
   X_RESULT WriteStats(uint64_t xuid);

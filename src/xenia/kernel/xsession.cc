@@ -295,6 +295,76 @@ void XSession::End() {
   }
 }
 
+X_RESULT XSession::MigrateHost(uint32_t user_index, uint32_t info_ptr) {
+  if (!info_ptr) {
+    return X_E_INVALIDARG;
+  }
+  auto* info = memory()->TranslateVirtual<XSESSION_INFO*>(info_ptr);
+  // Got first, as they can start XNet.
+  auto xnet = xam::GetXNet(kernel_state_);
+  auto directory = xam::GetLiveDirectory(kernel_state_);
+  XSESSION_INFO old_info, new_info;
+  {
+    std::lock_guard lock(mutex_);
+    if (state_ == kDeleted || info_.session_id == net::KeyId{} ||
+        !(flags_ & (SessionFlags::PRESENCE | SessionFlags::MATCHMAKING)) ||
+        !(flags_ & SessionFlags::PEER_NETWORK)) {
+      return 0x80155206;  // X_ONLINE_E_SESSION_WRONG_STATE
+    }
+    const bool was_host = flags_ & SessionFlags::HOST;
+    const bool host = user_index <= XUserMaxUserCount;
+    if (host) {
+      const auto* profile =
+          kernel_state_->xam_state()->GetUserProfile(user_index);
+      if (!profile) {
+        return X_E_INVALIDARG;
+      }
+      if (!profile->IsLiveEnabled()) {
+        return 0x80155209;  // X_ONLINE_E_SESSION_NOT_LOGGED_ON
+      }
+      if (was_host && user_index_ == user_index) {
+        return X_ERROR_SUCCESS;
+      }
+    }
+    if (was_host) {
+      Withdraw();
+    }
+    old_info = info_;
+    if (host) {
+      // A new session for this console to host.
+      net::XNet::CreateOnlineKey(info_.session_id, info_.key_exchange_key);
+      info_.host_address = {};
+      if (xnet) {
+        info_.host_address =
+            xnet->online() ? xnet->online_identity() : xnet->identity();
+      }
+      flags_ |= SessionFlags::HOST;
+      user_index_ = user_index;
+      *info = info_;
+    } else {
+      info_ = *info;
+      flags_ &= ~SessionFlags::HOST;
+    }
+    new_info = info_;
+    if (host &&
+        (flags_ & (SessionFlags::PRESENCE | SessionFlags::MATCHMAKING))) {
+      directory_ = directory;
+      listed_ = true;
+      UpdateListing();
+    }
+    UpdatePresence();
+  }
+  // Outside the lock, which XNet's callbacks can wait on.
+  if (xnet &&
+      xnet->ReplaceKey(old_info.session_id, new_info.session_id,
+                       new_info.key_exchange_key) == 0 &&
+      registered_key_ == old_info.session_id) {
+    registered_key_ = new_info.session_id;
+    xnet_ = xnet;
+  }
+  return X_ERROR_SUCCESS;
+}
+
 X_RESULT XSession::WriteStats(uint64_t xuid) {
   std::lock_guard lock(mutex_);
   if (!(flags_ & SessionFlags::STATS)) {
