@@ -1309,8 +1309,9 @@ std::vector<uint32_t> KernelState::GetAllThreadIDs() {
 void KernelState::RegisterNotifyListener(XNotifyListener* listener) {
   // Asked outside the global lock, which XNet callbacks take while holding
   // XNet's own lock.
-  const bool live =
-      (listener->mask() & kXNotifyLive) && xam::LiveConnected(this);
+  const uint32_t logon_state = (listener->mask() & kXNotifyLive)
+                                   ? xam::LogonState(this)
+                                   : xam::kLogonDisconnected;
   // An invite accepted before the title started waits for it.
   const auto invited = (listener->mask() & kXNotifyLive)
                            ? xam::PendingInviteUser(this)
@@ -1336,9 +1337,8 @@ void KernelState::RegisterNotifyListener(XNotifyListener* listener) {
   }
   if (!has_notified_live_startup_ && listener->mask() & kXNotifyLive) {
     has_notified_live_startup_ = true;
-    listener->EnqueueNotification(
-        kXNotificationLiveConnectionChanged,
-        live ? xam::kLogonConnected : xam::kLogonDisconnected);
+    listener->EnqueueNotification(kXNotificationLiveConnectionChanged,
+                                  logon_state);
     listener->EnqueueNotification(kXNotificationLiveLinkStateChanged,
                                   xam::XNetEnabled());
     if (invited) {

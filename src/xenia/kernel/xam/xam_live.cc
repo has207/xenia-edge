@@ -55,6 +55,17 @@ bool LiveConnected(KernelState* kernel_state) {
   return xnet && xnet->online();
 }
 
+// Whether the running title is told about the Live connection.
+static bool SeesLive(KernelState* kernel_state) {
+  return kernel_state->title_id() != kDashboardID;
+}
+
+uint32_t LogonState(KernelState* kernel_state) {
+  return SeesLive(kernel_state) && LiveConnected(kernel_state)
+             ? kLogonConnected
+             : kLogonDisconnected;
+}
+
 void UpdateLiveConnection(KernelState* kernel_state) {
   if (!XNetEnabled()) {
     return;
@@ -69,7 +80,7 @@ void UpdateLiveConnection(KernelState* kernel_state) {
     // loaded.
     changed = online && kernel_state->GetExecutableModule() && xam->xnet();
   }
-  if (changed) {
+  if (changed && SeesLive(kernel_state)) {
     kernel_state->BroadcastNotification(
         kXNotificationLiveConnectionChanged,
         online ? kLogonConnected : kLogonDisconnected);

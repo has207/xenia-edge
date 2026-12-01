@@ -102,8 +102,7 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
          - Return is Saved elsewhere and used here
       */
       XELOGD("XLiveBaseLogonGetHR");
-      return LiveConnected(kernel_state_) ? kLogonConnected
-                                          : kLogonDisconnected;
+      return LogonState(kernel_state_);
     }
     case 0x00058004: {
       /* Notes:

@@ -47,6 +47,10 @@ bool LiveProfileSignedIn(KernelState* kernel_state);
 // Live is connected while a Live-enabled profile is signed in and the title's
 // XNet runs, which carries Live sessions to other instances.
 bool LiveConnected(KernelState* kernel_state);
+// The logon state the running title is told, kLogonConnected while Live is
+// connected. The dashboard is always told it's disconnected since its online
+// mode needs Xbox Live's web services.
+uint32_t LogonState(KernelState* kernel_state);
 // Takes the title's XNet online or offline with the profiles signed in and
 // tells titles when the Live connection changes.
 void UpdateLiveConnection(KernelState* kernel_state);
