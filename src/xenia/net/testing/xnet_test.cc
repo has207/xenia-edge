@@ -1428,6 +1428,26 @@ TEST_CASE("XNet streams report readiness as Winsock events",
   CHECK(accepted->Receive(buffer, false, 0, error) == 0);
 }
 
+TEST_CASE("XNet streams wait a moment for a port to listen",
+          "[net][xnet][tcp]") {
+  for (bool loopback : {false, true}) {
+    Pair pair;
+    auto& host_link = loopback ? *pair.a : *pair.b;
+    uint32_t host;
+    REQUIRE(pair.a->Map(host_link.identity(), pair.id, host) == 0);
+    auto client = Stream(*pair.a);
+    auto connecting = std::async(std::launch::async, [&] {
+      return client->Connect({host, 1004}, kWait);
+    });
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    auto listener = Listen(host_link, 1004);
+    CHECK(connecting.get() == 0);
+    Endpoint source;
+    uint32_t error = 0;
+    CHECK(listener->Accept(source, kWait, error));
+  }
+}
+
 TEST_CASE("XNet streams loop back to this console", "[net][xnet][tcp]") {
   Pair pair;
   auto listener = Listen(*pair.a, 1003);

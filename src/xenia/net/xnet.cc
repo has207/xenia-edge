@@ -74,6 +74,11 @@ constexpr uint64_t kOrphanMs = 60000;
 // Rounds of segments a console sends itself in one go, each answering the
 // last.
 constexpr unsigned kLoopbackRounds = 64;
+// Instances answer each other far sooner than consoles across the internet
+// did, so a SYN can beat the listen its peer sent it for. One for a port
+// nobody listens on waits this long for a listener before it is refused.
+constexpr uint64_t kSynHoldMs = 250;
+constexpr size_t kHeldSynLimit = 64;
 
 uint64_t Now() { return Clock::QueryHostUptimeMillis(); }
 
@@ -368,6 +373,14 @@ struct XNet::State {
   std::vector<std::shared_ptr<StreamState>> streams;
   // Segments this console sent itself.
   std::vector<Packet> looped;
+  // SYNs waiting for their port to listen, oldest first.
+  struct HeldSyn {
+    Route route;
+    uint32_t source = 0;
+    Packet packet;
+    uint64_t until = 0;
+  };
+  std::vector<HeldSyn> held_syns;
   std::map<KeyId, QosListen> qos_listens;
   std::map<uint32_t, QosLookup> qos_lookups;
   std::map<QosPair, std::chrono::steady_clock::time_point> qos_pairs;
@@ -921,9 +934,10 @@ struct XNet::State {
   }
 
   // Hands a segment from |route| to its connection, or to a listening stream
-  // when it opens one.
+  // when it opens one. A SYN for a port nobody listens on is held when
+  // |hold| is set.
   void TcpInput(const Route& route, uint32_t source, const Packet& packet,
-                uint64_t now) {
+                uint64_t now, bool hold = true) {
     auto segment = tcp::FromPacket(packet);
     if (!segment) {
       return;
@@ -965,6 +979,10 @@ struct XNet::State {
         stream->connect_reported = true;
         listener->pending.push_back(stream);
         streams.push_back(std::move(stream));
+        return;
+      }
+      if (hold && held_syns.size() < kHeldSynLimit) {
+        held_syns.push_back({route, source, packet, now + kSynHoldMs});
         return;
       }
     }
@@ -1087,6 +1105,22 @@ struct XNet::State {
         stream->connection->Tick(now);
       }
     }
+    // Held SYNs go to ports that listen now, or are refused once they waited
+    // long enough.
+    for (auto held = held_syns.begin(); held != held_syns.end();) {
+      const uint16_t port = held->packet.destination_port;
+      const bool listening =
+          std::ranges::any_of(streams, [&](const auto& stream) {
+            return stream->listening && stream->port == port;
+          });
+      if (!listening && now < held->until) {
+        ++held;
+        continue;
+      }
+      const HeldSyn syn = std::move(*held);
+      held = held_syns.erase(held);
+      TcpInput(syn.route, syn.source, syn.packet, now, false);
+    }
     FlushStreams(now);
   }
 
@@ -1100,6 +1134,7 @@ struct XNet::State {
     }
     stream_ports.clear();
     looped.clear();
+    held_syns.clear();
     for (auto& stream : failed) {
       if (stream->connection) {
         stream->connection->Abort();
