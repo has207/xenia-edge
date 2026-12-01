@@ -508,6 +508,20 @@ add_library(pugixml STATIC
 target_include_directories(pugixml PUBLIC pugixml/src)
 
 # ==============================================================================
+# secp256k1 (BIP-340 signatures for Nostr)
+# ==============================================================================
+add_library(secp256k1 STATIC
+  secp256k1/src/secp256k1.c
+  secp256k1/src/precomputed_ecmult.c
+  secp256k1/src/precomputed_ecmult_gen.c
+)
+target_include_directories(secp256k1 PUBLIC secp256k1/include)
+target_compile_definitions(secp256k1
+  PRIVATE ENABLE_MODULE_EXTRAKEYS=1 ENABLE_MODULE_SCHNORRSIG=1
+  PUBLIC SECP256K1_STATIC
+)
+
+# ==============================================================================
 # snappy
 # ==============================================================================
 # Generate snappy-stubs-public.h if missing
