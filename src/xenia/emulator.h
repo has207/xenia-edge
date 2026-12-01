@@ -57,6 +57,7 @@ class InputSystem;
 }  // namespace hid
 namespace kernel::xam {
 class LiveFriends;
+struct LiveParty;
 }  // namespace kernel::xam
 namespace ui {
 class ImGuiDrawer;
@@ -575,6 +576,9 @@ class Emulator {
   xe::Delegate<> on_title_name_change;
   // A user signed in or out, or moved between signed in locally and to Live.
   xe::Delegate<> on_signin_changed;
+  // The Live session local users are in as a party, null for none, each time
+  // their presence changes.
+  xe::Delegate<const kernel::xam::LiveParty*> on_live_party;
   xe::Delegate<> on_terminate;
   xe::Delegate<> on_exit;
 

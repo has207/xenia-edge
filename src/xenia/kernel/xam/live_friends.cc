@@ -13,6 +13,8 @@
 #include <tuple>
 #include <utility>
 
+#include "third_party/mbedtls/include/mbedtls/base64.h"
+
 namespace xe {
 namespace kernel {
 namespace xam {
@@ -37,6 +39,20 @@ void WriteBig(std::span<uint8_t> out, size_t offset, uint64_t value,
     out[offset + i] = uint8_t(value >> (8 * (size - 1 - i)));
   }
 }
+
+uint64_t ReadBig(std::span<const uint8_t> in, size_t offset, size_t size) {
+  uint64_t value = 0;
+  for (size_t i = 0; i < size; ++i) {
+    value = value << 8 | in[offset + i];
+  }
+  return value;
+}
+
+// Version, title ID, host and XSESSION_INFO.
+constexpr uint8_t kJoinTicketVersion = 1;
+constexpr size_t kJoinTicketSize = 1 + 4 + 8 + 0x3C;
+// Discord's limit on a join secret, in base64.
+static_assert((kJoinTicketSize + 2) / 3 * 4 <= 128);
 
 // What titles see of a friend's state and whether they see the rest of their
 // presence.
@@ -298,6 +314,38 @@ std::optional<LiveFriend> LiveFriends::AnswerInvite(uint64_t inviter,
   return answered;
 }
 
+std::string EncodeJoinTicket(const JoinTicket& ticket) {
+  std::array<uint8_t, kJoinTicketSize> bytes;
+  bytes[0] = kJoinTicketVersion;
+  WriteBig(bytes, 1, ticket.title_id, 4);
+  WriteBig(bytes, 5, ticket.host, 8);
+  std::copy(ticket.session_info.begin(), ticket.session_info.end(),
+            bytes.begin() + 13);
+  std::string text((bytes.size() + 2) / 3 * 4 + 1, '\0');
+  size_t written = 0;
+  mbedtls_base64_encode(reinterpret_cast<unsigned char*>(text.data()),
+                        text.size(), &written, bytes.data(), bytes.size());
+  text.resize(written);
+  return text;
+}
+
+std::optional<JoinTicket> DecodeJoinTicket(std::string_view text) {
+  std::array<uint8_t, kJoinTicketSize + 3> bytes;
+  size_t read = 0;
+  if (mbedtls_base64_decode(bytes.data(), bytes.size(), &read,
+                            reinterpret_cast<const unsigned char*>(text.data()),
+                            text.size()) ||
+      read != kJoinTicketSize || bytes[0] != kJoinTicketVersion) {
+    return std::nullopt;
+  }
+  JoinTicket ticket;
+  ticket.title_id = uint32_t(ReadBig(bytes, 1, 4));
+  ticket.host = ReadBig(bytes, 5, 8);
+  std::copy_n(bytes.begin() + 13, ticket.session_info.size(),
+              ticket.session_info.begin());
+  return ticket;
+}
+
 void LiveFriends::Accept(AcceptedInvite invite) {
   std::lock_guard lock(mutex_);
   accepted_ = std::move(invite);
@@ -307,7 +355,9 @@ std::optional<AcceptedInvite> LiveFriends::TakeAccepted(uint64_t invitee,
                                                         uint32_t title_id,
                                                         uint64_t now) {
   std::lock_guard lock(mutex_);
-  if (!accepted_ || PendingAccepted(*accepted_, title_id, now) != invitee) {
+  const auto pending =
+      accepted_ ? PendingAccepted(*accepted_, title_id, now) : std::nullopt;
+  if (!pending || (*pending && *pending != invitee)) {
     return std::nullopt;
   }
   return std::exchange(accepted_, std::nullopt);
@@ -324,7 +374,7 @@ std::optional<uint64_t> LiveFriends::PendingAccepted(uint32_t title_id,
 
 std::optional<uint64_t> LiveFriends::PendingAccepted(
     const AcceptedInvite& invite, uint32_t title_id, uint64_t now) {
-  if (!invite.invitee || invite.title_id != title_id || now < invite.time ||
+  if (invite.title_id != title_id || now < invite.time ||
       (now - invite.time) / kMinute > kAcceptedMinutes) {
     return std::nullopt;
   }

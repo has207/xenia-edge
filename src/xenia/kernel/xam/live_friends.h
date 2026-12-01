@@ -10,6 +10,7 @@
 #ifndef XENIA_KERNEL_XAM_LIVE_FRIENDS_H_
 #define XENIA_KERNEL_XAM_LIVE_FRIENDS_H_
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -87,15 +88,41 @@ struct LiveFriend {
 // An invite a local user accepted, or a friend's session they chose to join,
 // which the title it's for reads once.
 struct AcceptedInvite {
+  // Zero for whoever is first signed in to Live when the title reads it.
   uint64_t invitee = 0;
   uint64_t inviter = 0;
   uint32_t title_id = 0;
-  // Sealed by the title.
+  // Sealed by the title unless |open|.
   std::vector<uint8_t> session_info;
   bool from_game_invite = false;
   // FILETIME of the accept.
   uint64_t time = 0;
+  bool open = false;
   bool operator==(const AcceptedInvite&) const = default;
+};
+
+// A Live session to join from another network, as text that fits a Discord
+// join secret.
+struct JoinTicket {
+  uint32_t title_id = 0;
+  // The online XUID of the user who hands it out.
+  uint64_t host = 0;
+  // XSESSION_INFO.
+  std::array<uint8_t, 0x3C> session_info{};
+  bool operator==(const JoinTicket&) const = default;
+};
+
+std::string EncodeJoinTicket(const JoinTicket& ticket);
+std::optional<JoinTicket> DecodeJoinTicket(std::string_view text);
+
+// The Live session a local user is in as a party others see, which friends
+// on other networks may join while |joinable|.
+struct LiveParty {
+  JoinTicket ticket;
+  uint32_t filled_slots = 0;
+  uint32_t max_slots = 0;
+  bool joinable = false;
+  bool operator==(const LiveParty&) const = default;
 };
 
 // Everyone seen on the LAN this run, whom every local user counts as a
@@ -138,10 +165,10 @@ class LiveFriends {
   // Keeps what a local user accepted in place of what was there.
   void Accept(AcceptedInvite invite);
   // The invite |invitee| accepted for |title_id| at most 15 minutes before
-  // |now|, which goes out once.
+  // |now|, or one for anyone, which goes out once.
   std::optional<AcceptedInvite> TakeAccepted(uint64_t invitee,
                                              uint32_t title_id, uint64_t now);
-  // The invitee of such an invite not taken yet.
+  // The invitee of such an invite not taken yet, zero for anyone.
   std::optional<uint64_t> PendingAccepted(uint32_t title_id,
                                           uint64_t now) const;
 

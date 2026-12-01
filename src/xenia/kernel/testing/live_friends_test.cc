@@ -388,6 +388,38 @@ TEST_CASE("Live friends hand out an accepted invite once", "[live_friends]") {
   CHECK_FALSE(friends.TakeAccepted(9, kTitle, 1000 + 16 * kMinute));
 }
 
+TEST_CASE("Live friends hand an invite for anyone to whoever reads it",
+          "[live_friends]") {
+  LiveFriends friends;
+  AcceptedInvite invite{0, 1, kTitle, {1, 2, 3}, true, 1000};
+  invite.open = true;
+  friends.Accept(invite);
+  CHECK(friends.PendingAccepted(kTitle, 1000) == uint64_t(0));
+  CHECK_FALSE(friends.TakeAccepted(8, kOtherTitle, 1000));
+  CHECK(friends.TakeAccepted(8, kTitle, 1000) == invite);
+  CHECK_FALSE(friends.PendingAccepted(kTitle, 1000));
+}
+
+TEST_CASE("Join tickets fit a Discord join secret", "[live_friends]") {
+  xam::JoinTicket ticket;
+  ticket.title_id = kTitle;
+  ticket.host = 0x0009000012345678;
+  for (size_t i = 0; i < ticket.session_info.size(); ++i) {
+    ticket.session_info[i] = uint8_t(i * 7 + 3);
+  }
+  const std::string text = xam::EncodeJoinTicket(ticket);
+  CHECK(text.size() <= 128);
+  CHECK(xam::DecodeJoinTicket(text) == ticket);
+
+  CHECK_FALSE(xam::DecodeJoinTicket(""));
+  CHECK_FALSE(xam::DecodeJoinTicket("not a ticket"));
+  CHECK_FALSE(xam::DecodeJoinTicket(text.substr(0, text.size() - 4)));
+  // Another version.
+  std::string other = text;
+  other[0] = other[0] == 'B' ? 'C' : 'B';
+  CHECK_FALSE(xam::DecodeJoinTicket(other));
+}
+
 TEST_CASE("Live friends end invites once they share a session",
           "[live_friends]") {
   LiveFriends friends;

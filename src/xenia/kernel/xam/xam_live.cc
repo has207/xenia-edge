@@ -223,6 +223,16 @@ void ShowToast(KernelState* kernel_state, std::string title, std::string text) {
       });
 }
 
+// The first local user signed in to Live.
+std::optional<uint32_t> FirstLiveUser(KernelState* kernel_state) {
+  for (uint32_t i = 0; i < XUserMaxUserCount; ++i) {
+    if (LiveProfile(kernel_state, i)) {
+      return i;
+    }
+  }
+  return std::nullopt;
+}
+
 // Keeps |invite| for its title, and tells the title if it's running.
 void AcceptInvite(KernelState* kernel_state, uint32_t user_index,
                   AcceptedInvite invite) {
@@ -266,10 +276,33 @@ void PublishPresence(KernelState* kernel_state) {
   if (backend && !backend->Publish(std::move(users))) {
     XELOGW("Live: the presence of the signed-in users can't be published");
   }
+
+  // The first user's session, one that friends could join through presence
+  // over one they couldn't.
+  std::optional<LiveParty> party;
+  for (uint32_t i = 0; i < XUserMaxUserCount; ++i) {
+    const auto* profile = LiveProfile(kernel_state, i);
+    const auto& local = presence[i];
+    const bool joinable =
+        local.state & (kFriendJoinable | kFriendJoinableFriendsOnly);
+    if (!profile || local.session == net::KeyId{} ||
+        (party && (party->joinable || !joinable))) {
+      continue;
+    }
+    party.emplace();
+    party->ticket.title_id = kernel_state->title_id();
+    party->ticket.host = profile->GetOnlineXUID();
+    party->ticket.session_info = local.session_info;
+    party->filled_slots = local.filled_slots;
+    party->max_slots = local.max_slots;
+    party->joinable = joinable;
+  }
+  kernel_state->emulator()->on_live_party(party ? &*party : nullptr);
 }
 
 void SetPresenceSession(KernelState* kernel_state, uint32_t user_index,
-                        const SessionInfo& info, uint32_t state) {
+                        const SessionInfo& info, uint32_t state,
+                        uint32_t filled_slots, uint32_t max_slots) {
   auto xam = kernel_state->GetKernelModule<XamModule>("xam.xex");
   if (!xam) {
     return;
@@ -286,6 +319,8 @@ void SetPresenceSession(KernelState* kernel_state, uint32_t user_index,
                                : std::vector<uint8_t>();
     }
     local.state = state;
+    local.filled_slots = filled_slots;
+    local.max_slots = max_slots;
   });
   PublishPresence(kernel_state);
 }
@@ -302,6 +337,8 @@ void LeavePresenceSession(KernelState* kernel_state, uint32_t user_index,
       local.state = 0;
       local.session_info = {};
       local.sealed_info.clear();
+      local.filled_slots = 0;
+      local.max_slots = 0;
     }
   });
   PublishPresence(kernel_state);
@@ -473,6 +510,22 @@ bool JoinFriend(KernelState* kernel_state, uint32_t user_index,
   return true;
 }
 
+void AcceptJoin(KernelState* kernel_state, const JoinTicket& ticket) {
+  AcceptedInvite invite{
+      0,
+      ticket.host,
+      ticket.title_id,
+      {ticket.session_info.begin(), ticket.session_info.end()},
+      true,
+      Now()};
+  invite.open = true;
+  if (const auto user = FirstLiveUser(kernel_state)) {
+    AcceptInvite(kernel_state, *user, std::move(invite));
+  } else {
+    kernel_state->emulator()->live_friends()->Accept(std::move(invite));
+  }
+}
+
 std::optional<InviteInfo> TakeAcceptedInvite(KernelState* kernel_state,
                                              uint32_t user_index) {
   auto xam = kernel_state->GetKernelModule<XamModule>("xam.xex");
@@ -489,13 +542,16 @@ std::optional<InviteInfo> TakeAcceptedInvite(KernelState* kernel_state,
   xam->xnet();
   const auto keys = xam->title_keys();
   const auto session_info =
-      keys ? net::presence::OpenSessionInfo(*keys, invite->session_info)
-           : std::nullopt;
+      invite->open ? std::optional(invite->session_info)
+      : keys       ? net::presence::OpenSessionInfo(*keys, invite->session_info)
+                   : std::nullopt;
   if (!session_info || session_info->size() != std::tuple_size_v<SessionInfo>) {
     return std::nullopt;
   }
   InviteInfo info{};
-  xe::store_and_swap<uint64_t>(info.data(), invite->invitee);
+  xe::store_and_swap<uint64_t>(info.data(), invite->invitee
+                                                ? invite->invitee
+                                                : profile->GetOnlineXUID());
   xe::store_and_swap<uint64_t>(info.data() + 0x08, invite->inviter);
   xe::store_and_swap<uint32_t>(info.data() + 0x10, invite->title_id);
   std::copy(session_info->begin(), session_info->end(), info.begin() + 0x14);
@@ -507,6 +563,9 @@ std::optional<uint32_t> PendingInviteUser(KernelState* kernel_state) {
   const auto invitee =
       kernel_state->emulator()->live_friends()->PendingAccepted(
           kernel_state->title_id(), Now());
+  if (invitee && !*invitee) {
+    return FirstLiveUser(kernel_state);
+  }
   for (uint32_t i = 0; invitee && i < XUserMaxUserCount; ++i) {
     const auto* profile = LiveProfile(kernel_state, i);
     if (profile && profile->GetOnlineXUID() == *invitee) {

@@ -38,6 +38,8 @@ class KernelState;
 
 namespace xam {
 
+struct JoinTicket;
+
 // X_ONLINE_S_LOGON_CONNECTION_ESTABLISHED and X_ONLINE_S_LOGON_DISCONNECTED.
 inline constexpr uint32_t kLogonConnected = 0x001510F0;
 inline constexpr uint32_t kLogonDisconnected = 0x001510F1;
@@ -81,14 +83,18 @@ struct LocalPresence {
   uint32_t state = 0;
   SessionInfo session_info{};
   std::vector<uint8_t> sealed_info;
+  uint32_t filled_slots = 0;
+  uint32_t max_slots = 0;
 };
 
 // Tells the LAN what each user signed in to Live is doing.
 void PublishPresence(KernelState* kernel_state);
 // User |user_index| is in the presence session of |info|, which gives them
-// the kFriendSessionMask bits |state|.
+// the kFriendSessionMask bits |state| and has |filled_slots| of |max_slots|
+// taken.
 void SetPresenceSession(KernelState* kernel_state, uint32_t user_index,
-                        const SessionInfo& info, uint32_t state);
+                        const SessionInfo& info, uint32_t state,
+                        uint32_t filled_slots, uint32_t max_slots);
 // User |user_index| left presence session |session|, if still in it.
 void LeavePresenceSession(KernelState* kernel_state, uint32_t user_index,
                           const net::KeyId& session);
@@ -126,6 +132,9 @@ bool AnswerInvite(KernelState* kernel_state, uint32_t user_index,
 // when it can't be joined.
 bool JoinFriend(KernelState* kernel_state, uint32_t user_index,
                 uint64_t friend_xuid);
+// The first local user signed in to Live, now or when the title starts,
+// accepts an invite to |ticket|'s session.
+void AcceptJoin(KernelState* kernel_state, const JoinTicket& ticket);
 
 // XINVITE_INFO.
 using InviteInfo = std::array<uint8_t, 0x54>;

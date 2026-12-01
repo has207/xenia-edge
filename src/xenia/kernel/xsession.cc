@@ -660,8 +660,11 @@ void XSession::UpdatePresence() {
   const uint32_t state = xam::SessionPresenceState(session);
   xam::SessionInfo info;
   std::memcpy(info.data(), &info_, sizeof(info_));
+  const auto [filled_public, filled_private] = UsedSlots();
   for (uint32_t user : users) {
-    xam::SetPresenceSession(kernel_state_, user, info, state);
+    xam::SetPresenceSession(kernel_state_, user, info, state,
+                            filled_public + filled_private,
+                            max_public_slots_ + max_private_slots_);
   }
   presence_users_ = std::move(users);
 }
