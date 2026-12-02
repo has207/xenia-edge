@@ -1057,8 +1057,8 @@ MTL::RenderPipelineState* MetalCommandProcessor::CreatePipelineState(
   desc->setStencilAttachmentPixelFormat(
       MTL::PixelFormat(request.description.stencil_format));
   desc->setSampleCount(request.description.sample_count);
-  desc->setAlphaToCoverageEnabled(request.description.alpha_to_mask_enable !=
-                                  0);
+  // The pixel shader writes the alpha to mask coverage as its sample mask.
+  desc->setAlphaToCoverageEnabled(false);
 
   NS::Error* error = nullptr;
   MTL::RenderPipelineState* pipeline =
@@ -1124,8 +1124,8 @@ MetalCommandProcessor::CreateMslTessellationPipelineState(
   desc->setStencilAttachmentPixelFormat(
       MTL::PixelFormat(request.description.stencil_format));
   desc->setSampleCount(request.description.sample_count);
-  desc->setAlphaToCoverageEnabled(request.description.alpha_to_mask_enable !=
-                                  0);
+  // The pixel shader writes the alpha to mask coverage as its sample mask.
+  desc->setAlphaToCoverageEnabled(false);
 
   NS::Error* error = nullptr;
   MTL::RenderPipelineState* pipeline =
@@ -1188,8 +1188,8 @@ MetalCommandProcessor::CreateDxilTessellationPipelineState(
   desc->setStencilAttachmentPixelFormat(
       MTL::PixelFormat(request.description.stencil_format));
   desc->setRasterSampleCount(request.description.sample_count);
-  desc->setAlphaToCoverageEnabled(request.description.alpha_to_mask_enable !=
-                                  0);
+  // The pixel shader writes the alpha to mask coverage as its sample mask.
+  desc->setAlphaToCoverageEnabled(false);
 
   IRGeometryTessellationEmulationPipelineDescriptor ir_desc = {};
   // No stage-in: the guest fetches vertices from shared memory, so the host
@@ -6774,8 +6774,6 @@ uint64_t MetalCommandProcessor::PopulatePipelineCompileRequest(
           ? draw_util::GetNormalizedColorMask(regs,
                                               pixel_shader_writes_color_targets)
           : 0;
-  description.alpha_to_mask_enable =
-      regs.Get<reg::RB_COLORCONTROL>().alpha_to_mask_enable ? 1 : 0;
   for (uint32_t i = 0; i < 4; ++i) {
     // ApplyColorAttachmentState only reads the blend register for a bound RT
     // with a non-zero write mask; zeroing it elsewhere lets those draws share

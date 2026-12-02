@@ -591,14 +591,13 @@ class MetalCommandProcessor : public CommandProcessor {
     uint32_t sample_count;
 
     PipelineKind kind : 2;                          // 2
-    uint32_t alpha_to_mask_enable : 1;              // 3
-    xenos::TessellationMode tessellation_mode : 2;  // 5
+    xenos::TessellationMode tessellation_mode : 2;  // 4
     Shader::HostVertexShaderType host_vertex_shader_type
-        : Shader::kHostVertexShaderTypeBitCount;  // 9
-    uint32_t padding : 23;                        // 32
+        : Shader::kHostVertexShaderTypeBitCount;  // 8
+    uint32_t padding : 24;                        // 32
 
     // Increment when the layout or its meaning changes.
-    static constexpr uint32_t kVersion = 0x20260830;
+    static constexpr uint32_t kVersion = 0x20261202;
 
     // Copied whole, padding included, because the hash covers every byte.
     PipelineDescription() { Reset(); }
