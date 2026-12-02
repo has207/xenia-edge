@@ -1026,11 +1026,10 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_WAIT_REG_MEM(
         // Unlimited vblank mode (guest_display_refresh_cap=false) - spin since
         // counter updates rapidly
         ReturnFromWait();
-
-        if (!worker_running_) {
-          // Short-circuited exit.
-          return false;
-        }
+      }
+      if (!worker_running_) {
+        // Short-circuited exit.
+        return false;
       }
     }
   } while (!matched);
