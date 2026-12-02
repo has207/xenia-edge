@@ -423,5 +423,23 @@ TEST_CASE("A machine that goes closes its listings at once", "[live_room]") {
   CHECK(relay.events()[1].content.empty());
 }
 
+TEST_CASE("A machine that leaves without going closes its listings",
+          "[live_room]") {
+  FakeRelay relay;
+  Machine a(relay, kMacA, "", "secret");
+  a.transport->ListSession(SessionId(1), {{1, 0, 1, 0}, {4, 2}});
+  REQUIRE(WaitFor([&] { return relay.events().size() == 1; }));
+  LeaveInternet(2s);
+  REQUIRE(relay.events().size() == 2);
+  CHECK(relay.events()[1].content.empty());
+
+  // It lists and joins nothing more.
+  a.transport->ListSession(SessionId(2), {{1, 0, 1, 0}, {5}});
+  a.transport->JoinSession(SessionId(3), kSessionKey);
+  std::this_thread::sleep_for(500ms);
+  CHECK(relay.events().size() == 2);
+  CHECK(relay.requests().empty());
+}
+
 }  // namespace
 }  // namespace xe::net::test

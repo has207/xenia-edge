@@ -45,6 +45,19 @@ constexpr auto kLanPreference = std::chrono::seconds(10);
 // Never a session's, whose keys have the online type bits.
 constexpr KeyId kTestRoom = {};
 
+class InternetTransport;
+
+// Every internet transport alive, for LeaveInternet.
+struct Registry {
+  std::mutex mutex;
+  std::set<InternetTransport*> transports;
+};
+
+Registry& registry() {
+  static Registry registry;
+  return registry;
+}
+
 Mac Destination(std::span<const uint8_t> frame) {
   Mac mac;
   std::copy_n(frame.begin(), mac.size(), mac.begin());
@@ -72,9 +85,16 @@ class InternetTransport final : public secure::PacketTransport {
       Join(kTestRoom, config_.test_room);
     }
     pump_ = std::thread([this] { Pump(); });
+    std::lock_guard lock(registry().mutex);
+    registry().transports.insert(this);
   }
 
   ~InternetTransport() override {
+    {
+      // Waits for a LeaveInternet under way.
+      std::lock_guard lock(registry().mutex);
+      registry().transports.erase(this);
+    }
     stopping_ = true;
     lan_->Wake();
     pump_.join();
@@ -201,6 +221,27 @@ class InternetTransport final : public secure::PacketTransport {
     }
   }
 
+  // What the destructor does but the relays, which stay for whatever still
+  // runs.
+  void Leave(std::chrono::milliseconds timeout) {
+    std::map<KeyId, std::shared_ptr<LiveRoom>> rooms;
+    std::shared_ptr<SessionListings> listings;
+    nostr::RelayPool* relays;
+    {
+      std::lock_guard lock(mutex_);
+      left_ = true;
+      rooms.swap(rooms_);
+      listings = std::move(listings_);
+      relays = relays_.get();
+    }
+    // Outside the lock, which the rooms' threads take.
+    rooms.clear();
+    listings.reset();
+    if (relays) {
+      relays->Flush(timeout);
+    }
+  }
+
  private:
   // Under the lock.
   nostr::RelayPool& Relays() {
@@ -210,10 +251,12 @@ class InternetTransport final : public secure::PacketTransport {
     return *relays_;
   }
 
-  // Null without the title's secret or, unless |make|, before the first use.
+  // Null without the title's secret, once left or, unless |make|, before the
+  // first use.
   std::shared_ptr<SessionListings> Listings(bool make) {
     std::lock_guard lock(mutex_);
-    if (!listings_ && make && !config_.listings.title_secret.empty()) {
+    if (!listings_ && make && !left_ &&
+        !config_.listings.title_secret.empty()) {
       listings_ = std::make_shared<SessionListings>(Relays(), config_.listings);
     }
     return listings_;
@@ -221,7 +264,7 @@ class InternetTransport final : public secure::PacketTransport {
 
   void Join(const KeyId& id, std::span<const uint8_t> secret) {
     std::lock_guard lock(mutex_);
-    if (rooms_.contains(id)) {
+    if (left_ || rooms_.contains(id)) {
       return;
     }
     rooms_[id] = std::make_shared<LiveRoom>(
@@ -315,6 +358,8 @@ class InternetTransport final : public secure::PacketTransport {
   std::unique_ptr<nostr::RelayPool> relays_;
   std::map<KeyId, std::shared_ptr<LiveRoom>> rooms_;
   std::shared_ptr<SessionListings> listings_;
+  // By LeaveInternet, after which nothing is joined or listed.
+  bool left_ = false;
 
   std::atomic<bool> stopping_{false};
   std::thread pump_;
@@ -325,6 +370,13 @@ class InternetTransport final : public secure::PacketTransport {
 std::unique_ptr<secure::PacketTransport> OpenInternetTransport(
     std::unique_ptr<secure::PacketTransport> lan, InternetConfig config) {
   return std::make_unique<InternetTransport>(std::move(lan), std::move(config));
+}
+
+void LeaveInternet(std::chrono::milliseconds timeout) {
+  std::lock_guard lock(registry().mutex);
+  for (InternetTransport* transport : registry().transports) {
+    transport->Leave(timeout);
+  }
 }
 
 }  // namespace xe::net

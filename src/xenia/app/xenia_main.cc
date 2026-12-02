@@ -27,6 +27,7 @@
 #include "xenia/emulator.h"
 #include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/xam_module.h"
+#include "xenia/net/internet_transport.h"
 #include "xenia/ui/file_picker.h"
 #include "xenia/ui/redist_installer_wx.h"
 #include "xenia/ui/window.h"
@@ -627,6 +628,9 @@ void EmulatorApp::OnDestroy() {
 
   // The profiler needs to shut down before the graphics context.
   Profiler::Shutdown();
+
+  // The exit below skips what tells other instances this one is going.
+  net::LeaveInternet(std::chrono::seconds(1));
 
   // TODO(DrChat): Remove this code and do a proper exit.
   XELOGI("Cheap-skate exit!");

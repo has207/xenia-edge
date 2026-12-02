@@ -10,6 +10,7 @@
 #ifndef XENIA_NET_INTERNET_TRANSPORT_H_
 #define XENIA_NET_INTERNET_TRANSPORT_H_
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -37,6 +38,12 @@ struct InternetConfig {
 // destination was last heard from. Sessions are listed on the relays.
 std::unique_ptr<secure::PacketTransport> OpenInternetTransport(
     std::unique_ptr<secure::PacketTransport> lan, InternetConfig config);
+
+// Has every internet transport leave its rooms and close its listings, as
+// destroying it would, for an exit that skips destructors. Waits at most
+// |timeout| for the relays to take that. The transports go on working but
+// join and list nothing more.
+void LeaveInternet(std::chrono::milliseconds timeout);
 
 }  // namespace xe::net
 
