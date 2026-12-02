@@ -10,12 +10,14 @@
 #include "xenia/net/live_room.h"
 
 #include <array>
+#include <atomic>
 #include <charconv>
 #include <condition_variable>
 #include <deque>
 #include <map>
 #include <mutex>
 #include <optional>
+#include <set>
 #include <thread>
 #include <utility>
 
@@ -28,6 +30,9 @@
 #include "xenia/net/xnet_secure.h"
 
 #include "third_party/libjuice/include/juice/juice.h"
+
+// libjuice's own, which fills its table on first use without a lock.
+extern "C" uint32_t juice_crc32(const void* data, size_t size);
 #include "third_party/rapidjson/include/rapidjson/document.h"
 #include "third_party/rapidjson/include/rapidjson/stringbuffer.h"
 #include "third_party/rapidjson/include/rapidjson/writer.h"
@@ -44,6 +49,40 @@ constexpr int64_t kFreshSeconds = 60;
 constexpr auto kTick = std::chrono::milliseconds(250);
 // Hellos sent back to newcomers, at most this often.
 constexpr auto kHelloReplyGap = std::chrono::seconds(2);
+// Ports tried in turn when another program has the room's.
+constexpr int kPortAttempts = 5;
+// Below libjuice's own server reflexive candidates, which reach the same port.
+constexpr uint32_t kForwardedPriority = (100u << 24) | (32767u << 8) | 255u;
+
+// The rooms' ports, so no two rooms in the process share one.
+struct Ports {
+  std::mutex mutex;
+  std::set<uint16_t> taken;
+};
+
+Ports& ports() {
+  static Ports ports;
+  return ports;
+}
+
+// A port no other room has, from the dynamic range.
+uint16_t TakePort() {
+  std::lock_guard lock(ports().mutex);
+  while (true) {
+    std::array<uint8_t, 2> bytes;
+    Random(bytes);
+    const uint16_t port =
+        uint16_t(49152 + ((bytes[0] << 8 | bytes[1]) % 16384));
+    if (ports().taken.insert(port).second) {
+      return port;
+    }
+  }
+}
+
+void ReleasePort(uint16_t port) {
+  std::lock_guard lock(ports().mutex);
+  ports().taken.erase(port);
+}
 
 int64_t Now() {
   return std::chrono::duration_cast<std::chrono::seconds>(
@@ -180,6 +219,7 @@ struct LiveRoom::State {
         keys(nostr::Keys::Generate()),
         tag(nostr::ToHex(nostr::Derive(secret, "xenia room tag"))),
         key(nostr::Derive(secret, "xenia room key")) {
+    port = TakePort();
     self = this->config.id;
     while (!self) {
       std::array<uint8_t, sizeof(PeerId)> id_bytes;
@@ -331,40 +371,59 @@ struct LiveRoom::State {
   }
 
   void Start(PeerId peer, bool offering, const std::string& offer) {
-    auto context = std::make_unique<AgentContext>(
-        AgentContext{this, peer, ++next_session});
-    juice_config_t juice_config = {};
-    juice_config.concurrency_mode = JUICE_CONCURRENCY_MODE_POLL;
-    if (!config.stun_host.empty()) {
-      juice_config.stun_server_host = config.stun_host.c_str();
-      juice_config.stun_server_port = config.stun_port;
-    }
-    juice_config.cb_state_changed = StateChanged;
-    juice_config.cb_gathering_done = GatheringDone;
-    juice_config.cb_recv = DataReceived;
-    juice_config.user_ptr = context.get();
-    juice_agent_t* agent = juice_create(&juice_config);
-    if (!agent) {
-      XELOGW("ICE: can't create an agent for peer {}", PeerName(peer));
-      return;
-    }
-    if (!offering) {
-      if (juice_set_remote_description(agent, offer.c_str()) < 0) {
-        XELOGD("ICE: peer {} sent an offer that doesn't parse", PeerName(peer));
-        juice_destroy(agent);
+    for (int attempt = 0; attempt < kPortAttempts; ++attempt) {
+      auto context = std::make_unique<AgentContext>(
+          AgentContext{this, peer, ++next_session});
+      juice_config_t juice_config = {};
+      // The room's agents share its port, which a router may forward.
+      juice_config.concurrency_mode = JUICE_CONCURRENCY_MODE_MUX;
+      juice_config.local_port_range_begin = port;
+      juice_config.local_port_range_end = port;
+      if (!config.stun_host.empty()) {
+        juice_config.stun_server_host = config.stun_host.c_str();
+        juice_config.stun_server_port = config.stun_port;
+      }
+      juice_config.cb_state_changed = StateChanged;
+      juice_config.cb_gathering_done = GatheringDone;
+      juice_config.cb_recv = DataReceived;
+      juice_config.user_ptr = context.get();
+      juice_agent_t* agent = juice_create(&juice_config);
+      if (!agent) {
+        XELOGW("ICE: can't create an agent for peer {}", PeerName(peer));
         return;
       }
-      juice_set_remote_gathering_done(agent);
-    }
-    {
+      if (!offering) {
+        if (juice_set_remote_description(agent, offer.c_str()) < 0) {
+          XELOGD("ICE: peer {} sent an offer that doesn't parse",
+                 PeerName(peer));
+          juice_destroy(agent);
+          return;
+        }
+        juice_set_remote_gathering_done(agent);
+      }
+      // Binds the port, so it fails when another program has it. The
+      // callbacks it starts run on this thread, after the peer is recorded.
+      if (juice_gather_candidates(agent) < 0) {
+        juice_destroy(agent);
+        const uint16_t taken = port;
+        port = TakePort();
+        ReleasePort(taken);
+        XELOGD("ICE: UDP port {} is taken, the room moves to {}", taken,
+               uint16_t(port));
+        if (handlers.moved) {
+          handlers.moved(taken, port);
+        }
+        continue;
+      }
       std::lock_guard lock(peers_mutex);
       Peer& entry = peers[peer];
       entry.agent = agent;
       entry.context = std::move(context);
       entry.offering = offering;
       entry.started = Clock::now();
+      return;
     }
-    juice_gather_candidates(agent);
+    XELOGW("ICE: no UDP port for peer {}", PeerName(peer));
   }
 
   // The agent of |peer| that |session| was made for, if it's still there.
@@ -392,7 +451,14 @@ struct LiveRoom::State {
       std::lock_guard lock(peers_mutex);
       offering = peers[peer].offering;
     }
-    Publish({offering ? "offer" : "answer", self, peer, description.data()});
+    std::string sent = description.data();
+    {
+      std::lock_guard lock(forwarded_mutex);
+      if (!forwarded_address.empty()) {
+        sent = AddForwardedCandidate(sent, forwarded_address, forwarded_port);
+      }
+    }
+    Publish({offering ? "offer" : "answer", self, peer, std::move(sent)});
   }
 
   void Changed(PeerId peer, uint64_t session, juice_state_t juice_state) {
@@ -495,6 +561,13 @@ struct LiveRoom::State {
   Clock::time_point last_hello_reply;
   uint64_t next_session = 0;
 
+  // Changed on the room's thread only.
+  std::atomic<uint16_t> port{0};
+
+  std::mutex forwarded_mutex;
+  std::string forwarded_address;
+  uint16_t forwarded_port = 0;
+
   // Changed on the room's thread only and read under the lock elsewhere.
   mutable std::mutex peers_mutex;
   std::map<PeerId, Peer> peers;
@@ -506,8 +579,12 @@ LiveRoom::LiveRoom(nostr::RelayPool& relays, std::span<const uint8_t> secret,
                    Config config, Handlers handlers)
     : state_(std::make_unique<State>(relays, secret, std::move(config),
                                      std::move(handlers))) {
-  static std::once_flag log_once;
-  std::call_once(log_once, [] { juice_set_log_handler(LogJuice); });
+  static std::once_flag juice_once;
+  std::call_once(juice_once, [] {
+    juice_set_log_handler(LogJuice);
+    // Before any of libjuice's socket threads, which would race to fill it.
+    juice_crc32(nullptr, 0);
+  });
   nostr::Filter filter;
   filter.kinds = {kSignalKind};
   filter.tags = {{'x', {state_->tag}}};
@@ -539,9 +616,35 @@ LiveRoom::~LiveRoom() {
   for (auto& [id, peer] : peers) {
     juice_destroy(peer.agent);
   }
+  ReleasePort(state.port);
 }
 
 LiveRoom::PeerId LiveRoom::id() const { return state_->self; }
+
+uint16_t LiveRoom::port() const { return state_->port; }
+
+void LiveRoom::SetForwarded(std::string address, uint16_t port) {
+  std::lock_guard lock(state_->forwarded_mutex);
+  state_->forwarded_address = std::move(address);
+  state_->forwarded_port = port;
+}
+
+std::string AddForwardedCandidate(std::string_view description,
+                                  std::string_view address, uint16_t port) {
+  const std::string line =
+      fmt::format("a=candidate:forwarded 1 UDP {} {} {} typ srflx\r\n",
+                  kForwardedPriority, address, port);
+  std::string result(description);
+  const size_t end = result.find("a=end-of-candidates");
+  if (end != std::string::npos) {
+    result.insert(end, line);
+    return result;
+  }
+  if (!result.empty() && !result.ends_with("\r\n")) {
+    result += "\r\n";
+  }
+  return result + line;
+}
 
 bool LiveRoom::Send(PeerId peer, std::span<const uint8_t> data) {
   std::lock_guard lock(state_->peers_mutex);

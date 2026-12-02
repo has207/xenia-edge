@@ -16,6 +16,7 @@
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace xe::net {
@@ -47,9 +48,11 @@ class LiveRoom {
   struct Handlers {
     // On libjuice's thread.
     std::function<void(PeerId peer, std::span<const uint8_t> data)> received;
-    // These two on the room's thread.
+    // The rest on the room's thread.
     std::function<void(PeerId peer)> connected;
     std::function<void(PeerId peer)> gone;
+    // The room's port was taken and it moved to another.
+    std::function<void(uint16_t from, uint16_t to)> moved;
   };
 
   LiveRoom(nostr::RelayPool& relays, std::span<const uint8_t> secret,
@@ -57,6 +60,12 @@ class LiveRoom {
   ~LiveRoom();
 
   PeerId id() const;
+  // The UDP port the room's connections share. Each room has its own so a
+  // machine in two rooms with another reaches it on two sockets.
+  uint16_t port() const;
+  // Offers peers |address|:|port| too, where the internet reaches port(), such
+  // as a router's mapping, from the next connection on.
+  void SetForwarded(std::string address, uint16_t port);
   // False unless |peer| is connected.
   bool Send(PeerId peer, std::span<const uint8_t> data);
   void SendAll(std::span<const uint8_t> data);
@@ -66,6 +75,11 @@ class LiveRoom {
   struct State;
   std::unique_ptr<State> state_;
 };
+
+// |description| with a candidate for |address|:|port| added, which a router
+// forwards to the port the description's host candidates are on.
+std::string AddForwardedCandidate(std::string_view description,
+                                  std::string_view address, uint16_t port);
 
 }  // namespace xe::net
 

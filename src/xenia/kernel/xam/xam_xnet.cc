@@ -95,6 +95,11 @@ DEFINE_string(network_nostr_relays,
               "Nostr relays, separated by spaces, through which Xenia "
               "instances find each other to play over the internet.",
               "Network");
+DEFINE_bool(network_upnp, true,
+            "Asks the router, with UPnP, to forward the ports Live sessions "
+            "use from the internet while they last, so players behind "
+            "stricter NATs can reach this one.",
+            "Network");
 DEFINE_string(network_stun_server, "stun.cloudflare.com:3478",
               "STUN server, as host:port, that tells Xenia its public address "
               "for play over the internet. Empty reaches only instances on "
@@ -252,6 +257,7 @@ std::unique_ptr<net::secure::PacketTransport> AddInternet(
   config.test_room.assign(room.begin(), room.end());
   config.listings.title_id = title_id;
   config.listings.title_secret.assign(lan_key.begin(), lan_key.end());
+  config.upnp = cvars::network_upnp;
   return net::OpenInternetTransport(std::move(lan), std::move(config));
 }
 

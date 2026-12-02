@@ -7,6 +7,7 @@
  ******************************************************************************
  */
 
+#include <atomic>
 #include <chrono>
 #include <condition_variable>
 #include <deque>
@@ -22,6 +23,7 @@
 #include "xenia/net/internet_transport.h"
 #include "xenia/net/live_room.h"
 #include "xenia/net/nostr/relay_pool.h"
+#include "xenia/net/nostr/seal.h"
 #include "xenia/net/nostr/testing/fake_relay.h"
 
 #include "third_party/catch/include/catch.hpp"
@@ -69,6 +71,10 @@ struct Member {
                            [this](PeerId peer) {
                              std::lock_guard lock(mutex);
                              gone.push_back(peer);
+                           },
+                           [this](uint16_t from, uint16_t to) {
+                             std::lock_guard lock(mutex);
+                             moves.emplace_back(from, to);
                            }});
   }
 
@@ -86,10 +92,15 @@ struct Member {
     std::lock_guard lock(mutex);
     return std::find(gone.begin(), gone.end(), peer) != gone.end();
   }
+  std::vector<std::pair<uint16_t, uint16_t>> Moves() {
+    std::lock_guard lock(mutex);
+    return moves;
+  }
 
   std::mutex mutex;
   std::vector<std::pair<PeerId, std::string>> received;
   std::vector<PeerId> gone;
+  std::vector<std::pair<uint16_t, uint16_t>> moves;
   nostr::RelayPool relays;
   std::unique_ptr<LiveRoom> room;
 };
@@ -118,6 +129,81 @@ TEST_CASE("Three room members connect to each other", "[live_room]") {
   CHECK(WaitFor([&] {
     return a.Heard(c.room->id(), "from c") && b.Heard(c.room->id(), "from c");
   }));
+}
+
+TEST_CASE("Members in two rooms together connect in both", "[live_room]") {
+  FakeRelay relay;
+  Member a(relay, "one"), b(relay, "one");
+  std::atomic<bool> heard{false};
+  LiveRoom a_two(a.relays, AsBytes("two"), Fast(), {});
+  LiveRoom b_two(b.relays, AsBytes("two"), Fast(),
+                 {[&](PeerId, std::span<const uint8_t> data) {
+                    heard = std::string(data.begin(), data.end()) == "in two";
+                  },
+                  {},
+                  {},
+                  {}});
+  REQUIRE(WaitFor(
+      [&] {
+        return a.connected() == 1 && b.connected() == 1 &&
+               a_two.connected().size() == 1 && b_two.connected().size() == 1;
+      },
+      20s));
+  CHECK(a.room->port() != a_two.port());
+  REQUIRE(a_two.Send(b_two.id(), AsBytes("in two")));
+  CHECK(WaitFor([&] { return heard.load(); }));
+}
+
+TEST_CASE("A room whose port is taken moves to another", "[live_room]") {
+  FakeRelay relay;
+  Member a(relay, "room");
+  const uint16_t port = a.room->port();
+  // Another program has it before anyone joins.
+  asio::io_context io;
+  asio::ip::udp::socket taken(io);
+  taken.open(asio::ip::udp::v6());
+  taken.set_option(asio::ip::v6_only(false));
+  taken.bind({asio::ip::udp::v6(), port});
+  Member b(relay, "room");
+  REQUIRE(
+      WaitFor([&] { return a.connected() == 1 && b.connected() == 1; }, 20s));
+  CHECK(a.room->port() != port);
+  REQUIRE_FALSE(a.Moves().empty());
+  CHECK(a.Moves()[0].first == port);
+  CHECK(a.Moves()[0].second == a.room->port());
+}
+
+TEST_CASE("Rooms offer what a router forwards to them", "[live_room]") {
+  const std::string described =
+      "a=ice-ufrag:abcd\r\na=ice-pwd:0123456789012345678901\r\n"
+      "a=candidate:1 1 UDP 2122317823 192.168.1.2 50000 typ host\r\n"
+      "a=end-of-candidates\r\na=ice-options:ice2\r\n";
+  CHECK(AddForwardedCandidate(described, "203.0.113.7", 50100) ==
+        "a=ice-ufrag:abcd\r\na=ice-pwd:0123456789012345678901\r\n"
+        "a=candidate:1 1 UDP 2122317823 192.168.1.2 50000 typ host\r\n"
+        "a=candidate:forwarded 1 UDP 1686110207 203.0.113.7 50100 typ srflx\r\n"
+        "a=end-of-candidates\r\na=ice-options:ice2\r\n");
+  CHECK(
+      AddForwardedCandidate("a=ice-ufrag:abcd", "203.0.113.7", 50100) ==
+      "a=ice-ufrag:abcd\r\n"
+      "a=candidate:forwarded 1 UDP 1686110207 203.0.113.7 50100 typ srflx\r\n");
+
+  // Peers take descriptions that carry one, unreachable here as it is.
+  FakeRelay relay;
+  Member a(relay, "room"), b(relay, "room");
+  a.room->SetForwarded("203.0.113.7", 50100);
+  b.room->SetForwarded("203.0.113.8", 50200);
+  REQUIRE(
+      WaitFor([&] { return a.connected() == 1 && b.connected() == 1; }, 20s));
+  const auto key = nostr::Derive(AsBytes("room"), "xenia room key");
+  std::string said;
+  for (const auto& event : relay.events()) {
+    if (const auto signal = nostr::Open(key, event.content, AsBytes("23360"))) {
+      said.append(signal->begin(), signal->end());
+    }
+  }
+  CHECK(said.find("203.0.113.7 50100 typ srflx") != std::string::npos);
+  CHECK(said.find("203.0.113.8 50200 typ srflx") != std::string::npos);
 }
 
 TEST_CASE("Rooms with different secrets stay apart", "[live_room]") {

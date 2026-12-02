@@ -24,6 +24,7 @@
 
 #include "xenia/base/threading.h"
 #include "xenia/net/nostr/relay_pool.h"
+#include "xenia/net/port_mapper.h"
 
 namespace xe::net {
 namespace {
@@ -98,6 +99,13 @@ class InternetTransport final : public secure::PacketTransport {
     stopping_ = true;
     lan_->Wake();
     pump_.join();
+    std::unique_ptr<PortMapper> mapper;
+    {
+      std::lock_guard lock(mutex_);
+      mapper = std::move(mapper_);
+    }
+    // Removes the mappings, and runs nothing for this once it's gone.
+    mapper.reset();
     std::map<KeyId, std::shared_ptr<LiveRoom>> rooms;
     {
       std::lock_guard lock(mutex_);
@@ -193,6 +201,9 @@ class InternetTransport final : public secure::PacketTransport {
       }
       room = std::move(found->second);
       rooms_.erase(found);
+      if (mapper_) {
+        mapper_->Unmap(room->port());
+      }
     }
     // Gone here unless a Send still holds it, outside the lock its threads
     // take.
@@ -227,18 +238,23 @@ class InternetTransport final : public secure::PacketTransport {
     std::map<KeyId, std::shared_ptr<LiveRoom>> rooms;
     std::shared_ptr<SessionListings> listings;
     nostr::RelayPool* relays;
+    PortMapper* mapper;
     {
       std::lock_guard lock(mutex_);
       left_ = true;
       rooms.swap(rooms_);
       listings = std::move(listings_);
       relays = relays_.get();
+      mapper = mapper_.get();
     }
     // Outside the lock, which the rooms' threads take.
     rooms.clear();
     listings.reset();
     if (relays) {
       relays->Flush(timeout);
+    }
+    if (mapper) {
+      mapper->UnmapAll(timeout);
     }
   }
 
@@ -267,13 +283,45 @@ class InternetTransport final : public secure::PacketTransport {
     if (left_ || rooms_.contains(id)) {
       return;
     }
-    rooms_[id] = std::make_shared<LiveRoom>(
+    auto room = std::make_shared<LiveRoom>(
         Relays(), secret, config_.room,
         LiveRoom::Handlers{[this](PeerId peer, std::span<const uint8_t> frame) {
                              Arrived(frame, peer);
                            },
                            {},
-                           [this](PeerId peer) { Forget(peer); }});
+                           [this](PeerId peer) { Forget(peer); },
+                           [this, id](uint16_t from, uint16_t to) {
+                             std::lock_guard lock(mutex_);
+                             if (mapper_) {
+                               mapper_->Unmap(from);
+                               Forward(id, to);
+                             }
+                           }});
+    if (config_.upnp && !mapper_) {
+      mapper_ = std::make_unique<PortMapper>();
+    }
+    const uint16_t port = room->port();
+    rooms_[id] = std::move(room);
+    Forward(id, port);
+  }
+
+  // Has the router forward the port of room |id| and offers peers what it
+  // forwards. Under the lock.
+  void Forward(const KeyId& id, uint16_t port) {
+    if (!mapper_) {
+      return;
+    }
+    mapper_->Map(port, [this, id](uint16_t port,
+                                  std::optional<PortMapper::Mapping> mapping) {
+      if (!mapping) {
+        return;
+      }
+      std::lock_guard lock(mutex_);
+      const auto room = rooms_.find(id);
+      if (room != rooms_.end() && room->second->port() == port) {
+        room->second->SetForwarded(mapping->address, mapping->port);
+      }
+    });
   }
 
   std::vector<std::shared_ptr<LiveRoom>> Rooms() {
@@ -358,6 +406,8 @@ class InternetTransport final : public secure::PacketTransport {
   std::unique_ptr<nostr::RelayPool> relays_;
   std::map<KeyId, std::shared_ptr<LiveRoom>> rooms_;
   std::shared_ptr<SessionListings> listings_;
+  // Made with the first room when UPnP is on.
+  std::unique_ptr<PortMapper> mapper_;
   // By LeaveInternet, after which nothing is joined or listed.
   bool left_ = false;
 

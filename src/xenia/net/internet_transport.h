@@ -30,6 +30,8 @@ struct InternetConfig {
   std::vector<uint8_t> test_room;
   // Sessions are listed only with the title's secret.
   SessionListings::Config listings;
+  // Has the router forward the rooms' ports with UPnP.
+  bool upnp = false;
 };
 
 // Puts the Xenia instances in this console's Live sessions on |lan| as if
