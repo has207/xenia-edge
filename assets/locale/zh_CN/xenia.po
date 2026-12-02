@@ -1439,10 +1439,6 @@ msgstr "%s 不是内容包。"
 msgid "(%zu discs)"
 msgstr "(光盘数: %zu)"
 
-#: src/xenia/ui/game_info_panel_wx.cc:656
-msgid "All Files (*.*)|*.*"
-msgstr "所有文件 (*.*)|*.*"
-
 #: src/xenia/app/emulator_window.cc:439
 msgid "BSD 3-Clause License"
 msgstr "BSD 3-Clause 许可证"
@@ -1532,10 +1528,6 @@ msgstr "此游戏未附带补丁。"
 #: src/xenia/ui/game_info_panel_wx.cc:361
 msgid "No profile is signed in."
 msgstr "没有已登录的账户。"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:331
-msgid "Not supported on macOS"
-msgstr "macOS 上不支持"
 
 #: src/xenia/ui/game_info_panel_wx.cc:607
 msgid "Nothing installed."

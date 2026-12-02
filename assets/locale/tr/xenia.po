@@ -1447,10 +1447,6 @@ msgstr "%s bir içerik paketi değil."
 msgid "(%zu discs)"
 msgstr "(%zu disk)"
 
-#: src/xenia/ui/game_info_panel_wx.cc:656
-msgid "All Files (*.*)|*.*"
-msgstr "Tüm Dosyalar (*.*)|*.*"
-
 #: src/xenia/app/emulator_window.cc:439
 msgid "BSD 3-Clause License"
 msgstr "BSD 3 Maddeli Lisansı"
@@ -1540,10 +1536,6 @@ msgstr "Bu oyunla birlikte gelen yama yok."
 #: src/xenia/ui/game_info_panel_wx.cc:361
 msgid "No profile is signed in."
 msgstr "Oturum açmış profil yok."
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:331
-msgid "Not supported on macOS"
-msgstr "macOS'ta desteklenmiyor"
 
 #: src/xenia/ui/game_info_panel_wx.cc:607
 msgid "Nothing installed."

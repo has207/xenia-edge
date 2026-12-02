@@ -1449,10 +1449,6 @@ msgstr "A(z) %s nem tartalomcsomag."
 msgid "(%zu discs)"
 msgstr "(%zu lemez)"
 
-#: src/xenia/ui/game_info_panel_wx.cc:656
-msgid "All Files (*.*)|*.*"
-msgstr "Minden fájl (*.*)|*.*"
-
 #: src/xenia/app/emulator_window.cc:439
 msgid "BSD 3-Clause License"
 msgstr "BSD 3 klauzulás licenc"
@@ -1542,10 +1538,6 @@ msgstr "Ehhez a címhez nincs mellékelt javítás."
 #: src/xenia/ui/game_info_panel_wx.cc:361
 msgid "No profile is signed in."
 msgstr "Nincs bejelentkezett profil."
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:331
-msgid "Not supported on macOS"
-msgstr "macOS rendszeren nem támogatott"
 
 #: src/xenia/ui/game_info_panel_wx.cc:607
 msgid "Nothing installed."

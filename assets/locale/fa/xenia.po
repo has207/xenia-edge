@@ -1445,10 +1445,6 @@ msgstr "%s یک بستهٔ محتوا نیست."
 msgid "(%zu discs)"
 msgstr "(تعداد دیسک: %zu)"
 
-#: src/xenia/ui/game_info_panel_wx.cc:656
-msgid "All Files (*.*)|*.*"
-msgstr "همهٔ پرونده‌ها (*.*)|*.*"
-
 #: src/xenia/app/emulator_window.cc:439
 msgid "BSD 3-Clause License"
 msgstr "پروانهٔ BSD 3-Clause"
@@ -1538,10 +1534,6 @@ msgstr "هیچ وصله‌ای همراه این بازی نیست."
 #: src/xenia/ui/game_info_panel_wx.cc:361
 msgid "No profile is signed in."
 msgstr "هیچ نمایه‌ای وارد نشده است."
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:331
-msgid "Not supported on macOS"
-msgstr "در macOS پشتیبانی نمی‌شود"
 
 #: src/xenia/ui/game_info_panel_wx.cc:607
 msgid "Nothing installed."

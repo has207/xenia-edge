@@ -1441,10 +1441,6 @@ msgstr "%s ไม่ใช่แพ็กเกจเนื้อหา"
 msgid "(%zu discs)"
 msgstr "(%zu แผ่น)"
 
-#: src/xenia/ui/game_info_panel_wx.cc:656
-msgid "All Files (*.*)|*.*"
-msgstr "ไฟล์ทั้งหมด (*.*)|*.*"
-
 #: src/xenia/app/emulator_window.cc:439
 msgid "BSD 3-Clause License"
 msgstr "สัญญาอนุญาต BSD 3-Clause"
@@ -1534,10 +1530,6 @@ msgstr "ไม่มีแพตช์มาพร้อมกับเกมน
 #: src/xenia/ui/game_info_panel_wx.cc:361
 msgid "No profile is signed in."
 msgstr "ไม่มีโปรไฟล์ที่ลงชื่อเข้าใช้"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:331
-msgid "Not supported on macOS"
-msgstr "ไม่รองรับบน macOS"
 
 #: src/xenia/ui/game_info_panel_wx.cc:607
 msgid "Nothing installed."

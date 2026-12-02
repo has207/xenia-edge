@@ -1450,10 +1450,6 @@ msgstr "%s non è un pacchetto di contenuti."
 msgid "(%zu discs)"
 msgstr "(%zu dischi)"
 
-#: src/xenia/ui/game_info_panel_wx.cc:656
-msgid "All Files (*.*)|*.*"
-msgstr "Tutti i file (*.*)|*.*"
-
 #: src/xenia/app/emulator_window.cc:439
 msgid "BSD 3-Clause License"
 msgstr "licenza BSD a 3 clausole"
@@ -1543,10 +1539,6 @@ msgstr "Nessuna patch inclusa per questo titolo."
 #: src/xenia/ui/game_info_panel_wx.cc:361
 msgid "No profile is signed in."
 msgstr "Nessun profilo ha effettuato l'accesso."
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:331
-msgid "Not supported on macOS"
-msgstr "Non supportato su macOS"
 
 #: src/xenia/ui/game_info_panel_wx.cc:607
 msgid "Nothing installed."

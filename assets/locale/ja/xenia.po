@@ -1449,10 +1449,6 @@ msgstr "%s はコンテンツパッケージではありません。"
 msgid "(%zu discs)"
 msgstr "(ディスク数: %zu)"
 
-#: src/xenia/ui/game_info_panel_wx.cc:656
-msgid "All Files (*.*)|*.*"
-msgstr "すべてのファイル (*.*)|*.*"
-
 #: src/xenia/app/emulator_window.cc:439
 msgid "BSD 3-Clause License"
 msgstr "BSD 3-Clause ライセンス"
@@ -1542,10 +1538,6 @@ msgstr "このタイトルに同梱されているパッチはありません。
 #: src/xenia/ui/game_info_panel_wx.cc:361
 msgid "No profile is signed in."
 msgstr "サインインしているプロファイルがありません。"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:331
-msgid "Not supported on macOS"
-msgstr "macOS では非対応"
 
 #: src/xenia/ui/game_info_panel_wx.cc:607
 msgid "Nothing installed."

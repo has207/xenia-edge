@@ -1446,10 +1446,6 @@ msgstr "%s није пакет садржаја."
 msgid "(%zu discs)"
 msgstr "(дискова: %zu)"
 
-#: src/xenia/ui/game_info_panel_wx.cc:656
-msgid "All Files (*.*)|*.*"
-msgstr "Све датотеке (*.*)|*.*"
-
 #: src/xenia/app/emulator_window.cc:439
 msgid "BSD 3-Clause License"
 msgstr "лиценцом BSD 3-Clause"
@@ -1539,10 +1535,6 @@ msgstr "За ову игру нису приложене закрпе."
 #: src/xenia/ui/game_info_panel_wx.cc:361
 msgid "No profile is signed in."
 msgstr "Ниједан профил није пријављен."
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:331
-msgid "Not supported on macOS"
-msgstr "Није подржано на macOS-у"
 
 #: src/xenia/ui/game_info_panel_wx.cc:607
 msgid "Nothing installed."

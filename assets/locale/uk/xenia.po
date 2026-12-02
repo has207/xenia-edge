@@ -1448,10 +1448,6 @@ msgstr "%s не є пакетом контенту."
 msgid "(%zu discs)"
 msgstr "(дисків: %zu)"
 
-#: src/xenia/ui/game_info_panel_wx.cc:656
-msgid "All Files (*.*)|*.*"
-msgstr "Усі файли (*.*)|*.*"
-
 #: src/xenia/app/emulator_window.cc:439
 msgid "BSD 3-Clause License"
 msgstr "ліцензією BSD 3-Clause"
@@ -1541,10 +1537,6 @@ msgstr "Для цієї гри немає вбудованих патчів."
 #: src/xenia/ui/game_info_panel_wx.cc:361
 msgid "No profile is signed in."
 msgstr "Жоден профіль не увійшов."
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:331
-msgid "Not supported on macOS"
-msgstr "Не підтримується в macOS"
 
 #: src/xenia/ui/game_info_panel_wx.cc:607
 msgid "Nothing installed."

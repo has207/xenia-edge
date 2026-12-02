@@ -1447,10 +1447,6 @@ msgstr "%s ஒரு உள்ளடக்கத் தொகுப்பு அ
 msgid "(%zu discs)"
 msgstr "(%zu வட்டுகள்)"
 
-#: src/xenia/ui/game_info_panel_wx.cc:656
-msgid "All Files (*.*)|*.*"
-msgstr "அனைத்து கோப்புகளும் (*.*)|*.*"
-
 #: src/xenia/app/emulator_window.cc:439
 msgid "BSD 3-Clause License"
 msgstr "BSD 3-Clause உரிமம்"
@@ -1540,10 +1536,6 @@ msgstr "இந்தத் தலைப்புக்கு எந்தத் 
 #: src/xenia/ui/game_info_panel_wx.cc:361
 msgid "No profile is signed in."
 msgstr "எந்தச் சுயவிவரமும் உள்நுழையவில்லை."
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:331
-msgid "Not supported on macOS"
-msgstr "macOS இல் ஆதரிக்கப்படவில்லை"
 
 #: src/xenia/ui/game_info_panel_wx.cc:607
 msgid "Nothing installed."
