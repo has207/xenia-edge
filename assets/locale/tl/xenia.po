@@ -1971,3 +1971,15 @@ msgstr "Native (720p)"
 #: src/xenia/ui/quick_settings_dialog_wx.cc:353
 msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
 msgstr "Ipinapakita ang mga frame nang kasabay ng refresh ng display, kaya hindi napupunit ang larawan. Ang pag-off ng VSync ay maaaring magpababa ng latency, at nagpapahintulot ng variable refresh rate."
+
+#: src/xenia/app/emulator_window.cc:3033
+msgid "Xbox Live: Connected"
+msgstr "Xbox Live: Nakakonekta"
+
+#: src/xenia/app/emulator_window.cc:3035
+msgid "Xbox Live: Not connected"
+msgstr "Xbox Live: Hindi nakakonekta"
+
+#: src/xenia/app/emulator_window.cc:3031
+msgid "Xbox Live: Not enabled"
+msgstr "Xbox Live: Hindi naka-enable"

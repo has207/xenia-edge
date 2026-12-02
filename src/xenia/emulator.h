@@ -576,6 +576,8 @@ class Emulator {
   xe::Delegate<> on_title_name_change;
   // A user signed in or out, or moved between signed in locally and to Live.
   xe::Delegate<> on_signin_changed;
+  // The running title's Live connection came up or went down.
+  xe::Delegate<> on_live_connection_changed;
   // The Live session local users are in as a party, null for none, each time
   // their presence changes.
   xe::Delegate<const kernel::xam::LiveParty*> on_live_party;

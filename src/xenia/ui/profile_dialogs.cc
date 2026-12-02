@@ -18,7 +18,6 @@
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xam_ui.h"
 #include "xenia/ui/file_picker.h"
-#include "xenia/ui/imgui_host_notification.h"
 
 #include "xenia/kernel/xam/ui/create_profile_ui.h"
 #include "xenia/kernel/xam/ui/signin_ui.h"
@@ -242,13 +241,10 @@ void ProfileConfigDialog::OnDraw(ImGuiIO& io) {
 
           auto account_live = account;
           bool is_live = account_live.IsLiveEnabled();
+          // The Live connection reports itself when it changes.
           if (ImGui::MenuItem("Live Enabled", nullptr, &is_live)) {
             account_live.ToggleLiveFlag(is_live);
-            if (profile_manager->UpdateAccount(xuid, &account_live)) {
-              new ui::HostNotificationWindow(
-                  imgui_drawer(), "Xbox Live",
-                  is_live ? "Signed In" : "Signed Out", user_index);
-            }
+            profile_manager->UpdateAccount(xuid, &account_live);
           }
         }
         ImGui::EndPopup();

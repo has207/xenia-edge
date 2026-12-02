@@ -66,6 +66,12 @@ uint32_t LogonState(KernelState* kernel_state) {
              : kLogonDisconnected;
 }
 
+bool LiveConnectionUp(KernelState* kernel_state) {
+  auto xam = kernel_state->GetKernelModule<XamModule>("xam.xex");
+  const auto xnet = xam ? xam->started_xnet() : nullptr;
+  return SeesLive(kernel_state) && xnet && xnet->online();
+}
+
 void UpdateLiveConnection(KernelState* kernel_state) {
   if (!XNetEnabled()) {
     return;
@@ -75,13 +81,13 @@ void UpdateLiveConnection(KernelState* kernel_state) {
   bool changed;
   if (auto xnet = xam->started_xnet()) {
     changed = xnet->SetOnline(online);
+    if (changed) {
+      ReportLiveConnection(kernel_state, online);
+    }
   } else {
     // Signing in to Live starts the title's XNet online, which needs the title
-    // loaded.
+    // loaded. Starting it reports the connection.
     changed = online && kernel_state->GetExecutableModule() && xam->xnet();
-  }
-  if (changed) {
-    XELOGI("Live: {}", online ? "connected" : "disconnected");
   }
   if (changed && SeesLive(kernel_state)) {
     kernel_state->BroadcastNotification(
@@ -248,6 +254,20 @@ void AcceptInvite(KernelState* kernel_state, uint32_t user_index,
 }
 
 }  // namespace
+
+void ShowLiveToast(KernelState* kernel_state, std::string text) {
+  if (SeesLive(kernel_state)) {
+    ShowToast(kernel_state, "Xbox Live", std::move(text));
+  }
+}
+
+void ReportLiveConnection(KernelState* kernel_state, bool online, bool show) {
+  XELOGI("Live: {}", online ? "connected" : "disconnected");
+  if (show) {
+    ShowLiveToast(kernel_state, online ? "Connected" : "Disconnected");
+  }
+  kernel_state->emulator()->on_live_connection_changed();
+}
 
 void PublishPresence(KernelState* kernel_state) {
   auto xam = kernel_state->GetKernelModule<XamModule>("xam.xex");

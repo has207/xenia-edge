@@ -53,9 +53,19 @@ bool LiveConnected(KernelState* kernel_state);
 // connected. The dashboard is always told it's disconnected since its online
 // mode needs Xbox Live's web services.
 uint32_t LogonState(KernelState* kernel_state);
+// Whether the running title is told Live is connected, without starting its
+// XNet as LogonState does.
+bool LiveConnectionUp(KernelState* kernel_state);
 // Takes the title's XNet online or offline with the profiles signed in and
 // tells titles when the Live connection changes.
 void UpdateLiveConnection(KernelState* kernel_state);
+// An "Xbox Live" toast from any thread, unless the title isn't told about
+// Live.
+void ShowLiveToast(KernelState* kernel_state, std::string text);
+// Logs that the title's Live connection came up or went down, shows it unless
+// |show| is false or the title isn't told, and tells the app.
+void ReportLiveConnection(KernelState* kernel_state, bool online,
+                          bool show = true);
 
 // What Live tells about the user at |user_index| in the sessions they host,
 // with their gamertag, and in their searches.

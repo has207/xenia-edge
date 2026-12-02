@@ -1968,3 +1968,15 @@ msgstr "Inbyggd (720p)"
 #: src/xenia/ui/quick_settings_dialog_wx.cc:353
 msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
 msgstr "Visar bildrutor i takt med skärmens uppdatering, så att bilden inte rivs sönder. Att stänga av VSync kan minska fördröjningen och tillåter variabel uppdateringsfrekvens."
+
+#: src/xenia/app/emulator_window.cc:3033
+msgid "Xbox Live: Connected"
+msgstr "Xbox Live: Anslutet"
+
+#: src/xenia/app/emulator_window.cc:3035
+msgid "Xbox Live: Not connected"
+msgstr "Xbox Live: Inte anslutet"
+
+#: src/xenia/app/emulator_window.cc:3031
+msgid "Xbox Live: Not enabled"
+msgstr "Xbox Live: Inte aktiverat"

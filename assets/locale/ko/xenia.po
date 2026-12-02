@@ -1966,3 +1966,15 @@ msgstr "원본 (720p)"
 #: src/xenia/ui/quick_settings_dialog_wx.cc:353
 msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
 msgstr "화면 주사율에 맞춰 프레임을 표시해 화면 찢김을 막습니다. 수직 동기화를 끄면 지연 시간이 줄어들 수 있고, 가변 주사율을 사용할 수 있습니다."
+
+#: src/xenia/app/emulator_window.cc:3033
+msgid "Xbox Live: Connected"
+msgstr "Xbox Live: 연결됨"
+
+#: src/xenia/app/emulator_window.cc:3035
+msgid "Xbox Live: Not connected"
+msgstr "Xbox Live: 연결 안 됨"
+
+#: src/xenia/app/emulator_window.cc:3031
+msgid "Xbox Live: Not enabled"
+msgstr "Xbox Live: 비활성화됨"

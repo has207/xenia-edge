@@ -1965,3 +1965,15 @@ msgstr "Natívne (720p)"
 #: src/xenia/ui/quick_settings_dialog_wx.cc:353
 msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
 msgstr "Zobrazuje snímky v súlade s obnovovaním displeja, takže sa obraz netrhá. Vypnutie VSync môže znížiť latenciu a umožňuje premenlivú obnovovaciu frekvenciu."
+
+#: src/xenia/app/emulator_window.cc:3033
+msgid "Xbox Live: Connected"
+msgstr "Xbox Live: Pripojené"
+
+#: src/xenia/app/emulator_window.cc:3035
+msgid "Xbox Live: Not connected"
+msgstr "Xbox Live: Nepripojené"
+
+#: src/xenia/app/emulator_window.cc:3031
+msgid "Xbox Live: Not enabled"
+msgstr "Xbox Live: Nepovolené"

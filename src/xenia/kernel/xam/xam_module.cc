@@ -78,13 +78,14 @@ XamModule::~XamModule() {}
 std::shared_ptr<net::XNet> XamModule::xnet() {
   std::shared_ptr<net::XNet> xnet;
   bool started = false;
+  bool online = false;
   {
     std::lock_guard lock(xnet_mutex_);
     if (!xnet_started_) {
       xnet_started_ = true;
       xnet_ = CreateXNet(kernel_state_, system_link_port_);
       if (xnet_) {
-        xnet_->SetOnline(LiveProfileSignedIn(kernel_state_));
+        online = xnet_->SetOnline(LiveProfileSignedIn(kernel_state_));
         net::LivePresence::Handlers handlers;
         handlers.presence = [this](const net::presence::User& user,
                                    bool online) {
@@ -106,6 +107,11 @@ std::shared_ptr<net::XNet> XamModule::xnet() {
       }
     }
     xnet = xnet_;
+  }
+  // It comes up with the title's networking, which a toast wouldn't tell
+  // anything about.
+  if (online) {
+    ReportLiveConnection(kernel_state_, true, /*show=*/false);
   }
   // Users already signed in to Live show up on the LAN.
   if (started) {
@@ -141,6 +147,13 @@ std::optional<net::secure::RegistrationKeys> XamModule::title_keys() {
 }
 
 void XamModule::ShutdownXNet() {
+  // Asked outside xnet_mutex_, as online() takes the XNet's own. The
+  // reference goes before the move below, so the XNet still ends there.
+  bool online;
+  {
+    const auto current = started_xnet();
+    online = current && current->online();
+  }
   {
     // Destroyed once the mutexes are released, as that joins the worker.
     std::shared_ptr<net::XNet> xnet;
@@ -155,6 +168,10 @@ void XamModule::ShutdownXNet() {
   // Nobody's presence is heard until the next title's XNet starts.
   kernel_state_->emulator()->live_friends()->SetAllOffline(
       Clock::QueryGuestSystemTime());
+  // The title is closing, which needs no toast.
+  if (online) {
+    ReportLiveConnection(kernel_state_, false, /*show=*/false);
+  }
 }
 
 XamModule::LocalPresences XamModule::local_presence() {

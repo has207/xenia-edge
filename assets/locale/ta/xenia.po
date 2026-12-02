@@ -1968,3 +1968,15 @@ msgstr "சொந்த (720p)"
 #: src/xenia/ui/quick_settings_dialog_wx.cc:353
 msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
 msgstr "காட்சியின் புதுப்பிப்புடன் ஒத்திசைந்து சட்டகங்களைக் காட்டுகிறது, அதனால் படம் கிழியாது. VSync-ஐ அணைத்தால் தாமதம் குறையக்கூடும், மேலும் மாறும் புதுப்பிப்பு வீதம் அனுமதிக்கப்படும்."
+
+#: src/xenia/app/emulator_window.cc:3033
+msgid "Xbox Live: Connected"
+msgstr "Xbox Live: இணைக்கப்பட்டது"
+
+#: src/xenia/app/emulator_window.cc:3035
+msgid "Xbox Live: Not connected"
+msgstr "Xbox Live: இணைக்கப்படவில்லை"
+
+#: src/xenia/app/emulator_window.cc:3031
+msgid "Xbox Live: Not enabled"
+msgstr "Xbox Live: இயக்கப்படவில்லை"

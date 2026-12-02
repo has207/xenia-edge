@@ -951,6 +951,9 @@ void EmulatorWindow::OnEmulatorInitialized() {
       RefreshProfileMenu();
     });
   });
+  emulator_->on_live_connection_changed.AddListener([this]() {
+    app_context_.CallInUIThreadDeferred([this]() { RefreshProfileMenu(); });
+  });
   emulator_->on_relaunch_failed.AddListener([this]() {
     app_context_.CallInUIThread([this]() { OnLaunchFailed(); });
   });
@@ -3022,6 +3025,21 @@ void EmulatorWindow::PopulateProfileMenu(ui::MenuItem* parent) {
                       : wxString::FromUTF8(gamertag);
         auto entry =
             ui::WxMenuItem::Create(ui::MenuItem::Type::kPopup, entry_label);
+
+        wxString live_label;
+        if (!account_info.IsLiveEnabled()) {
+          live_label = _("Xbox Live: Not enabled");
+        } else if (signed_in && kernel::xam::LiveConnectionUp(kernel_state)) {
+          live_label = _("Xbox Live: Connected");
+        } else {
+          live_label = _("Xbox Live: Not connected");
+        }
+        auto live =
+            ui::WxMenuItem::Create(ui::MenuItem::Type::kString, live_label);
+        auto* live_ptr = live.get();
+        entry->AddChild(std::move(live));
+        live_ptr->SetEnabled(false);
+        entry->AddChild(ui::WxMenuItem::Create(ui::MenuItem::Type::kSeparator));
 
         auto login =
             ui::WxMenuItem::Create(ui::MenuItem::Type::kPopup, _("Login"));

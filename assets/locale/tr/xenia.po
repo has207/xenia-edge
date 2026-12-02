@@ -1968,3 +1968,15 @@ msgstr "Yerel (720p)"
 #: src/xenia/ui/quick_settings_dialog_wx.cc:353
 msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
 msgstr "Kareleri ekranın yenilenmesiyle uyumlu gösterir, böylece görüntü yırtılmaz. VSync'i kapatmak gecikmeyi azaltabilir ve değişken yenileme hızına izin verir."
+
+#: src/xenia/app/emulator_window.cc:3033
+msgid "Xbox Live: Connected"
+msgstr "Xbox Live: Bağlı"
+
+#: src/xenia/app/emulator_window.cc:3035
+msgid "Xbox Live: Not connected"
+msgstr "Xbox Live: Bağlı Değil"
+
+#: src/xenia/app/emulator_window.cc:3031
+msgid "Xbox Live: Not enabled"
+msgstr "Xbox Live: Etkin Değil"

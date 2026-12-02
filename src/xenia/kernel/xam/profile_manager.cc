@@ -667,6 +667,9 @@ bool ProfileManager::CreateAccount(const uint64_t xuid,
 
   string_util::copy_and_swap_truncating(account.gamertag, gamertag_u16,
                                         xe::countof(account.gamertag));
+  // Live sessions need a Live profile, so new ones are.
+  account.ToggleLiveFlag(true);
+  SetLiveDefaults(&account);
 
   const bool result = WriteAccount(xuid, &account);
   DismountProfile(xuid);

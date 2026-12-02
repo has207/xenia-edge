@@ -30,6 +30,7 @@
 #include "xenia/cpu/processor.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/user_module.h"
+#include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_crypt.h"
 #include "xenia/kernel/xboxkrnl/xecrypt_sha.h"
@@ -229,6 +230,7 @@ std::unique_ptr<net::secure::PacketTransport> OpenTransport(
 // |lan| unless there are no relays or the STUN server doesn't parse. Sessions
 // are listed for copies of the title with |lan_key|.
 std::unique_ptr<net::secure::PacketTransport> AddInternet(
+    KernelState* kernel_state,
     std::unique_ptr<net::secure::PacketTransport> lan, uint32_t title_id,
     const net::Key& lan_key) {
   net::InternetConfig config;
@@ -267,6 +269,9 @@ std::unique_ptr<net::secure::PacketTransport> AddInternet(
   config.listings.title_id = title_id;
   config.listings.title_secret.assign(lan_key.begin(), lan_key.end());
   config.upnp = cvars::network_upnp;
+  config.relays_reached = [kernel_state] {
+    ShowLiveToast(kernel_state, "Relay Connected");
+  };
   return net::OpenInternetTransport(std::move(lan), std::move(config));
 }
 
@@ -377,7 +382,8 @@ std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state,
     transport = OpenTransport(kernel_state->xconfig()->mac_address());
     if (transport && cvars::network_transport == "tunnel" &&
         !cvars::network_live_local_only) {
-      transport = AddInternet(std::move(transport), execution->title_id, key);
+      transport = AddInternet(kernel_state, std::move(transport),
+                              execution->title_id, key);
     }
   }
   if (!transport) {

@@ -1962,3 +1962,15 @@ msgstr "เนทีฟ (720p)"
 #: src/xenia/ui/quick_settings_dialog_wx.cc:353
 msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
 msgstr "แสดงเฟรมให้ตรงจังหวะกับการรีเฟรชของจอแสดงผล ภาพจึงไม่ฉีก การปิด VSync อาจลดความหน่วง และเปิดให้ใช้อัตรารีเฟรชแบบแปรผันได้"
+
+#: src/xenia/app/emulator_window.cc:3033
+msgid "Xbox Live: Connected"
+msgstr "Xbox Live: เชื่อมต่อแล้ว"
+
+#: src/xenia/app/emulator_window.cc:3035
+msgid "Xbox Live: Not connected"
+msgstr "Xbox Live: ไม่ได้เชื่อมต่อ"
+
+#: src/xenia/app/emulator_window.cc:3031
+msgid "Xbox Live: Not enabled"
+msgstr "Xbox Live: ไม่ได้เปิดใช้งาน"

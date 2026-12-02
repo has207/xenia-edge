@@ -419,6 +419,12 @@ class InternetTransport final : public secure::PacketTransport {
       needed = !rooms_.empty() || listings_;
     }
     const bool reachable = relays && relays->connected();
+    if (reachable && !relays_reached_) {
+      relays_reached_ = true;
+      if (config_.relays_reached) {
+        config_.relays_reached();
+      }
+    }
     if (!needed || reachable) {
       if (relays_unreachable_since_ && relays_warned_ && reachable) {
         XELOGI("Nostr: the relays can be reached again");
@@ -437,6 +443,8 @@ class InternetTransport final : public secure::PacketTransport {
           "can't be listed, found or joined. Check the internet connection or "
           "network_nostr_relays.");
       relays_warned_ = true;
+      // Reaching them again is told as at first.
+      relays_reached_ = false;
     }
   }
 
@@ -509,6 +517,7 @@ class InternetTransport final : public secure::PacketTransport {
   // The pump's own.
   std::optional<Clock::time_point> relays_unreachable_since_;
   bool relays_warned_ = false;
+  bool relays_reached_ = false;
 };
 
 }  // namespace
