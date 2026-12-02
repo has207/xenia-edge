@@ -4305,6 +4305,43 @@ void SpirvShaderTranslator::FSI_AlphaToMaskSample(
   }
 }
 
+spv::Id SpirvShaderTranslator::FSI_AlphaToMaskThresholdOffset(
+    spv::Id alpha_to_mask_constant) {
+  // The 2-bit offset at index (x & 1) | ((y & 1) << 1) of the guest pixel.
+  spv::Id frag_coord =
+      builder_->createLoad(input_fragment_coordinates_, spv::NoPrecision);
+  const uint32_t resolution_scale[2] = {GetCurrentDrawResolutionScaleX(),
+                                        GetCurrentDrawResolutionScaleY()};
+  spv::Id const_uint_1 = builder_->makeUintConstant(1);
+  spv::Id quad_bits[2];
+  for (uint32_t i = 0; i < 2; ++i) {
+    spv::Id pixel = builder_->createUnaryOp(
+        spv::OpConvertFToU, type_uint_,
+        builder_->createCompositeExtract(frag_coord, type_float_, i));
+    if (resolution_scale[i] > 1) {
+      spv::Id const_scale = builder_->makeUintConstant(resolution_scale[i]);
+      pixel =
+          builder_->createBinOp(spv::OpUDiv, type_uint_, pixel, const_scale);
+    }
+    quad_bits[i] = builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, pixel,
+                                         const_uint_1);
+  }
+  spv::Id y_bit_shifted = builder_->createBinOp(
+      spv::OpShiftLeftLogical, type_uint_, quad_bits[1], const_uint_1);
+  spv::Id offset_index = builder_->createBinOp(spv::OpBitwiseOr, type_uint_,
+                                               quad_bits[0], y_bit_shifted);
+  spv::Id bit_position = builder_->createBinOp(
+      spv::OpShiftLeftLogical, type_uint_, offset_index, const_uint_1);
+  spv::Id offset_shifted =
+      builder_->createBinOp(spv::OpShiftRightLogical, type_uint_,
+                            alpha_to_mask_constant, bit_position);
+  spv::Id threshold_offset_uint =
+      builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, offset_shifted,
+                            builder_->makeUintConstant(0b11));
+  return builder_->createUnaryOp(spv::OpConvertUToF, type_float_,
+                                 threshold_offset_uint);
+}
+
 void SpirvShaderTranslator::FSI_AlphaToMask() {
   // Based on D3D12's CompletePixelShader_AlphaToMask.
 
@@ -4361,43 +4398,8 @@ void SpirvShaderTranslator::FSI_AlphaToMask() {
     // coverage and deferred depth bits for samples that fail the alpha test.
     // This matches the D3D12 ROV implementation.
 
-    // Extract dithering threshold offset from fragment position
-    spv::Id frag_coord =
-        builder_->createLoad(input_fragment_coordinates_, spv::NoPrecision);
-
-    spv::Id frag_x_float =
-        builder_->createCompositeExtract(frag_coord, type_float_, 0);
-    spv::Id frag_y_float =
-        builder_->createCompositeExtract(frag_coord, type_float_, 1);
-
-    spv::Id frag_x =
-        builder_->createUnaryOp(spv::OpConvertFToU, type_uint_, frag_x_float);
-    spv::Id frag_y =
-        builder_->createUnaryOp(spv::OpConvertFToU, type_uint_, frag_y_float);
-
-    // Calculate dithering offset: (X & 1) | ((Y & 1) << 1)
-    spv::Id x_bit = builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, frag_x,
-                                          builder_->makeUintConstant(1));
-    spv::Id y_bit = builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, frag_y,
-                                          builder_->makeUintConstant(1));
-    spv::Id y_bit_shifted =
-        builder_->createBinOp(spv::OpShiftLeftLogical, type_uint_, y_bit,
-                              builder_->makeUintConstant(1));
-    spv::Id offset_index = builder_->createBinOp(spv::OpBitwiseOr, type_uint_,
-                                                 x_bit, y_bit_shifted);
-
-    // Extract 2-bit offset from alpha_to_mask constant
-    spv::Id bit_position =
-        builder_->createBinOp(spv::OpShiftLeftLogical, type_uint_, offset_index,
-                              builder_->makeUintConstant(1));
-    spv::Id offset_shifted =
-        builder_->createBinOp(spv::OpShiftRightLogical, type_uint_,
-                              alpha_to_mask_constant, bit_position);
-    spv::Id threshold_offset_uint =
-        builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, offset_shifted,
-                              builder_->makeUintConstant(0b11));
-    spv::Id threshold_offset = builder_->createUnaryOp(
-        spv::OpConvertUToF, type_float_, threshold_offset_uint);
+    spv::Id threshold_offset =
+        FSI_AlphaToMaskThresholdOffset(alpha_to_mask_constant);
 
     // Load alpha from RT0.w (oC0.w) once for all samples (optimization)
     assert_true(output_or_var_fragment_data_[0] != spv::NoResult);
@@ -4490,54 +4492,8 @@ void SpirvShaderTranslator::FSI_AlphaToMask() {
 
   builder_->setBuildPoint(&block_alpha_to_mask_enabled);
 
-  // Extract dithering threshold offset from fragment position.
-  // offset_index = (X & 1) | ((Y & 1) << 1)
-  // offset = (alpha_to_mask >> (offset_index * 2)) & 0b11
-  spv::Id frag_coord =
-      builder_->createLoad(input_fragment_coordinates_, spv::NoPrecision);
-
-  // Extract X and Y as floats first, then convert to uint
-  spv::Id frag_x_float =
-      builder_->createCompositeExtract(frag_coord, type_float_, 0);
-  spv::Id frag_y_float =
-      builder_->createCompositeExtract(frag_coord, type_float_, 1);
-
-  spv::Id frag_x =
-      builder_->createUnaryOp(spv::OpConvertFToU, type_uint_, frag_x_float);
-  spv::Id frag_y =
-      builder_->createUnaryOp(spv::OpConvertFToU, type_uint_, frag_y_float);
-
-  // X & 1
-  spv::Id x_bit = builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, frag_x,
-                                        builder_->makeUintConstant(1));
-
-  // (Y & 1) << 1
-  spv::Id y_bit = builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, frag_y,
-                                        builder_->makeUintConstant(1));
-  spv::Id y_bit_shifted =
-      builder_->createBinOp(spv::OpShiftLeftLogical, type_uint_, y_bit,
-                            builder_->makeUintConstant(1));
-
-  // offset_index = x_bit | y_bit_shifted
-  spv::Id offset_index =
-      builder_->createBinOp(spv::OpBitwiseOr, type_uint_, x_bit, y_bit_shifted);
-
-  // bit_position = offset_index * 2
-  spv::Id bit_position =
-      builder_->createBinOp(spv::OpShiftLeftLogical, type_uint_, offset_index,
-                            builder_->makeUintConstant(1));
-
-  // Extract 2-bit offset: (alpha_to_mask >> bit_position) & 0b11
-  spv::Id offset_shifted =
-      builder_->createBinOp(spv::OpShiftRightLogical, type_uint_,
-                            alpha_to_mask_constant, bit_position);
-  spv::Id threshold_offset_uint =
-      builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, offset_shifted,
-                            builder_->makeUintConstant(0b11));
-
-  // Convert offset to float (0.0, 1.0, 2.0, 3.0)
-  spv::Id threshold_offset = builder_->createUnaryOp(
-      spv::OpConvertUToF, type_float_, threshold_offset_uint);
+  spv::Id threshold_offset =
+      FSI_AlphaToMaskThresholdOffset(alpha_to_mask_constant);
 
   // Load alpha from RT0.w (oC0.w) once for all samples (optimization)
   id_vector_temp_.clear();

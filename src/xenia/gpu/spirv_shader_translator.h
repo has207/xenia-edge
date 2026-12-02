@@ -1110,6 +1110,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
                              float threshold_base, spv::Id threshold_offset,
                              float threshold_offset_scale, spv::Id alpha,
                              spv::Id& coverage_out);
+  // The RB_COLORCONTROL threshold offset of the guest pixel as a float.
+  spv::Id FSI_AlphaToMaskThresholdOffset(spv::Id alpha_to_mask_constant);
 
   // Alpha to coverage main function.
   void FSI_AlphaToMask();
