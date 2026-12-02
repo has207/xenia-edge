@@ -19,6 +19,8 @@
 #include <string_view>
 #include <vector>
 
+#include "xenia/net/nat_probe.h"
+
 namespace xe::net {
 
 namespace nostr {
@@ -66,6 +68,9 @@ class LiveRoom {
   // Offers peers |address|:|port| too, where the internet reaches port(), such
   // as a router's mapping, from the next connection on.
   void SetForwarded(std::string address, uint16_t port);
+  // Tells peers what NAT this machine is behind, which tells either side why
+  // they don't connect.
+  void SetNat(NatType nat);
   // False unless |peer| is connected.
   bool Send(PeerId peer, std::span<const uint8_t> data);
   void SendAll(std::span<const uint8_t> data);

@@ -22,7 +22,9 @@
 #include <thread>
 #include <utility>
 
+#include "xenia/base/logging.h"
 #include "xenia/base/threading.h"
+#include "xenia/net/host_interfaces.h"
 #include "xenia/net/nostr/relay_pool.h"
 #include "xenia/net/port_mapper.h"
 
@@ -38,6 +40,8 @@ constexpr size_t kHeaderSize = 14;
 constexpr size_t kQueueLimit = 512;
 constexpr uint32_t kPumpWaitMs = 250;
 constexpr auto kListingsTick = std::chrono::milliseconds(100);
+// How long no relay may be reachable while one is needed before it's logged.
+constexpr auto kRelaysDownWarning = std::chrono::seconds(15);
 // How long going away waits for the relays to take what it said last.
 constexpr auto kFlushTimeout = std::chrono::milliseconds(1000);
 // Instances heard on the LAN this recently are reached there, not through the
@@ -57,6 +61,35 @@ struct Registry {
 Registry& registry() {
   static Registry registry;
   return registry;
+}
+
+void LogNat(NatType nat) {
+  switch (nat) {
+    case NatType::kOpen:
+      XELOGI(
+          "NAT: this PC has a public internet address, so players on any "
+          "network can reach this PC");
+      break;
+    case NatType::kCone:
+      XELOGI(
+          "NAT: this network keeps one internet port for every destination, "
+          "so players behind most NATs can connect to this PC");
+      break;
+    case NatType::kSymmetric:
+      XELOGI(
+          "NAT: this network gives each destination its own internet port (a "
+          "symmetric NAT), so players behind strict NATs can't connect to "
+          "this PC. UPnP or a forwarded port would help");
+      break;
+    case NatType::kNoUdp:
+      XELOGW(
+          "NAT: no STUN server answered, so players on other networks can't "
+          "reach this PC. A firewall may be blocking UDP");
+      break;
+    default:
+      XELOGI("NAT: too few STUN servers answered to tell what NAT this is");
+      break;
+  }
 }
 
 Mac Destination(std::span<const uint8_t> frame) {
@@ -99,6 +132,10 @@ class InternetTransport final : public secure::PacketTransport {
     stopping_ = true;
     lan_->Wake();
     pump_.join();
+    // It tells the rooms what it found.
+    if (nat_probe_.joinable()) {
+      nat_probe_.join();
+    }
     std::unique_ptr<PortMapper> mapper;
     {
       std::lock_guard lock(mutex_);
@@ -300,9 +337,29 @@ class InternetTransport final : public secure::PacketTransport {
     if (config_.upnp && !mapper_) {
       mapper_ = std::make_unique<PortMapper>();
     }
+    if (!nat_probe_.joinable() && !config_.stun_servers.empty()) {
+      nat_probe_ = std::thread([this] { ProbeNat(); });
+    }
+    room->SetNat(nat_);
     const uint16_t port = room->port();
     rooms_[id] = std::move(room);
     Forward(id, port);
+  }
+
+  // Tells the rooms what NAT this machine is behind.
+  void ProbeNat() {
+    xe::threading::set_name("NAT Probe");
+    std::vector<uint32_t> local;
+    for (const auto& host : HostInterfaces()) {
+      local.push_back(host.address);
+    }
+    const NatType nat = net::ProbeNat(config_.stun_servers, local);
+    LogNat(nat);
+    std::lock_guard lock(mutex_);
+    nat_ = nat;
+    for (const auto& [id, room] : rooms_) {
+      room->SetNat(nat);
+    }
   }
 
   // Has the router forward the port of room |id| and offers peers what it
@@ -346,7 +403,40 @@ class InternetTransport final : public secure::PacketTransport {
         if (auto listings = Listings(false)) {
           listings->Tick();
         }
+        WatchRelays();
       }
+    }
+  }
+
+  // Logs once when rooms or listings need the relays and none is reachable,
+  // and again when one is. On the pump thread.
+  void WatchRelays() {
+    nostr::RelayPool* relays;
+    bool needed;
+    {
+      std::lock_guard lock(mutex_);
+      relays = relays_.get();
+      needed = !rooms_.empty() || listings_;
+    }
+    const bool reachable = relays && relays->connected();
+    if (!needed || reachable) {
+      if (relays_unreachable_since_ && relays_warned_ && reachable) {
+        XELOGI("Nostr: the relays can be reached again");
+      }
+      relays_unreachable_since_.reset();
+      relays_warned_ = false;
+      return;
+    }
+    const auto now = Clock::now();
+    if (!relays_unreachable_since_) {
+      relays_unreachable_since_ = now;
+    } else if (!relays_warned_ &&
+               now - *relays_unreachable_since_ >= kRelaysDownWarning) {
+      XELOGW(
+          "Nostr: no relay can be reached, so sessions over the internet "
+          "can't be listed, found or joined. Check the internet connection or "
+          "network_nostr_relays.");
+      relays_warned_ = true;
     }
   }
 
@@ -408,11 +498,17 @@ class InternetTransport final : public secure::PacketTransport {
   std::shared_ptr<SessionListings> listings_;
   // Made with the first room when UPnP is on.
   std::unique_ptr<PortMapper> mapper_;
+  // Unknown until the probe the first room starts is done.
+  NatType nat_ = NatType::kUnknown;
+  std::thread nat_probe_;
   // By LeaveInternet, after which nothing is joined or listed.
   bool left_ = false;
 
   std::atomic<bool> stopping_{false};
   std::thread pump_;
+  // The pump's own.
+  std::optional<Clock::time_point> relays_unreachable_since_;
+  bool relays_warned_ = false;
 };
 
 }  // namespace

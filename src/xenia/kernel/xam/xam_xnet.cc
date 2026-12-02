@@ -100,10 +100,13 @@ DEFINE_bool(network_upnp, true,
             "use from the internet while they last, so players behind "
             "stricter NATs can reach this one.",
             "Network");
-DEFINE_string(network_stun_server, "stun.cloudflare.com:3478",
-              "STUN server, as host:port, that tells Xenia its public address "
-              "for play over the internet. Empty reaches only instances on "
-              "the same network.",
+DEFINE_string(network_stun_servers,
+              "stun.cloudflare.com:3478 stun.l.google.com:19302",
+              "STUN servers, as host:port separated by spaces, that tell "
+              "Xenia its public address for play over the internet. "
+              "Connections use the first. The first two that answer also "
+              "tell what kind of NAT this network has. Empty reaches only "
+              "instances on the same network.",
               "Network");
 
 namespace xe {
@@ -232,8 +235,9 @@ std::unique_ptr<net::secure::PacketTransport> AddInternet(
     XELOGE("XNet: no Nostr relays to find other instances through");
     return lan;
   }
-  const std::string& stun = cvars::network_stun_server;
-  if (!stun.empty()) {
+  // Separated like relays.
+  for (const std::string& stun :
+       net::nostr::SplitRelayList(cvars::network_stun_servers)) {
     const size_t colon = stun.rfind(':');
     uint32_t port = 0;
     bool valid = colon != std::string::npos && colon;
@@ -248,8 +252,11 @@ std::unique_ptr<net::secure::PacketTransport> AddInternet(
       XELOGE("XNet: \"{}\" is not a STUN server as host:port", stun);
       return lan;
     }
-    config.room.stun_host = stun.substr(0, colon);
-    config.room.stun_port = uint16_t(port);
+    config.stun_servers.push_back({stun.substr(0, colon), uint16_t(port)});
+  }
+  if (!config.stun_servers.empty()) {
+    config.room.stun_host = config.stun_servers[0].host;
+    config.room.stun_port = config.stun_servers[0].port;
   }
   XELOGI("XNet: Live sessions reach the internet through {} Nostr relays",
          config.relays.size());

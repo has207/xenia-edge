@@ -173,7 +173,8 @@ TEST_CASE("A room whose port is taken moves to another", "[live_room]") {
   CHECK(a.Moves()[0].second == a.room->port());
 }
 
-TEST_CASE("Rooms offer what a router forwards to them", "[live_room]") {
+TEST_CASE("Rooms offer what a router forwards to them and their NAT",
+          "[live_room]") {
   const std::string described =
       "a=ice-ufrag:abcd\r\na=ice-pwd:0123456789012345678901\r\n"
       "a=candidate:1 1 UDP 2122317823 192.168.1.2 50000 typ host\r\n"
@@ -193,6 +194,8 @@ TEST_CASE("Rooms offer what a router forwards to them", "[live_room]") {
   Member a(relay, "room"), b(relay, "room");
   a.room->SetForwarded("203.0.113.7", 50100);
   b.room->SetForwarded("203.0.113.8", 50200);
+  // And their NATs.
+  a.room->SetNat(NatType::kSymmetric);
   REQUIRE(
       WaitFor([&] { return a.connected() == 1 && b.connected() == 1; }, 20s));
   const auto key = nostr::Derive(AsBytes("room"), "xenia room key");
@@ -204,6 +207,7 @@ TEST_CASE("Rooms offer what a router forwards to them", "[live_room]") {
   }
   CHECK(said.find("203.0.113.7 50100 typ srflx") != std::string::npos);
   CHECK(said.find("203.0.113.8 50200 typ srflx") != std::string::npos);
+  CHECK(said.find(R"("nat":"symmetric")") != std::string::npos);
 }
 
 TEST_CASE("Rooms with different secrets stay apart", "[live_room]") {

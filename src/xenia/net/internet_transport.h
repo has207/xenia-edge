@@ -25,6 +25,9 @@ namespace xe::net {
 struct InternetConfig {
   // Nostr relay URLs.
   std::vector<std::string> relays;
+  // Tell what NAT this machine is behind. The room's own STUN server is
+  // separate.
+  std::vector<StunServer> stun_servers;
   LiveRoom::Config room;
   // The secret of a room to join from the start for testing, empty for none.
   std::vector<uint8_t> test_room;
