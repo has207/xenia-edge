@@ -761,6 +761,8 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
     case 0x000B0021: {
       assert_true(!buffer_length || buffer_length == 0x1C);
       const uint32_t title_id = xe::load_and_swap<uint32_t>(buffer + 0x0);
+      const uint32_t xuid_count = xe::load_and_swap<uint32_t>(buffer + 0x4);
+      const uint32_t xuids_ptr = xe::load_and_swap<uint32_t>(buffer + 0x8);
       const uint32_t spec_count = xe::load_and_swap<uint32_t>(buffer + 0xC);
       const uint32_t specs_ptr = xe::load_and_swap<uint32_t>(buffer + 0x10);
       const uint32_t results_size = xe::load_and_swap<uint32_t>(buffer + 0x14);
@@ -771,17 +773,30 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
         // Live isn't connected.
         return 0x80150005;
       }
-      // No leaderboard keeps stats so every view reads back with no rows.
+      // No leaderboard keeps stats so each user reads back unranked.
       const auto* specs =
           memory_
               ->TranslateVirtual<const XUserStatsEnumerator::XUSER_STATS_SPEC*>(
                   specs_ptr);
-      std::vector<uint32_t> view_ids(spec_count);
+      std::vector<StatsSpec> stats_specs(spec_count);
       for (uint32_t i = 0; i < spec_count; ++i) {
-        view_ids[i] = specs[i].ViewId;
+        stats_specs[i].view_id = specs[i].ViewId;
+        const xe::be<uint16_t>* column_ids = specs[i].rgwColumnIds;
+        stats_specs[i].column_ids.assign(column_ids,
+                                         column_ids + specs[i].NumColumnIds);
+      }
+      const auto* xuids =
+          memory_->TranslateVirtual<const xe::be<uint64_t>*>(xuids_ptr);
+      std::vector<StatsUser> users(xuid_count);
+      for (uint32_t i = 0; i < xuid_count; ++i) {
+        users[i].xuid = xuids[i];
+        if (const auto* profile =
+                kernel_state_->xam_state()->GetUserProfileLive(users[i].xuid)) {
+          users[i].gamertag = profile->name();
+        }
       }
       if (!WriteStatsResults(
-              view_ids,
+              stats_specs, users,
               {memory_->TranslateVirtual<uint8_t*>(results_ptr), results_size},
               results_ptr)) {
         return X_E_INSUFFICIENT_BUFFER;

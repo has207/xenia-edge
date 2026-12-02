@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <string>
 #include <vector>
 
 namespace xe {
@@ -65,12 +66,27 @@ std::vector<SessionDescription> FindSessions(
 uint32_t WriteSearchResults(std::span<const SessionDescription> sessions,
                             std::span<uint8_t> buffer, uint32_t guest_address);
 
+// A view a stats read asks for and the columns it wants from each row.
+struct StatsSpec {
+  uint32_t view_id = 0;
+  std::vector<uint16_t> column_ids;
+};
+
+// A user a stats read asks about.
+struct StatsUser {
+  uint64_t xuid = 0;
+  std::string gamertag;
+};
+
 // Lays out XUSER_STATS_READ_RESULTS at the start of |buffer|, which the guest
-// sees at |guest_address|, with a view for each of |view_ids| holding no rows.
-// Titles read a view's first row without checking how many there are so the
-// rest of the buffer is zeroed and each view's rows point past the views.
-// False when the views don't fit.
-bool WriteStatsResults(std::span<const uint32_t> view_ids,
+// sees at |guest_address|, the way xam lays out a Live reply: the views, then
+// each view's rows followed by each row's columns. No leaderboard keeps stats
+// so every view gives each of |users| an unranked row whose columns have no
+// value. Titles read a view's first row without checking how many there are so
+// the rest of the buffer is zeroed and rows point past the views even when
+// there are none. False when the results don't fit.
+bool WriteStatsResults(std::span<const StatsSpec> specs,
+                       std::span<const StatsUser> users,
                        std::span<uint8_t> buffer, uint32_t guest_address);
 
 }  // namespace xam

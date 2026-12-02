@@ -14,6 +14,7 @@
 #include <cmath>
 #include <compare>
 #include <cstring>
+#include <string_view>
 #include <variant>
 
 #include "xenia/kernel/util/xlast.h"
@@ -376,21 +377,49 @@ uint32_t WriteSearchResults(std::span<const SessionDescription> sessions,
   return 0;
 }
 
-bool WriteStatsResults(std::span<const uint32_t> view_ids,
+bool WriteStatsResults(std::span<const StatsSpec> specs,
+                       std::span<const StatsUser> users,
                        std::span<uint8_t> buffer, uint32_t guest_address) {
-  // XUSER_STATS_READ_RESULTS, then the XUSER_STATS_VIEWs.
+  // XUSER_STATS_READ_RESULTS, the XUSER_STATS_VIEWs, then XUSER_STATS_ROWs and
+  // XUSER_STATS_COLUMNs.
   constexpr size_t kViewSize = 0x10;
-  const size_t rows = 8 + view_ids.size() * kViewSize;
-  if (buffer.size() < rows) {
+  constexpr size_t kRowSize = 0x30;
+  constexpr size_t kColumnSize = 0x18;
+  constexpr size_t kGamertagLength = 15;
+  constexpr uint8_t kNoValue = 0xFF;
+  size_t size = 8 + specs.size() * kViewSize;
+  for (const auto& spec : specs) {
+    size += users.size() * (kRowSize + spec.column_ids.size() * kColumnSize);
+  }
+  if (buffer.size() < size) {
     return false;
   }
   std::ranges::fill(buffer, uint8_t(0));
-  Store32(buffer, 0, uint32_t(view_ids.size()));
+  Store32(buffer, 0, uint32_t(specs.size()));
   Store32(buffer, 4, guest_address + 8);
-  for (size_t i = 0; i < view_ids.size(); ++i) {
+  size_t cursor = 8 + specs.size() * kViewSize;
+  for (size_t i = 0; i < specs.size(); ++i) {
     const size_t view = 8 + i * kViewSize;
-    Store32(buffer, view, view_ids[i]);
-    Store32(buffer, view + 0xC, guest_address + uint32_t(rows));
+    Store32(buffer, view, specs[i].view_id);
+    Store32(buffer, view + 8, uint32_t(users.size()));
+    Store32(buffer, view + 0xC, guest_address + uint32_t(cursor));
+    const size_t rows = cursor;
+    cursor += users.size() * kRowSize;
+    for (size_t j = 0; j < users.size(); ++j) {
+      const size_t row = rows + j * kRowSize;
+      Store64(buffer, row, users[j].xuid);
+      const std::string_view gamertag(users[j].gamertag);
+      std::ranges::copy(gamertag.substr(0, kGamertagLength),
+                        buffer.begin() + row + 0x18);
+      Store32(buffer, row + 0x28, uint32_t(specs[i].column_ids.size()));
+      Store32(buffer, row + 0x2C, guest_address + uint32_t(cursor));
+      for (const uint16_t column_id : specs[i].column_ids) {
+        buffer[cursor] = uint8_t(column_id >> 8);
+        buffer[cursor + 1] = uint8_t(column_id);
+        buffer[cursor + 8] = kNoValue;
+        cursor += kColumnSize;
+      }
+    }
   }
   return true;
 }

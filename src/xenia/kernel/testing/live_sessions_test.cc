@@ -11,6 +11,7 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include <string>
 #include <string_view>
 #include <vector>
 
@@ -28,6 +29,8 @@ using xe::kernel::xam::ParseSession;
 using xe::kernel::xam::SerializeSession;
 using xe::kernel::xam::SessionAttribute;
 using xe::kernel::xam::SessionDescription;
+using xe::kernel::xam::StatsSpec;
+using xe::kernel::xam::StatsUser;
 using xe::kernel::xam::WriteSearchResults;
 using xe::kernel::xam::WriteStatsResults;
 
@@ -337,17 +340,18 @@ TEST_CASE("Search results lay out as the guest reads them", "[live_sessions]") {
   CHECK(WriteSearchResults(sessions, small, kGuest) == 0x80155207);
 }
 
-TEST_CASE("Stats reads give every view no rows", "[live_sessions]") {
+TEST_CASE("Stats reads without users give every view no rows",
+          "[live_sessions]") {
   constexpr uint32_t kGuest = 0x40001000;
-  const std::vector<uint32_t> views{3, 0xFFFF0000};
+  const std::vector<StatsSpec> views{{3, {1}}, {0xFFFF0000, {}}};
   const size_t rows = 8 + 2 * 0x10;
   std::vector<uint8_t> buffer(rows + 0x30, 0xCD);
-  REQUIRE(WriteStatsResults(views, buffer, kGuest));
+  REQUIRE(WriteStatsResults(views, {}, buffer, kGuest));
   CHECK(Be32(buffer, 0) == 2);
   CHECK(Be32(buffer, 4) == kGuest + 8);
   for (size_t i = 0; i < views.size(); ++i) {
     const size_t view = 8 + i * 0x10;
-    CHECK(Be32(buffer, view) == views[i]);
+    CHECK(Be32(buffer, view) == views[i].view_id);
     CHECK(Be32(buffer, view + 4) == 0);
     CHECK(Be32(buffer, view + 8) == 0);
     // Rows start past the views even when there are none.
@@ -357,5 +361,63 @@ TEST_CASE("Stats reads give every view no rows", "[live_sessions]") {
                     [](uint8_t byte) { return byte == 0; }));
 
   std::vector<uint8_t> small(rows - 1);
-  CHECK_FALSE(WriteStatsResults(views, small, kGuest));
+  CHECK_FALSE(WriteStatsResults(views, {}, small, kGuest));
+}
+
+TEST_CASE("Stats reads give each user an unranked row in every view",
+          "[live_sessions]") {
+  constexpr uint32_t kGuest = 0x40001000;
+  const std::vector<StatsSpec> views{{3, {1, 0xFFFE}}, {0xFFFF0000, {7}}};
+  const std::vector<StatsUser> users{{0x0009000000000001, "Player One"},
+                                     {0x0009000000000002, ""}};
+  // Each view's rows, each followed by its columns.
+  const size_t first_rows = 8 + 2 * 0x10;
+  const size_t second_rows = first_rows + 2 * (0x30 + 2 * 0x18);
+  const size_t size = second_rows + 2 * (0x30 + 0x18);
+  std::vector<uint8_t> buffer(size, 0xCD);
+  REQUIRE(WriteStatsResults(views, users, buffer, kGuest));
+  CHECK(Be32(buffer, 0) == 2);
+  CHECK(Be32(buffer, 4) == kGuest + 8);
+  for (size_t i = 0; i < views.size(); ++i) {
+    const size_t view = 8 + i * 0x10;
+    const size_t rows = i ? second_rows : first_rows;
+    const auto& columns = views[i].column_ids;
+    CHECK(Be32(buffer, view) == views[i].view_id);
+    // The leaderboard has no entries.
+    CHECK(Be32(buffer, view + 4) == 0);
+    CHECK(Be32(buffer, view + 8) == users.size());
+    CHECK(Be32(buffer, view + 0xC) == kGuest + rows);
+    for (size_t j = 0; j < users.size(); ++j) {
+      const size_t row = rows + j * 0x30;
+      const size_t row_columns =
+          rows + users.size() * 0x30 + j * columns.size() * 0x18;
+      CHECK(Be64(buffer, row) == users[j].xuid);
+      CHECK(Be32(buffer, row + 8) == 0);
+      CHECK(Be64(buffer, row + 0x10) == 0);
+      CHECK(std::string_view(reinterpret_cast<const char*>(&buffer[row + 0x18]),
+                             0x10) ==
+            std::string(users[j].gamertag)
+                .append(0x10 - users[j].gamertag.size(), '\0'));
+      CHECK(Be32(buffer, row + 0x28) == columns.size());
+      CHECK(Be32(buffer, row + 0x2C) == kGuest + row_columns);
+      for (size_t k = 0; k < columns.size(); ++k) {
+        const size_t column = row_columns + k * 0x18;
+        CHECK((Be32(buffer, column) >> 16) == columns[k]);
+        // XUSER_DATA_TYPE_NULL.
+        CHECK(buffer[column + 8] == 0xFF);
+        CHECK(Be64(buffer, column + 0x10) == 0);
+      }
+    }
+  }
+
+  // A gamertag keeps its terminator.
+  const std::vector<StatsSpec> view{{3, {}}};
+  const std::vector<StatsUser> long_name{{1, "0123456789ABCDEFG"}};
+  std::vector<uint8_t> named(8 + 0x10 + 0x30);
+  REQUIRE(WriteStatsResults(view, long_name, named, kGuest));
+  CHECK(std::string_view(reinterpret_cast<const char*>(&named[0x18 + 0x18]),
+                         0x10) == std::string_view("0123456789ABCDE\0", 0x10));
+
+  std::vector<uint8_t> small(size - 1);
+  CHECK_FALSE(WriteStatsResults(views, users, small, kGuest));
 }

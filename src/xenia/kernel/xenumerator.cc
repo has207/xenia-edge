@@ -194,8 +194,12 @@ uint32_t XUserStatsEnumerator::WriteItems(uint8_t* buffer_data,
   }
 
   // There is no stats server so every view reads back with no rows.
+  std::vector<xam::StatsSpec> specs;
+  for (const uint32_t view_id : view_ids_) {
+    specs.push_back({view_id, {}});
+  }
   if (buffer_size < buffer_size_ ||
-      !xam::WriteStatsResults(view_ids_, {buffer_data, buffer_size},
+      !xam::WriteStatsResults(specs, {}, {buffer_data, buffer_size},
                               memory()->HostToGuestVirtual(buffer_data))) {
     return X_ERROR_INSUFFICIENT_BUFFER;
   }
