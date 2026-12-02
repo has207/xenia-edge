@@ -133,6 +133,57 @@ class TestTransport : public PacketTransport {
     return sessions_;
   }
 
+  void ListSession(const KeyId& id, const SessionListing& listing) override {
+    std::lock_guard lock(wire_->mutex);
+    listed_[id] = listing;
+  }
+  void UnlistSession(const KeyId& id) override {
+    std::lock_guard lock(wire_->mutex);
+    listed_.erase(id);
+  }
+  void SearchSessions(
+      std::function<void(std::vector<std::vector<uint8_t>> details)> done)
+      override {
+    std::vector<std::vector<uint8_t>> found;
+    {
+      std::lock_guard lock(wire_->mutex);
+      if (hold_searches_) {
+        held_searches_.push_back(std::move(done));
+        return;
+      }
+      found = listed_elsewhere_;
+    }
+    done(std::move(found));
+  }
+  // Searches beyond the LAN wait from now on until AnswerSearches().
+  void HoldSearches() {
+    std::lock_guard lock(wire_->mutex);
+    hold_searches_ = true;
+  }
+  void AnswerSearches() {
+    std::vector<std::function<void(std::vector<std::vector<uint8_t>>)>> held;
+    std::vector<std::vector<uint8_t>> found;
+    {
+      std::lock_guard lock(wire_->mutex);
+      hold_searches_ = false;
+      held.swap(held_searches_);
+      found = listed_elsewhere_;
+    }
+    for (auto& done : held) {
+      done(found);
+    }
+  }
+  // What this side lists beyond the LAN.
+  std::map<KeyId, SessionListing> Listed() const {
+    std::lock_guard lock(wire_->mutex);
+    return listed_;
+  }
+  // What searches find beyond the LAN from now on.
+  void ListElsewhere(std::vector<std::vector<uint8_t>> details) {
+    std::lock_guard lock(wire_->mutex);
+    listed_elsewhere_ = std::move(details);
+  }
+
   // Delivers |frame| to this side as if it came over the wire.
   void Inject(std::vector<uint8_t> frame) {
     {
@@ -178,6 +229,11 @@ class TestTransport : public PacketTransport {
   std::vector<std::vector<uint8_t>> sent_;
   std::vector<uint16_t> ports_;
   std::map<KeyId, Key> sessions_;
+  std::map<KeyId, SessionListing> listed_;
+  std::vector<std::vector<uint8_t>> listed_elsewhere_;
+  bool hold_searches_ = false;
+  std::vector<std::function<void(std::vector<std::vector<uint8_t>>)>>
+      held_searches_;
 };
 
 struct Pair {

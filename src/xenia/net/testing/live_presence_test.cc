@@ -8,6 +8,7 @@
  */
 
 #include <algorithm>
+#include <map>
 #include <memory>
 #include <mutex>
 #include <utility>
@@ -25,6 +26,15 @@ namespace {
 using presence::Answer;
 using presence::Invite;
 using presence::User;
+
+// What XNet calls a service with while online, here without QoS listeners and
+// with a transport that goes nowhere.
+XNetService::Context At(const Mac& machine, uint64_t now,
+                        std::vector<Frame>& outbound) {
+  static const std::map<KeyId, QosListening> qos_listens;
+  static TestTransport transport(std::make_shared<Wire>(), 0);
+  return {machine, true, now, outbound, qos_listens, transport};
+}
 
 User MakeUser(uint64_t xuid, std::string gamertag) {
   User user;
@@ -92,7 +102,7 @@ struct Desk {
       now += 25;
       for (auto& console : consoles) {
         std::vector<Frame> outbound;
-        console->service->Tick({console->machine, true, now, outbound});
+        console->service->Tick(At(console->machine, now, outbound));
         Deliver(*console, std::move(outbound));
       }
     }
@@ -112,7 +122,7 @@ struct Desk {
           continue;
         }
         std::vector<Frame> outbound;
-        CHECK(to->service->Receive({to->machine, true, now, outbound}, frame));
+        CHECK(to->service->Receive(At(to->machine, now, outbound), frame));
         Deliver(*to, std::move(outbound));
       }
     }
@@ -263,7 +273,7 @@ TEST_CASE("Live presence reaches the other consoles", "[net][live][presence]") {
   late.broadcast = true;
   late.payload = *presence::EncodeBeacon({}, std::vector{MakeUser(5, "Eve")});
   std::vector<Frame> outbound;
-  CHECK(a.service->Receive({a.machine, true, desk.now, outbound}, late));
+  CHECK(a.service->Receive(At(a.machine, desk.now, outbound), late));
   CHECK(a.heard.presence.empty());
 
   // A change goes out at once, and only changes are reported.

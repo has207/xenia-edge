@@ -77,9 +77,9 @@ DEFINE_string(network_tunnel_address, "255.255.255.255",
               "or the IPv4 address of one other instance.",
               "Network");
 DEFINE_bool(network_live_local_only, false,
-            "Keeps Live sessions on the local network. They aren't announced "
-            "on the Nostr relays and players over the internet can't join "
-            "them.",
+            "Keeps Live sessions on the local network. They aren't listed on "
+            "the Nostr relays, searches don't look there and players over "
+            "the internet can't join them.",
             "Network");
 DEFINE_string(network_test_room, "",
               "For testing play over the internet: Xenia instances that set "
@@ -215,9 +215,11 @@ std::unique_ptr<net::secure::PacketTransport> OpenTransport(
 }
 
 // Adds the instances in this console's Live sessions and network_test_room to
-// |lan| unless there are no relays or the STUN server doesn't parse.
+// |lan| unless there are no relays or the STUN server doesn't parse. Sessions
+// are listed for copies of the title with |lan_key|.
 std::unique_ptr<net::secure::PacketTransport> AddInternet(
-    std::unique_ptr<net::secure::PacketTransport> lan) {
+    std::unique_ptr<net::secure::PacketTransport> lan, uint32_t title_id,
+    const net::Key& lan_key) {
   net::InternetConfig config;
   std::string_view relays = cvars::network_nostr_relays;
   while (true) {
@@ -257,6 +259,8 @@ std::unique_ptr<net::secure::PacketTransport> AddInternet(
          config.relays.size());
   const std::string& room = cvars::network_test_room;
   config.test_room.assign(room.begin(), room.end());
+  config.listings.title_id = title_id;
+  config.listings.title_secret.assign(lan_key.begin(), lan_key.end());
   return net::OpenInternetTransport(std::move(lan), std::move(config));
 }
 
@@ -367,7 +371,7 @@ std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state,
     transport = OpenTransport(kernel_state->xconfig()->mac_address());
     if (transport && cvars::network_transport == "tunnel" &&
         !cvars::network_live_local_only) {
-      transport = AddInternet(std::move(transport));
+      transport = AddInternet(std::move(transport), execution->title_id, key);
     }
   }
   if (!transport) {

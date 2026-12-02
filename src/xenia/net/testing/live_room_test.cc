@@ -12,8 +12,10 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -222,15 +224,20 @@ std::string Payload(const std::vector<uint8_t>& frame) {
 }
 
 struct Machine {
-  // In the test room |test_room| when it isn't empty.
+  // In the test room |test_room| when it isn't empty. Lists sessions with
+  // |title_secret| when it isn't empty.
   Machine(const FakeRelay& relay, const Mac& mac,
-          std::string_view test_room = "room") {
+          std::string_view test_room = "room",
+          std::string_view title_secret = "") {
     auto owned = std::make_unique<FakeLan>(mac);
     lan = owned.get();
     InternetConfig config;
     config.relays = {relay.url()};
     config.room = Fast();
     config.test_room.assign(test_room.begin(), test_room.end());
+    config.listings.title_id = 0x584109DD;
+    config.listings.title_secret.assign(title_secret.begin(),
+                                        title_secret.end());
     transport = OpenInternetTransport(std::move(owned), std::move(config));
   }
 
@@ -374,6 +381,46 @@ TEST_CASE("A machine in two shared rooms hears each broadcast once",
   a.transport->Send(Frame(kBroadcast, kMacA, "once"));
   CHECK(b.Next("once", 2000) == "once");
   CHECK_FALSE(b.Next("once", 1000));
+}
+
+TEST_CASE("Machines find the sessions others list", "[live_room]") {
+  using Details = std::vector<std::vector<uint8_t>>;
+  FakeRelay relay;
+  relay.Store();
+  Machine a(relay, kMacA, "", "secret"), b(relay, kMacB, "", "secret");
+  a.transport->ListSession(SessionId(1), {{1, 0, 1, 0}, {4, 2}});
+  REQUIRE(WaitFor([&] { return relay.events().size() == 1; }));
+  std::mutex mutex;
+  std::optional<Details> found;
+  b.transport->SearchSessions([&](Details details) {
+    std::lock_guard lock(mutex);
+    found = std::move(details);
+  });
+  REQUIRE(WaitFor([&] {
+    std::lock_guard lock(mutex);
+    return found.has_value();
+  }));
+  CHECK(*found == Details{{4, 2}});
+
+  // Without the title's secret nothing is listed or searched.
+  Machine c(relay, {0x00, 0x22, 0x48, 0x00, 0x00, 0x0C}, "");
+  c.transport->ListSession(SessionId(2), {{1, 0, 1, 0}, {5}});
+  bool searched = false;
+  c.transport->SearchSessions(
+      [&](Details details) { searched = details.empty(); });
+  CHECK(searched);
+  std::this_thread::sleep_for(500ms);
+  CHECK(relay.events().size() == 1);
+}
+
+TEST_CASE("A machine that goes closes its listings at once", "[live_room]") {
+  FakeRelay relay;
+  Machine a(relay, kMacA, "", "secret");
+  a.transport->ListSession(SessionId(1), {{1, 0, 1, 0}, {4, 2}});
+  REQUIRE(WaitFor([&] { return relay.events().size() == 1; }));
+  a.transport.reset();
+  REQUIRE(relay.events().size() == 2);
+  CHECK(relay.events()[1].content.empty());
 }
 
 }  // namespace

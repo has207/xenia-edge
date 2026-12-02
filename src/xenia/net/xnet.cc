@@ -308,6 +308,16 @@ void StoreSocketOptionValue(void* optval, uint32_t& optlen, uint32_t value) {
   optlen = 4;
 }
 
+QosResult QosAnswer(const QosListening* listening) {
+  QosResult result;
+  if (listening) {
+    result.contacted = true;
+    result.disabled = !listening->enabled;
+    result.data = listening->data;
+  }
+  return result;
+}
+
 StartupParams NormalizeStartupParams(std::span<const uint8_t> params) {
   constexpr StartupParams kDefaults{0, 0, 8, 32, 16, 16, 8, 32, 64, 2, 3, 8, 2};
   constexpr StartupParams kMinimums{0, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1};
@@ -331,10 +341,6 @@ StartupParams NormalizeStartupParams(std::span<const uint8_t> params) {
 }
 
 struct XNet::State {
-  struct QosListen {
-    bool enabled = false;
-    std::vector<uint8_t> data;
-  };
   // A lookup target still waiting for its host to answer.
   struct QosProbing {
     size_t target = 0;
@@ -381,7 +387,7 @@ struct XNet::State {
     uint64_t until = 0;
   };
   std::vector<HeldSyn> held_syns;
-  std::map<KeyId, QosListen> qos_listens;
+  std::map<KeyId, QosListening> qos_listens;
   std::map<uint32_t, QosLookup> qos_lookups;
   std::map<QosPair, std::chrono::steady_clock::time_point> qos_pairs;
   // What QoS and the services send outside any association.
@@ -720,7 +726,12 @@ struct XNet::State {
   }
 
   XNetService::Context ServiceContext() {
-    return {Machine(identity), online, Now(), outbound};
+    return {.machine = Machine(identity),
+            .online = online,
+            .now_ms = Now(),
+            .outbound = outbound,
+            .qos_listens = qos_listens,
+            .transport = *transport};
   }
 
   // Records of the services travel outside any association too.
@@ -739,14 +750,8 @@ struct XNet::State {
   }
 
   QosResult LocalQos(const KeyId& id) const {
-    QosResult result;
     auto listen = qos_listens.find(id);
-    if (listen != qos_listens.end()) {
-      result.contacted = true;
-      result.disabled = !listen->second.enabled;
-      result.data = listen->second.data;
-    }
-    return result;
+    return QosAnswer(listen != qos_listens.end() ? &listen->second : nullptr);
   }
 
   // Peers are one per MAC and key like xam's associations.
@@ -1988,6 +1993,7 @@ void XNet::QosLookup(
   State::QosLookup lookup;
   Random(lookup.nonce);
   const auto mac = Enet(state_->identity);
+  const auto context = state_->ServiceContext();
   for (size_t i = 0; i < targets.size(); ++i) {
     const auto& target = targets[i];
     const auto host = Enet(target.address);
@@ -2006,6 +2012,13 @@ void XNet::QosLookup(
          !secure::SubnetPeer(target.address, *cross_platform)) ||
         host == secure::Mac{} || i > 0xFFFF || !state_->transport->healthy()) {
       done(i, {});
+      continue;
+    }
+    QosResult answer;
+    if (std::ranges::any_of(state_->services, [&](const auto& service) {
+          return service->AnswerQos(context, target, answer);
+        })) {
+      done(i, answer);
       continue;
     }
     lookup.probing.push_back(

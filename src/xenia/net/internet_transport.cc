@@ -36,6 +36,9 @@ constexpr size_t kHeaderSize = 14;
 // Frames from either side that wait for Receive.
 constexpr size_t kQueueLimit = 512;
 constexpr uint32_t kPumpWaitMs = 250;
+constexpr auto kListingsTick = std::chrono::milliseconds(100);
+// How long going away waits for the relays to take what it said last.
+constexpr auto kFlushTimeout = std::chrono::milliseconds(1000);
 // Instances heard on the LAN this recently are reached there, not through the
 // rooms as well.
 constexpr auto kLanPreference = std::chrono::seconds(10);
@@ -82,6 +85,11 @@ class InternetTransport final : public secure::PacketTransport {
     }
     // The rooms use the relays and call back into this until they're gone.
     rooms.clear();
+    listings_.reset();
+    // So members hear the rooms' goodbyes and searches the listings close.
+    if (relays_) {
+      relays_->Flush(kFlushTimeout);
+    }
     relays_.reset();
   }
 
@@ -170,17 +178,54 @@ class InternetTransport final : public secure::PacketTransport {
     // take.
   }
 
+  void ListSession(const KeyId& id,
+                   const secure::SessionListing& listing) override {
+    if (auto listings = Listings(true)) {
+      listings->List(id, listing);
+    }
+  }
+
+  void UnlistSession(const KeyId& id) override {
+    if (auto listings = Listings(false)) {
+      listings->Unlist(id);
+    }
+  }
+
+  void SearchSessions(
+      std::function<void(std::vector<std::vector<uint8_t>> details)> done)
+      override {
+    if (auto listings = Listings(true)) {
+      listings->Search(std::move(done));
+    } else {
+      done({});
+    }
+  }
+
  private:
+  // Under the lock.
+  nostr::RelayPool& Relays() {
+    if (!relays_) {
+      relays_ = std::make_unique<nostr::RelayPool>(config_.relays);
+    }
+    return *relays_;
+  }
+
+  // Null without the title's secret or, unless |make|, before the first use.
+  std::shared_ptr<SessionListings> Listings(bool make) {
+    std::lock_guard lock(mutex_);
+    if (!listings_ && make && !config_.listings.title_secret.empty()) {
+      listings_ = std::make_shared<SessionListings>(Relays(), config_.listings);
+    }
+    return listings_;
+  }
+
   void Join(const KeyId& id, std::span<const uint8_t> secret) {
     std::lock_guard lock(mutex_);
     if (rooms_.contains(id)) {
       return;
     }
-    if (!relays_) {
-      relays_ = std::make_unique<nostr::RelayPool>(config_.relays);
-    }
     rooms_[id] = std::make_shared<LiveRoom>(
-        *relays_, secret, config_.room,
+        Relays(), secret, config_.room,
         LiveRoom::Handlers{[this](PeerId peer, std::span<const uint8_t> frame) {
                              Arrived(frame, peer);
                            },
@@ -200,9 +245,16 @@ class InternetTransport final : public secure::PacketTransport {
   void Pump() {
     xe::threading::set_name("Internet Transport LAN");
     std::vector<uint8_t> frame;
+    auto next_tick = Clock::now();
     while (!stopping_) {
       if (lan_->Receive(frame, kPumpWaitMs)) {
         Arrived(frame, std::nullopt);
+      }
+      if (Clock::now() >= next_tick) {
+        next_tick = Clock::now() + kListingsTick;
+        if (auto listings = Listings(false)) {
+          listings->Tick();
+        }
       }
     }
   }
@@ -259,9 +311,10 @@ class InternetTransport final : public secure::PacketTransport {
   // Where each MAC heard from a room was last heard.
   std::map<Mac, PeerId> peers_;
   std::map<Mac, Clock::time_point> lan_heard_;
-  // Made with the first room. Both are only changed under the lock.
+  // Made on first use. These are only changed under the lock.
   std::unique_ptr<nostr::RelayPool> relays_;
   std::map<KeyId, std::shared_ptr<LiveRoom>> rooms_;
+  std::shared_ptr<SessionListings> listings_;
 
   std::atomic<bool> stopping_{false};
   std::thread pump_;

@@ -11,6 +11,7 @@
 #define XENIA_NET_PACKET_TRANSPORT_H_
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <span>
 #include <string>
@@ -55,6 +56,16 @@ class PacketTransport {
   // members an internet transport reaches.
   virtual void JoinSession(const KeyId& id, const Key& key) {}
   virtual void LeaveSession(const KeyId& id) {}
+  // Lists a Live session this console hosts beyond the LAN, replacing what it
+  // was listed with, until it's unlisted.
+  virtual void ListSession(const KeyId& id, const SessionListing& listing) {}
+  virtual void UnlistSession(const KeyId& id) {}
+  // Runs |done| once with the details of the sessions listed beyond the LAN,
+  // before this returns when the transport lists none.
+  virtual void SearchSessions(
+      std::function<void(std::vector<std::vector<uint8_t>> details)> done) {
+    done({});
+  }
 };
 
 // Host byte order.

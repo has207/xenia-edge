@@ -14,6 +14,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <thread>
 #include <vector>
 
 #include "xenia/net/live_directory.h"
@@ -82,6 +83,23 @@ KeyId OnlineKey() {
   Key key;
   XNet::CreateOnlineKey(id, key);
   return id;
+}
+
+KeyId RegisteredKey(XNet& xnet) {
+  KeyId id;
+  Key key;
+  XNet::CreateOnlineKey(id, key);
+  REQUIRE(xnet.RegisterKey(id, key) == 0);
+  return id;
+}
+
+// A host that isn't on the LAN.
+Address Elsewhere() {
+  Address address{};
+  for (size_t i = 0; i < address.size(); ++i) {
+    address[i] = uint8_t(0x40 + i);
+  }
+  return address;
 }
 
 }  // namespace
@@ -258,6 +276,139 @@ TEST_CASE("Live directory ends searches when XNet resets or the LAN goes",
     late->Search(late_search.Done());
     CHECK(late_search.Get() == Descriptions{});
   }
+}
+
+TEST_CASE("Live directory lists sessions beyond the LAN while online",
+          "[net][live][directory]") {
+  Lan lan;
+  auto& transport = *lan.pair.transports[0];
+  const KeyId id = RegisteredKey(*lan.pair.a);
+  const std::vector<uint8_t> description{1, 2, 3}, qos_data{7, 8};
+  REQUIRE(lan.pair.a->QosListen(id, kQosListenEnable | kQosListenSetData,
+                                qos_data) == 0);
+  REQUIRE(lan.a->Advertise(id, description, SessionSlots{3, 1, 1, 0}) == 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  CHECK(transport.Listed().empty());
+
+  lan.pair.a->SetOnline(true);
+  REQUIRE(WaitFor([&] { return transport.Listed().contains(id); }));
+  const auto listing = transport.Listed().at(id);
+  CHECK(listing.slots == SessionSlots{3, 1, 1, 0});
+  const auto details = directory::DecodeDetails(listing.details);
+  REQUIRE(details);
+  CHECK(details->id == id);
+  REQUIRE(details->qos);
+  CHECK(details->qos->enabled);
+  CHECK(details->qos->data == qos_data);
+  CHECK(details->description == description);
+
+  // What QoS probes get is kept current.
+  REQUIRE(lan.pair.a->QosListen(id, kQosListenDisable, {}) == 0);
+  REQUIRE(WaitFor([&] {
+    const auto listed = transport.Listed();
+    const auto changed = directory::DecodeDetails(listed.at(id).details);
+    return changed && changed->qos && !changed->qos->enabled;
+  }));
+
+  lan.a->Withdraw(id);
+  REQUIRE(WaitFor([&] { return transport.Listed().empty(); }));
+  REQUIRE(lan.a->Advertise(id, description, SessionSlots{}) == 0);
+  REQUIRE(WaitFor([&] { return !transport.Listed().empty(); }));
+  lan.pair.a->SetOnline(false);
+  REQUIRE(WaitFor([&] { return transport.Listed().empty(); }));
+
+  // Without slots a session stays on the LAN.
+  lan.pair.a->SetOnline(true);
+  REQUIRE(lan.a->Advertise(id, description) == 0);
+  std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  CHECK(transport.Listed().empty());
+  REQUIRE(lan.a->Advertise(id, description, SessionSlots{}) == 0);
+  REQUIRE(WaitFor([&] { return !transport.Listed().empty(); }));
+  REQUIRE(lan.a->Advertise(id, description) == 0);
+  CHECK(WaitFor([&] { return transport.Listed().empty(); }));
+}
+
+TEST_CASE("Live directory details carry what QoS probes get",
+          "[net][live][directory]") {
+  const KeyId id{0x80, 1, 2, 3, 4, 5, 6, 7};
+  const QosListening qos{false, {4, 5, 6}};
+  const std::vector<uint8_t> description{9, 8};
+  const auto listening =
+      directory::DecodeDetails(directory::EncodeDetails(id, &qos, description));
+  REQUIRE(listening);
+  CHECK(listening->id == id);
+  CHECK(listening->qos == qos);
+  CHECK(listening->description == description);
+  const auto silent = directory::DecodeDetails(
+      directory::EncodeDetails(id, nullptr, description));
+  REQUIRE(silent);
+  CHECK_FALSE(silent->qos);
+  CHECK(silent->description == description);
+
+  auto truncated = directory::EncodeDetails(id, &qos, {});
+  truncated.pop_back();
+  CHECK_FALSE(directory::DecodeDetails(truncated));
+  CHECK_FALSE(directory::DecodeDetails(std::vector<uint8_t>(10)));
+}
+
+TEST_CASE("Live directory searches find sessions listed beyond the LAN",
+          "[net][live][directory]") {
+  Lan lan;
+  lan.GoOnline();
+  const KeyId elsewhere = OnlineKey(), both = OnlineKey();
+  const QosListening qos{true, {5, 6}};
+  REQUIRE(lan.b->Advertise(both, std::vector<uint8_t>{1}) == 0);
+  lan.pair.transports[0]->ListElsewhere(
+      {directory::EncodeDetails(elsewhere, &qos, std::vector<uint8_t>{9}),
+       // Its LAN copy is the one found.
+       directory::EncodeDetails(both, nullptr, std::vector<uint8_t>{2}),
+       // Not a Live session's.
+       directory::EncodeDetails(lan.pair.id, nullptr, std::vector<uint8_t>{3}),
+       {1, 2, 3}});
+  CHECK(Search(*lan.a) == Descriptions{{1}, {9}});
+
+  // The listing answers for the host found only beyond the LAN.
+  std::optional<QosResult> answer;
+  lan.pair.a->QosLookup(
+      1, {{Elsewhere(), elsewhere, {}}},
+      [&](size_t, const QosResult& result) { answer = result; });
+  REQUIRE(answer);
+  CHECK(answer->contacted);
+  CHECK_FALSE(answer->disabled);
+  CHECK(answer->data == qos.data);
+
+  // Hosts found on the LAN are probed.
+  std::atomic<bool> answered{false};
+  lan.pair.a->QosLookup(2, {{Elsewhere(), both, {}}},
+                        [&](size_t, const QosResult&) { answered = true; });
+  CHECK_FALSE(answered);
+  lan.pair.a->CancelQos(2);
+
+  // Until XNet drops everything.
+  lan.pair.a->Reset();
+  std::atomic<bool> after_reset{false};
+  lan.pair.a->QosLookup(3, {{Elsewhere(), elsewhere, {}}},
+                        [&](size_t, const QosResult&) { after_reset = true; });
+  CHECK_FALSE(after_reset);
+  lan.pair.a->CancelQos(3);
+}
+
+TEST_CASE("Live directory searches wait for what's listed beyond the LAN",
+          "[net][live][directory]") {
+  Lan lan;
+  lan.GoOnline();
+  auto& transport = *lan.pair.transports[0];
+  transport.ListElsewhere({directory::EncodeDetails(OnlineKey(), nullptr,
+                                                    std::vector<uint8_t>{9})});
+  transport.HoldSearches();
+  SessionSearch search;
+  lan.a->Search(search.Done());
+  // Longer than the LAN takes.
+  std::this_thread::sleep_for(std::chrono::milliseconds(1500));
+  CHECK_FALSE(search.Get());
+  transport.AnswerSearches();
+  REQUIRE(WaitFor([&] { return search.Get().has_value(); }));
+  CHECK(*search.Get() == Descriptions{{9}});
 }
 
 }  // namespace xe::net::secure::test

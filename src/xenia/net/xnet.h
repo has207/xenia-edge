@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -99,6 +100,16 @@ struct QosResult {
   bool disabled = false;
   std::vector<uint8_t> data;
 };
+
+// What a host answers QoS probes for a key with.
+struct QosListening {
+  bool enabled = false;
+  std::vector<uint8_t> data;
+  bool operator==(const QosListening&) const = default;
+};
+
+// What probing a host that listens with |listening|, null for none, finds.
+QosResult QosAnswer(const QosListening* listening);
 
 struct Peer {
   // The XNADDR the peer was first mapped by.
@@ -188,12 +199,21 @@ class XNetService {
     uint64_t now_ms = 0;
     // Frames to send once the call returns.
     std::vector<secure::Frame>& outbound;
+    // What this console answers QoS probes with, by key.
+    const std::map<KeyId, QosListening>& qos_listens;
+    secure::PacketTransport& transport;
   };
 
   virtual ~XNetService() = default;
   // False for a frame that isn't one of this service's records.
   virtual bool Receive(const Context& context, const secure::Frame& frame) = 0;
   virtual void Tick(const Context& context) = 0;
+  // Answers a QoS lookup of |target| in place of its host, which the lookup
+  // then doesn't probe.
+  virtual bool AnswerQos(const Context& context, const QosTarget& target,
+                         QosResult& result) {
+    return false;
+  }
   // XNet dropped everything it had.
   virtual void Reset() = 0;
   // The LAN went down for good, also before the service was added.

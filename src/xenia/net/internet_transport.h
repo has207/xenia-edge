@@ -17,6 +17,7 @@
 
 #include "xenia/net/live_room.h"
 #include "xenia/net/packet_transport.h"
+#include "xenia/net/session_listings.h"
 
 namespace xe::net {
 
@@ -26,12 +27,14 @@ struct InternetConfig {
   LiveRoom::Config room;
   // The secret of a room to join from the start for testing, empty for none.
   std::vector<uint8_t> test_room;
+  // Sessions are listed only with the title's secret.
+  SessionListings::Config listings;
 };
 
 // Puts the Xenia instances in this console's Live sessions on |lan| as if
 // they were on it too, through a room for each session. Broadcasts go to the
 // LAN and every instance in the rooms. Other frames go to wherever their
-// destination was last heard from.
+// destination was last heard from. Sessions are listed on the relays.
 std::unique_ptr<secure::PacketTransport> OpenInternetTransport(
     std::unique_ptr<secure::PacketTransport> lan, InternetConfig config);
 

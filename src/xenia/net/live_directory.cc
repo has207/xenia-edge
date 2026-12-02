@@ -25,6 +25,9 @@ constexpr uint16_t kAnswerType = 0x2158;
 constexpr size_t kQuerySize = 25;
 constexpr size_t kAnswerHeaderSize = 33;
 constexpr size_t kTagSize = 12;
+// The flags of a listing's details.
+constexpr uint8_t kListening = 0x01;
+constexpr uint8_t kQosEnabled = 0x02;
 
 uint32_t ReadBig(std::span<const uint8_t> bytes) {
   uint32_t value = 0;
@@ -154,6 +157,46 @@ std::optional<Answer> DecodeAnswer(const secure::RegistrationKeys& keys,
   return answer;
 }
 
+// The key, whether the host listens and answers QoS probes, the size of its
+// QoS data in big endian, the data and the description.
+std::vector<uint8_t> EncodeDetails(const KeyId& id, const QosListening* qos,
+                                   std::span<const uint8_t> description) {
+  std::vector<uint8_t> bytes(id.begin(), id.end());
+  const size_t data_size = qos ? std::min(qos->data.size(), kQosDataLimit) : 0;
+  bytes.push_back(uint8_t((qos ? kListening : 0) |
+                          (qos && qos->enabled ? kQosEnabled : 0)));
+  bytes.push_back(uint8_t(data_size >> 8));
+  bytes.push_back(uint8_t(data_size));
+  if (qos) {
+    bytes.insert(bytes.end(), qos->data.begin(), qos->data.begin() + data_size);
+  }
+  bytes.insert(bytes.end(), description.begin(), description.end());
+  return bytes;
+}
+
+std::optional<Details> DecodeDetails(std::span<const uint8_t> bytes) {
+  constexpr size_t kHeaderSize = 11;
+  if (bytes.size() < kHeaderSize) {
+    return std::nullopt;
+  }
+  const uint8_t flags = bytes[8];
+  const size_t data_size = size_t(bytes[9]) << 8 | bytes[10];
+  if (data_size > kQosDataLimit || bytes.size() < kHeaderSize + data_size ||
+      (!(flags & kListening) && (data_size || flags))) {
+    return std::nullopt;
+  }
+  Details details;
+  std::copy_n(bytes.begin(), 8, details.id.begin());
+  const auto data = bytes.subspan(kHeaderSize, data_size);
+  if (flags & kListening) {
+    details.qos =
+        QosListening{bool(flags & kQosEnabled), {data.begin(), data.end()}};
+  }
+  const auto description = bytes.subspan(kHeaderSize + data_size);
+  details.description.assign(description.begin(), description.end());
+  return details;
+}
+
 }  // namespace directory
 
 namespace {
@@ -165,6 +208,10 @@ constexpr size_t kIpUdpHeaderSize = 28;
 constexpr unsigned kQueries = 3;
 constexpr uint64_t kRetryMs = 250;
 constexpr secure::Mac kEveryone{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+// How long QoS lookups of a session a search found beyond the LAN are
+// answered from its listing, and for at most this many sessions.
+constexpr uint64_t kRemoteMs = 120000;
+constexpr size_t kRemoteLimit = 64;
 
 }  // namespace
 
@@ -176,7 +223,8 @@ LiveDirectory::LiveDirectory(const XNet& xnet)
 LiveDirectory::~LiveDirectory() = default;
 
 uint32_t LiveDirectory::Advertise(const KeyId& id,
-                                  std::span<const uint8_t> description) {
+                                  std::span<const uint8_t> description,
+                                  std::optional<secure::SessionSlots> slots) {
   if (!secure::OnlineKeyId(id)) {
     return kWsaInvalid;
   }
@@ -191,7 +239,7 @@ uint32_t LiveDirectory::Advertise(const KeyId& id,
   if (!sessions_.contains(id) && sessions_.size() >= kSessionLimit) {
     return kWsaNoBuffers;
   }
-  sessions_[id] = std::move(answer.description);
+  sessions_[id] = {std::move(answer.description), slots};
   return 0;
 }
 
@@ -224,9 +272,9 @@ bool LiveDirectory::Receive(const Context& context,
   if (!header->answer) {
     // Only an online console lists its sessions.
     if (context.online && directory::DecodeQuery(keys_, frame.payload)) {
-      for (const auto& [id, description] : sessions_) {
+      for (const auto& [id, session] : sessions_) {
         if (auto payload = directory::EncodeAnswer(
-                keys_, {header->nonce, id, description})) {
+                keys_, {header->nonce, id, session.description})) {
           context.outbound.push_back(
               {context.machine, frame.source, false, std::move(*payload)});
         }
@@ -249,7 +297,19 @@ void LiveDirectory::Tick(const Context& context) {
       finished;
   {
     std::lock_guard lock(mutex_);
+    UpdateListings(context);
+    std::erase_if(remote_, [&](const auto& remote) {
+      return now_ms >= remote.second.expires_ms;
+    });
     for (auto search = searches_.begin(); search != searches_.end();) {
+      if (context.online && !search->beyond) {
+        search->beyond = std::make_shared<Beyond>();
+        context.transport.SearchSessions(
+            [beyond = search->beyond](Descriptions details) {
+              std::lock_guard lock(beyond->mutex);
+              beyond->details = std::move(details);
+            });
+      }
       if (context.online && search->queries < kQueries) {
         if (now_ms >= search->next_ms) {
           context.outbound.push_back(
@@ -262,16 +322,27 @@ void LiveDirectory::Tick(const Context& context) {
         ++search;
         continue;
       }
-      if (context.online && now_ms < search->next_ms) {
+      bool found_beyond = true;
+      if (context.online) {
+        std::lock_guard beyond_lock(search->beyond->mutex);
+        found_beyond = search->beyond->details.has_value();
+      }
+      if (context.online && (now_ms < search->next_ms || !found_beyond)) {
         ++search;
         continue;
       }
       Descriptions descriptions;
       if (context.online) {
         // This console's own sessions as they are now.
-        for (const auto& [id, description] : sessions_) {
-          search->found[id] = description;
+        for (const auto& [id, session] : sessions_) {
+          search->found[id] = session.description;
         }
+        Descriptions details;
+        {
+          std::lock_guard beyond_lock(search->beyond->mutex);
+          details = std::move(*search->beyond->details);
+        }
+        AddBeyond(*search, details, now_ms);
         for (auto& [id, description] : search->found) {
           descriptions.push_back(std::move(description));
         }
@@ -285,11 +356,73 @@ void LiveDirectory::Tick(const Context& context) {
   }
 }
 
+bool LiveDirectory::AnswerQos(const Context& context, const QosTarget& target,
+                              QosResult& result) {
+  std::lock_guard lock(mutex_);
+  const auto remote = remote_.find(target.id);
+  if (remote == remote_.end() || context.now_ms >= remote->second.expires_ms) {
+    return false;
+  }
+  result = remote->second.qos;
+  return true;
+}
+
+void LiveDirectory::UpdateListings(const Context& context) {
+  for (auto listed = listed_.begin(); listed != listed_.end();) {
+    const auto session = sessions_.find(listed->first);
+    if (context.online && session != sessions_.end() && session->second.slots) {
+      ++listed;
+      continue;
+    }
+    context.transport.UnlistSession(listed->first);
+    listed = listed_.erase(listed);
+  }
+  if (!context.online) {
+    return;
+  }
+  for (const auto& [id, session] : sessions_) {
+    if (!session.slots) {
+      continue;
+    }
+    const auto qos = context.qos_listens.find(id);
+    secure::SessionListing listing{
+        *session.slots,
+        directory::EncodeDetails(
+            id, qos != context.qos_listens.end() ? &qos->second : nullptr,
+            session.description)};
+    auto [listed, added] = listed_.try_emplace(id);
+    if (added || listed->second != listing) {
+      context.transport.ListSession(id, listing);
+      listed->second = std::move(listing);
+    }
+  }
+}
+
+void LiveDirectory::AddBeyond(Pending& search, const Descriptions& details,
+                              uint64_t now_ms) {
+  // What the LAN tells is newer.
+  for (const auto& [id, description] : search.found) {
+    remote_.erase(id);
+  }
+  for (const auto& bytes : details) {
+    auto session = directory::DecodeDetails(bytes);
+    if (!session || !secure::OnlineKeyId(session->id) ||
+        search.found.contains(session->id) ||
+        (remote_.size() >= kRemoteLimit && !remote_.contains(session->id))) {
+      continue;
+    }
+    remote_[session->id] = {QosAnswer(session->qos ? &*session->qos : nullptr),
+                            now_ms + kRemoteMs};
+    search.found[session->id] = std::move(session->description);
+  }
+}
+
 void LiveDirectory::Reset() {
   std::vector<Pending> searches;
   {
     std::lock_guard lock(mutex_);
     searches = std::exchange(searches_, {});
+    remote_.clear();
   }
   for (auto& search : searches) {
     search.done({});
