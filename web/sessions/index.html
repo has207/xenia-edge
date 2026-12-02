@@ -59,6 +59,15 @@
   th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .id { color: var(--muted); font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .title { display: flex; align-items: center; gap: 12px; }
+  .cover {
+    flex: none;
+    width: 40px;
+    height: 56px;
+    border-radius: 4px;
+    object-fit: cover;
+    background: var(--line);
+  }
   .empty {
     background: var(--card);
     border: 1px dashed var(--line);
@@ -106,9 +115,14 @@ const RELAYS = [
   "wss://nostr.bitcoiner.social", "wss://relay.nostr.net", "wss://yabu.me",
   "wss://relay.ditto.pub", "wss://relay.snort.social",
 ];
-// The title names Xenia Edge's game library uses.
+// The title names and cover art Xenia Edge's game library uses. x360db keeps
+// each game's art under its primary title ID.
 const TITLE_NAMES =
     "https://raw.githubusercontent.com/xenia-manager/x360db/main/games.json";
+const COVER_ART = [
+  "https://xenia-manager.github.io/x360db/titles/{id}/artwork/boxart.jpg",
+  "https://raw.githubusercontent.com/xenia-manager/x360db/main/titles/{id}/artwork/boxart.jpg",
+];
 const LISTING_KIND = 35360;
 // Hosts publish their listings again every minute.
 const FRESH_SECONDS = 90;
@@ -119,6 +133,10 @@ const MAX_SLOTS = 100;
 const listings = new Map();
 const sockets = new Map();
 let names = {};
+// Title ID to the primary one x360db files the game under.
+let primaries = {};
+// Kept across renders so the art isn't fetched again.
+const covers = new Map();
 
 const now = () => Date.now() / 1000;
 
@@ -211,6 +229,33 @@ function cell(row, text, className) {
   return td;
 }
 
+// The title's cover art, falling back through COVER_ART, or a blank box.
+function cover(id) {
+  let img = covers.get(id);
+  if (!img) {
+    img = document.createElement("img");
+    img.className = "cover";
+    img.alt = "";
+    img.loading = "lazy";
+    covers.set(id, img);
+  }
+  const primary = primaries[id];
+  if (primary && !img.dataset.source) {
+    let source = 0;
+    img.dataset.source = String(source);
+    img.onerror = () => {
+      if (++source < COVER_ART.length) {
+        img.src = COVER_ART[source].replace("{id}", primary);
+      } else {
+        img.removeAttribute("src");
+        img.onerror = null;
+      }
+    };
+    img.src = COVER_ART[0].replace("{id}", primary);
+  }
+  return img;
+}
+
 function render() {
   const oldest = now() - FRESH_SECONDS;
   const titles = new Map();
@@ -265,11 +310,18 @@ function render() {
   const body = table.createTBody();
   for (const row of rows) {
     const tr = body.insertRow();
-    const title = cell(tr, names[row.id] || "Unknown title");
+    const title = tr.insertCell();
+    const label = document.createElement("div");
+    const name = document.createElement("div");
+    name.textContent = names[row.id] || "Unknown title";
     const id = document.createElement("div");
     id.className = "id";
     id.textContent = row.id;
-    title.append(id);
+    label.append(name, id);
+    const wrap = document.createElement("div");
+    wrap.className = "title";
+    wrap.append(cover(row.id), label);
+    title.append(wrap);
     cell(tr, row.sessions, "num");
     cell(tr, row.players, "num");
     cell(tr, row.open, "num");
@@ -298,9 +350,16 @@ fetch(TITLE_NAMES)
     .then((games) => {
       for (const game of games) {
         const title = (game.title || "").trim();
+        if (typeof game.id !== "string" || game.id.length !== 8) {
+          continue;
+        }
+        const primary = game.id.toUpperCase();
         for (const id of [game.id, ...(game.alternative_id || [])]) {
-          if (title && typeof id === "string" && id.length === 8) {
-            names[id.toUpperCase()] ??= title;
+          if (typeof id === "string" && id.length === 8) {
+            if (title) {
+              names[id.toUpperCase()] ??= title;
+            }
+            primaries[id.toUpperCase()] ??= primary;
           }
         }
       }
