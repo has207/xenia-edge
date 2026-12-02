@@ -5,6 +5,7 @@ on:
     paths-ignore:
       - '*.md'
       - 'docs/**'
+      - 'web/**'
       - 'LICENSE'
   pull_request:
     # ready_for_review is what starts the pipeline for a PR that was opened as
@@ -13,6 +14,7 @@ on:
     paths-ignore:
       - '*.md'
       - 'docs/**'
+      - 'web/**'
       - 'LICENSE'
   workflow_dispatch:
 
