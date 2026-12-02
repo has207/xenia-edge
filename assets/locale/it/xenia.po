@@ -1979,3 +1979,7 @@ msgstr "Giocatori online"
 #: src/xenia/ui/game_info_panel_wx.cc:503
 msgid "Online Sessions"
 msgstr "Sessioni online"
+
+#: src/xenia/ui/game_info_panel_wx.cc:521
+msgid "Peak Players Seen"
+msgstr "Massimo di giocatori visti"

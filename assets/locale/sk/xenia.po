@@ -1973,3 +1973,7 @@ msgstr "Hráči online"
 #: src/xenia/ui/game_info_panel_wx.cc:503
 msgid "Online Sessions"
 msgstr "Relácie online"
+
+#: src/xenia/ui/game_info_panel_wx.cc:521
+msgid "Peak Players Seen"
+msgstr "Najviac zaznamenaných hráčov"

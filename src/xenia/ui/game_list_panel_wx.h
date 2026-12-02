@@ -80,6 +80,7 @@ class GameListPanel : public wxPanel {
     std::filesystem::path path;
     std::vector<Disc> discs;
     time_t last_run_time = 0;
+    uint32_t peak_players = 0;
     // Art with the compat badge burned in, at card size. Built on demand.
     wxBitmap card;
     uint32_t achievements_total = 0;
@@ -92,6 +93,8 @@ class GameListPanel : public wxPanel {
 
   // Selected entry, or nullptr if none.
   const Entry* SelectedEntry() const;
+  // Raises the library's peak players of the titles that beat theirs.
+  void RecordPeakPlayers();
   // None while sessions aren't counted.
   std::optional<OnlineCount> OnlineFor(uint32_t title_id) const;
   // The player count on a card, empty for a title nobody plays online.

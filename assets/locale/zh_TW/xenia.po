@@ -1969,3 +1969,7 @@ msgstr "線上玩家"
 #: src/xenia/ui/game_info_panel_wx.cc:503
 msgid "Online Sessions"
 msgstr "線上遊戲階段"
+
+#: src/xenia/ui/game_info_panel_wx.cc:521
+msgid "Peak Players Seen"
+msgstr "已見最多玩家數"

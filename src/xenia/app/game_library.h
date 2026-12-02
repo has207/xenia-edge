@@ -107,6 +107,9 @@ struct LibraryEntry {
   // When this release was last launched. Per release because the profile
   // GPD only records a time per title, which cannot say which of them ran.
   time_t last_played = 0;
+  // The most players this install has seen at once in the title's sessions
+  // over the internet. Every release of a title keeps the same.
+  uint32_t peak_players = 0;
   // Invalid until one of its files has been read.
   XContentType content_type = XContentType::kInvalid;
 
@@ -193,6 +196,10 @@ class GameLibrary {
 
   // Stamps `key` as launched at `when` and persists. False if it is unknown.
   bool MarkPlayed(const LibraryKey& key, time_t when);
+
+  // Raises the peak players of each release of `title_id` below `players` and
+  // persists them. False if none was below.
+  bool RecordPeakPlayers(uint32_t title_id, uint32_t players);
 
   // Drops any of the release's discs whose file no longer exists and persists.
   // False if the release is unknown or nothing was missing.

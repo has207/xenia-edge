@@ -1973,3 +1973,7 @@ msgstr "অনলাইন খেলোয়াড়"
 #: src/xenia/ui/game_info_panel_wx.cc:503
 msgid "Online Sessions"
 msgstr "অনলাইন সেশন"
+
+#: src/xenia/ui/game_info_panel_wx.cc:521
+msgid "Peak Players Seen"
+msgstr "সর্বোচ্চ দেখা খেলোয়াড়"

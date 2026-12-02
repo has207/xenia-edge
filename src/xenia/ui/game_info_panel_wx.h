@@ -100,6 +100,8 @@ class GameInfoPanel : public wxPanel {
   // The shown title's sessions over the internet, none while they aren't
   // counted.
   void SetOnline(std::optional<OnlineCount> online);
+  // Shows the library's peak players for the shown title again.
+  void RefreshPeakPlayers();
 
   // Fired after a disc edit changes what the game list would show.
   void SetLibraryChangedCallback(std::function<void()> cb) {
@@ -217,6 +219,8 @@ class GameInfoPanel : public wxPanel {
   // The header's, none while sessions aren't counted.
   wxStaticText* players_online_ = nullptr;
   wxStaticText* online_sessions_ = nullptr;
+  // None until players are seen.
+  wxStaticText* peak_players_ = nullptr;
   // All owned by a page and dropped on every Rebuild().
   wxStaticText* discs_header_ = nullptr;
   wxDataViewListCtrl* disc_list_ = nullptr;

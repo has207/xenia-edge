@@ -1976,3 +1976,7 @@ msgstr "Çevrimiçi Oyuncular"
 #: src/xenia/ui/game_info_panel_wx.cc:503
 msgid "Online Sessions"
 msgstr "Çevrimiçi Oturumlar"
+
+#: src/xenia/ui/game_info_panel_wx.cc:521
+msgid "Peak Players Seen"
+msgstr "Görülen En Yüksek Oyuncu Sayısı"

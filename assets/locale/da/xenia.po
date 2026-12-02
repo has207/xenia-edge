@@ -1975,3 +1975,7 @@ msgstr "Spillere online"
 #: src/xenia/ui/game_info_panel_wx.cc:503
 msgid "Online Sessions"
 msgstr "Onlinesessioner"
+
+#: src/xenia/ui/game_info_panel_wx.cc:521
+msgid "Peak Players Seen"
+msgstr "Flest spillere set"

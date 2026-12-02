@@ -319,6 +319,7 @@ void GameListPanel::Reload() {
     e.version = g.version;
     e.title_name = g.name;
     e.last_run_time = g.last_played;
+    e.peak_players = g.peak_players;
     e.path = g.paths.empty() ? std::filesystem::path{} : g.default_path().path;
     e.discs.reserve(g.paths.size());
     for (const auto& p : g.paths) {
@@ -798,7 +799,10 @@ void GameListPanel::FocusSearch() {
 void GameListPanel::SetOnline(
     std::optional<std::map<uint32_t, OnlineCount>> online) {
   online_ = std::move(online);
-  if (sort_key_ == SortKey::kPlayersOnline) {
+  RecordPeakPlayers();
+  // Both orders fall back on players online.
+  if (sort_key_ == SortKey::kPlayersOnline ||
+      sort_key_ == SortKey::kLastPlayed) {
     Repopulate();
     return;
   }
@@ -808,6 +812,27 @@ void GameListPanel::SetOnline(
   }
   if (const Entry* entry = SelectedEntry()) {
     info_panel_->SetOnline(OnlineFor(entry->title_id));
+  }
+}
+
+void GameListPanel::RecordPeakPlayers() {
+  auto* library = emulator_window_ ? emulator_window_->game_library() : nullptr;
+  if (!library || !online_) {
+    return;
+  }
+  const Entry* selected = SelectedEntry();
+  for (const auto& [title_id, online] : *online_) {
+    if (!library->RecordPeakPlayers(title_id, online.players)) {
+      continue;
+    }
+    for (auto& entry : entries_) {
+      if (entry.title_id == title_id) {
+        entry.peak_players = std::max(entry.peak_players, online.players);
+      }
+    }
+    if (selected && selected->title_id == title_id) {
+      info_panel_->RefreshPeakPlayers();
+    }
   }
 }
 
@@ -839,6 +864,18 @@ void GameListPanel::SortEntries() {
       const std::string lb = ToLower(b.title_name);
       return la == lb ? false : less_then(la < lb);
     };
+    // Players online now, then games that had players before ahead of those
+    // never seen.
+    auto by_online = [&]() {
+      const auto oa = OnlineFor(a.title_id).value_or(OnlineCount());
+      const auto ob = OnlineFor(b.title_id).value_or(OnlineCount());
+      if (oa.players != ob.players) {
+        return less_then(oa.players < ob.players);
+      }
+      return a.peak_players != b.peak_players
+                 ? less_then(a.peak_players < b.peak_players)
+                 : by_title();
+    };
     switch (sort_key_) {
       case SortKey::kStatus: {
         // Ascending puts the best (Playable) first.
@@ -849,16 +886,9 @@ void GameListPanel::SortEntries() {
       case SortKey::kLastPlayed:
         return a.last_run_time != b.last_run_time
                    ? less_then(a.last_run_time < b.last_run_time)
-                   : by_title();
-      case SortKey::kPlayersOnline: {
-        const auto oa = OnlineFor(a.title_id).value_or(OnlineCount());
-        const auto ob = OnlineFor(b.title_id).value_or(OnlineCount());
-        if (oa.players != ob.players) {
-          return less_then(oa.players < ob.players);
-        }
-        return oa.sessions != ob.sessions ? less_then(oa.sessions < ob.sessions)
-                                          : by_title();
-      }
+                   : by_online();
+      case SortKey::kPlayersOnline:
+        return by_online();
       case SortKey::kTitle:
       default:
         return by_title();

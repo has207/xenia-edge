@@ -4,7 +4,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: xenia-edge\n"
-"POT-Creation-Date: 2026-12-02 04:33+0000\n"
+"POT-Creation-Date: 2026-12-02 05:00+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -21,12 +21,12 @@ msgstr ""
 msgid "%s (Slot %d)"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:926
+#: src/xenia/ui/game_info_panel_wx.cc:944
 #: src/xenia/ui/title_update_dialog_wx.cc:353
 msgid "%s belongs to title %08X."
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:965
+#: src/xenia/ui/game_info_panel_wx.cc:983
 #: src/xenia/ui/title_update_dialog_wx.cc:371
 msgid "%s could not be copied: %s"
 msgstr ""
@@ -39,7 +39,7 @@ msgstr ""
 msgid "%s has no newer title update for this release of %s."
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:939
+#: src/xenia/ui/game_info_panel_wx.cc:957
 msgid "%s is a different kind of content."
 msgstr ""
 
@@ -51,7 +51,7 @@ msgstr ""
 msgid "%s is for a different release of this game."
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:920
+#: src/xenia/ui/game_info_panel_wx.cc:938
 msgid "%s is not a content package."
 msgstr ""
 
@@ -131,7 +131,7 @@ msgstr ""
 msgid "&Volume"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:916
+#: src/xenia/ui/game_list_panel_wx.cc:946
 msgid "(%zu discs)"
 msgstr ""
 
@@ -155,7 +155,7 @@ msgstr ""
 msgid "A title update may be available for %s."
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:496
+#: src/xenia/ui/game_info_panel_wx.cc:509
 msgid "Achievements"
 msgstr ""
 
@@ -173,7 +173,7 @@ msgid "Add games"
 msgstr ""
 
 #: src/xenia/ui/game_config_panel_wx.cc:354
-#: src/xenia/ui/game_info_panel_wx.cc:1015
+#: src/xenia/ui/game_info_panel_wx.cc:1033
 msgid "Add..."
 msgstr ""
 
@@ -194,7 +194,7 @@ msgid "All"
 msgstr ""
 
 #: src/xenia/ui/file_picker_wx.cc:59
-#: src/xenia/ui/game_info_panel_wx.cc:901
+#: src/xenia/ui/game_info_panel_wx.cc:919
 #: src/xenia/ui/title_update_dialog_wx.cc:337
 msgid "All Files"
 msgstr ""
@@ -299,7 +299,7 @@ msgstr ""
 msgid "Canada"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:585
+#: src/xenia/ui/game_info_panel_wx.cc:603
 msgid "Canary"
 msgstr ""
 
@@ -362,7 +362,7 @@ msgstr ""
 msgid "Colombia"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:550
+#: src/xenia/ui/game_info_panel_wx.cc:568
 msgid "Compatibility"
 msgstr ""
 
@@ -460,11 +460,11 @@ msgstr ""
 msgid "Denmark"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:512
+#: src/xenia/ui/game_info_panel_wx.cc:530
 msgid "Details"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:698
+#: src/xenia/ui/game_list_panel_wx.cc:699
 msgid "Disc %zu"
 msgstr ""
 
@@ -485,7 +485,7 @@ msgstr ""
 msgid "Discord Rich Presence:"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:699
+#: src/xenia/ui/game_info_panel_wx.cc:717
 msgid "Discs (%zu)"
 msgstr ""
 
@@ -569,7 +569,7 @@ msgstr ""
 msgid "English"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:1099
+#: src/xenia/ui/game_info_panel_wx.cc:1117
 msgid "Enter a name for this version:"
 msgstr ""
 
@@ -631,7 +631,7 @@ msgstr ""
 msgid "Faroe Islands"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:913
+#: src/xenia/ui/game_list_panel_wx.cc:943
 msgid "File Corrupted"
 msgstr ""
 
@@ -641,7 +641,7 @@ msgid ""
 "%s"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:510
+#: src/xenia/ui/game_list_panel_wx.cc:511
 msgid ""
 "File not found:\n"
 "%s\n"
@@ -718,7 +718,7 @@ msgstr ""
 msgid "Gamercard Editor - %s"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:497
+#: src/xenia/ui/game_info_panel_wx.cc:510
 msgid "Gamerscore"
 msgstr ""
 
@@ -746,7 +746,7 @@ msgstr ""
 msgid "Gets in game"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:477
+#: src/xenia/ui/game_info_panel_wx.cc:490
 msgid "Give this version its own name"
 msgstr ""
 
@@ -864,8 +864,8 @@ msgstr ""
 msgid "Installation Progress"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:386
-#: src/xenia/ui/game_info_panel_wx.cc:852
+#: src/xenia/ui/game_info_panel_wx.cc:399
+#: src/xenia/ui/game_info_panel_wx.cc:870
 msgid "Installed Content (%zu)"
 msgstr ""
 
@@ -976,7 +976,7 @@ msgstr ""
 msgid "Language:"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:494
+#: src/xenia/ui/game_info_panel_wx.cc:507
 #: src/xenia/ui/game_list_panel_wx.cc:93
 msgid "Last Played"
 msgstr ""
@@ -985,8 +985,8 @@ msgstr ""
 msgid "Latvia"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:707
-#: src/xenia/ui/game_list_panel_wx.cc:709
+#: src/xenia/ui/game_list_panel_wx.cc:708
+#: src/xenia/ui/game_list_panel_wx.cc:710
 msgid "Launch"
 msgstr ""
 
@@ -1075,7 +1075,7 @@ msgstr ""
 msgid "MangoHUD not in PATH; install to enable."
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:586
+#: src/xenia/ui/game_info_panel_wx.cc:604
 msgid "Master"
 msgstr ""
 
@@ -1132,11 +1132,11 @@ msgstr ""
 msgid "No Profiles Found"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:458
+#: src/xenia/ui/game_info_panel_wx.cc:471
 msgid "No art"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:573
+#: src/xenia/ui/game_info_panel_wx.cc:591
 msgid "No compatibility report is linked."
 msgstr ""
 
@@ -1144,7 +1144,7 @@ msgstr ""
 msgid "No file path is set for this title."
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:509
+#: src/xenia/ui/game_list_panel_wx.cc:510
 msgid ""
 "No file path is set for this title.\n"
 "\n"
@@ -1163,11 +1163,11 @@ msgstr ""
 msgid "No newer title update is known for this release of %s."
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:866
+#: src/xenia/ui/game_info_panel_wx.cc:884
 msgid "No patches are bundled for this title."
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:428
+#: src/xenia/ui/game_info_panel_wx.cc:441
 msgid "No profile is signed in."
 msgstr ""
 
@@ -1181,7 +1181,7 @@ msgstr ""
 msgid "Norway"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:479
+#: src/xenia/ui/game_list_panel_wx.cc:480
 msgid ""
 "Not\n"
 "played"
@@ -1197,7 +1197,7 @@ msgstr ""
 msgid "Not now"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:771
+#: src/xenia/ui/game_info_panel_wx.cc:789
 msgid "Nothing installed."
 msgstr ""
 
@@ -1221,7 +1221,7 @@ msgstr ""
 msgid "Online Profile Settings"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:503
+#: src/xenia/ui/game_info_panel_wx.cc:516
 msgid "Online Sessions"
 msgstr ""
 
@@ -1238,7 +1238,7 @@ msgstr ""
 msgid "Open a title"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:1026
+#: src/xenia/ui/game_info_panel_wx.cc:1044
 msgid "Open folder"
 msgstr ""
 
@@ -1284,12 +1284,16 @@ msgid "Patch #%zu"
 msgstr ""
 
 #: src/xenia/ui/game_info_panel_wx.cc:229
-#: src/xenia/ui/game_info_panel_wx.cc:864
+#: src/xenia/ui/game_info_panel_wx.cc:882
 msgid "Patches"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:627
+#: src/xenia/ui/game_info_panel_wx.cc:645
 msgid "Path"
+msgstr ""
+
+#: src/xenia/ui/game_info_panel_wx.cc:521
+msgid "Peak Players Seen"
 msgstr ""
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:143
@@ -1304,7 +1308,7 @@ msgstr ""
 msgid "Playable"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:500
+#: src/xenia/ui/game_info_panel_wx.cc:513
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr ""
@@ -1366,27 +1370,27 @@ msgstr ""
 msgid "Recreation"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:651
+#: src/xenia/ui/game_info_panel_wx.cc:669
 msgid "Remove"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:729
+#: src/xenia/ui/game_list_panel_wx.cc:730
 msgid ""
 "Remove %s from the list?\n"
 "\n"
 "This only removes it from the list in Xenia; game files on disk are kept."
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:1142
+#: src/xenia/ui/game_info_panel_wx.cc:1160
 msgid "Remove '%s' from the disc list?"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:1144
+#: src/xenia/ui/game_info_panel_wx.cc:1162
 msgid "Remove Disc"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:720
-#: src/xenia/ui/game_list_panel_wx.cc:733
+#: src/xenia/ui/game_list_panel_wx.cc:721
+#: src/xenia/ui/game_list_panel_wx.cc:734
 msgid "Remove from list"
 msgstr ""
 
@@ -1394,11 +1398,11 @@ msgstr ""
 msgid "Remove this override"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:1099
+#: src/xenia/ui/game_info_panel_wx.cc:1117
 msgid "Rename Game"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:475
+#: src/xenia/ui/game_info_panel_wx.cc:488
 msgid "Rename..."
 msgstr ""
 
@@ -1466,9 +1470,9 @@ msgstr ""
 msgid "Saves"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:414
 #: src/xenia/ui/game_info_panel_wx.cc:427
-#: src/xenia/ui/game_info_panel_wx.cc:816
+#: src/xenia/ui/game_info_panel_wx.cc:440
+#: src/xenia/ui/game_info_panel_wx.cc:834
 msgid "Saves (%zu)"
 msgstr ""
 
@@ -1480,12 +1484,12 @@ msgstr ""
 msgid "Scanning: %s"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:352
+#: src/xenia/ui/game_list_panel_wx.cc:353
 msgid "Search %zu games..."
 msgstr ""
 
 #: src/xenia/ui/game_list_panel_wx.cc:153
-#: src/xenia/ui/game_list_panel_wx.cc:348
+#: src/xenia/ui/game_list_panel_wx.cc:349
 msgid "Search games..."
 msgstr ""
 
@@ -1494,7 +1498,7 @@ msgstr ""
 msgid "Select %s"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:519
+#: src/xenia/ui/game_list_panel_wx.cc:520
 msgid "Select Content Package"
 msgstr ""
 
@@ -1510,7 +1514,7 @@ msgstr ""
 msgid "Select a USB System Update"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:342
+#: src/xenia/ui/game_info_panel_wx.cc:355
 msgid "Select a game for details."
 msgstr ""
 
@@ -1518,7 +1522,7 @@ msgstr ""
 msgid "Select a title update package"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:900
+#: src/xenia/ui/game_info_panel_wx.cc:918
 msgid "Select content packages"
 msgstr ""
 
@@ -1578,7 +1582,7 @@ msgid ""
 "Check xenia.log for technical details."
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:973
+#: src/xenia/ui/game_info_panel_wx.cc:991
 msgid "Some packages were not added"
 msgstr ""
 
@@ -1598,7 +1602,7 @@ msgstr ""
 msgid "Start Dashboard"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:534
+#: src/xenia/ui/game_info_panel_wx.cc:552
 #: src/xenia/ui/game_list_panel_wx.cc:95
 msgid "Status"
 msgstr ""
@@ -1619,7 +1623,7 @@ msgstr ""
 msgid "Successfully installed %d package(s)."
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:524
+#: src/xenia/ui/game_list_panel_wx.cc:525
 msgid "Supported Files|*;*.iso;*.xex;*.zar|Disc Image (*.iso)|*.iso|Disc Archive (*.zar)|*.zar|Xbox Executable (*.xex)|*.xex|All Files|*"
 msgstr ""
 
@@ -1721,7 +1725,7 @@ msgstr ""
 msgid "This file isn't a USB system update."
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:565
+#: src/xenia/ui/game_info_panel_wx.cc:583
 msgid "This title is not in the compatibility database."
 msgstr ""
 
@@ -1741,13 +1745,13 @@ msgstr ""
 msgid "Title Update"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:383
-#: src/xenia/ui/game_info_panel_wx.cc:833
+#: src/xenia/ui/game_info_panel_wx.cc:396
+#: src/xenia/ui/game_info_panel_wx.cc:851
 msgid "Title Updates (%zu)"
 msgstr ""
 
 #: src/xenia/app/emulator_window.cc:4324
-#: src/xenia/ui/game_list_panel_wx.cc:512
+#: src/xenia/ui/game_list_panel_wx.cc:513
 msgid "Title not found"
 msgstr ""
 
@@ -1806,11 +1810,11 @@ msgid "United States"
 msgstr ""
 
 #: src/xenia/ui/compat_display_wx.cc:29
-#: src/xenia/ui/game_info_panel_wx.cc:523
+#: src/xenia/ui/game_info_panel_wx.cc:541
 msgid "Unknown"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:466
+#: src/xenia/ui/game_info_panel_wx.cc:479
 msgid "Unknown title"
 msgstr ""
 
@@ -1855,11 +1859,11 @@ msgstr ""
 msgid "Venezuela"
 msgstr ""
 
-#: src/xenia/ui/game_info_panel_wx.cc:528
+#: src/xenia/ui/game_info_panel_wx.cc:546
 msgid "Version"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:922
+#: src/xenia/ui/game_list_panel_wx.cc:952
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:101
 msgid "Version: %s"
 msgstr ""
@@ -1927,7 +1931,7 @@ msgstr ""
 msgid "macOS"
 msgstr ""
 
-#: src/xenia/ui/game_list_panel_wx.cc:726
+#: src/xenia/ui/game_list_panel_wx.cc:727
 msgid "title %08X"
 msgstr ""
 

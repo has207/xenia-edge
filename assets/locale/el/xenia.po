@@ -1979,3 +1979,7 @@ msgstr "Παίκτες σε σύνδεση"
 #: src/xenia/ui/game_info_panel_wx.cc:503
 msgid "Online Sessions"
 msgstr "Διαδικτυακές συνεδρίες"
+
+#: src/xenia/ui/game_info_panel_wx.cc:521
+msgid "Peak Players Seen"
+msgstr "Μέγιστος αριθμός παικτών που καταγράφηκε"

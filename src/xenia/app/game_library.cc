@@ -309,6 +309,8 @@ bool GameLibrary::ReadEntry(const std::filesystem::path& game_toml,
   }
   entry.last_played =
       static_cast<time_t>(tbl["last_played"].value_or(int64_t(0)));
+  entry.peak_players = static_cast<uint32_t>(std::clamp<int64_t>(
+      tbl["peak_players"].value_or(int64_t(0)), 0, UINT32_MAX));
   if (auto content_type_str = tbl["content_type"].value<std::string>()) {
     entry.content_type = XContentType(
         xe::string_util::from_string<uint32_t>(*content_type_str, true));
@@ -692,6 +694,10 @@ bool GameLibrary::WriteEntryAtomic(const LibraryEntry& entry,
   }
   tbl.insert("name", entry.name);
   tbl.insert("paths", std::move(paths));
+  // Omitted until players are seen.
+  if (entry.peak_players) {
+    tbl.insert("peak_players", static_cast<int64_t>(entry.peak_players));
+  }
   tbl.insert("title_id", fmt::format("{:08X}", entry.title_id));
   tbl.insert("version", VersionToString(entry.version));
 
@@ -767,6 +773,11 @@ bool GameLibrary::AddDisc(uint32_t title_id, const std::string& hint,
     const auto* sibling = FindByTitle(title_id);
     entry.name = NameNewRelease(title_id, info ? &*info : nullptr, hint,
                                 sibling ? sibling->name : std::string(), path);
+    for (const auto& release : entries_) {
+      if (release.title_id == title_id) {
+        entry.peak_players = std::max(entry.peak_players, release.peak_players);
+      }
+    }
   }
 
   const bool known =
@@ -800,6 +811,20 @@ bool GameLibrary::MarkPlayed(const LibraryKey& key, time_t when) {
   LibraryEntry entry = *existing;
   entry.last_played = when;
   return Upsert(std::move(entry));
+}
+
+bool GameLibrary::RecordPeakPlayers(uint32_t title_id, uint32_t players) {
+  std::vector<LibraryEntry> raised;
+  for (const auto& entry : entries_) {
+    if (entry.title_id == title_id && entry.peak_players < players) {
+      raised.push_back(entry);
+      raised.back().peak_players = players;
+    }
+  }
+  for (auto& entry : raised) {
+    Upsert(std::move(entry));
+  }
+  return !raised.empty();
 }
 
 bool GameLibrary::SetDefaultPath(const LibraryKey& key,

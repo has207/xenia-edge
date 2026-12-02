@@ -299,6 +299,18 @@ void GameInfoPanel::SetOnline(std::optional<OnlineCount> online) {
   online_sessions_->SetLabel(wxString::Format("%u", online_->sessions));
 }
 
+void GameInfoPanel::RefreshPeakPlayers() {
+  auto* library = emulator_window_ ? emulator_window_->game_library() : nullptr;
+  const LibraryEntry* entry = library ? library->Find(key_) : nullptr;
+  const uint32_t peak = entry ? entry->peak_players : 0;
+  if (peak_players_) {
+    peak_players_->SetLabel(wxString::Format("%u", peak));
+  } else if (peak && key_.title_id) {
+    // The header gains the field with the next rebuild.
+    refresh_timer_.StartOnce(kRefreshDelayMs);
+  }
+}
+
 void GameInfoPanel::ShowNoSelection() {
   key_ = LibraryKey();
   stats_ = TitleStats();
@@ -322,6 +334,7 @@ void GameInfoPanel::Rebuild() {
   Freeze();
   players_online_ = nullptr;
   online_sessions_ = nullptr;
+  peak_players_ = nullptr;
   discs_header_ = nullptr;
   disc_list_ = nullptr;
   remove_button_ = nullptr;
@@ -502,6 +515,11 @@ void GameInfoPanel::BuildHeader(wxWindow* parent, wxBoxSizer* sizer) {
     online_sessions_ = static_cast<wxStaticText*>(
         AddField(parent, fields, _("Online Sessions"),
                  wxString::Format("%u", online_->sessions)));
+  }
+  if (entry && entry->peak_players) {
+    peak_players_ = static_cast<wxStaticText*>(
+        AddField(parent, fields, _("Peak Players Seen"),
+                 wxString::Format("%u", entry->peak_players)));
   }
 
   row->Add(column, 1, wxALIGN_CENTER_VERTICAL);

@@ -1974,3 +1974,7 @@ msgstr "온라인 플레이어"
 #: src/xenia/ui/game_info_panel_wx.cc:503
 msgid "Online Sessions"
 msgstr "온라인 세션"
+
+#: src/xenia/ui/game_info_panel_wx.cc:521
+msgid "Peak Players Seen"
+msgstr "확인된 최다 플레이어 수"
