@@ -496,6 +496,51 @@ else()
 endif()
 
 # ==============================================================================
+# miniupnpc (UPnP port mappings for play over the internet)
+# ==============================================================================
+add_library(miniupnpc STATIC
+  miniupnp/miniupnpc/src/addr_is_reserved.c
+  miniupnp/miniupnpc/src/connecthostport.c
+  miniupnp/miniupnpc/src/igd_desc_parse.c
+  miniupnp/miniupnpc/src/minisoap.c
+  miniupnp/miniupnpc/src/minissdpc.c
+  miniupnp/miniupnpc/src/miniupnpc.c
+  miniupnp/miniupnpc/src/miniwget.c
+  miniupnp/miniupnpc/src/minixml.c
+  miniupnp/miniupnpc/src/portlistingparse.c
+  miniupnp/miniupnpc/src/receivedata.c
+  miniupnp/miniupnpc/src/upnpcommands.c
+  miniupnp/miniupnpc/src/upnpdev.c
+  miniupnp/miniupnpc/src/upnperrors.c
+  miniupnp/miniupnpc/src/upnpreplyparse.c
+)
+# The header miniupnpc's own build generates, with its version.
+function(xe_miniupnpc_strings)
+  file(STRINGS miniupnp/miniupnpc/VERSION version LIMIT_COUNT 1)
+  string(STRIP "${version}" PROJECT_VERSION)
+  configure_file(miniupnp/miniupnpc/miniupnpcstrings.h.cmake
+    ${CMAKE_CURRENT_BINARY_DIR}/miniupnpc/miniupnpcstrings.h)
+endfunction()
+xe_miniupnpc_strings()
+target_include_directories(miniupnpc PUBLIC miniupnp/miniupnpc/include
+  PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/miniupnpc)
+target_compile_definitions(miniupnpc PUBLIC MINIUPNP_STATICLIB)
+if(WIN32)
+  target_compile_definitions(miniupnpc PRIVATE
+    _CRT_SECURE_NO_WARNINGS _WINSOCK_DEPRECATED_NO_WARNINGS)
+  target_link_libraries(miniupnpc PRIVATE ws2_32 iphlpapi)
+else()
+  target_compile_definitions(miniupnpc PRIVATE
+    MINIUPNPC_SET_SOCKET_TIMEOUT MINIUPNPC_GET_SRC_ADDR
+    _BSD_SOURCE _DEFAULT_SOURCE)
+  if(APPLE)
+    target_compile_definitions(miniupnpc PRIVATE _DARWIN_C_SOURCE)
+  else()
+    target_compile_definitions(miniupnpc PRIVATE _XOPEN_SOURCE=600)
+  endif()
+endif()
+
+# ==============================================================================
 # mbedtls (modules chosen in mbedtls-xenia/xenia_mbedtls_config.h)
 # ==============================================================================
 add_library(mbedtls STATIC
