@@ -1,0 +1,150 @@
+/**
+ ******************************************************************************
+ * Xenia : Xbox 360 Emulator Research Project                                 *
+ ******************************************************************************
+ * Copyright 2026 Ben Vanik. All rights reserved.                             *
+ * Released under the BSD license - see LICENSE in the root for more details. *
+ ******************************************************************************
+ */
+
+#include "xenia/net/session_counts.h"
+
+#include <condition_variable>
+#include <mutex>
+#include <thread>
+#include <utility>
+
+#include "xenia/base/threading.h"
+#include "xenia/net/nostr/event.h"
+#include "xenia/net/nostr/relay_pool.h"
+#include "xenia/net/session_listings.h"
+
+namespace xe::net {
+namespace {
+
+// Listings dated further ahead don't count.
+constexpr int64_t kAheadSeconds = 60;
+// Listings beyond this many are left out, whoever publishes them.
+constexpr size_t kMaxListings = 10000;
+
+int64_t Now() {
+  return std::chrono::duration_cast<std::chrono::seconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+}  // namespace
+
+struct SessionCounts::State {
+  struct Listing {
+    int64_t created_at = 0;
+    nostr::EventId id{};
+    ListingSummary summary;
+  };
+
+  State(Config config, std::function<void(const Counts&)> changed)
+      : config(std::move(config)),
+        changed(std::move(changed)),
+        relays(this->config.relays) {}
+
+  void Received(const nostr::Event& event) {
+    auto summary = ReadListingSummary(event);
+    if (!summary || event.created_at > Now() + kAheadSeconds) {
+      return;
+    }
+    std::lock_guard lock(mutex);
+    std::pair key{event.pubkey, summary->session};
+    auto found = listings.find(key);
+    if (found == listings.end()) {
+      if (listings.size() < kMaxListings) {
+        listings.emplace(std::move(key), Listing{event.created_at, event.id,
+                                                 std::move(*summary)});
+      }
+      return;
+    }
+    // NIP-01 keeps the newest, then the lowest id.
+    auto& kept = found->second;
+    if (event.created_at < kept.created_at ||
+        (event.created_at == kept.created_at && event.id > kept.id)) {
+      return;
+    }
+    kept = {event.created_at, event.id, std::move(*summary)};
+  }
+
+  // Drops the stale listings.
+  Counts Count() {
+    const int64_t oldest = Now() - config.freshness.count();
+    std::lock_guard lock(mutex);
+    std::erase_if(listings, [&](const auto& entry) {
+      return entry.second.created_at < oldest;
+    });
+    Counts counts;
+    for (const auto& [key, listing] : listings) {
+      const auto& slots = listing.summary.slots;
+      if (!slots) {
+        continue;
+      }
+      auto& title = counts[listing.summary.title_id];
+      ++title.sessions;
+      title.players += slots->filled_public + slots->filled_private;
+      title.open_public_slots += slots->open_public;
+    }
+    return counts;
+  }
+
+  void Run() {
+    xe::threading::set_name("Session Counts");
+    Counts reported;
+    std::unique_lock lock(stop_mutex);
+    while (
+        !stop_cv.wait_for(lock, config.interval, [this] { return stopping; })) {
+      lock.unlock();
+      Counts counts = Count();
+      if (counts != reported) {
+        reported = std::move(counts);
+        changed(reported);
+      }
+      lock.lock();
+    }
+  }
+
+  const Config config;
+  const std::function<void(const Counts&)> changed;
+  nostr::RelayPool relays;
+  nostr::RelayPool::SubscriptionId subscription = 0;
+
+  std::mutex mutex;
+  // By publisher and session.
+  std::map<std::pair<nostr::PublicKey, std::string>, Listing> listings;
+
+  std::mutex stop_mutex;
+  std::condition_variable stop_cv;
+  bool stopping = false;
+  std::thread thread;
+};
+
+SessionCounts::SessionCounts(Config config,
+                             std::function<void(const Counts& counts)> changed)
+    : state_(std::make_unique<State>(std::move(config), std::move(changed))) {
+  State* state = state_.get();
+  nostr::Filter filter;
+  filter.kinds = {kSessionListingKind};
+  filter.since = Now() - state->config.freshness.count();
+  state->subscription = state->relays.Subscribe(
+      {filter},
+      {[state](const nostr::Event& event) { state->Received(event); }, {}});
+  state->thread = std::thread([state] { state->Run(); });
+}
+
+SessionCounts::~SessionCounts() {
+  State& state = *state_;
+  state.relays.Unsubscribe(state.subscription);
+  {
+    std::lock_guard lock(state.stop_mutex);
+    state.stopping = true;
+  }
+  state.stop_cv.notify_one();
+  state.thread.join();
+}
+
+}  // namespace xe::net

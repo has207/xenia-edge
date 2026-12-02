@@ -92,6 +92,14 @@ void GameGrid::SetItemCard(size_t index, const wxBitmap& card) {
   RefreshRect(ScrolledCellRect(static_cast<int>(index)));
 }
 
+void GameGrid::SetItemBadge(size_t index, const wxString& badge) {
+  if (index >= items_.size() || items_[index].badge == badge) {
+    return;
+  }
+  items_[index].badge = badge;
+  RefreshRect(ScrolledCellRect(static_cast<int>(index)));
+}
+
 void GameGrid::EllipsizeLabels() {
   label_text_.clear();
   label_text_.reserve(items_.size());
@@ -248,9 +256,29 @@ void GameGrid::DrawCard(wxDC& dc, int index, const wxRect& cell) const {
   }
 
   const wxBitmap& card = item.card.IsOk() ? item.card : placeholder_;
+  const int card_w = card.IsOk() ? card.GetWidth() : card_size_.x;
   if (card.IsOk()) {
-    dc.DrawBitmap(card, cell.x + (cell.width - card.GetWidth()) / 2,
-                  cell.y + FromDIP(4), true);
+    dc.DrawBitmap(card, cell.x + (cell.width - card_w) / 2, cell.y + FromDIP(4),
+                  true);
+  }
+
+  if (!item.badge.empty()) {
+    const wxFont font = GetFont().Smaller().Bold();
+    dc.SetFont(font);
+    const wxSize text = dc.GetTextExtent(item.badge);
+    const int pad = FromDIP(5);
+    const int inset = std::max(1, card_size_.x / 32);
+    wxRect pill(0, 0, text.x + 2 * pad, text.y + FromDIP(2));
+    pill.width = std::max(pill.width, pill.height);
+    pill.x = cell.x + (cell.width + card_w) / 2 - pill.width - inset;
+    pill.y = cell.y + FromDIP(4) + inset;
+    // Xbox green, which reads on light and dark art alike.
+    dc.SetBrush(wxBrush(wxColour(16, 124, 16)));
+    dc.SetPen(*wxTRANSPARENT_PEN);
+    dc.DrawRoundedRectangle(pill, pill.height / 2.0);
+    dc.SetTextForeground(*wxWHITE);
+    dc.DrawLabel(item.badge, pill, wxALIGN_CENTER);
+    dc.SetFont(GetFont());
   }
 
   dc.SetTextForeground(

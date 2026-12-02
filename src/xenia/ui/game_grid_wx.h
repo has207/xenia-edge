@@ -38,6 +38,8 @@ class GameGrid : public wxScrolledCanvas {
     // Second line, e.g. a disc count. Optional.
     wxString sublabel;
     wxString tooltip;
+    // Shown on the art's top right corner, none when empty.
+    wxString badge;
   };
 
   GameGrid(wxWindow* parent, const wxSize& card_size);
@@ -50,6 +52,7 @@ class GameGrid : public wxScrolledCanvas {
   void SetItems(std::vector<Item> items);
   // Fills in art that finished decoding after SetItems().
   void SetItemCard(size_t index, const wxBitmap& card);
+  void SetItemBadge(size_t index, const wxString& badge);
   size_t GetItemCount() const { return items_.size(); }
 
   enum class Direction { kLeft, kRight, kUp, kDown };

@@ -50,6 +50,9 @@ class FriendsUI;
 }  // namespace ui
 }  // namespace xam
 }  // namespace kernel
+namespace net {
+class SessionCounts;
+}  // namespace net
 namespace app {
 
 class GameListPanel;
@@ -322,6 +325,10 @@ class EmulatorWindow {
   // queued for it.
   std::shared_ptr<std::atomic<bool>> library_fill_alive_ =
       std::make_shared<std::atomic<bool>>(true);
+  std::unique_ptr<net::SessionCounts> session_counts_;
+  // Tells the counts the library got apart from those of a counter since
+  // replaced.
+  uint64_t session_counts_generation_ = 0;
   std::unique_ptr<WxToolbarState> wx_toolbar_state_;
   // True when the app was started with --target and the title hasn't been
   // explicitly stopped yet — keeps the render pane visible during the gap
@@ -366,6 +373,9 @@ class EmulatorWindow {
   // Reapply the "render visible iff title open or fullscreen, game list
   // otherwise" invariant. Called on every relevant state change.
   void ApplyContentVisibility();
+  // Counts each title's sessions over the internet while the library is on
+  // screen, if the network settings let titles play there.
+  void UpdateSessionCounts(bool library_shown);
   // Whether xenia may activate its window or move the focus into it on its
   // own: never while hidden (disable_ui) and unattended only while it already
   // has the focus, as nobody asked for it.

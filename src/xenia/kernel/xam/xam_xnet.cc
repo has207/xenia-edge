@@ -38,6 +38,7 @@
 #include "xenia/memory.h"
 #include "xenia/net/host_interfaces.h"
 #include "xenia/net/internet_transport.h"
+#include "xenia/net/nostr/relay_pool.h"
 #include "xenia/net/packet_transport.h"
 
 DEFINE_string(network_transport, "tunnel",
@@ -221,17 +222,7 @@ std::unique_ptr<net::secure::PacketTransport> AddInternet(
     std::unique_ptr<net::secure::PacketTransport> lan, uint32_t title_id,
     const net::Key& lan_key) {
   net::InternetConfig config;
-  std::string_view relays = cvars::network_nostr_relays;
-  while (true) {
-    const size_t start = relays.find_first_not_of(" ,");
-    if (start == std::string_view::npos) {
-      break;
-    }
-    relays.remove_prefix(start);
-    const size_t end = std::min(relays.find_first_of(" ,"), relays.size());
-    config.relays.emplace_back(relays.substr(0, end));
-    relays.remove_prefix(end);
-  }
+  config.relays = net::nostr::SplitRelayList(cvars::network_nostr_relays);
   if (config.relays.empty()) {
     XELOGE("XNet: no Nostr relays to find other instances through");
     return lan;

@@ -1961,3 +1961,12 @@ msgstr "ดาวน์โหลด"
 #: src/xenia/app/emulator_window.cc:1323
 msgid "&Live sessions..."
 msgstr "เซสชัน Live(&L)…"
+
+#: src/xenia/ui/game_info_panel_wx.cc:500
+#: src/xenia/ui/game_list_panel_wx.cc:97
+msgid "Players Online"
+msgstr "ผู้เล่นออนไลน์"
+
+#: src/xenia/ui/game_info_panel_wx.cc:503
+msgid "Online Sessions"
+msgstr "เซสชันออนไลน์"

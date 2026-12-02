@@ -14,6 +14,8 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
+#include <string>
 #include <vector>
 
 #include "xenia/net/packet_transport.h"
@@ -22,7 +24,24 @@ namespace xe::net {
 
 namespace nostr {
 class RelayPool;
+struct Event;
 }  // namespace nostr
+
+// Addressable, NIP-01's 30000-39999, so relays keep only a session's newest
+// listing.
+inline constexpr uint32_t kSessionListingKind = 35360;
+
+// What anyone can read of a session's listing.
+struct ListingSummary {
+  // Names the session among its publisher's listings.
+  std::string session;
+  uint32_t title_id = 0;
+  // None once the session closed.
+  std::optional<secure::SessionSlots> slots;
+};
+
+// Null unless |event| is a well-formed listing.
+std::optional<ListingSummary> ReadListingSummary(const nostr::Event& event);
 
 // The Live sessions of one title that its instances list on Nostr relays for
 // instances elsewhere to find. Methods are thread safe.

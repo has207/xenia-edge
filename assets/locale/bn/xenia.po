@@ -1964,3 +1964,12 @@ msgstr "ডাউনলোড করুন"
 #: src/xenia/app/emulator_window.cc:1323
 msgid "&Live sessions..."
 msgstr "Live সেশন(&L)…"
+
+#: src/xenia/ui/game_info_panel_wx.cc:500
+#: src/xenia/ui/game_list_panel_wx.cc:97
+msgid "Players Online"
+msgstr "অনলাইন খেলোয়াড়"
+
+#: src/xenia/ui/game_info_panel_wx.cc:503
+msgid "Online Sessions"
+msgstr "অনলাইন সেশন"

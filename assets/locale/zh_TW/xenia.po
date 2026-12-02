@@ -1960,3 +1960,12 @@ msgstr "下載"
 #: src/xenia/app/emulator_window.cc:1323
 msgid "&Live sessions..."
 msgstr "Live 遊戲階段(&L)…"
+
+#: src/xenia/ui/game_info_panel_wx.cc:500
+#: src/xenia/ui/game_list_panel_wx.cc:97
+msgid "Players Online"
+msgstr "線上玩家"
+
+#: src/xenia/ui/game_info_panel_wx.cc:503
+msgid "Online Sessions"
+msgstr "線上遊戲階段"

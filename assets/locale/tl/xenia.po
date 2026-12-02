@@ -1970,3 +1970,12 @@ msgstr "I-download"
 #: src/xenia/app/emulator_window.cc:1323
 msgid "&Live sessions..."
 msgstr "Mga &Live session…"
+
+#: src/xenia/ui/game_info_panel_wx.cc:500
+#: src/xenia/ui/game_list_panel_wx.cc:97
+msgid "Players Online"
+msgstr "Mga Online na Manlalaro"
+
+#: src/xenia/ui/game_info_panel_wx.cc:503
+msgid "Online Sessions"
+msgstr "Mga Online na Session"

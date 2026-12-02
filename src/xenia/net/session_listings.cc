@@ -10,6 +10,8 @@
 #include "xenia/net/session_listings.h"
 
 #include <algorithm>
+#include <array>
+#include <charconv>
 #include <map>
 #include <mutex>
 #include <optional>
@@ -29,9 +31,8 @@ namespace {
 
 using Clock = std::chrono::steady_clock;
 
-// Addressable, NIP-01's 30000-39999, so relays keep only a session's newest
-// listing.
-constexpr uint32_t kListingKind = 35360;
+// Larger counts aren't a real session's.
+constexpr uint32_t kMaxSlots = 100;
 // Listings dated further ahead are skipped too.
 constexpr int64_t kAheadSeconds = 60;
 
@@ -56,6 +57,46 @@ const std::string* FindTag(const nostr::Event& event, std::string_view name) {
 }
 
 }  // namespace
+
+std::optional<ListingSummary> ReadListingSummary(const nostr::Event& event) {
+  const std::string* d = FindTag(event, "d");
+  const std::string* t = FindTag(event, "t");
+  if (event.kind != kSessionListingKind || !d || !t || t->size() != 8 ||
+      !std::ranges::all_of(*t, [](char c) {
+        return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F');
+      })) {
+    return std::nullopt;
+  }
+  ListingSummary summary;
+  summary.session = *d;
+  std::from_chars(t->data(), t->data() + t->size(), summary.title_id, 16);
+  if (event.content.empty()) {
+    return summary;
+  }
+  const std::vector<std::string>* slots = nullptr;
+  for (const auto& tag : event.tags) {
+    if (tag.size() >= 5 && tag[0] == "slots") {
+      slots = &tag;
+      break;
+    }
+  }
+  if (!slots) {
+    return std::nullopt;
+  }
+  std::array<uint32_t, 4> counts;
+  for (size_t i = 0; i < counts.size(); ++i) {
+    const std::string& text = (*slots)[i + 1];
+    const auto [end, error] =
+        std::from_chars(text.data(), text.data() + text.size(), counts[i]);
+    if (error != std::errc() || end != text.data() + text.size() ||
+        counts[i] > kMaxSlots) {
+      return std::nullopt;
+    }
+  }
+  summary.slots =
+      secure::SessionSlots{counts[0], counts[1], counts[2], counts[3]};
+  return summary;
+}
 
 struct SessionListings::State {
   struct Listing {
@@ -88,14 +129,14 @@ struct SessionListings::State {
         keys(nostr::Keys::Generate()),
         title(fmt::format("{:08X}", this->config.title_id)),
         key(nostr::Derive(this->config.title_secret, "xenia listing key")),
-        context(std::to_string(kListingKind)) {}
+        context(std::to_string(kSessionListingKind)) {}
 
   // Publishes what |listing| is now, or closes it.
   void Publish(const KeyId& id, Listing& listing, bool open) {
     nostr::Event event;
     event.created_at = std::max(Now(), listing.created_at + 1);
     listing.created_at = event.created_at;
-    event.kind = kListingKind;
+    event.kind = kSessionListingKind;
     event.tags = {{"d", nostr::ToHex(id)}, {"t", title}};
     if (open) {
       const auto& slots = listing.current.slots;
@@ -192,7 +233,7 @@ void SessionListings::Unlist(const KeyId& id) {
 void SessionListings::Search(std::function<void(Details details)> done) {
   State* state = state_.get();
   nostr::Filter filter;
-  filter.kinds = {kListingKind};
+  filter.kinds = {kSessionListingKind};
   filter.tags = {{'t', {state->title}}};
   filter.since = Now() - state->config.freshness.count();
   std::lock_guard lock(state->mutex);

@@ -777,6 +777,20 @@ void RelayPool::Publish(const Event& event) {
   });
 }
 
+std::vector<std::string> SplitRelayList(std::string_view text) {
+  std::vector<std::string> relays;
+  while (true) {
+    const size_t start = text.find_first_not_of(" ,");
+    if (start == std::string_view::npos) {
+      return relays;
+    }
+    text.remove_prefix(start);
+    const size_t end = std::min(text.find_first_of(" ,"), text.size());
+    relays.emplace_back(text.substr(0, end));
+    text.remove_prefix(end);
+  }
+}
+
 void RelayPool::Flush(std::chrono::milliseconds timeout) {
   const auto deadline = std::chrono::steady_clock::now() + timeout;
   while (true) {

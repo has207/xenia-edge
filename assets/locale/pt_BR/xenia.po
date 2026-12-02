@@ -1971,3 +1971,12 @@ msgstr "Baixar"
 #: src/xenia/app/emulator_window.cc:1323
 msgid "&Live sessions..."
 msgstr "Sessões &Live…"
+
+#: src/xenia/ui/game_info_panel_wx.cc:500
+#: src/xenia/ui/game_list_panel_wx.cc:97
+msgid "Players Online"
+msgstr "Jogadores online"
+
+#: src/xenia/ui/game_info_panel_wx.cc:503
+msgid "Online Sessions"
+msgstr "Sessões online"

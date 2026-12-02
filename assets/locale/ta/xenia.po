@@ -1967,3 +1967,12 @@ msgstr "பதிவிறக்கு"
 #: src/xenia/app/emulator_window.cc:1323
 msgid "&Live sessions..."
 msgstr "Live அமர்வுகள்(&L)…"
+
+#: src/xenia/ui/game_info_panel_wx.cc:500
+#: src/xenia/ui/game_list_panel_wx.cc:97
+msgid "Players Online"
+msgstr "ஆன்லைன் வீரர்கள்"
+
+#: src/xenia/ui/game_info_panel_wx.cc:503
+msgid "Online Sessions"
+msgstr "ஆன்லைன் அமர்வுகள்"

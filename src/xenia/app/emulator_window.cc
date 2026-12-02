@@ -148,6 +148,8 @@
 #include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_state.h"
+#include "xenia/net/nostr/relay_pool.h"
+#include "xenia/net/session_counts.h"
 #include "xenia/ui/file_picker.h"
 #include "xenia/ui/graphics_provider.h"
 #include "xenia/ui/imgui_dialog.h"
@@ -196,6 +198,10 @@ DECLARE_string(gpu);
 DECLARE_string(apu);
 
 DECLARE_string(config);
+
+DECLARE_string(network_transport);
+DECLARE_bool(network_live_local_only);
+DECLARE_string(network_nostr_relays);
 
 DEFINE_transient_bool(return_to_ui, false,
                       "Return to UI process when game exits. Set automatically "
@@ -629,6 +635,7 @@ std::unique_ptr<EmulatorWindow> EmulatorWindow::Create(
 
 EmulatorWindow::~EmulatorWindow() {
   library_fill_alive_->store(false);
+  session_counts_.reset();
 
   // Stop the gamepad poll thread and wait for it to exit; it touches members of
   // this window and Thread::reset() does not join.
@@ -2421,6 +2428,43 @@ bool EmulatorWindow::MayTakeFocus() const {
   return !xe::IsUnattended() || frame->IsActive();
 }
 
+void EmulatorWindow::UpdateSessionCounts(bool library_shown) {
+  auto relays = net::nostr::SplitRelayList(cvars::network_nostr_relays);
+  const bool wanted = library_shown && game_list_panel_ &&
+                      cvars::network_transport == "tunnel" &&
+                      !cvars::network_live_local_only && !relays.empty();
+  if (wanted == static_cast<bool>(session_counts_)) {
+    return;
+  }
+  ++session_counts_generation_;
+  if (!wanted) {
+    session_counts_.reset();
+    if (game_list_panel_) {
+      game_list_panel_->SetOnline(std::nullopt);
+    }
+    return;
+  }
+  net::SessionCounts::Config config;
+  config.relays = std::move(relays);
+  session_counts_ = std::make_unique<net::SessionCounts>(
+      std::move(config), [this, alive = library_fill_alive_,
+                          generation = session_counts_generation_](
+                             const net::SessionCounts::Counts& counts) {
+        std::map<uint32_t, OnlineCount> online;
+        for (const auto& [title_id, title] : counts) {
+          online[title_id] = {title.sessions, title.players};
+        }
+        app_context_.CallInUIThread([this, alive, generation,
+                                     online = std::move(online)]() mutable {
+          if (alive->load(std::memory_order_relaxed) &&
+              generation == session_counts_generation_ && game_list_panel_) {
+            game_list_panel_->SetOnline(std::move(online));
+          }
+        });
+      });
+  game_list_panel_->SetOnline(std::map<uint32_t, OnlineCount>());
+}
+
 void EmulatorWindow::ApplyContentVisibility() {
   auto* wx_window = dynamic_cast<ui::WxWindow*>(window_.get());
   if (!wx_window) {
@@ -2465,6 +2509,7 @@ void EmulatorWindow::ApplyContentVisibility() {
   // AUI's pane.Show() doesn't always hide the underlying wxWindow.
   render_pane->Show(show_render);
   game_list_panel_->Show(show_list);
+  UpdateSessionCounts(show_list);
   // Focusing a child activates its frame, even a hidden one, taking the focus
   // from whatever the user is working in.
   const bool may_take_focus = MayTakeFocus();

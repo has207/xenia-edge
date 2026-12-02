@@ -311,4 +311,41 @@ TEST_CASE("Each event of a listing is dated after the one before",
   CHECK(events[2].content.empty());
 }
 
+TEST_CASE("Anyone reads a listing's title and slots", "[net][live][listings]") {
+  nostr::Event event;
+  event.kind = kSessionListingKind;
+  event.tags = {{"d", "s1"}, {"t", "584109DD"}, {"slots", "3", "1", "2", "0"}};
+  event.content = "sealed";
+  auto summary = ReadListingSummary(event);
+  REQUIRE(summary);
+  CHECK(summary->session == "s1");
+  CHECK(summary->title_id == kTitle);
+  CHECK(summary->slots == secure::SessionSlots{3, 1, 2, 0});
+
+  // Closed.
+  auto closed = event;
+  closed.content.clear();
+  closed.tags.pop_back();
+  summary = ReadListingSummary(closed);
+  REQUIRE(summary);
+  CHECK_FALSE(summary->slots);
+
+  // Malformed.
+  auto no_slots = event;
+  no_slots.tags.pop_back();
+  CHECK_FALSE(ReadListingSummary(no_slots));
+  auto lowercase = event;
+  lowercase.tags[1][1] = "584109dd";
+  CHECK_FALSE(ReadListingSummary(lowercase));
+  auto too_many = event;
+  too_many.tags[2][3] = "101";
+  CHECK_FALSE(ReadListingSummary(too_many));
+  auto no_session = event;
+  no_session.tags.erase(no_session.tags.begin());
+  CHECK_FALSE(ReadListingSummary(no_session));
+  auto other_kind = event;
+  other_kind.kind = 30078;
+  CHECK_FALSE(ReadListingSummary(other_kind));
+}
+
 }  // namespace xe::net::test

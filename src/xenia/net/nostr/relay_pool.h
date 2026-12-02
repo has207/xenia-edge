@@ -22,6 +22,9 @@
 
 namespace xe::net::nostr {
 
+// The URLs of a relay list setting, separated by spaces or commas.
+std::vector<std::string> SplitRelayList(std::string_view text);
+
 // Connections to a set of relays, kept open on a thread of the pool's own.
 // Subscriptions go to every relay and again after each reconnect and every
 // verified event that matches one reaches its handler once.

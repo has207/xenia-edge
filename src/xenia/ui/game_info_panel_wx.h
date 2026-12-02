@@ -15,6 +15,7 @@
 #include <ctime>
 #include <filesystem>
 #include <functional>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -59,6 +60,13 @@ struct ContentLocation {
   std::string file_name_prefix;
 };
 
+// A title's Live sessions hosted over the internet now.
+struct OnlineCount {
+  uint32_t sessions = 0;
+  uint32_t players = 0;
+  bool operator==(const OnlineCount&) const = default;
+};
+
 // One row of a content section.
 struct ContentItem {
   wxString name;
@@ -89,6 +97,9 @@ class GameInfoPanel : public wxPanel {
   void ShowTitle(const LibraryKey& key, CompatState compat,
                  const TitleStats& stats);
   void ShowNoSelection();
+  // The shown title's sessions over the internet, none while they aren't
+  // counted.
+  void SetOnline(std::optional<OnlineCount> online);
 
   // Fired after a disc edit changes what the game list would show.
   void SetLibraryChangedCallback(std::function<void()> cb) {
@@ -192,6 +203,7 @@ class GameInfoPanel : public wxPanel {
   LibraryKey key_;
   CompatState compat_ = CompatState::kUnknown;
   TitleStats stats_;
+  std::optional<OnlineCount> online_;
   std::function<void()> library_changed_cb_;
   std::function<void()> close_cb_;
   wxTimer refresh_timer_;
@@ -202,6 +214,9 @@ class GameInfoPanel : public wxPanel {
   std::array<wxScrolledWindow*, kPageCount> pages_{};
   // Pages holding another title's content, or none yet.
   std::array<bool, kPageCount> page_stale_{};
+  // The header's, none while sessions aren't counted.
+  wxStaticText* players_online_ = nullptr;
+  wxStaticText* online_sessions_ = nullptr;
   // All owned by a page and dropped on every Rebuild().
   wxStaticText* discs_header_ = nullptr;
   wxDataViewListCtrl* disc_list_ = nullptr;

@@ -282,6 +282,23 @@ void GameInfoPanel::ShowTitle(const LibraryKey& key, CompatState compat,
   refresh_timer_.StartOnce(kRefreshDelayMs);
 }
 
+void GameInfoPanel::SetOnline(std::optional<OnlineCount> online) {
+  if (online == online_) {
+    return;
+  }
+  const bool fields_change = online.has_value() != online_.has_value();
+  online_ = online;
+  if (!players_online_ || fields_change) {
+    // The header gains or loses the fields with the next rebuild.
+    if (fields_change && key_.title_id) {
+      refresh_timer_.StartOnce(kRefreshDelayMs);
+    }
+    return;
+  }
+  players_online_->SetLabel(wxString::Format("%u", online_->players));
+  online_sessions_->SetLabel(wxString::Format("%u", online_->sessions));
+}
+
 void GameInfoPanel::ShowNoSelection() {
   key_ = LibraryKey();
   stats_ = TitleStats();
@@ -303,6 +320,8 @@ void GameInfoPanel::EndPage(wxScrolledWindow* page, wxBoxSizer* sizer) {
 
 void GameInfoPanel::Rebuild() {
   Freeze();
+  players_online_ = nullptr;
+  online_sessions_ = nullptr;
   discs_header_ = nullptr;
   disc_list_ = nullptr;
   remove_button_ = nullptr;
@@ -476,6 +495,14 @@ void GameInfoPanel::BuildHeader(wxWindow* parent, wxBoxSizer* sizer) {
            FormatLastPlayed(stats_.last_played));
   AddField(parent, fields, _("Achievements"), achievements);
   AddField(parent, fields, _("Gamerscore"), gamerscore);
+  if (online_) {
+    players_online_ = static_cast<wxStaticText*>(
+        AddField(parent, fields, _("Players Online"),
+                 wxString::Format("%u", online_->players)));
+    online_sessions_ = static_cast<wxStaticText*>(
+        AddField(parent, fields, _("Online Sessions"),
+                 wxString::Format("%u", online_->sessions)));
+  }
 
   row->Add(column, 1, wxALIGN_CENTER_VERTICAL);
   sizer->Add(row, 0, wxEXPAND);
