@@ -1205,13 +1205,13 @@ msgstr "Livello di abbonamento:"
 msgid "Successfully installed %d package(s)."
 msgstr "Installati con successo %d pacchetti."
 
-#: src/xenia/ui/game_list_panel_wx.cc:608
+#: src/xenia/ui/game_list_panel_wx.cc:522
 msgid ""
 "Supported Files|*;*.iso;*.xex;*.zar|Disc Image (*.iso)|*.iso|Disc Archive (*."
-"zar)|*.zar|Xbox Executable (*.xex)|*.xex|All Files (*.*)|*.*"
+"zar)|*.zar|Xbox Executable (*.xex)|*.xex|All Files|*"
 msgstr ""
 "File supportati|*;*.iso;*.xex;*.zar|Immagine disco (*.iso)|*.iso|Archivio "
-"disco (*.zar)|*.zar|Eseguibile Xbox (*.xex)|*.xex|Tutti i file (*.*)|*.*"
+"disco (*.zar)|*.zar|Eseguibile Xbox (*.xex)|*.xex|Tutti i file|*"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:155
 msgid "Sweden"
@@ -1966,3 +1966,7 @@ msgstr "Verifica aggiornamenti"
 #: src/xenia/ui/title_update_dialog_wx.cc:253
 msgid "Download"
 msgstr "Scarica"
+
+#: src/xenia/app/emulator_window.cc:1323
+msgid "&Live sessions..."
+msgstr "Sessioni &Live…"

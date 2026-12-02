@@ -1319,6 +1319,9 @@ bool EmulatorWindow::Initialize() {
       help_menu->AddChild(WxMenuItem::Create(
           MenuItem::Type::kString, _("Game &compatibility..."),
           std::bind(&EmulatorWindow::ShowCompatibility, this)));
+      help_menu->AddChild(WxMenuItem::Create(
+          MenuItem::Type::kString, _("&Live sessions..."),
+          std::bind(&EmulatorWindow::ShowLiveSessions, this)));
       help_menu->AddChild(WxMenuItem::Create(MenuItem::Type::kSeparator));
       help_menu->AddChild(
           WxMenuItem::Create(MenuItem::Type::kString, _("&About..."),
@@ -3652,6 +3655,11 @@ void EmulatorWindow::ShowCompatibility() {
                       CompatSearchQuery(title_id));
   }
   LaunchWebBrowser(url);
+}
+
+// The Live sessions hosted over the internet now, by title.
+void EmulatorWindow::ShowLiveSessions() {
+  LaunchWebBrowser("https://has207.github.io/xenia-edge/sessions/");
 }
 
 void EmulatorWindow::ShowFAQ() {
