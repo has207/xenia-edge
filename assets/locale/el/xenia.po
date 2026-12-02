@@ -92,14 +92,6 @@ msgstr "Ένταση(&V)"
 msgid "(unknown title)"
 msgstr "(άγνωστος τίτλος)"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:209
-msgid "50Hz"
-msgstr "50 Hz"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:210
-msgid "60Hz"
-msgstr "60 Hz"
-
 #: src/xenia/ui/game_list_panel_wx.cc:304
 msgid "Achievements"
 msgstr "Επιτεύγματα"
@@ -377,10 +369,6 @@ msgstr "Αίγυπτος"
 msgid "El Salvador"
 msgstr "Ελ Σαλβαδόρ"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:227
-msgid "Emulated Display Refresh Rate:"
-msgstr "Συχνότητα ανανέωσης εξομοιωμένης οθόνης:"
-
 #: src/xenia/ui/quick_settings_dialog_wx.cc:79
 msgid "Emulator Settings"
 msgstr "Ρυθμίσεις εξομοιωτή"
@@ -437,10 +425,6 @@ msgstr "Φιλτράρισμα cvars"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:97
 msgid "Finland"
 msgstr "Φινλανδία"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:199
-msgid "Framerate Limit (0 = unlimited):"
-msgstr "Όριο framerate (0 = απεριόριστο):"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:99
 msgid "France"
@@ -585,10 +569,6 @@ msgstr "Εισαγωγή %zu νέων στοιχείων"
 #: src/xenia/app/emulator_window.cc:1553
 msgid "Import failed"
 msgstr "Η εισαγωγή απέτυχε"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:305
-msgid "In-Process Title Relaunch:"
-msgstr "Επανεκκίνηση τίτλου εντός διεργασίας:"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:111
 msgid "India"
@@ -817,10 +797,6 @@ msgstr "Σίγαση"
 #: src/xenia/ui/install_progress_dialog_wx.cc:172
 msgid "Name: %s"
 msgstr "Όνομα: %s"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:175
-msgid "Native"
-msgstr "Εγγενής"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:139
 msgid "Netherlands"
@@ -1278,10 +1254,6 @@ msgstr "Τύπος: %s"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:167
 msgid "Ukraine"
 msgstr "Ουκρανία"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:207
-msgid "Uncapped"
-msgstr "Χωρίς όριο"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:185
 msgid "Underground"
@@ -1983,3 +1955,27 @@ msgstr "Διαδικτυακές συνεδρίες"
 #: src/xenia/ui/game_info_panel_wx.cc:521
 msgid "Peak Players Seen"
 msgstr "Μέγιστος αριθμός παικτών που καταγράφηκε"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:235
+msgid "Network"
+msgstr "Δίκτυο"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:242
+msgid "Network Mode:"
+msgstr "Λειτουργία δικτύου:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:332
+msgid "Console Language:"
+msgstr "Γλώσσα κονσόλας:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:338
+msgid "Console Country:"
+msgstr "Χώρα κονσόλας:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:186
+msgid "Native (720p)"
+msgstr "Εγγενής (720p)"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:353
+msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
+msgstr "Εμφανίζει τα καρέ σε συγχρονισμό με την ανανέωση της οθόνης, ώστε να μη σκίζεται η εικόνα. Η απενεργοποίηση του VSync μπορεί να μειώσει την καθυστέρηση και επιτρέπει μεταβλητή συχνότητα ανανέωσης."

@@ -91,14 +91,6 @@ msgstr "&Ses Düzeyi"
 msgid "(unknown title)"
 msgstr "(bilinmeyen oyun)"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:209
-msgid "50Hz"
-msgstr "50 Hz"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:210
-msgid "60Hz"
-msgstr "60 Hz"
-
 #: src/xenia/ui/game_list_panel_wx.cc:304
 msgid "Achievements"
 msgstr "Başarımlar"
@@ -376,10 +368,6 @@ msgstr "Mısır"
 msgid "El Salvador"
 msgstr "El Salvador"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:227
-msgid "Emulated Display Refresh Rate:"
-msgstr "Öykünülen Ekran Yenileme Hızı:"
-
 #: src/xenia/ui/quick_settings_dialog_wx.cc:79
 msgid "Emulator Settings"
 msgstr "Öykünücü Ayarları"
@@ -436,10 +424,6 @@ msgstr "cvar'ları filtrele"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:97
 msgid "Finland"
 msgstr "Finlandiya"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:199
-msgid "Framerate Limit (0 = unlimited):"
-msgstr "Kare Hızı Sınırı (0 = sınırsız):"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:99
 msgid "France"
@@ -584,10 +568,6 @@ msgstr "%zu Yeni Öğeyi İçe Aktar"
 #: src/xenia/app/emulator_window.cc:1553
 msgid "Import failed"
 msgstr "İçe aktarma başarısız"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:305
-msgid "In-Process Title Relaunch:"
-msgstr "Süreç İçi Oyun Yeniden Başlatma:"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:111
 msgid "India"
@@ -816,10 +796,6 @@ msgstr "Sesi kapat"
 #: src/xenia/ui/install_progress_dialog_wx.cc:172
 msgid "Name: %s"
 msgstr "Ad: %s"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:175
-msgid "Native"
-msgstr "Yerel"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:139
 msgid "Netherlands"
@@ -1275,10 +1251,6 @@ msgstr "Tür: %s"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:167
 msgid "Ukraine"
 msgstr "Ukrayna"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:207
-msgid "Uncapped"
-msgstr "Sınırsız"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:185
 msgid "Underground"
@@ -1980,3 +1952,27 @@ msgstr "Çevrimiçi Oturumlar"
 #: src/xenia/ui/game_info_panel_wx.cc:521
 msgid "Peak Players Seen"
 msgstr "Görülen En Yüksek Oyuncu Sayısı"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:235
+msgid "Network"
+msgstr "Ağ"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:242
+msgid "Network Mode:"
+msgstr "Ağ Modu:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:332
+msgid "Console Language:"
+msgstr "Konsol Dili:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:338
+msgid "Console Country:"
+msgstr "Konsol Ülkesi:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:186
+msgid "Native (720p)"
+msgstr "Yerel (720p)"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:353
+msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
+msgstr "Kareleri ekranın yenilenmesiyle uyumlu gösterir, böylece görüntü yırtılmaz. VSync'i kapatmak gecikmeyi azaltabilir ve değişken yenileme hızına izin verir."

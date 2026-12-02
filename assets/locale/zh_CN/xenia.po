@@ -91,14 +91,6 @@ msgstr "音量(&V)"
 msgid "(unknown title)"
 msgstr "(未知游戏)"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:209
-msgid "50Hz"
-msgstr "50Hz"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:210
-msgid "60Hz"
-msgstr "60Hz"
-
 #: src/xenia/ui/game_list_panel_wx.cc:304
 msgid "Achievements"
 msgstr "成就"
@@ -376,10 +368,6 @@ msgstr "埃及"
 msgid "El Salvador"
 msgstr "萨尔瓦多"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:227
-msgid "Emulated Display Refresh Rate:"
-msgstr "模拟显示刷新率:"
-
 #: src/xenia/ui/quick_settings_dialog_wx.cc:79
 msgid "Emulator Settings"
 msgstr "模拟器设置"
@@ -436,10 +424,6 @@ msgstr "筛选 cvar"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:97
 msgid "Finland"
 msgstr "芬兰"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:199
-msgid "Framerate Limit (0 = unlimited):"
-msgstr "帧率限制 (0 = 无限制):"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:99
 msgid "France"
@@ -584,10 +568,6 @@ msgstr "导入 %zu 个新项目"
 #: src/xenia/app/emulator_window.cc:1553
 msgid "Import failed"
 msgstr "导入失败"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:305
-msgid "In-Process Title Relaunch:"
-msgstr "进程内重新启动游戏:"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:111
 msgid "India"
@@ -814,10 +794,6 @@ msgstr "静音"
 #: src/xenia/ui/install_progress_dialog_wx.cc:172
 msgid "Name: %s"
 msgstr "名称: %s"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:175
-msgid "Native"
-msgstr "原生"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:139
 msgid "Netherlands"
@@ -1271,10 +1247,6 @@ msgstr "类型: %s"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:167
 msgid "Ukraine"
 msgstr "乌克兰"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:207
-msgid "Uncapped"
-msgstr "不限制"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:185
 msgid "Underground"
@@ -1972,3 +1944,27 @@ msgstr "在线会话"
 #: src/xenia/ui/game_info_panel_wx.cc:521
 msgid "Peak Players Seen"
 msgstr "已见最多玩家数"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:235
+msgid "Network"
+msgstr "网络"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:242
+msgid "Network Mode:"
+msgstr "网络模式:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:332
+msgid "Console Language:"
+msgstr "主机语言:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:338
+msgid "Console Country:"
+msgstr "主机国家/地区:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:186
+msgid "Native (720p)"
+msgstr "原生 (720p)"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:353
+msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
+msgstr "按显示器的刷新节奏显示帧，避免画面撕裂。关闭垂直同步可降低延迟，并允许使用可变刷新率。"

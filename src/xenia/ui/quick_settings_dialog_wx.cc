@@ -9,16 +9,16 @@
 
 #include "xenia/ui/quick_settings_dialog_wx.h"
 
+#include <iterator>
+
 #include <wx/button.h>
 #include <wx/checkbox.h>
 #include <wx/choice.h>
 #include <wx/msgdlg.h>
-#include <wx/panel.h>
-#include <wx/radiobut.h>
 #include <wx/sizer.h>
-#include <wx/spinctrl.h>
 #include <wx/statbox.h>
 #include <wx/stattext.h>
+#include <wx/tooltip.h>
 
 #include "xenia/app/emulator_window.h"
 #include "xenia/base/cvar.h"
@@ -59,6 +59,21 @@ std::string ReadCvarString(const std::string& name) {
   return StripQuotes(var->config_value());
 }
 
+// Resolution scales offered, as draw_resolution_scale_x by _y, with what a
+// 720p game renders at for whole scales.
+struct ResolutionScale {
+  int x;
+  int y;
+  const char* resolution = nullptr;
+};
+constexpr ResolutionScale kResolutionScales[] = {
+    {1, 1},       {1, 2}, {2, 2, "1440p"}, {2, 3},
+    {3, 3, "4K"}, {3, 4}, {4, 4, "5K"}};
+
+std::string ScaleName(const std::string& x, const std::string& y) {
+  return x + "x" + y;
+}
+
 const std::string& VrrCvarName(const std::string& gpu) {
   static const std::string kVulkan = "vulkan_allow_present_mode_immediate";
   static const std::string kD3d12 =
@@ -80,7 +95,8 @@ QuickSettingsDialog::QuickSettingsDialog(wxWindow* parent,
     : wxDialog(parent, wxID_ANY, _("Emulator Settings"), wxDefaultPosition,
                wxDefaultSize, wxDEFAULT_DIALOG_STYLE | wxRESIZE_BORDER),
       emulator_window_(emulator_window) {
-  SetMinSize(wxSize(500, -1));
+  // Long enough to read the longer descriptions.
+  wxToolTip::SetAutoPop(30000);
   // Reload the global config from disk so we don't show stale state from a
   // game-config dialog session.
   config::ReloadConfig();
@@ -88,6 +104,11 @@ QuickSettingsDialog::QuickSettingsDialog(wxWindow* parent,
   LoadValuesFromCvars();
   Fit();
   Centre();
+}
+
+QuickSettingsDialog::~QuickSettingsDialog() {
+  // No getter on wxToolTip, so this restores the wx default.
+  wxToolTip::SetAutoPop(5000);
 }
 
 void QuickSettingsDialog::Build() {
@@ -126,18 +147,6 @@ void QuickSettingsDialog::Build() {
     return check;
   };
 
-  auto add_spin = [&](wxStaticBox* box, const char* cvar, int min, int max) {
-    auto* spin = new wxSpinCtrl(box, wxID_ANY, "", wxDefaultPosition,
-                                wxDefaultSize, wxSP_ARROW_KEYS, min, max);
-    spin->Bind(wxEVT_SPINCTRL, [this](wxCommandEvent&) { OnAnyChanged(); });
-    spin->Bind(wxEVT_TEXT, [this](wxCommandEvent&) { OnAnyChanged(); });
-    Option opt;
-    opt.cvar_name = cvar;
-    opt.editor = spin;
-    options_[cvar] = opt;
-    return spin;
-  };
-
   auto remember_label = [&](const char* cvar, wxStaticText* st) {
     options_[cvar].label = st;
   };
@@ -172,9 +181,15 @@ void QuickSettingsDialog::Build() {
     add_form_row(grid, rt_label, rt);
 
     auto* scale = new wxChoice(box, wxID_ANY);
-    for (int i = 1; i <= 8; ++i) {
-      scale->Append(i == 1 ? _("Native") : wxString::Format("%dx", i),
-                    reinterpret_cast<void*>(static_cast<intptr_t>(i)));
+    for (const auto& option : kResolutionScales) {
+      if (option.x == 1 && option.y == 1) {
+        scale->Append(_("Native (720p)"));
+      } else if (option.resolution) {
+        scale->Append(wxString::Format("%dx%d (%s)", option.x, option.y,
+                                       option.resolution));
+      } else {
+        scale->Append(wxString::Format("%dx%d", option.x, option.y));
+      }
     }
     scale->Bind(wxEVT_CHOICE, [this](wxCommandEvent&) { OnAnyChanged(); });
     {
@@ -196,39 +211,6 @@ void QuickSettingsDialog::Build() {
     scale_label->Disable();
 #endif
 
-    auto* fps = add_spin(box, "framerate_limit", 0, 1000);
-    auto* fps_label = add_label(box, _("Framerate Limit (0 = unlimited):"));
-    remember_label("framerate_limit", fps_label);
-    add_form_row(grid, fps_label, fps);
-
-    // Refresh rate radios cover guest_display_refresh_cap + use_50Hz_mode.
-    auto* refresh_panel = new wxPanel(box);
-    auto* refresh_sizer = new wxBoxSizer(wxHORIZONTAL);
-    refresh_uncapped_ =
-        new wxRadioButton(refresh_panel, wxID_ANY, _("Uncapped"),
-                          wxDefaultPosition, wxDefaultSize, wxRB_GROUP);
-    refresh_50hz_ = new wxRadioButton(refresh_panel, wxID_ANY, _("50Hz"));
-    refresh_60hz_ = new wxRadioButton(refresh_panel, wxID_ANY, _("60Hz"));
-    refresh_sizer->Add(refresh_uncapped_, 0, wxRIGHT, 8);
-    refresh_sizer->Add(refresh_50hz_, 0, wxRIGHT, 8);
-    refresh_sizer->Add(refresh_60hz_, 0);
-    refresh_panel->SetSizer(refresh_sizer);
-    auto bind_radio = [this](wxRadioButton* rb) {
-      rb->Bind(wxEVT_RADIOBUTTON, [this](wxCommandEvent&) { OnAnyChanged(); });
-    };
-    bind_radio(refresh_uncapped_);
-    bind_radio(refresh_50hz_);
-    bind_radio(refresh_60hz_);
-    {
-      Option opt;
-      opt.cvar_name = "guest_refresh_rate";
-      opt.editor = refresh_panel;
-      options_["guest_refresh_rate"] = opt;
-    }
-    auto* refresh_label = add_label(box, _("Emulated Display Refresh Rate:"));
-    remember_label("guest_refresh_rate", refresh_label);
-    add_form_row(grid, refresh_label, refresh_panel);
-
     auto* vsync = add_check(box, "vsync");
     auto* vsync_label = add_label(box, _("VSync:"));
     remember_label("vsync", vsync_label);
@@ -243,6 +225,33 @@ void QuickSettingsDialog::Build() {
     auto* lb_label = add_label(box, _("Letterbox:"));
     remember_label("present_letterbox", lb_label);
     add_form_row(grid, lb_label, lb);
+
+    box_sizer->Add(grid, 1, wxEXPAND | wxALL, 6);
+    main_sizer->Add(box_sizer, 0, wxEXPAND | wxALL, 6);
+  }
+
+  // ---- Network ----
+  {
+    auto* box = new wxStaticBox(this, wxID_ANY, _("Network"));
+    auto* box_sizer = new wxStaticBoxSizer(box, wxVERTICAL);
+    auto* grid = new wxFlexGridSizer(2, 6, 8);
+    grid->AddGrowableCol(1, 1);
+
+    auto* transport =
+        add_combo(box, "network_transport", find_options("network_transport"));
+    auto* transport_label = add_label(box, _("Network Mode:"));
+    remember_label("network_transport", transport_label);
+    add_form_row(grid, transport_label, transport);
+
+    auto* discord = add_check(box, "discord");
+    auto* discord_label = add_label(box, _("Discord Rich Presence:"));
+    remember_label("discord", discord_label);
+    add_form_row(grid, discord_label, discord);
+
+    auto* offer_updates = add_check(box, "offer_title_updates");
+    auto* offer_updates_label = add_label(box, _("Offer Title Updates:"));
+    remember_label("offer_title_updates", offer_updates_label);
+    add_form_row(grid, offer_updates_label, offer_updates);
 
     box_sizer->Add(grid, 1, wxEXPAND | wxALL, 6);
     main_sizer->Add(box_sizer, 0, wxEXPAND | wxALL, 6);
@@ -319,34 +328,44 @@ void QuickSettingsDialog::Build() {
     remember_label("license_mask", license_label);
     add_form_row(grid, license_label, license);
 
-    auto* discord = add_check(box, "discord");
-    auto* discord_label = add_label(box, _("Discord Rich Presence:"));
-    remember_label("discord", discord_label);
-    add_form_row(grid, discord_label, discord);
-
-    auto* in_proc = add_check(box, "in_process_title_relaunch");
-    auto* in_proc_label = add_label(box, _("In-Process Title Relaunch:"));
-    remember_label("in_process_title_relaunch", in_proc_label);
-    add_form_row(grid, in_proc_label, in_proc);
-
-    auto* offer_updates = add_check(box, "offer_title_updates");
-    auto* offer_updates_label = add_label(box, _("Offer Title Updates:"));
-    remember_label("offer_title_updates", offer_updates_label);
-    add_form_row(grid, offer_updates_label, offer_updates);
-
     auto* lang = add_combo(box, "user_language", find_options("user_language"));
-    auto* lang_label = add_label(box, _("Language:"));
+    auto* lang_label = add_label(box, _("Console Language:"));
     remember_label("user_language", lang_label);
     add_form_row(grid, lang_label, lang);
 
     auto* country =
         add_combo(box, "user_country", find_options("user_country"));
-    auto* country_label = add_label(box, _("Country:"));
+    auto* country_label = add_label(box, _("Console Country:"));
     remember_label("user_country", country_label);
     add_form_row(grid, country_label, country);
 
     box_sizer->Add(grid, 1, wxEXPAND | wxALL, 6);
     main_sizer->Add(box_sizer, 0, wxEXPAND | wxALL, 6);
+  }
+
+  // Each option's cvar description on hover, up to the first line as the rest
+  // lists raw values. VSync inverts a cvar whose description says the
+  // opposite, so it has its own.
+  for (auto& [name, opt] : options_) {
+    wxString tip;
+    if (name == "vsync") {
+      tip =
+          _("Shows frames in step with the display's refresh, so they don't "
+            "tear. Turning VSync off can lower latency, and allows variable "
+            "refresh rate.");
+    } else if (auto* var = FindCvar(name == "draw_resolution_scale"
+                                        ? "draw_resolution_scale_x"
+                                        : name)) {
+      const std::string& description = var->description();
+      tip = wxString::FromUTF8(description.substr(0, description.find('\n')));
+    }
+    if (tip.empty()) {
+      continue;
+    }
+    opt.editor->SetToolTip(tip);
+    if (opt.label) {
+      opt.label->SetToolTip(tip);
+    }
   }
 
   // ---- Buttons ----
@@ -360,24 +379,25 @@ void QuickSettingsDialog::Build() {
     Save();
     EndModal(wxID_OK);
   });
-  auto* cancel = new wxButton(this, wxID_ANY, _("Cancel"));
-  cancel->Bind(wxEVT_BUTTON, [this](wxCommandEvent&) {
-    if (has_unsaved_changes_) {
-      auto reply =
-          wxMessageBox(_("You have unsaved changes. Discard them?"),
-                       _("Unsaved Changes"), wxYES_NO | wxICON_QUESTION, this);
-      if (reply != wxYES) {
-        return;
-      }
-    }
-    EndModal(wxID_CANCEL);
-  });
   button_row->Add(advanced, 0, wxRIGHT, 6);
   button_row->Add(reset, 0, wxRIGHT, 6);
   button_row->AddStretchSpacer(1);
-  button_row->Add(save, 0, wxRIGHT, 6);
-  button_row->Add(cancel, 0);
+  button_row->Add(save, 0);
   main_sizer->Add(button_row, 0, wxEXPAND | wxALL, 6);
+  // On the sizer, as fitting replaces the dialog's own min size.
+  main_sizer->SetMinSize(FromDIP(wxSize(400, -1)));
+
+  // Closing the window discards changes.
+  Bind(wxEVT_CLOSE_WINDOW, [this](wxCloseEvent& event) {
+    if (has_unsaved_changes_ && event.CanVeto() &&
+        wxMessageBox(_("You have unsaved changes. Discard them?"),
+                     _("Unsaved Changes"), wxYES_NO | wxICON_QUESTION,
+                     this) != wxYES) {
+      event.Veto();
+      return;
+    }
+    EndModal(wxID_CANCEL);
+  });
 
   SetSizerAndFit(main_sizer);
 }
@@ -401,13 +421,29 @@ void QuickSettingsDialog::LoadValuesFromCvars() {
 
   for (auto& [name, opt] : options_) {
     if (name == "draw_resolution_scale") {
-      std::string v = ReadCvarString("draw_resolution_scale_x");
+      const std::string v =
+          ScaleName(ReadCvarString("draw_resolution_scale_x"),
+                    ReadCvarString("draw_resolution_scale_y"));
       opt.current_value = v;
       opt.pending_value = v;
-      try {
-        set_combo_int(static_cast<wxChoice*>(opt.editor), std::stoi(v));
-      } catch (...) {
+      auto* combo = static_cast<wxChoice*>(opt.editor);
+      // A scale the list doesn't offer gets an entry of its own, so saving
+      // keeps it.
+      while (combo->GetCount() > std::size(kResolutionScales)) {
+        combo->Delete(combo->GetCount() - 1);
       }
+      int index = -1;
+      for (size_t i = 0; i < std::size(kResolutionScales); ++i) {
+        const auto& option = kResolutionScales[i];
+        if (v ==
+            ScaleName(std::to_string(option.x), std::to_string(option.y))) {
+          index = int(i);
+        }
+      }
+      if (index < 0) {
+        index = combo->Append(wxString::FromUTF8(v));
+      }
+      combo->SetSelection(index);
       continue;
     }
     if (name == "vsync") {
@@ -418,17 +454,6 @@ void QuickSettingsDialog::LoadValuesFromCvars() {
       opt.current_value = inverted;
       opt.pending_value = inverted;
       static_cast<wxCheckBox*>(opt.editor)->SetValue(inverted == "true");
-      continue;
-    }
-    if (name == "guest_refresh_rate") {
-      bool cap = ReadCvarString("guest_display_refresh_cap") == "true";
-      bool hz50 = ReadCvarString("use_50Hz_mode") == "true";
-      int selection = cap ? (hz50 ? 1 : 2) : 0;
-      opt.current_value = std::to_string(selection);
-      opt.pending_value = opt.current_value;
-      refresh_uncapped_->SetValue(selection == 0);
-      refresh_50hz_->SetValue(selection == 1);
-      refresh_60hz_->SetValue(selection == 2);
       continue;
     }
     // Integer cvars shown as string dropdowns display their option name.
@@ -446,11 +471,6 @@ void QuickSettingsDialog::LoadValuesFromCvars() {
       }
     } else if (auto* check = dynamic_cast<wxCheckBox*>(opt.editor)) {
       check->SetValue(v == "true");
-    } else if (auto* spin = dynamic_cast<wxSpinCtrl*>(opt.editor)) {
-      try {
-        spin->SetValue(std::stoi(v));
-      } catch (...) {
-      }
     }
   }
 
@@ -466,18 +486,19 @@ void QuickSettingsDialog::LoadValuesFromCvars() {
 }
 
 std::string QuickSettingsDialog::ReadEditor(const Option& opt) {
-  if (opt.cvar_name == "guest_refresh_rate") {
-    if (refresh_50hz_->GetValue()) {
-      return "1";
-    }
-    if (refresh_60hz_->GetValue()) {
-      return "2";
-    }
-    return "0";
-  }
   if (auto* combo = dynamic_cast<wxChoice*>(opt.editor)) {
-    if (opt.cvar_name == "draw_resolution_scale" ||
-        opt.cvar_name == "license_mask") {
+    if (opt.cvar_name == "draw_resolution_scale") {
+      const int sel = combo->GetSelection();
+      if (sel < 0) {
+        return opt.current_value;
+      }
+      if (size_t(sel) < std::size(kResolutionScales)) {
+        const auto& option = kResolutionScales[sel];
+        return ScaleName(std::to_string(option.x), std::to_string(option.y));
+      }
+      return std::string(combo->GetString(sel).utf8_string());
+    }
+    if (opt.cvar_name == "license_mask") {
       int sel = combo->GetSelection();
       if (sel < 0) {
         return "0";
@@ -489,9 +510,6 @@ std::string QuickSettingsDialog::ReadEditor(const Option& opt) {
   }
   if (auto* check = dynamic_cast<wxCheckBox*>(opt.editor)) {
     return check->GetValue() ? "true" : "false";
-  }
-  if (auto* spin = dynamic_cast<wxSpinCtrl*>(opt.editor)) {
-    return std::to_string(spin->GetValue());
   }
   return {};
 }
@@ -526,14 +544,15 @@ void QuickSettingsDialog::Save() {
     opt.pending_value = ReadEditor(opt);
 
     if (name == "draw_resolution_scale") {
+      const size_t split = opt.pending_value.find('x');
       try {
-        int v = std::stoi(opt.pending_value);
-        toml::value tv(v);
-        if (auto* x = FindCvar("draw_resolution_scale_x")) {
-          apply(x, tv);
+        const int x = std::stoi(opt.pending_value.substr(0, split));
+        const int y = std::stoi(opt.pending_value.substr(split + 1));
+        if (auto* var = FindCvar("draw_resolution_scale_x")) {
+          apply(var, toml::value(x));
         }
-        if (auto* y = FindCvar("draw_resolution_scale_y")) {
-          apply(y, tv);
+        if (auto* var = FindCvar("draw_resolution_scale_y")) {
+          apply(var, toml::value(y));
         }
       } catch (...) {
       }
@@ -549,44 +568,19 @@ void QuickSettingsDialog::Save() {
       continue;
     }
 
-    if (name == "guest_refresh_rate") {
-      int sel = 0;
-      try {
-        sel = std::stoi(opt.pending_value);
-      } catch (...) {
-      }
-      bool cap = (sel != 0);
-      bool hz50 = (sel == 1);
-      if (auto* v = FindCvar("guest_display_refresh_cap")) {
-        apply(v, toml::value(cap));
-      }
-      if (auto* v = FindCvar("use_50Hz_mode")) {
-        apply(v, toml::value(hz50));
-      }
-      continue;
-    }
-
     auto* var = FindCvar(name);
     if (!var) {
       continue;
     }
-    if (name == "framerate_limit") {
-      try {
-        apply(var, toml::value(
-                       static_cast<int64_t>(std::stoull(opt.pending_value))));
-      } catch (...) {
-      }
-    } else if (name == "license_mask") {
+    if (name == "license_mask") {
       try {
         apply(var, toml::value(std::stoi(opt.pending_value)));
       } catch (...) {
       }
     } else if (name == "fullscreen" || name == "present_letterbox" ||
-               name == "discord" || name == "use_dedicated_xma_thread" ||
-               name == "in_process_title_relaunch" ||
-               name == "offer_title_updates" || name == "use_mangohud" ||
-               name == "use_gamemode" || name == "use_metal_hud" ||
-               name == "use_rosetta") {
+               name == "discord" || name == "offer_title_updates" ||
+               name == "use_mangohud" || name == "use_gamemode" ||
+               name == "use_metal_hud" || name == "use_rosetta") {
       apply(var, toml::value(opt.pending_value == "true"));
     } else if (ui::FindIntCvarEnumOptions(name)) {
       // Dropdown int cvar: convert the selected option name to its id.

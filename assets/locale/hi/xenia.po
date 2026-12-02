@@ -91,14 +91,6 @@ msgstr "वॉल्यूम(&V)"
 msgid "(unknown title)"
 msgstr "(अज्ञात टाइटल)"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:209
-msgid "50Hz"
-msgstr "50Hz"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:210
-msgid "60Hz"
-msgstr "60Hz"
-
 #: src/xenia/ui/game_list_panel_wx.cc:304
 msgid "Achievements"
 msgstr "उपलब्धियाँ"
@@ -376,10 +368,6 @@ msgstr "मिस्र"
 msgid "El Salvador"
 msgstr "एल साल्वाडोर"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:227
-msgid "Emulated Display Refresh Rate:"
-msgstr "एम्युलेटेड डिस्प्ले रिफ़्रेश दर:"
-
 #: src/xenia/ui/quick_settings_dialog_wx.cc:79
 msgid "Emulator Settings"
 msgstr "एम्युलेटर सेटिंग्स"
@@ -436,10 +424,6 @@ msgstr "cvar फ़िल्टर करें"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:97
 msgid "Finland"
 msgstr "फ़िनलैंड"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:199
-msgid "Framerate Limit (0 = unlimited):"
-msgstr "फ़्रेमरेट सीमा (0 = असीमित):"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:99
 msgid "France"
@@ -584,10 +568,6 @@ msgstr "%zu नए आइटम आयात करें"
 #: src/xenia/app/emulator_window.cc:1553
 msgid "Import failed"
 msgstr "आयात विफल"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:305
-msgid "In-Process Title Relaunch:"
-msgstr "इन-प्रोसेस टाइटल पुनःप्रारंभ:"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:111
 msgid "India"
@@ -816,10 +796,6 @@ msgstr "म्यूट करें"
 #: src/xenia/ui/install_progress_dialog_wx.cc:172
 msgid "Name: %s"
 msgstr "नाम: %s"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:175
-msgid "Native"
-msgstr "नेटिव"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:139
 msgid "Netherlands"
@@ -1273,10 +1249,6 @@ msgstr "प्रकार: %s"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:167
 msgid "Ukraine"
 msgstr "यूक्रेन"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:207
-msgid "Uncapped"
-msgstr "असीमित"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:185
 msgid "Underground"
@@ -1974,3 +1946,27 @@ msgstr "ऑनलाइन सत्र"
 #: src/xenia/ui/game_info_panel_wx.cc:521
 msgid "Peak Players Seen"
 msgstr "अधिकतम देखे गए खिलाड़ी"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:235
+msgid "Network"
+msgstr "नेटवर्क"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:242
+msgid "Network Mode:"
+msgstr "नेटवर्क मोड:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:332
+msgid "Console Language:"
+msgstr "कंसोल की भाषा:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:338
+msgid "Console Country:"
+msgstr "कंसोल का देश:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:186
+msgid "Native (720p)"
+msgstr "नेटिव (720p)"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:353
+msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
+msgstr "डिस्प्ले के रिफ़्रेश के साथ तालमेल में फ़्रेम दिखाता है, ताकि चित्र फटे नहीं। VSync बंद करने से लेटेंसी कम हो सकती है, और वेरिएबल रिफ़्रेश दर संभव होती है।"

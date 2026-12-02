@@ -93,14 +93,6 @@ msgstr "ஒலி அளவு(&V)"
 msgid "(unknown title)"
 msgstr "(தெரியாத தலைப்பு)"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:209
-msgid "50Hz"
-msgstr "50Hz"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:210
-msgid "60Hz"
-msgstr "60Hz"
-
 #: src/xenia/ui/game_list_panel_wx.cc:304
 msgid "Achievements"
 msgstr "சாதனைகள்"
@@ -378,10 +370,6 @@ msgstr "எகிப்து"
 msgid "El Salvador"
 msgstr "எல் சால்வடார்"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:227
-msgid "Emulated Display Refresh Rate:"
-msgstr "உருவகப்படுத்தப்பட்ட காட்சி புதுப்பிப்பு வீதம்:"
-
 #: src/xenia/ui/quick_settings_dialog_wx.cc:79
 msgid "Emulator Settings"
 msgstr "உருவகப்படுத்தி அமைப்புகள்"
@@ -438,10 +426,6 @@ msgstr "cvar-களை வடிகட்டு"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:97
 msgid "Finland"
 msgstr "பின்லாந்து"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:199
-msgid "Framerate Limit (0 = unlimited):"
-msgstr "சட்டக வீத வரம்பு (0 = வரம்பற்றது):"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:99
 msgid "France"
@@ -586,10 +570,6 @@ msgstr "%zu புதிய உருப்படிகளை இறக்கு
 #: src/xenia/app/emulator_window.cc:1553
 msgid "Import failed"
 msgstr "இறக்குமதி தோல்வியடைந்தது"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:305
-msgid "In-Process Title Relaunch:"
-msgstr "செயல்முறையில் தலைப்பு மீள்தொடக்கம்:"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:111
 msgid "India"
@@ -818,10 +798,6 @@ msgstr "ஒலியடக்கு"
 #: src/xenia/ui/install_progress_dialog_wx.cc:172
 msgid "Name: %s"
 msgstr "பெயர்: %s"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:175
-msgid "Native"
-msgstr "சொந்த"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:139
 msgid "Netherlands"
@@ -1276,10 +1252,6 @@ msgstr "வகை: %s"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:167
 msgid "Ukraine"
 msgstr "உக்ரைன்"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:207
-msgid "Uncapped"
-msgstr "வரம்பற்றது"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:185
 msgid "Underground"
@@ -1980,3 +1952,27 @@ msgstr "ஆன்லைன் அமர்வுகள்"
 #: src/xenia/ui/game_info_panel_wx.cc:521
 msgid "Peak Players Seen"
 msgstr "அதிகபட்சம் காணப்பட்ட வீரர்கள்"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:235
+msgid "Network"
+msgstr "பிணையம்"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:242
+msgid "Network Mode:"
+msgstr "பிணைய பயன்முறை:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:332
+msgid "Console Language:"
+msgstr "கன்சோல் மொழி:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:338
+msgid "Console Country:"
+msgstr "கன்சோல் நாடு:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:186
+msgid "Native (720p)"
+msgstr "சொந்த (720p)"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:353
+msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
+msgstr "காட்சியின் புதுப்பிப்புடன் ஒத்திசைந்து சட்டகங்களைக் காட்டுகிறது, அதனால் படம் கிழியாது. VSync-ஐ அணைத்தால் தாமதம் குறையக்கூடும், மேலும் மாறும் புதுப்பிப்பு வீதம் அனுமதிக்கப்படும்."

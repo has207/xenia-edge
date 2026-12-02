@@ -4,7 +4,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: xenia-edge\n"
-"POT-Creation-Date: 2026-12-02 05:00+0000\n"
+"POT-Creation-Date: 2026-12-02 08:37+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -139,14 +139,6 @@ msgstr ""
 msgid "(unknown title)"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:210
-msgid "50Hz"
-msgstr ""
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:211
-msgid "60Hz"
-msgstr ""
-
 #: src/xenia/ui/title_update_dialog_wx.cc:56
 msgid "A title update for %s is available (%s)."
 msgstr ""
@@ -177,7 +169,7 @@ msgstr ""
 msgid "Add..."
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:354
+#: src/xenia/ui/quick_settings_dialog_wx.cc:373
 msgid "Advanced..."
 msgstr ""
 
@@ -189,7 +181,7 @@ msgstr ""
 msgid "Algeria"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:309
+#: src/xenia/ui/quick_settings_dialog_wx.cc:318
 msgid "All"
 msgstr ""
 
@@ -306,7 +298,6 @@ msgstr ""
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:192
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
 #: src/xenia/ui/profile_editor_dialog_wx.cc:507
-#: src/xenia/ui/quick_settings_dialog_wx.cc:363
 msgid "Cancel"
 msgstr ""
 
@@ -383,6 +374,14 @@ msgstr ""
 msgid "Configuration Manager *"
 msgstr ""
 
+#: src/xenia/ui/quick_settings_dialog_wx.cc:338
+msgid "Console Country:"
+msgstr ""
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:332
+msgid "Console Language:"
+msgstr ""
+
 #: src/xenia/ui/game_info_panel_wx.cc:227
 msgid "Content"
 msgstr ""
@@ -404,7 +403,6 @@ msgid "Could not decode the selected image."
 msgstr ""
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:441
-#: src/xenia/ui/quick_settings_dialog_wx.cc:344
 msgid "Country:"
 msgstr ""
 
@@ -481,7 +479,7 @@ msgstr ""
 msgid "Disconnect"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:323
+#: src/xenia/ui/quick_settings_dialog_wx.cc:247
 msgid "Discord Rich Presence:"
 msgstr ""
 
@@ -557,11 +555,7 @@ msgstr ""
 msgid "El Salvador"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:228
-msgid "Emulated Display Refresh Rate:"
-msgstr ""
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:80
+#: src/xenia/ui/quick_settings_dialog_wx.cc:95
 msgid "Emulator Settings"
 msgstr ""
 
@@ -661,10 +655,6 @@ msgstr ""
 msgid "Flight Stick"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:200
-msgid "Framerate Limit (0 = unlimited):"
-msgstr ""
-
 #: src/xenia/ui/profile_editor_dialog_wx.cc:98
 msgid "France"
 msgstr ""
@@ -673,11 +663,11 @@ msgstr ""
 msgid "French"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:307
+#: src/xenia/ui/quick_settings_dialog_wx.cc:316
 msgid "Full"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:238
+#: src/xenia/ui/quick_settings_dialog_wx.cc:220
 msgid "Full Screen:"
 msgstr ""
 
@@ -754,11 +744,11 @@ msgstr ""
 msgid "Gold"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:158
+#: src/xenia/ui/quick_settings_dialog_wx.cc:167
 msgid "Graphics"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:164
+#: src/xenia/ui/quick_settings_dialog_wx.cc:173
 msgid "Graphics Backend:"
 msgstr ""
 
@@ -820,10 +810,6 @@ msgstr ""
 
 #: src/xenia/app/emulator_window.cc:2244
 msgid "Import failed"
-msgstr ""
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:328
-msgid "In-Process Title Relaunch:"
 msgstr ""
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:110
@@ -972,7 +958,6 @@ msgid "Kyrgyzstan"
 msgstr ""
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:435
-#: src/xenia/ui/quick_settings_dialog_wx.cc:338
 msgid "Language:"
 msgstr ""
 
@@ -994,7 +979,7 @@ msgstr ""
 msgid "Lebanon"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:243
+#: src/xenia/ui/quick_settings_dialog_wx.cc:225
 msgid "Letterbox:"
 msgstr ""
 
@@ -1006,7 +991,7 @@ msgstr ""
 msgid "Libya"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:318
+#: src/xenia/ui/quick_settings_dialog_wx.cc:327
 msgid "License:"
 msgstr ""
 
@@ -1014,7 +999,7 @@ msgstr ""
 msgid "Liechtenstein"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:254
+#: src/xenia/ui/quick_settings_dialog_wx.cc:263
 msgid "Linux"
 msgstr ""
 
@@ -1108,12 +1093,20 @@ msgstr ""
 msgid "Name: %s"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:176
-msgid "Native"
+#: src/xenia/ui/quick_settings_dialog_wx.cc:186
+msgid "Native (720p)"
 msgstr ""
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:138
 msgid "Netherlands"
+msgstr ""
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:235
+msgid "Network"
+msgstr ""
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:242
+msgid "Network Mode:"
 msgstr ""
 
 #: src/xenia/ui/game_info_panel_wx.cc:158
@@ -1173,7 +1166,7 @@ msgstr ""
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:177
 #: src/xenia/ui/profile_editor_dialog_wx.cc:183
-#: src/xenia/ui/quick_settings_dialog_wx.cc:305
+#: src/xenia/ui/quick_settings_dialog_wx.cc:314
 msgid "None"
 msgstr ""
 
@@ -1205,7 +1198,7 @@ msgstr ""
 msgid "Noto Sans TC by Adobe"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:333
+#: src/xenia/ui/quick_settings_dialog_wx.cc:252
 msgid "Offer Title Updates:"
 msgstr ""
 
@@ -1242,7 +1235,7 @@ msgstr ""
 msgid "Open folder"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:287
+#: src/xenia/ui/quick_settings_dialog_wx.cc:296
 msgid "Open using Rosetta"
 msgstr ""
 
@@ -1255,7 +1248,7 @@ msgid ""
 "Copy xbox.xex and the xefu*.xex files there from the Compatibility folder of an Xbox 360 hard drive."
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:299
+#: src/xenia/ui/quick_settings_dialog_wx.cc:308
 msgid "Other"
 msgstr ""
 
@@ -1406,26 +1399,26 @@ msgstr ""
 msgid "Rename..."
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:170
+#: src/xenia/ui/quick_settings_dialog_wx.cc:179
 msgid "Rendering:"
 msgstr ""
 
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:474
-#: src/xenia/ui/quick_settings_dialog_wx.cc:608
+#: src/xenia/ui/quick_settings_dialog_wx.cc:602
 msgid "Reset all settings to their default values?"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:356
+#: src/xenia/ui/quick_settings_dialog_wx.cc:375
 msgid "Reset to Default"
 msgstr ""
 
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:224
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:475
-#: src/xenia/ui/quick_settings_dialog_wx.cc:609
+#: src/xenia/ui/quick_settings_dialog_wx.cc:603
 msgid "Reset to Defaults"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:186
+#: src/xenia/ui/quick_settings_dialog_wx.cc:201
 msgid "Resolution Scale:"
 msgstr ""
 
@@ -1450,7 +1443,7 @@ msgid "Saudi Arabia"
 msgstr ""
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:505
-#: src/xenia/ui/quick_settings_dialog_wx.cc:358
+#: src/xenia/ui/quick_settings_dialog_wx.cc:377
 msgid "Save"
 msgstr ""
 
@@ -1547,6 +1540,10 @@ msgstr ""
 
 #: src/xenia/app/emulator_window.cc:1223
 msgid "Show content directory..."
+msgstr ""
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:353
+msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
 msgstr ""
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:178
@@ -1793,10 +1790,6 @@ msgstr ""
 msgid "Ukraine"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:208
-msgid "Uncapped"
-msgstr ""
-
 #: src/xenia/ui/profile_editor_dialog_wx.cc:184
 msgid "Underground"
 msgstr ""
@@ -1826,8 +1819,8 @@ msgstr ""
 msgid "Unplayable"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:368
-#: src/xenia/ui/quick_settings_dialog_wx.cc:643
+#: src/xenia/ui/quick_settings_dialog_wx.cc:394
+#: src/xenia/ui/quick_settings_dialog_wx.cc:637
 msgid "Unsaved Changes"
 msgstr ""
 
@@ -1835,15 +1828,15 @@ msgstr ""
 msgid "Uruguay"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:265
+#: src/xenia/ui/quick_settings_dialog_wx.cc:274
 msgid "Use GameMode"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:281
+#: src/xenia/ui/quick_settings_dialog_wx.cc:290
 msgid "Use MTL HUD"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:260
+#: src/xenia/ui/quick_settings_dialog_wx.cc:269
 msgid "Use MangoHud"
 msgstr ""
 
@@ -1851,7 +1844,7 @@ msgstr ""
 msgid "Uzbekistan"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:233
+#: src/xenia/ui/quick_settings_dialog_wx.cc:215
 msgid "VSync:"
 msgstr ""
 
@@ -1903,11 +1896,11 @@ msgstr ""
 msgid "Yemen"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:367
+#: src/xenia/ui/quick_settings_dialog_wx.cc:393
 msgid "You have unsaved changes. Discard them?"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:641
+#: src/xenia/ui/quick_settings_dialog_wx.cc:635
 msgid "You have unsaved changes. Save them before opening advanced settings?"
 msgstr ""
 
@@ -1927,7 +1920,7 @@ msgstr ""
 msgid "dxil.dll not found, required for Direct3D 12 shaders. Download now (~26 MB)?"
 msgstr ""
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:275
+#: src/xenia/ui/quick_settings_dialog_wx.cc:284
 msgid "macOS"
 msgstr ""
 

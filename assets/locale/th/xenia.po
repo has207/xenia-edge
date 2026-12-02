@@ -91,14 +91,6 @@ msgstr "ระดับเสียง(&V)"
 msgid "(unknown title)"
 msgstr "(ไม่ทราบชื่อเกม)"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:209
-msgid "50Hz"
-msgstr "50Hz"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:210
-msgid "60Hz"
-msgstr "60Hz"
-
 #: src/xenia/ui/game_list_panel_wx.cc:304
 msgid "Achievements"
 msgstr "ความสำเร็จ"
@@ -376,10 +368,6 @@ msgstr "อียิปต์"
 msgid "El Salvador"
 msgstr "เอลซัลวาดอร์"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:227
-msgid "Emulated Display Refresh Rate:"
-msgstr "อัตรารีเฟรชจอแสดงผลที่จำลอง:"
-
 #: src/xenia/ui/quick_settings_dialog_wx.cc:79
 msgid "Emulator Settings"
 msgstr "การตั้งค่าโปรแกรมจำลอง"
@@ -436,10 +424,6 @@ msgstr "กรอง cvar"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:97
 msgid "Finland"
 msgstr "ฟินแลนด์"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:199
-msgid "Framerate Limit (0 = unlimited):"
-msgstr "ขีดจำกัดอัตราเฟรม (0 = ไม่จำกัด):"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:99
 msgid "France"
@@ -584,10 +568,6 @@ msgstr "นำเข้ารายการใหม่ %zu รายการ"
 #: src/xenia/app/emulator_window.cc:1553
 msgid "Import failed"
 msgstr "นำเข้าล้มเหลว"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:305
-msgid "In-Process Title Relaunch:"
-msgstr "เปิดเกมใหม่ในโปรเซสเดิม:"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:111
 msgid "India"
@@ -816,10 +796,6 @@ msgstr "ปิดเสียง"
 #: src/xenia/ui/install_progress_dialog_wx.cc:172
 msgid "Name: %s"
 msgstr "ชื่อ: %s"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:175
-msgid "Native"
-msgstr "เนทีฟ"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:139
 msgid "Netherlands"
@@ -1273,10 +1249,6 @@ msgstr "ประเภท: %s"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:167
 msgid "Ukraine"
 msgstr "ยูเครน"
-
-#: src/xenia/ui/quick_settings_dialog_wx.cc:207
-msgid "Uncapped"
-msgstr "ไม่จำกัด"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:185
 msgid "Underground"
@@ -1974,3 +1946,27 @@ msgstr "เซสชันออนไลน์"
 #: src/xenia/ui/game_info_panel_wx.cc:521
 msgid "Peak Players Seen"
 msgstr "จำนวนผู้เล่นสูงสุดที่พบ"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:235
+msgid "Network"
+msgstr "เครือข่าย"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:242
+msgid "Network Mode:"
+msgstr "โหมดเครือข่าย:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:332
+msgid "Console Language:"
+msgstr "ภาษาของคอนโซล:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:338
+msgid "Console Country:"
+msgstr "ประเทศของคอนโซล:"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:186
+msgid "Native (720p)"
+msgstr "เนทีฟ (720p)"
+
+#: src/xenia/ui/quick_settings_dialog_wx.cc:353
+msgid "Shows frames in step with the display's refresh, so they don't tear. Turning VSync off can lower latency, and allows variable refresh rate."
+msgstr "แสดงเฟรมให้ตรงจังหวะกับการรีเฟรชของจอแสดงผล ภาพจึงไม่ฉีก การปิด VSync อาจลดความหน่วง และเปิดให้ใช้อัตรารีเฟรชแบบแปรผันได้"

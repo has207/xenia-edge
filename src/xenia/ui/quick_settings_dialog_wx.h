@@ -17,8 +17,6 @@
 
 class wxCheckBox;
 class wxChoice;
-class wxRadioButton;
-class wxSpinCtrl;
 class wxStaticText;
 class wxWindow;
 
@@ -34,6 +32,7 @@ class QuickSettingsDialog : public wxDialog {
   static constexpr int kReturnAdvancedRequested = wxID_HIGHEST + 1;
 
   QuickSettingsDialog(wxWindow* parent, EmulatorWindow* emulator_window);
+  ~QuickSettingsDialog() override;
 
  private:
   struct Option {
@@ -56,11 +55,6 @@ class QuickSettingsDialog : public wxDialog {
   EmulatorWindow* emulator_window_;
   std::map<std::string, Option> options_;
   bool has_unsaved_changes_ = false;
-
-  // Refresh-rate radios stored separately because the cvar maps to two cvars.
-  wxRadioButton* refresh_uncapped_ = nullptr;
-  wxRadioButton* refresh_50hz_ = nullptr;
-  wxRadioButton* refresh_60hz_ = nullptr;
 };
 
 }  // namespace app
