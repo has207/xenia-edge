@@ -17,6 +17,7 @@
 #include <mutex>
 #include <string>
 #include <thread>
+#include <utility>
 #include <vector>
 
 #include <asio.hpp>
@@ -103,6 +104,19 @@ class FakeRelay {
   void Reject(uint32_t kind, std::string reason) {
     std::lock_guard lock(mutex_);
     rejected_[kind] = std::move(reason);
+  }
+
+  // Keeps the events it takes from now on and sends them to new
+  // subscriptions, only the newest of an addressable event.
+  void Store() {
+    std::lock_guard lock(mutex_);
+    storing_ = true;
+  }
+
+  // Sends |event_json| to new subscriptions as if it had been stored.
+  void AddStored(const std::string& event_json) {
+    std::lock_guard lock(mutex_);
+    stored_.push_back({{}, event_json});
   }
 
   void DropConnections() {
@@ -275,9 +289,16 @@ class FakeRelay {
     if (type == "REQ") {
       const std::string subscription = message[1].GetString();
       connection->subscriptions.push_back(subscription);
+      std::vector<std::string> stored;
       {
         std::lock_guard lock(mutex_);
         requests_.push_back(subscription);
+        for (const auto& [address, json] : stored_) {
+          stored.push_back(json);
+        }
+      }
+      for (const auto& json : stored) {
+        Send(connection, "[\"EVENT\",\"" + subscription + "\"," + json + "]");
       }
       Send(connection, "[\"EOSE\",\"" + subscription + "\"]");
     } else if (type == "CLOSE") {
@@ -303,6 +324,9 @@ class FakeRelay {
             found != rejected_.end()) {
           rejection = found->second;
         }
+        if (storing_ && rejection.empty()) {
+          Keep(event, json);
+        }
       }
       if (!rejection.empty()) {
         Send(connection, "[\"OK\",\"" + ToHex(event.id) + "\",false,\"" +
@@ -316,6 +340,24 @@ class FakeRelay {
         }
       }
     }
+  }
+
+  // Under the lock. An addressable event replaces the one with the same kind,
+  // author and d tag, which here always is older.
+  void Keep(const Event& event, const std::string& json) {
+    std::string address;
+    if (event.kind >= 30000 && event.kind < 40000) {
+      address = std::to_string(event.kind) + ":" + ToHex(event.pubkey) + ":";
+      for (const auto& tag : event.tags) {
+        if (tag.size() >= 2 && tag[0] == "d") {
+          address += tag[1];
+          break;
+        }
+      }
+      std::erase_if(stored_,
+                    [&](const auto& entry) { return entry.first == address; });
+    }
+    stored_.push_back({std::move(address), json});
   }
 
   void Send(const ConnectionPtr& connection, const std::string& text) {
@@ -341,6 +383,9 @@ class FakeRelay {
 
   std::mutex mutex_;
   std::map<uint32_t, std::string> rejected_;
+  bool storing_ = false;
+  // Each event's JSON, by its address when it's addressable.
+  std::vector<std::pair<std::string, std::string>> stored_;
   std::vector<std::string> requests_;
   std::vector<std::string> closes_;
   std::vector<Event> events_;

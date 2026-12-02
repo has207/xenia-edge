@@ -1,0 +1,274 @@
+/**
+ ******************************************************************************
+ * Xenia : Xbox 360 Emulator Research Project                                 *
+ ******************************************************************************
+ * Copyright 2026 Ben Vanik. All rights reserved.                             *
+ * Released under the BSD license - see LICENSE in the root for more details. *
+ ******************************************************************************
+ */
+
+#include "xenia/net/session_listings.h"
+
+#include <algorithm>
+#include <map>
+#include <mutex>
+#include <optional>
+#include <set>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "third_party/fmt/include/fmt/format.h"
+#include "xenia/base/logging.h"
+#include "xenia/net/nostr/event.h"
+#include "xenia/net/nostr/relay_pool.h"
+#include "xenia/net/nostr/seal.h"
+
+namespace xe::net {
+namespace {
+
+using Clock = std::chrono::steady_clock;
+
+// Addressable, NIP-01's 30000-39999, so relays keep only a session's newest
+// listing.
+constexpr uint32_t kListingKind = 35360;
+// Listings dated further ahead are skipped too.
+constexpr int64_t kAheadSeconds = 60;
+
+int64_t Now() {
+  return std::chrono::duration_cast<std::chrono::seconds>(
+             std::chrono::system_clock::now().time_since_epoch())
+      .count();
+}
+
+std::span<const uint8_t> AsBytes(std::string_view text) {
+  return {reinterpret_cast<const uint8_t*>(text.data()), text.size()};
+}
+
+// The first value of the tag |name|.
+const std::string* FindTag(const nostr::Event& event, std::string_view name) {
+  for (const auto& tag : event.tags) {
+    if (tag.size() >= 2 && tag[0] == name) {
+      return &tag[1];
+    }
+  }
+  return nullptr;
+}
+
+}  // namespace
+
+struct SessionListings::State {
+  struct Listing {
+    secure::SessionListing current;
+    std::optional<secure::SessionListing> published;
+    Clock::time_point published_at;
+    // Relays keep the event of a listing dated last, and of two dated alike
+    // the one with the lower id.
+    int64_t created_at = 0;
+  };
+  struct Found {
+    int64_t created_at = 0;
+    nostr::EventId id{};
+    // Empty once the session closed, which doesn't open.
+    std::string content;
+  };
+  struct Search {
+    nostr::RelayPool::SubscriptionId subscription = 0;
+    Clock::time_point started;
+    // The relays that sent everything they stored.
+    std::set<std::string, std::less<>> ended;
+    // The newest listing of each session, by its publisher and d tag.
+    std::map<std::pair<nostr::PublicKey, std::string>, Found> found;
+    std::function<void(Details)> done;
+  };
+
+  State(nostr::RelayPool& relays, Config config)
+      : relays(relays),
+        config(std::move(config)),
+        keys(nostr::Keys::Generate()),
+        title(fmt::format("{:08X}", this->config.title_id)),
+        key(nostr::Derive(this->config.title_secret, "xenia listing key")),
+        context(std::to_string(kListingKind)) {}
+
+  // Publishes what |listing| is now, or closes it.
+  void Publish(const KeyId& id, Listing& listing, bool open) {
+    nostr::Event event;
+    event.created_at = std::max(Now(), listing.created_at + 1);
+    listing.created_at = event.created_at;
+    event.kind = kListingKind;
+    event.tags = {{"d", nostr::ToHex(id)}, {"t", title}};
+    if (open) {
+      const auto& slots = listing.current.slots;
+      event.tags.push_back({"slots", std::to_string(slots.open_public),
+                            std::to_string(slots.open_private),
+                            std::to_string(slots.filled_public),
+                            std::to_string(slots.filled_private)});
+      event.content =
+          nostr::Seal(key, listing.current.details, AsBytes(context));
+    }
+    // NIP-40, which relays may ignore.
+    event.tags.push_back(
+        {"expiration",
+         std::to_string(event.created_at + 2 * config.freshness.count())});
+    nostr::Sign(event, keys);
+    relays.Publish(event);
+  }
+
+  // |event| matched the search's filter.
+  void Received(uint64_t number, const nostr::Event& event) {
+    const std::string* d = FindTag(event, "d");
+    if (!d || event.created_at > Now() + kAheadSeconds) {
+      return;
+    }
+    std::lock_guard lock(mutex);
+    auto search = searches.find(number);
+    if (search == searches.end()) {
+      return;
+    }
+    auto [found, added] = search->second.found.try_emplace({event.pubkey, *d});
+    // NIP-01 keeps the newest, then the lowest id.
+    auto& kept = found->second;
+    if (!added &&
+        (event.created_at < kept.created_at ||
+         (event.created_at == kept.created_at && event.id > kept.id))) {
+      return;
+    }
+    kept = {event.created_at, event.id, event.content};
+  }
+
+  nostr::RelayPool& relays;
+  const Config config;
+  const nostr::Keys keys;
+  const std::string title;
+  const nostr::Bytes32 key;
+  // Authenticated with the details.
+  const std::string context;
+
+  std::mutex mutex;
+  std::map<KeyId, Listing> listings;
+  uint64_t next_search = 0;
+  std::map<uint64_t, Search> searches;
+};
+
+SessionListings::SessionListings(nostr::RelayPool& relays, Config config)
+    : state_(std::make_unique<State>(relays, std::move(config))) {}
+
+SessionListings::~SessionListings() {
+  std::map<uint64_t, State::Search> searches;
+  {
+    std::lock_guard lock(state_->mutex);
+    for (auto& [id, listing] : state_->listings) {
+      if (listing.published) {
+        state_->Publish(id, listing, false);
+      }
+    }
+    searches.swap(state_->searches);
+  }
+  for (auto& [number, search] : searches) {
+    state_->relays.Unsubscribe(search.subscription);
+    search.done({});
+  }
+}
+
+void SessionListings::List(const KeyId& id,
+                           const secure::SessionListing& listing) {
+  std::lock_guard lock(state_->mutex);
+  state_->listings[id].current = listing;
+}
+
+void SessionListings::Unlist(const KeyId& id) {
+  std::lock_guard lock(state_->mutex);
+  auto listing = state_->listings.find(id);
+  if (listing == state_->listings.end()) {
+    return;
+  }
+  if (listing->second.published) {
+    state_->Publish(id, listing->second, false);
+    XELOGD("Nostr: unlisted Live session {}", nostr::ToHex(id));
+  }
+  state_->listings.erase(listing);
+}
+
+void SessionListings::Search(std::function<void(Details details)> done) {
+  State* state = state_.get();
+  nostr::Filter filter;
+  filter.kinds = {kListingKind};
+  filter.tags = {{'t', {state->title}}};
+  filter.since = Now() - state->config.freshness.count();
+  std::lock_guard lock(state->mutex);
+  const uint64_t number = state->next_search++;
+  auto& search = state->searches[number];
+  search.started = Clock::now();
+  search.done = std::move(done);
+  // The handlers wait for the lock so they find the search.
+  search.subscription = state->relays.Subscribe(
+      {filter}, {[state, number](const nostr::Event& event) {
+                   state->Received(number, event);
+                 },
+                 [state, number](std::string_view relay) {
+                   std::lock_guard lock(state->mutex);
+                   auto search = state->searches.find(number);
+                   if (search != state->searches.end()) {
+                     search->second.ended.emplace(relay);
+                   }
+                 }});
+}
+
+void SessionListings::Tick() {
+  State& state = *state_;
+  struct Finished {
+    nostr::RelayPool::SubscriptionId subscription;
+    std::function<void(Details)> done;
+    Details details;
+  };
+  std::vector<Finished> finished;
+  {
+    std::lock_guard lock(state.mutex);
+    const auto now = Clock::now();
+    for (auto& [id, listing] : state.listings) {
+      const auto since = now - listing.published_at;
+      const bool due = !listing.published || since >= state.config.refresh ||
+                       (listing.current != *listing.published &&
+                        since >= state.config.republish_delay);
+      if (!due) {
+        continue;
+      }
+      if (!listing.published) {
+        XELOGD("Nostr: listed Live session {}", nostr::ToHex(id));
+      }
+      state.Publish(id, listing, true);
+      listing.published = listing.current;
+      listing.published_at = now;
+    }
+    const size_t connected = state.relays.connected();
+    for (auto entry = state.searches.begin(); entry != state.searches.end();) {
+      auto& search = entry->second;
+      const auto elapsed = now - search.started;
+      const bool heard =
+          !search.ended.empty() && search.ended.size() >= connected;
+      if (elapsed < state.config.max_search &&
+          (elapsed < state.config.min_search || !heard)) {
+        ++entry;
+        continue;
+      }
+      Details details;
+      for (const auto& [owner, found] : search.found) {
+        if (auto opened =
+                nostr::Open(state.key, found.content, AsBytes(state.context))) {
+          details.push_back(std::move(*opened));
+        }
+      }
+      finished.push_back(
+          {search.subscription, std::move(search.done), std::move(details)});
+      entry = state.searches.erase(entry);
+    }
+  }
+  // Outside the lock, which the handlers take.
+  for (auto& search : finished) {
+    state.relays.Unsubscribe(search.subscription);
+    XELOGD("Nostr: found {} listed Live sessions", search.details.size());
+    search.done(std::move(search.details));
+  }
+}
+
+}  // namespace xe::net
