@@ -805,12 +805,14 @@ const std::vector<uint8_t>* PipelineCache::GetGuestMesaGeometryDxil(
 
 namespace {
 // Selects the SPIR-V host tessellation vertex and hull shaders (the same
-// sources Vulkan uses), matching CreateD3D12Pipeline's DXIL selection. Returns
-// false for an unsupported mode/domain combination.
+// sources Vulkan uses), matching CreateD3D12Pipeline's DXIL selection, and the
+// hull's input patch size, which its SPIR-V doesn't declare. Returns false for
+// an unsupported mode/domain combination.
 bool GetMesaTessHostSpirv(xenos::TessellationMode tessellation_mode,
                           Shader::HostVertexShaderType host_vertex_shader_type,
                           const uint32_t** out_vs, size_t* out_vs_words,
-                          const uint32_t** out_hs, size_t* out_hs_words) {
+                          const uint32_t** out_hs, size_t* out_hs_words,
+                          uint32_t* out_hs_input_control_points) {
   // Adaptive reads edge factors from the index buffer. Other modes pass
   // indices.
   if (tessellation_mode == xenos::TessellationMode::kAdaptive) {
@@ -824,25 +826,27 @@ bool GetMesaTessHostSpirv(xenos::TessellationMode tessellation_mode,
   }
   const uint32_t* hs = nullptr;
   size_t hs_words = 0;
-  auto set_hs = [&](const auto& arr) {
+  uint32_t hs_input_control_points = 0;
+  auto set_hs = [&](const auto& arr, uint32_t input_control_points) {
     hs = arr;
     hs_words = sizeof(arr) / sizeof(uint32_t);
+    hs_input_control_points = input_control_points;
   };
   using HVS = Shader::HostVertexShaderType;
   switch (tessellation_mode) {
     case xenos::TessellationMode::kDiscrete:
       switch (host_vertex_shader_type) {
         case HVS::kTriangleDomainCPIndexed:
-          set_hs(shaders_spirv::discrete_triangle_3cp_hs);
+          set_hs(shaders_spirv::discrete_triangle_3cp_hs, 3);
           break;
         case HVS::kTriangleDomainPatchIndexed:
-          set_hs(shaders_spirv::discrete_triangle_1cp_hs);
+          set_hs(shaders_spirv::discrete_triangle_1cp_hs, 1);
           break;
         case HVS::kQuadDomainCPIndexed:
-          set_hs(shaders_spirv::discrete_quad_4cp_hs);
+          set_hs(shaders_spirv::discrete_quad_4cp_hs, 4);
           break;
         case HVS::kQuadDomainPatchIndexed:
-          set_hs(shaders_spirv::discrete_quad_1cp_hs);
+          set_hs(shaders_spirv::discrete_quad_1cp_hs, 1);
           break;
         default:
           return false;
@@ -851,16 +855,16 @@ bool GetMesaTessHostSpirv(xenos::TessellationMode tessellation_mode,
     case xenos::TessellationMode::kContinuous:
       switch (host_vertex_shader_type) {
         case HVS::kTriangleDomainCPIndexed:
-          set_hs(shaders_spirv::continuous_triangle_3cp_hs);
+          set_hs(shaders_spirv::continuous_triangle_3cp_hs, 3);
           break;
         case HVS::kTriangleDomainPatchIndexed:
-          set_hs(shaders_spirv::continuous_triangle_1cp_hs);
+          set_hs(shaders_spirv::continuous_triangle_1cp_hs, 1);
           break;
         case HVS::kQuadDomainCPIndexed:
-          set_hs(shaders_spirv::continuous_quad_4cp_hs);
+          set_hs(shaders_spirv::continuous_quad_4cp_hs, 4);
           break;
         case HVS::kQuadDomainPatchIndexed:
-          set_hs(shaders_spirv::continuous_quad_1cp_hs);
+          set_hs(shaders_spirv::continuous_quad_1cp_hs, 1);
           break;
         default:
           return false;
@@ -869,10 +873,10 @@ bool GetMesaTessHostSpirv(xenos::TessellationMode tessellation_mode,
     case xenos::TessellationMode::kAdaptive:
       switch (host_vertex_shader_type) {
         case HVS::kTriangleDomainPatchIndexed:
-          set_hs(shaders_spirv::adaptive_triangle_hs);
+          set_hs(shaders_spirv::adaptive_triangle_hs, 3);
           break;
         case HVS::kQuadDomainPatchIndexed:
-          set_hs(shaders_spirv::adaptive_quad_hs);
+          set_hs(shaders_spirv::adaptive_quad_hs, 4);
           break;
         default:
           return false;
@@ -883,6 +887,7 @@ bool GetMesaTessHostSpirv(xenos::TessellationMode tessellation_mode,
   }
   *out_hs = hs;
   *out_hs_words = hs_words;
+  *out_hs_input_control_points = hs_input_control_points;
   return true;
 }
 }  // namespace
@@ -909,9 +914,10 @@ PipelineCache::ConvertGuestMesaTessellationToDxil(
   size_t vs_words;
   const uint32_t* hs_spirv;
   size_t hs_words;
-  bool host_ok =
-      GetMesaTessHostSpirv(tessellation_mode, host_vertex_shader_type,
-                           &vs_spirv, &vs_words, &hs_spirv, &hs_words);
+  uint32_t hs_input_control_points;
+  bool host_ok = GetMesaTessHostSpirv(
+      tessellation_mode, host_vertex_shader_type, &vs_spirv, &vs_words,
+      &hs_spirv, &hs_words, &hs_input_control_points);
 
   std::vector<std::vector<uint8_t>> dxil;
   if (host_ok) {
@@ -922,8 +928,8 @@ PipelineCache::ConvertGuestMesaTessellationToDxil(
          domain_spirv.size() / sizeof(uint32_t),
          SpirvToDxilCompiler::Stage::kTessellationEvaluation},
     };
-    dxil = SpirvToDxilCompiler::TranslateLinked(stages,
-                                                /*lower_to_bindless=*/true);
+    dxil = SpirvToDxilCompiler::TranslateLinked(
+        stages, /*lower_to_bindless=*/true, hs_input_control_points);
   }
 
   std::lock_guard<std::mutex> lock(mesa_dxil_cache_mutex_);

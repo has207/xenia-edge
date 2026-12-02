@@ -77,8 +77,11 @@ class SpirvToDxilCompiler {
   // way tessellation hull and domain shaders reconcile control point counts and
   // patch constants). Stages must be in pipeline order (vertex first). Returns
   // one signed DXIL blob per input stage, or an empty vector on failure.
+  // tess_input_control_point_count is the hull shader's input patch size. Left
+  // at 0, an implicitly sized SPIR-V input declares gl_MaxPatchVertices.
   static std::vector<std::vector<uint8_t>> TranslateLinked(
-      const std::vector<LinkedStage>& stages, bool lower_to_bindless = false);
+      const std::vector<LinkedStage>& stages, bool lower_to_bindless = false,
+      uint32_t tess_input_control_point_count = 0);
 };
 
 }  // namespace gpu

@@ -46,25 +46,26 @@ bool GetMetalTessellationHostShaders(
     set_vs(shaders_spirv::tessellation_indexed_vs);
   }
 
-  auto set_hs = [&](const auto& arr) {
+  auto set_hs = [&](const auto& arr, uint32_t input_control_point_count) {
     shaders_out.hull_spirv = arr;
     shaders_out.hull_word_count = sizeof(arr) / sizeof(uint32_t);
+    shaders_out.hull_input_control_point_count = input_control_point_count;
   };
   using HVS = Shader::HostVertexShaderType;
   switch (tessellation_mode) {
     case xenos::TessellationMode::kDiscrete:
       switch (host_vertex_shader_type) {
         case HVS::kTriangleDomainCPIndexed:
-          set_hs(shaders_spirv::discrete_triangle_3cp_hs);
+          set_hs(shaders_spirv::discrete_triangle_3cp_hs, 3);
           break;
         case HVS::kTriangleDomainPatchIndexed:
-          set_hs(shaders_spirv::discrete_triangle_1cp_hs);
+          set_hs(shaders_spirv::discrete_triangle_1cp_hs, 1);
           break;
         case HVS::kQuadDomainCPIndexed:
-          set_hs(shaders_spirv::discrete_quad_4cp_hs);
+          set_hs(shaders_spirv::discrete_quad_4cp_hs, 4);
           break;
         case HVS::kQuadDomainPatchIndexed:
-          set_hs(shaders_spirv::discrete_quad_1cp_hs);
+          set_hs(shaders_spirv::discrete_quad_1cp_hs, 1);
           break;
         default:
           return false;
@@ -73,16 +74,16 @@ bool GetMetalTessellationHostShaders(
     case xenos::TessellationMode::kContinuous:
       switch (host_vertex_shader_type) {
         case HVS::kTriangleDomainCPIndexed:
-          set_hs(shaders_spirv::continuous_triangle_3cp_hs);
+          set_hs(shaders_spirv::continuous_triangle_3cp_hs, 3);
           break;
         case HVS::kTriangleDomainPatchIndexed:
-          set_hs(shaders_spirv::continuous_triangle_1cp_hs);
+          set_hs(shaders_spirv::continuous_triangle_1cp_hs, 1);
           break;
         case HVS::kQuadDomainCPIndexed:
-          set_hs(shaders_spirv::continuous_quad_4cp_hs);
+          set_hs(shaders_spirv::continuous_quad_4cp_hs, 4);
           break;
         case HVS::kQuadDomainPatchIndexed:
-          set_hs(shaders_spirv::continuous_quad_1cp_hs);
+          set_hs(shaders_spirv::continuous_quad_1cp_hs, 1);
           break;
         default:
           return false;
@@ -91,10 +92,10 @@ bool GetMetalTessellationHostShaders(
     case xenos::TessellationMode::kAdaptive:
       switch (host_vertex_shader_type) {
         case HVS::kTriangleDomainPatchIndexed:
-          set_hs(shaders_spirv::adaptive_triangle_hs);
+          set_hs(shaders_spirv::adaptive_triangle_hs, 3);
           break;
         case HVS::kQuadDomainPatchIndexed:
-          set_hs(shaders_spirv::adaptive_quad_hs);
+          set_hs(shaders_spirv::adaptive_quad_hs, 4);
           break;
         default:
           return false;

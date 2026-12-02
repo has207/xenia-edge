@@ -4641,8 +4641,11 @@ bool MetalCommandProcessor::BuildDxilTessellationShaders(
        domain_spirv.size() / sizeof(uint32_t),
        SpirvToDxilCompiler::Stage::kTessellationEvaluation},
   };
-  std::vector<std::vector<uint8_t>> dxil =
-      SpirvToDxilCompiler::TranslateLinked(stages, /*lower_to_bindless=*/true);
+  // The emulated draw groups vertices into patches by the hull's input patch
+  // size.
+  std::vector<std::vector<uint8_t>> dxil = SpirvToDxilCompiler::TranslateLinked(
+      stages, /*lower_to_bindless=*/true,
+      host_shaders.hull_input_control_point_count);
   if (dxil.size() != 3 || dxil[0].empty() || dxil[1].empty() ||
       dxil[2].empty()) {
     XELOGE("DXIL: linked tessellation translation failed (domain {:016X})",
