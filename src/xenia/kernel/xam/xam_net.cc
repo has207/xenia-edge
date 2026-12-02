@@ -319,30 +319,23 @@ dword_result_t NetDll_WSAStartup_entry(dword_t caller, word_t version,
 
   kernel_state()->GetKernelModule<XamModule>("xam.xex")->StartXNet(true, {});
 
-  int ret = 0;
-
 #ifdef XE_PLATFORM_WIN32
+  // Guest sockets run on host Winsock, xam itself takes any version.
   WSADATA wsaData = {};
-
-  ret = WSAStartup(version, &wsaData);
+  int ret = WSAStartup(MAKEWORD(2, 2), &wsaData);
+  if (ret) {
+    return ret;
+  }
 #endif
 
   if (data_ptr) {
-    auto data_out = kernel_state()->memory()->TranslateVirtual(data_ptr);
-
-#ifdef XE_PLATFORM_WIN32
-    data_ptr->version = wsaData.wVersion;
-    data_ptr->version_high = wsaData.wHighVersion;
-#else
     data_ptr->version = version.value();
     data_ptr->version_high = 0x0202;
-#endif
-
-    // Some games (5841099F) want this value round-tripped - they'll compare if
-    // it changes and bugcheck if it does.
-    // vendor_info_ptr is at offset 0x18A (after max_udpdg at 0x188)
-    uint32_t vendor_ptr = xe::load_and_swap<uint32_t>(data_out + 0x18A);
-    xe::store_and_swap<uint32_t>(data_out + 0x18A, vendor_ptr);
+    data_ptr->description[0] = '\0';
+    data_ptr->system_status[0] = '\0';
+    data_ptr->max_sockets = 0;
+    data_ptr->max_udpdg = 0;
+    data_ptr->vendor_info_ptr = 0;
   }
 
   // DEBUG
@@ -356,7 +349,7 @@ dword_result_t NetDll_WSAStartup_entry(dword_t caller, word_t version,
   }
   */
 
-  return ret;
+  return 0;
 }
 DECLARE_XAM_EXPORT1(NetDll_WSAStartup, kNetworking, kImplemented);
 
