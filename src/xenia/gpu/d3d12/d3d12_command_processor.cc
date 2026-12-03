@@ -2863,6 +2863,13 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
       }
     }
   }
+  // Without the host buffer the output is read back and only the bytes the draw
+  // changed are copied out, as the CPU may write the rest of the range in the
+  // meantime. A snapshot from before the draw tells them apart.
+  if (memexport_used && !route_to_host && !shared_memory_->is_zero_copy() &&
+      cvars::memexport_enable) {
+    SnapshotMemexportForReadback();
+  }
   // Primitive topology.
   D3D_PRIMITIVE_TOPOLOGY primitive_topology;
   if (primitive_processing_result.IsTessellated()) {
@@ -3090,49 +3097,47 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
   return true;
 }
 
-// Records copies of this draw's export output into staging buffers. The copy
-// out waits, so it is deferred to FlushMemexportStagingReadback, where one wait
-// covers every producer since the last one.
-void D3D12CommandProcessor::StageMemexportReadback() {
-  if (memexport_ranges_.empty()) {
-    return;
-  }
-  shared_memory_->UseAsCopySource();
-  SubmitBarriers();
+// Records copies of this draw's export ranges from before it into the snapshot
+// half of their staging slots.
+void D3D12CommandProcessor::SnapshotMemexportForReadback() {
+  PrepareMemexportDrawStaging();
   ID3D12Resource* device_buffer = shared_memory_->GetBuffer();
-  for (const draw_util::MemExportRange& memexport_range : memexport_ranges_) {
-    uint32_t base_bytes = memexport_range.base_address_dwords << 2;
-    if (base_bytes >= SharedMemory::kBufferSize) {
+  for (const MemexportDrawStaging& staging : memexport_draw_staging_) {
+    if (!staging.snapshot) {
       continue;
     }
-    uint32_t size_bytes = std::min(memexport_range.size_bytes,
-                                   SharedMemory::kBufferSize - base_bytes);
-    // The declared capacity can run past what the guest committed, and the
-    // copy out would write guest memory that isn't there.
-    size_bytes = WritableGuestRangeLength(base_bytes, size_bytes);
-    if (!size_bytes) {
-      continue;
-    }
-    uint64_t key = MakeReadbackResolveKey(base_bytes, size_bytes);
-    ReadbackStagingSlot* slot = AcquireReadbackStagingSlot(key, size_bytes);
+    ReadbackStagingSlot* slot = FindReadbackStagingSlot(staging.key);
     if (slot == nullptr) {
       continue;
     }
-    InsertDebugMarker("Memexport Readback (staging): 0x%08X, %u bytes",
-                      base_bytes, size_bytes);
-    deferred_command_list_.D3DCopyBufferRegion(
-        slot->buffer.resource.Get(), 0, device_buffer, base_bytes, size_bytes);
-    // Its buffer now holds the newer output, so keep one entry, at the back -
-    // copy out order is what decides overlapping ranges.
-    std::erase_if(memexport_staged_, [key](const MemexportStagedRange& staged) {
-      return staged.key == key;
-    });
-    memexport_staged_.push_back({key, base_bytes, size_bytes, 0});
-    // The fence and coherency waits are driven by the page marks. Staged output
-    // is awaited from either stage, as only a wait copies it before frame end.
-    MarkMemexportPagesWritten(base_bytes, size_bytes,
-                              IsMemexportAwaited(true, true));
+    shared_memory_->UseAsCopySource();
+    SubmitBarriers();
+    deferred_command_list_.D3DCopyBufferRegion(slot->buffer.resource.Get(), 0,
+                                               device_buffer, staging.address,
+                                               staging.length);
   }
+}
+
+// Records copies of this draw's export output into the output half of its
+// staging slots. The copy out waits and is deferred to
+// FlushMemexportStagingReadback, where one wait covers every producer since the
+// last one.
+void D3D12CommandProcessor::StageMemexportReadback() {
+  ID3D12Resource* device_buffer = shared_memory_->GetBuffer();
+  for (const MemexportDrawStaging& staging : memexport_draw_staging_) {
+    ReadbackStagingSlot* slot = FindReadbackStagingSlot(staging.key);
+    if (slot == nullptr) {
+      continue;
+    }
+    shared_memory_->UseAsCopySource();
+    SubmitBarriers();
+    InsertDebugMarker("Memexport Readback (staging): 0x%08X, %u bytes",
+                      staging.address, staging.length);
+    deferred_command_list_.D3DCopyBufferRegion(slot->buffer.resource.Get(),
+                                               staging.length, device_buffer,
+                                               staging.address, staging.length);
+  }
+  FinishMemexportDrawStaging();
 }
 
 void D3D12CommandProcessor::FlushMemexportStagingReadback() {
@@ -3161,8 +3166,9 @@ void D3D12CommandProcessor::FlushMemexportStagingReadback() {
     if (!length) {
       continue;
     }
-    ReadbackStagingToGuestRam(slot->buffer, staged.offset, staged.address,
-                              length);
+    ReadbackChangedStagingToGuestRam(slot->buffer, staged.offset,
+                                     staged.offset + staged.snapshot_size,
+                                     staged.address, length);
   }
   memexport_staged_.clear();
 }

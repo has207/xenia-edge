@@ -17,9 +17,11 @@
 // guest RAM by a GPU copy into a host-visible buffer and a CPU copy out.
 //
 // The include site must already provide memory_ (Memory*), frame_current_,
-// AlignReadbackBufferSize, xenia/base/assert.h, xenia/base/logging.h,
-// xenia/base/memory.h and <cstdint> <cstring> <unordered_map>. It must also
-// define, before including this:
+// AlignReadbackBufferSize, SharedMemory, xenia/base/assert.h,
+// xenia/base/logging.h, xenia/base/memory.h and <algorithm> <cstdint> <cstring>
+// <unordered_map> <vector>, and the class body command_processor_memexport.inc
+// and command_processor_resolve_readwatch.inc. It must also define, before
+// including this:
 //   struct ReadbackStagingBuffer
 //     One host-visible buffer, persistently mapped as `void* mapped`.
 //   bool CreateReadbackStagingBuffer(ReadbackStagingBuffer&, uint32_t size)
@@ -28,8 +30,11 @@
 //     Called once before an eviction's first destroy, for backends that drain
 //     rather than defer.
 // And, anywhere in the class body:
+//   std::vector<draw_util::MemExportRange> memexport_ranges_
+//     The export ranges of the draw being recorded.
 //   std::vector<MemexportStagedRange> memexport_staged_
-//     Staged export ranges by slot key, guest address, length and slot offset.
+//     Staged export ranges by slot key, guest address, length, slot offset and
+//     snapshot size.
 // No include guard: injected into a class body.
 
 // Age eviction alone only runs at frame close, so a title that never swaps
@@ -105,24 +110,42 @@ ReadbackStagingSlot* FindReadbackStagingSlot(uint64_t key) {
   return slot != readback_staging_slots_.end() ? &slot->second : nullptr;
 }
 
-// Copies length bytes out of a staging buffer into guest RAM at address. The
-// GPU copy into the staging buffer must already have completed.
-void ReadbackStagingToGuestRam(const ReadbackStagingBuffer& buffer,
-                               uint32_t source_offset, uint32_t address,
-                               uint32_t length) {
+// Copies the bytes of [address, address + length) an export changed into guest
+// RAM, comparing the slot's snapshot from before the export with the output.
+// The CPU may have written the rest since, which copying the output whole would
+// undo. The GPU copies into the staging buffer must already have completed.
+void ReadbackChangedStagingToGuestRam(const ReadbackStagingBuffer& buffer,
+                                      uint32_t snapshot_offset,
+                                      uint32_t output_offset, uint32_t address,
+                                      uint32_t length) {
   if (buffer.mapped == nullptr || !length) {
     return;
   }
   uint8_t* dest = memory_->TranslatePhysical(address);
-  uint8_t* source = static_cast<uint8_t*>(buffer.mapped) + source_offset;
-  // vastcpy's non-temporal stores need both pointers and the length to be
-  // cache-line aligned.
-  uintptr_t unaligned = reinterpret_cast<uintptr_t>(dest) |
-                        reinterpret_cast<uintptr_t>(source) | uintptr_t(length);
-  if (unaligned & 63) {
-    std::memcpy(dest, source, length);
-  } else {
-    memory::vastcpy(dest, source, length);
+  const uint8_t* snapshot =
+      static_cast<const uint8_t*>(buffer.mapped) + snapshot_offset;
+  const uint8_t* output =
+      static_cast<const uint8_t*>(buffer.mapped) + output_offset;
+  // Per byte as 8 and 16 bit exports change parts of a dword. Unchanged 8 byte
+  // runs are skipped whole.
+  uint32_t i = 0;
+  for (; i + 8 <= length; i += 8) {
+    uint64_t snapshot_bytes, output_bytes;
+    std::memcpy(&snapshot_bytes, snapshot + i, sizeof(uint64_t));
+    std::memcpy(&output_bytes, output + i, sizeof(uint64_t));
+    if (snapshot_bytes == output_bytes) {
+      continue;
+    }
+    for (uint32_t j = i; j < i + 8; ++j) {
+      if (output[j] != snapshot[j]) {
+        dest[j] = output[j];
+      }
+    }
+  }
+  for (; i < length; ++i) {
+    if (output[i] != snapshot[i]) {
+      dest[i] = output[i];
+    }
   }
 }
 
@@ -160,6 +183,71 @@ void DropStagedMemexportOutput(uint32_t address, uint32_t length) {
       memexport_staged_.erase(memexport_staged_.begin() + i);
     }
   }
+}
+
+// An export range of the draw being recorded, read back through the slot for
+// key.
+struct MemexportDrawStaging {
+  uint64_t key;
+  uint32_t address;
+  uint32_t length;
+  // Whether the range is copied into the slot's snapshot before the draw, which
+  // is when no earlier output in the slot is waiting for its copy out.
+  bool snapshot;
+};
+std::vector<MemexportDrawStaging> memexport_draw_staging_;
+
+// Before an export draw read back through staging, picks a slot for each of its
+// ranges. A slot holds a snapshot of the range from before the draw followed by
+// the output. A range still staged keeps the snapshot from before the first
+// draw since its copy out so what that draw changed still counts.
+void PrepareMemexportDrawStaging() {
+  memexport_draw_staging_.clear();
+  for (const auto& memexport_range : memexport_ranges_) {
+    uint32_t address = memexport_range.base_address_dwords << 2;
+    if (address >= SharedMemory::kBufferSize) {
+      continue;
+    }
+    uint32_t length = std::min(memexport_range.size_bytes,
+                               SharedMemory::kBufferSize - address);
+    // The declared capacity can run past what the guest committed and the copy
+    // out would write guest memory that isn't there.
+    length = WritableGuestRangeLength(address, length);
+    if (!length) {
+      continue;
+    }
+    uint64_t key = MakeReadbackResolveKey(address, length);
+    if (AcquireReadbackStagingSlot(key, length * 2) == nullptr) {
+      continue;
+    }
+    bool snapshot = true;
+    for (const MemexportStagedRange& staged : memexport_staged_) {
+      if (staged.key == key) {
+        snapshot = false;
+        break;
+      }
+    }
+    memexport_draw_staging_.push_back({key, address, length, snapshot});
+  }
+}
+
+// After the draw's output copies are recorded, queues them for the copy out.
+void FinishMemexportDrawStaging() {
+  for (const MemexportDrawStaging& staging : memexport_draw_staging_) {
+    // The slot now holds the newer output so keep one entry, at the back, as
+    // copy out order decides overlapping ranges.
+    std::erase_if(memexport_staged_,
+                  [key = staging.key](const MemexportStagedRange& staged) {
+                    return staged.key == key;
+                  });
+    memexport_staged_.push_back(
+        {staging.key, staging.address, staging.length, 0, staging.length});
+    // The fence and coherency waits are driven by the page marks. Staged output
+    // is awaited from either stage, as only a wait copies it before frame end.
+    MarkMemexportPagesWritten(staging.address, staging.length,
+                              IsMemexportAwaited(true, true));
+  }
+  memexport_draw_staging_.clear();
 }
 
 // Releases staging buffers untouched for kReadbackBufferEvictionAgeFrames.

@@ -386,6 +386,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // ReadbackStagingSlot.
 #include "../command_processor_readback_staging.inc"
   void OrderReadbackStagingWrite(VkBuffer staging_buffer);
+  void SnapshotMemexportForReadback();
   void StageMemexportReadback();
   void FlushMemexportStagingReadback();
   void AwaitMemexportSubmission(uint64_t submission) {
@@ -404,8 +405,10 @@ class VulkanCommandProcessor final : public CommandProcessor {
     uint64_t key;
     uint32_t address;
     uint32_t length;
-    // Where address lies in the slot's buffer.
+    // Where address lies in the slot's snapshot of the range from before the
+    // export. Its output lies snapshot_size further.
     uint32_t offset;
+    uint32_t snapshot_size;
   };
   std::vector<MemexportStagedRange> memexport_staged_;
   // For EnsureMemexportRangeInDeviceBuffer.

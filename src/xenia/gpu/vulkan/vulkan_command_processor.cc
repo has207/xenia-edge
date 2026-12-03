@@ -4287,6 +4287,13 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
         std::max(memexport_extent_end,
                  memexport_range_base_bytes + memexport_range.size_bytes);
   }
+  // Without the host buffer the output is read back and only the bytes the draw
+  // changed are copied out, as the CPU may write the rest of the range in the
+  // meantime. A snapshot from before the draw tells them apart.
+  if (!memexport_ranges_.empty() && !route_to_host &&
+      !shared_memory_->is_zero_copy() && cvars::memexport_enable) {
+    SnapshotMemexportForReadback();
+  }
 
   // Insert the shared memory barrier if needed.
   // TODO(Triang3l): Find some PM4 command that can be used for indication of
@@ -4419,56 +4426,57 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   return true;
 }
 
-// Records copies of this draw's export output into staging buffers. The copy
-// out waits, so it is deferred to FlushMemexportStagingReadback, where one wait
-// covers every producer since the last one.
-void VulkanCommandProcessor::StageMemexportReadback() {
-  if (memexport_ranges_.empty()) {
-    return;
-  }
-  shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
-  SubmitBarriers(true);
+// Records copies of this draw's export ranges from before it into the snapshot
+// half of their staging slots.
+void VulkanCommandProcessor::SnapshotMemexportForReadback() {
+  PrepareMemexportDrawStaging();
   VkBuffer device_buffer = shared_memory_->buffer();
-  for (const draw_util::MemExportRange& memexport_range : memexport_ranges_) {
-    uint32_t base_bytes = memexport_range.base_address_dwords << 2;
-    if (base_bytes >= SharedMemory::kBufferSize) {
+  for (const MemexportDrawStaging& staging : memexport_draw_staging_) {
+    if (!staging.snapshot) {
       continue;
     }
-    uint32_t size_bytes = std::min(memexport_range.size_bytes,
-                                   SharedMemory::kBufferSize - base_bytes);
-    // The declared capacity can run past what the guest committed, and the
-    // copy out would write guest memory that isn't there.
-    size_bytes = WritableGuestRangeLength(base_bytes, size_bytes);
-    if (!size_bytes) {
-      continue;
-    }
-    uint64_t key = MakeReadbackResolveKey(base_bytes, size_bytes);
-    ReadbackStagingSlot* slot = AcquireReadbackStagingSlot(key, size_bytes);
+    ReadbackStagingSlot* slot = FindReadbackStagingSlot(staging.key);
     if (slot == nullptr) {
       continue;
     }
+    shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
+    VkBuffer staging_buffer = slot->buffer.buffer;
+    OrderReadbackStagingWrite(staging_buffer);
+    SubmitBarriers(true);
+    VkBufferCopy copy_region = {};
+    copy_region.srcOffset = staging.address;
+    copy_region.dstOffset = 0;
+    copy_region.size = staging.length;
+    deferred_command_buffer_.CmdVkCopyBuffer(device_buffer, staging_buffer, 1,
+                                             &copy_region);
+  }
+}
+
+// Records copies of this draw's export output into the output half of its
+// staging slots. The copy out waits and is deferred to
+// FlushMemexportStagingReadback, where one wait covers every producer since the
+// last one.
+void VulkanCommandProcessor::StageMemexportReadback() {
+  VkBuffer device_buffer = shared_memory_->buffer();
+  for (const MemexportDrawStaging& staging : memexport_draw_staging_) {
+    ReadbackStagingSlot* slot = FindReadbackStagingSlot(staging.key);
+    if (slot == nullptr) {
+      continue;
+    }
+    shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
     VkBuffer staging_buffer = slot->buffer.buffer;
     OrderReadbackStagingWrite(staging_buffer);
     SubmitBarriers(true);
     InsertDebugMarker("Memexport Readback (staging): 0x%08X, %u bytes",
-                      base_bytes, size_bytes);
+                      staging.address, staging.length);
     VkBufferCopy copy_region = {};
-    copy_region.srcOffset = base_bytes;
-    copy_region.dstOffset = 0;
-    copy_region.size = size_bytes;
+    copy_region.srcOffset = staging.address;
+    copy_region.dstOffset = staging.length;
+    copy_region.size = staging.length;
     deferred_command_buffer_.CmdVkCopyBuffer(device_buffer, staging_buffer, 1,
                                              &copy_region);
-    // Its buffer now holds the newer output, so keep one entry, at the back -
-    // copy out order is what decides overlapping ranges.
-    std::erase_if(memexport_staged_, [key](const MemexportStagedRange& staged) {
-      return staged.key == key;
-    });
-    memexport_staged_.push_back({key, base_bytes, size_bytes, 0});
-    // The fence and coherency waits are driven by the page marks. Staged output
-    // is awaited from either stage, as only a wait copies it before frame end.
-    MarkMemexportPagesWritten(base_bytes, size_bytes,
-                              IsMemexportAwaited(true, true));
   }
+  FinishMemexportDrawStaging();
 }
 
 void VulkanCommandProcessor::FlushMemexportStagingReadback() {
@@ -4499,7 +4507,9 @@ void VulkanCommandProcessor::FlushMemexportStagingReadback() {
     }
     const ReadbackStagingBuffer& staging = slot->buffer;
     InvalidateReadbackStaging(staging);
-    ReadbackStagingToGuestRam(staging, staged.offset, staged.address, length);
+    ReadbackChangedStagingToGuestRam(staging, staged.offset,
+                                     staged.offset + staged.snapshot_size,
+                                     staged.address, length);
   }
   memexport_staged_.clear();
 }
