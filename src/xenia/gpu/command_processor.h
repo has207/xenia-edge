@@ -761,6 +761,8 @@ class CommandProcessor {
   };
   TraceState trace_state_ = TraceState::kDisabled;
   std::filesystem::path trace_stream_path_;
+  // When BeginTracing was called, for the stream file name.
+  std::string trace_stream_timestamp_;
   std::filesystem::path trace_frame_path_;
   // Full path of the frame trace currently being written, so the reference
   // screenshot can be saved beside it when the frame closes.

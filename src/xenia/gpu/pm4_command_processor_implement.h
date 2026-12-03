@@ -1830,7 +1830,8 @@ uint32_t COMMAND_PROCESSOR::ExecutePrimaryBuffer(uint32_t read_index,
     uint32_t title_id = kernel_state_->GetExecutableModule()
                             ? kernel_state_->GetExecutableModule()->title_id()
                             : 0;
-    auto file_name = fmt::format("{:08X}_stream.xtr", title_id);
+    auto file_name =
+        fmt::format("{:08X}_stream_{}.xtr", title_id, trace_stream_timestamp_);
     auto path = trace_stream_path_ / file_name;
     trace_writer_.Open(path, title_id);
     InitializeTrace();
