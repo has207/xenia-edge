@@ -1,33 +1,41 @@
 name: Retry
 
 # Re-runs CI when its failed jobs never got a runner, timed out in Setup or hit
-# the intermittent Slang error. A run is checked as it ends, and the hourly
-# sweep retries what that check left waiting.
+# the intermittent Slang error.
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
-  schedule:
-    - cron: '17 * * * *'
 
 jobs:
   retry:
     name: Retry
-    if: >-
-      github.event_name == 'schedule' ||
-      github.event.workflow_run.conclusion == 'failure'
     runs-on: ubuntu-latest
+    # Covers the hour a job that keeps getting no runner waits.
+    timeout-minutes: 90
     permissions:
       contents: read
       actions: write
       checks: read
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
     steps:
+      # Failed ones stay so they get noticed.
+      - name: Delete earlier Retry runs
+        run: |
+          ids=$(gh api --paginate "repos/${GH_REPO}/actions/workflows/retry.yml/runs?status=completed&per_page=100" \
+            --jq '.workflow_runs[] | select(.conclusion != "failure") | .id' || true)
+          for id in $ids; do
+            gh api -X DELETE "repos/${GH_REPO}/actions/runs/${id}" ||
+              echo "::warning::Could not delete Retry run ${id}"
+          done
+
       - uses: actions/checkout@v6
         with:
           sparse-checkout: .github/scripts
+
       - name: Re-run
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
           RUN_ID: ${{ github.event.workflow_run.id }}
-        run: bash .github/scripts/retry-ci.sh $RUN_ID
+        run: bash .github/scripts/retry-ci.sh "$RUN_ID"
