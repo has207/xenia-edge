@@ -72,6 +72,8 @@ jobs:
           key: ${{ runner.os }}-apt-jammy-clang21-gcc14-v2
 
       - name: Setup
+        # retry.yml re-runs the job when this times out.
+        timeout-minutes: 10
         run: |
           UBUNTU_BASE=$(lsb_release -cs)
           # Signing keys for the two sources below, kept in the repo since
@@ -245,6 +247,8 @@ jobs:
         run: ./xenia-build.py msc
 
       - name: Setup
+        # retry.yml re-runs the job when this times out.
+        timeout-minutes: 10
         run: |
           # Update submodules. Skip DirectXShaderCompiler (the DXIL that the
           # Metal backend converts comes from mesa's spirv_to_dxil, not
@@ -377,6 +381,8 @@ jobs:
         shell: pwsh
 
       - name: Setup
+        # retry.yml re-runs the job when this times out.
+        timeout-minutes: 10
         run: |
           # Verify FXC is available (from Windows SDK)
           $fxcPaths = Get-ChildItem -Path "${env:ProgramFiles(x86)}\Windows Kits\10\bin\*\x64\fxc.exe" -ErrorAction SilentlyContinue | Sort-Object FullName

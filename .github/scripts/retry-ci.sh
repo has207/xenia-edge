@@ -1,37 +1,41 @@
 #!/usr/bin/env bash
-# Re-runs failed CI runs whose failed jobs all either never got a runner or hit
-# the intermittent Slang error. Given a run id it checks that run as it ends,
-# without one it sweeps the failed runs of the last day.
+# Re-runs failed CI runs whose failed jobs all either never got a runner, timed
+# out in Setup or hit the intermittent Slang error. Given a run id it checks
+# that run as it ends, without one it sweeps the failed runs of the last day.
 set -euo pipefail
 
 # Jobs that never got a runner retry right away this many times, then wait for
 # the hourly sweep.
 IMMEDIATE_ATTEMPTS=3
-# Past this many attempts the Slang error is treated as a real failure.
-SLANG_ATTEMPTS=5
+# Past this many attempts Setup timeouts and the Slang error are treated as
+# real failures.
+FAILED_ATTEMPTS=5
 GIVE_UP_AFTER=$((24 * 60 * 60))
 # The sweep leaves runs that ended more recently than this to their own check.
 SWEEP_AFTER=$((30 * 60))
 
-# Prints "unscheduled", "slang" or both for the latest attempt of a run, or
-# nothing if a job failed for another reason.
+# Prints "unscheduled", "setup-timeout" and "slang" as they apply to the latest
+# attempt of a run, or nothing if a job failed for another reason.
 retry_reason() {
-  local run=$1 attempt=$2 unscheduled="" slang="" id conclusion
+  local run=$1 attempt=$2 unscheduled="" timeout="" slang="" id conclusion notes
   while IFS=$'\t' read -r id conclusion; do
+    notes=$(gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message' || true)
     if [ "$conclusion" = cancelled ] &&
-        gh api "repos/$GH_REPO/check-runs/$id/annotations" --jq '.[].message' |
-        grep -F 'was not acquired by Runner' > /dev/null; then
-      unscheduled=1
+        grep -F 'was not acquired by Runner' <<< "$notes" > /dev/null; then
+      unscheduled=unscheduled
+    elif [ "$conclusion" = failure ] &&
+        grep -F "The action 'Setup' has timed out" <<< "$notes" > /dev/null; then
+      timeout=setup-timeout
     elif [ "$conclusion" = failure ] &&
         gh api "repos/$GH_REPO/actions/jobs/$id/logs" |
         grep -F "invalid suffix '' on integer literal" > /dev/null; then
-      slang=1
+      slang=slang
     else
       return
     fi
   done < <(gh api "repos/$GH_REPO/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
     --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | [.id, .conclusion] | @tsv')
-  echo "${unscheduled:+unscheduled}${slang:+${unscheduled:+ }slang}"
+  echo $unscheduled $timeout $slang
 }
 
 retry() {
@@ -61,8 +65,8 @@ retry() {
     echo "$run: a job failed for another reason"
     return
   fi
-  if [[ $reason == *slang* ]] && (( attempt >= SLANG_ATTEMPTS )); then
-    echo "$run: the Slang error failed $attempt attempts"
+  if [[ $reason == *slang* || $reason == *setup-timeout* ]] && (( attempt >= FAILED_ATTEMPTS )); then
+    echo "$run: failed $attempt attempts, treated as a real failure"
     return
   fi
   if [ -z "$sweep" ] && [[ $reason == *unscheduled* ]] && (( attempt >= IMMEDIATE_ATTEMPTS )); then

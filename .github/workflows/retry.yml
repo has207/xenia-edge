@@ -1,8 +1,8 @@
 name: Retry
 
-# Re-runs CI when its failed jobs never got a runner or hit the intermittent
-# Slang error. A run is checked as it ends, and the hourly sweep retries what
-# that check left waiting.
+# Re-runs CI when its failed jobs never got a runner, timed out in Setup or hit
+# the intermittent Slang error. A run is checked as it ends, and the hourly
+# sweep retries what that check left waiting.
 on:
   workflow_run:
     workflows: [CI]
