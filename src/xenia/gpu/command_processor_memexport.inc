@@ -31,6 +31,8 @@
 //     completes so a fence can be held back rather than wait for it.
 //   void EndSubmissionForMemexport()
 //     Ends the submission being recorded, without waiting for it.
+//   bool EnsureMemexportRangeInDeviceBuffer(uint32_t base, uint32_t size)
+//     Copies memexport output in the host buffer into the shared memory buffer.
 
 // Records the guest pages any memexport draw wrote so geometry draws consuming
 // that output route to the host-imported buffer. Marking rounds outward. Fences
@@ -149,10 +151,14 @@ bool IsMemexportRange(uint32_t base_bytes, uint32_t size_bytes) const {
   return false;
 }
 
-bool VertexFetchInMemexportRange(const RegisterFile& regs,
-                                 const Shader& vertex_shader) const {
+// Whether f(address, length) returns true for any vertex fetch range the shader
+// reads. The address is masked to physical as the shader does, as the guest may
+// use a mirror window.
+template <typename F>
+bool AnyVertexFetchRange(const RegisterFile& regs, const Shader& shader,
+                         F&& f) const {
   const Shader::ConstantRegisterMap& constant_map =
-      vertex_shader.constant_register_map();
+      shader.constant_register_map();
   for (uint32_t i = 0; i < xe::countof(constant_map.vertex_fetch_bitmap); ++i) {
     uint32_t vfetch_bits = constant_map.vertex_fetch_bitmap[i];
     uint32_t j;
@@ -163,15 +169,42 @@ bool VertexFetchInMemexportRange(const RegisterFile& regs,
       if (vfetch_constant.type != xenos::FetchConstantType::kVertex) {
         continue;
       }
-      // Masked to physical as the shader does, as the guest may use a mirror
-      // window.
-      if (IsMemexportRange(xenos::CpuToGpu(vfetch_constant.address << 2),
-                           vfetch_constant.size << 2)) {
+      if (f(xenos::CpuToGpu(vfetch_constant.address << 2),
+            uint32_t(vfetch_constant.size << 2))) {
         return true;
       }
     }
   }
   return false;
+}
+
+bool VertexFetchInMemexportRange(const RegisterFile& regs,
+                                 const Shader& vertex_shader) const {
+  return AnyVertexFetchRange(regs, vertex_shader,
+                             [this](uint32_t address, uint32_t length) {
+                               return IsMemexportRange(address, length);
+                             });
+}
+
+// Copies the export output among a draw's vertex and index inputs into the
+// shared memory buffer, for a draw reading them there rather than through the
+// host buffer.
+void EnsureDrawInputsInDeviceBuffer(const RegisterFile& regs,
+                                    const Shader& vertex_shader,
+                                    const Shader* pixel_shader,
+                                    uint32_t index_base,
+                                    uint32_t index_length) {
+  auto ensure = [this](uint32_t address, uint32_t length) {
+    EnsureMemexportRangeInDeviceBuffer(address, length);
+    return false;
+  };
+  AnyVertexFetchRange(regs, vertex_shader, ensure);
+  if (pixel_shader) {
+    AnyVertexFetchRange(regs, *pixel_shader, ensure);
+  }
+  if (index_length) {
+    EnsureMemexportRangeInDeviceBuffer(index_base, index_length);
+  }
 }
 
 // Fills memexport_copy_runs_ with the parts of a range on pages memexport
