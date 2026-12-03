@@ -144,6 +144,10 @@ void D3D12CommandProcessor::TracePlaybackWillWriteMemory(uint32_t base_ptr,
     // before playback overwrites it.
     AwaitAllQueueOperationsCompletion();
   }
+  // Playback writes through the physical view, which the resolve read watch
+  // doesn't protect. Older resolve output lands first, as it does before a
+  // guest CPU write.
+  PrepareResolvePagesForWrite(base_ptr, length);
 }
 
 void D3D12CommandProcessor::TracePlaybackWroteMemory(uint32_t base_ptr,
