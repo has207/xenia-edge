@@ -26,12 +26,14 @@ retry_reason() {
     elif [ "$conclusion" = failure ] &&
         grep -F "The action 'Setup' has timed out" <<< "$notes" > /dev/null; then
       timeout=setup-timeout
+    # curl, since gh refuses to print logs with escape sequences.
     elif [ "$conclusion" = failure ] &&
-        gh api "repos/$GH_REPO/actions/jobs/$id/logs" |
+        curl -sSfL -H "Authorization: Bearer $GH_TOKEN" \
+          "https://api.github.com/repos/$GH_REPO/actions/jobs/$id/logs" |
         grep -F "invalid suffix '' on integer literal" > /dev/null; then
       slang=slang
     else
-      return
+      return 0
     fi
   done < <(gh api "repos/$GH_REPO/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
     --jq '.jobs[] | select(.conclusion != "success" and .conclusion != "skipped") | [.id, .conclusion] | @tsv')
