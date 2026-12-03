@@ -15,6 +15,8 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v6
       - name: Setup
@@ -30,6 +32,9 @@ jobs:
     # Build on the oldest supported LTS so the AppImage's glibc floor (taken from
     # the build host) stays low enough for Ubuntu 22.04 / Debian 12 users.
     runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -69,14 +74,17 @@ jobs:
       - name: Setup
         run: |
           UBUNTU_BASE=$(lsb_release -cs)
-          wget -qO- https://apt.llvm.org/llvm-snapshot.gpg.key | sudo tee /etc/apt/trusted.gpg.d/apt.llvm.org.asc
-          # --no-update on both, then one update below; each add-apt-repository
-          # otherwise refetches every index.
+          # Signing keys for the two sources below, kept in the repo since
+          # fetching them can fail.
+          sudo cp .github/apt-keys/*.asc /etc/apt/trusted.gpg.d/
+          # --no-update, then one update below. add-apt-repository otherwise
+          # refetches every index.
           sudo apt-add-repository --no-update "deb http://apt.llvm.org/${UBUNTU_BASE}/ llvm-toolchain-${UBUNTU_BASE}-21 main"
           # jammy's default libstdc++ is GCC 12, whose <ranges> Clang can't
           # compile; GCC 13's <chrono> then trips a consteval bug. g++-14 is
           # the first libstdc++ Clang compiles cleanly (and what 24.04 ships).
-          sudo add-apt-repository -y --no-update ppa:ubuntu-toolchain-r/test
+          echo "deb https://ppa.launchpadcontent.net/ubuntu-toolchain-r/test/ubuntu ${UBUNTU_BASE} main" \
+            | sudo tee /etc/apt/sources.list.d/ubuntu-toolchain-r-test.list > /dev/null
 
           # restricted is 15 MB of the index and holds nothing we install.
           sudo sed -i 's/ restricted//g' /etc/apt/sources.list
@@ -204,6 +212,9 @@ jobs:
     name: Build macOS ARM64
     needs: lint
     runs-on: macos-26
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -336,6 +347,9 @@ jobs:
     name: Build Windows
     needs: lint
     runs-on: windows-2025
+    permissions:
+      contents: read
+      actions: write
     env:
       POWERSHELL_TELEMETRY_OPTOUT: 1
     steps:
@@ -418,3 +432,79 @@ jobs:
           name: xenia_edge_windows
           path: artifacts\xenia_edge
           if-no-files-found: error
+
+  # Each platform publishes as soon as its build is done, the first one creates
+  # the release.
+  publish-linux:
+    name: Publish Linux
+    needs: build-linux
+    if: inputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: xenia_edge_linux
+          path: linux_artifacts
+      - name: Publish
+        run: |
+          mv linux_artifacts/xenia_edge.AppImage xenia_edge_${TAG}_linux.AppImage
+          bash .github/scripts/publish-release.sh xenia_edge_${TAG}_linux.AppImage
+
+  publish-macos-arm64:
+    name: Publish macOS ARM64
+    needs: build-macos-arm64
+    if: inputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: xenia_edge_macos
+          path: macos_artifacts
+      - name: Publish
+        run: |
+          mv macos_artifacts/xenia_edge_macos.dmg xenia_edge_${TAG}_macos.dmg
+          bash .github/scripts/publish-release.sh xenia_edge_${TAG}_macos.dmg
+
+  publish-windows:
+    name: Publish Windows
+    needs: build-windows
+    if: inputs.version != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+      - uses: actions/download-artifact@v8
+        with:
+          name: xenia_edge_windows
+          path: windows_artifacts
+      - name: Publish
+        run: |
+          cd windows_artifacts
+          7z a ../xenia_edge_${TAG}_windows.zip * -xr!'*.pdb' -mx9 -bb3
+          cd ..
+          bash .github/scripts/publish-release.sh xenia_edge_${TAG}_windows.zip

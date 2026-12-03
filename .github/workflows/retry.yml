@@ -1,0 +1,33 @@
+name: Retry
+
+# Re-runs CI when its failed jobs never got a runner or hit the intermittent
+# Slang error. A run is checked as it ends, and the hourly sweep retries what
+# that check left waiting.
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+  schedule:
+    - cron: '17 * * * *'
+
+jobs:
+  retry:
+    name: Retry
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: write
+      checks: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: .github/scripts
+      - name: Re-run
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bash .github/scripts/retry-ci.sh $RUN_ID

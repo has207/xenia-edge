@@ -20,7 +20,7 @@ on:
 
 # No workflow-level `permissions:` block; each job declares its own minimum
 # set explicitly. Workflow-level restrictions can cap job-level overrides in
-# ways that break release creation, so this keeps the release job's
+# ways that break release creation, so this keeps the publish jobs'
 # `contents: write` intact.
 
 jobs:
@@ -73,7 +73,8 @@ jobs:
   # populate the sccache cache. Cache writes cover only third_party (stable
   # across branches), keeping per-branch entries small and isolated. Fork PRs
   # get a read-only token from GitHub regardless, so sccache self-demotes to
-  # read-only on its startup write probe.
+  # read-only on its startup write probe. `contents: write` is for the publish
+  # jobs inside, the build jobs drop it.
   build:
     name: Build
     needs: version
@@ -82,83 +83,8 @@ jobs:
       github.event_name != 'pull_request' ||
       github.event.pull_request.draft == false
     permissions:
-      contents: read
+      contents: write
       actions: write
     uses: ./.github/workflows/build.yml
     with:
       version: ${{ needs.version.outputs.version }}
-
-  release:
-    name: Create Release
-    needs: [version, build]
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-    if: needs.version.outputs.version != ''
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v6
-        with:
-          fetch-depth: 0
-
-      - name: Download Linux artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: xenia_edge_linux
-          path: linux_artifacts
-
-      - name: Download Windows artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: xenia_edge_windows
-          path: windows_artifacts
-
-      - name: Download macOS artifacts
-        uses: actions/download-artifact@v8
-        with:
-          name: xenia_edge_macos
-          path: macos_artifacts
-
-      - name: Create Release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.version.outputs.version }}
-        run: |
-          tag=$TAG
-
-          cd linux_artifacts
-          # For Linux, just rename the AppImage (no need to zip a single file)
-          mv xenia_edge.AppImage ../xenia_edge_${tag}_linux.AppImage
-          cd ../windows_artifacts
-          7z a ../xenia_edge_${tag}_windows.zip * -xr!'*.pdb' -mx9 -bb3
-          cd ../macos_artifacts
-          # macOS DMG is already a single distributable file; just hoist it.
-          mv xenia_edge_macos.dmg ../xenia_edge_${tag}_macos.dmg
-          cd ..
-
-          # Build release body: commit list since last release + compare URL
-          prev_tag=$(gh release list --limit 1 --json tagName --jq '.[0].tagName' 2>/dev/null || echo "")
-          prev_sha=""
-          if [ -n "$prev_tag" ]; then
-            prev_sha=$(git rev-parse "${prev_tag}^{}" 2>/dev/null || git rev-parse "$prev_tag" 2>/dev/null || echo "")
-          fi
-          {
-            if [ -n "$prev_sha" ]; then
-              echo "### Changes"
-              echo ""
-              git log --format="- %s (\`%h\`)" --abbrev=7 "${prev_sha}..${GITHUB_SHA}" --
-              echo ""
-              echo "**Full changelog**: https://github.com/${GH_REPO}/compare/${prev_tag}...${tag}"
-            else
-              echo "### Changes"
-              echo ""
-              git log --format="- %s (\`%h\`)" --abbrev=7 -1 "${GITHUB_SHA}" --
-            fi
-          } > release_notes.md
-
-          # Create release
-          gh release create $tag --verify-tag \
-            xenia_edge_${tag}_linux.AppImage xenia_edge_${tag}_windows.zip \
-            xenia_edge_${tag}_macos.dmg \
-            -t "xenia_edge $tag" --notes-file release_notes.md
