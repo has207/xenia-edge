@@ -194,6 +194,29 @@ class SnappySink : public snappy::Sink {
   FILE* file_ = nullptr;
 };
 
+template <typename Command>
+void TraceWriter::WriteSnappyCommand(Command& cmd, const void* data,
+                                     size_t length) {
+  // The header is written first to reserve its space and rewritten once the
+  // compressed size is known. Positions are 64-bit since a stream can pass
+  // 2 GB.
+  int64_t header_position = xe::filesystem::Tell(file_);
+  cmd.encoding_format = MemoryEncodingFormat::kSnappy;
+  fwrite(&cmd, 1, sizeof(cmd), file_);
+
+  snappy::ByteArraySource snappy_source(reinterpret_cast<const char*>(data),
+                                        length);
+  SnappySink snappy_sink(file_);
+  cmd.encoded_length =
+      static_cast<uint32_t>(snappy::Compress(&snappy_source, &snappy_sink));
+
+  xe::filesystem::Seek(file_, header_position, SEEK_SET);
+  fwrite(&cmd, 1, sizeof(cmd), file_);
+  xe::filesystem::Seek(
+      file_, header_position + int64_t(sizeof(cmd)) + cmd.encoded_length,
+      SEEK_SET);
+}
+
 void TraceWriter::WriteMemoryCommand(TraceCommandType type, uint32_t base_ptr,
                                      size_t length, const void* host_ptr) {
   MemoryCommand cmd = {};
@@ -208,23 +231,7 @@ void TraceWriter::WriteMemoryCommand(TraceCommandType type, uint32_t base_ptr,
 
   bool compress = compress_output_ && length > compression_threshold_;
   if (compress) {
-    // Write the header now so we reserve space in the buffer.
-    long header_position = std::ftell(file_);
-    cmd.encoding_format = MemoryEncodingFormat::kSnappy;
-    fwrite(&cmd, 1, sizeof(cmd), file_);
-
-    // Stream the content right to the buffer.
-    snappy::ByteArraySource snappy_source(
-        reinterpret_cast<const char*>(host_ptr), cmd.decoded_length);
-    SnappySink snappy_sink(file_);
-    cmd.encoded_length =
-        static_cast<uint32_t>(snappy::Compress(&snappy_source, &snappy_sink));
-
-    // Seek back and overwrite the header with our final size.
-    std::fseek(file_, header_position, SEEK_SET);
-    fwrite(&cmd, 1, sizeof(cmd), file_);
-    std::fseek(file_, header_position + sizeof(cmd) + cmd.encoded_length,
-               SEEK_SET);
+    WriteSnappyCommand(cmd, host_ptr, cmd.decoded_length);
   } else {
     // Uncompressed - write buffer directly to the file.
     cmd.encoding_format = MemoryEncodingFormat::kNone;
@@ -238,23 +245,7 @@ void TraceWriter::WriteEdramSnapshot(const void* snapshot) {
   cmd.type = TraceCommandType::kEdramSnapshot;
 
   if (compress_output_) {
-    // Write the header now so we reserve space in the buffer.
-    long header_position = std::ftell(file_);
-    cmd.encoding_format = MemoryEncodingFormat::kSnappy;
-    fwrite(&cmd, 1, sizeof(cmd), file_);
-
-    // Stream the content right to the buffer.
-    snappy::ByteArraySource snappy_source(
-        reinterpret_cast<const char*>(snapshot), xenos::kEdramSizeBytes);
-    SnappySink snappy_sink(file_);
-    cmd.encoded_length =
-        static_cast<uint32_t>(snappy::Compress(&snappy_source, &snappy_sink));
-
-    // Seek back and overwrite the header with our final size.
-    std::fseek(file_, header_position, SEEK_SET);
-    fwrite(&cmd, 1, sizeof(cmd), file_);
-    std::fseek(file_, header_position + sizeof(cmd) + cmd.encoded_length,
-               SEEK_SET);
+    WriteSnappyCommand(cmd, snapshot, xenos::kEdramSizeBytes);
   } else {
     // Uncompressed - write buffer directly to the file.
     cmd.encoding_format = MemoryEncodingFormat::kNone;
@@ -287,23 +278,7 @@ void TraceWriter::WriteRegisters(uint32_t first_register,
 
   uint32_t uncompressed_length = uint32_t(sizeof(uint32_t) * register_count);
   if (compress_output_) {
-    // Write the header now so we reserve space in the buffer.
-    long header_position = std::ftell(file_);
-    cmd.encoding_format = MemoryEncodingFormat::kSnappy;
-    fwrite(&cmd, 1, sizeof(cmd), file_);
-
-    // Stream the content right to the buffer.
-    snappy::ByteArraySource snappy_source(
-        reinterpret_cast<const char*>(register_values), uncompressed_length);
-    SnappySink snappy_sink(file_);
-    cmd.encoded_length =
-        static_cast<uint32_t>(snappy::Compress(&snappy_source, &snappy_sink));
-
-    // Seek back and overwrite the header with our final size.
-    std::fseek(file_, header_position, SEEK_SET);
-    fwrite(&cmd, 1, sizeof(cmd), file_);
-    std::fseek(file_, header_position + sizeof(cmd) + cmd.encoded_length,
-               SEEK_SET);
+    WriteSnappyCommand(cmd, register_values, uncompressed_length);
   } else {
     // Uncompressed - write the values directly to the file.
     cmd.encoding_format = MemoryEncodingFormat::kNone;
@@ -328,30 +303,12 @@ void TraceWriter::WriteGammaRamp(
   constexpr uint32_t kUncompressedLength =
       k256EntryTableUncompressedLength + kPWLUncompressedLength;
   if (compress_output_) {
-    // Write the header now so we reserve space in the buffer.
-    long header_position = std::ftell(file_);
-    cmd.encoding_format = MemoryEncodingFormat::kSnappy;
-    fwrite(&cmd, 1, sizeof(cmd), file_);
-
-    // Stream the content right to the buffer.
-    {
-      std::unique_ptr<char[]> gamma_ramps(new char[kUncompressedLength]);
-      std::memcpy(gamma_ramps.get(), gamma_ramp_256_entry_table,
-                  k256EntryTableUncompressedLength);
-      std::memcpy(gamma_ramps.get() + k256EntryTableUncompressedLength,
-                  gamma_ramp_pwl_rgb, kPWLUncompressedLength);
-      snappy::ByteArraySource snappy_source(gamma_ramps.get(),
-                                            kUncompressedLength);
-      SnappySink snappy_sink(file_);
-      cmd.encoded_length =
-          static_cast<uint32_t>(snappy::Compress(&snappy_source, &snappy_sink));
-    }
-
-    // Seek back and overwrite the header with our final size.
-    std::fseek(file_, header_position, SEEK_SET);
-    fwrite(&cmd, 1, sizeof(cmd), file_);
-    std::fseek(file_, header_position + sizeof(cmd) + cmd.encoded_length,
-               SEEK_SET);
+    std::unique_ptr<char[]> gamma_ramps(new char[kUncompressedLength]);
+    std::memcpy(gamma_ramps.get(), gamma_ramp_256_entry_table,
+                k256EntryTableUncompressedLength);
+    std::memcpy(gamma_ramps.get() + k256EntryTableUncompressedLength,
+                gamma_ramp_pwl_rgb, kPWLUncompressedLength);
+    WriteSnappyCommand(cmd, gamma_ramps.get(), kUncompressedLength);
   } else {
     // Uncompressed - write the values directly to the file.
     cmd.encoding_format = MemoryEncodingFormat::kNone;

@@ -66,6 +66,10 @@ class TraceWriter {
  private:
   void WriteMemoryCommand(TraceCommandType type, uint32_t base_ptr,
                           size_t length, const void* host_ptr = nullptr);
+  // Writes cmd followed by data compressed with snappy, setting cmd's encoding
+  // and encoded_length.
+  template <typename Command>
+  void WriteSnappyCommand(Command& cmd, const void* data, size_t length);
 
   std::set<uint64_t> cached_memory_reads_;
   uint8_t* membase_;
