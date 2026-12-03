@@ -553,6 +553,8 @@ bool D3D12SharedMemory::UploadRanges(
     uint32_t range_size = upload_page_ranges[i].second << page_size_log2();
     if (command_processor_.EnsureMemexportRangeInDeviceBuffer(
             range_base, range_size, true)) {
+      // Guest RAM the GPU copies from, which a trace records like any upload.
+      trace_writer_.WriteMemoryRead(range_base, range_size);
       MakeRangeValid(range_base, range_size, false);
       continue;
     }

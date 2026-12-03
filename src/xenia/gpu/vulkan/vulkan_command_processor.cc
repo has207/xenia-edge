@@ -3535,6 +3535,14 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
     return IssueCopy();
   }
 
+  // A trace records guest RAM the GPU copies from when the command processor
+  // gets there, so export output still in flight has to land first.
+  if (trace_writer_.is_open() &&
+      shared_memory_->host_buffer() != VK_NULL_HANDLE &&
+      memexport_last_submission_ > GetCompletedSubmission()) {
+    AwaitMemexportSubmission(memexport_last_submission_);
+  }
+
   if (regs.Get<reg::RB_SURFACE_INFO>().surface_pitch == 0) {
     // Doesn't actually draw. Matches the Direct3D 12 backend.
     // TODO(Triang3l): Do something so memexport still works in this case maybe?
