@@ -2408,8 +2408,16 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
   // Exports land in guest RAM through the host buffer.
   if (cvars::memexport_enable && shared_memory_->GetHostBuffer() != nullptr) {
     for (const draw_util::MemExportRange& memexport_range : memexport_ranges_) {
-      ProvideResolveOutputForGpuWrite(memexport_range.base_address_dwords << 2,
-                                      memexport_range.size_bytes);
+      ProvideResolveOutputForGpuAccess(memexport_range.base_address_dwords << 2,
+                                       memexport_range.size_bytes);
+    }
+    // An export draw reads its inputs through the host buffer too.
+    if (memexport_used) {
+      ProvideResolveOutputForDrawInputs(
+          regs, *vertex_shader, pixel_shader,
+          index_buffer_info ? xenos::CpuToGpu(index_buffer_info->guest_base)
+                            : 0,
+          index_buffer_info ? uint32_t(index_buffer_info->length) : 0);
     }
   }
 
@@ -2445,16 +2453,32 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
   // instead, and when memexport_enable asks for device-local output.
   bool route_to_host = false;
   if (cvars::memexport_enable && shared_memory_->GetHostBuffer() != nullptr) {
+    uint32_t guest_index_length =
+        primitive_processing_result.index_buffer_type ==
+                PrimitiveProcessor::ProcessedIndexBufferType::kGuestDMA
+            ? primitive_processing_result.guest_draw_vertex_count *
+                  uint32_t(sizeof(uint32_t))
+            : 0;
     route_to_host =
         memexport_used ||
         (any_memexport_pages_written_ &&
-         ((primitive_processing_result.index_buffer_type ==
-               PrimitiveProcessor::ProcessedIndexBufferType::kGuestDMA &&
-           IsMemexportRange(
-               primitive_processing_result.guest_index_base,
-               primitive_processing_result.guest_draw_vertex_count *
-                   uint32_t(sizeof(uint32_t)))) ||
+         ((guest_index_length &&
+           IsMemexportRange(primitive_processing_result.guest_index_base,
+                            guest_index_length)) ||
           VertexFetchInMemexportRange(regs, *vertex_shader)));
+    // Resolve output reaches guest RAM only once something needs it there. A
+    // draw only reading export output reads the shared memory buffer instead
+    // while its inputs hold resolve output not copied yet, with the export
+    // output among them copied there first.
+    if (route_to_host && !memexport_used &&
+        DrawInputsHaveUncopiedResolveOutput(
+            regs, *vertex_shader, pixel_shader,
+            primitive_processing_result.guest_index_base, guest_index_length)) {
+      route_to_host = false;
+      EnsureDrawInputsInDeviceBuffer(
+          regs, *vertex_shader, pixel_shader,
+          primitive_processing_result.guest_index_base, guest_index_length);
+    }
   }
 
   reg::RB_DEPTHCONTROL normalized_depth_control =

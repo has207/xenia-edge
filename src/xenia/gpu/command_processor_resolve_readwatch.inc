@@ -108,9 +108,10 @@ void PrepareResolvePagesForWrite(uint32_t address, uint32_t length) {
   ProvideResolveOutput(address, length, true);
 }
 
-// Before recording a draw that writes guest RAM directly, so a later fault copy
-// of older resolve output can't land over it. May wait for the GPU.
-void ProvideResolveOutputForGpuWrite(uint32_t address, uint32_t length) {
+// Before recording a draw that accesses guest RAM directly, so a later fault
+// copy of older resolve output can't land over what it writes and what it reads
+// holds the resolve output. May wait for the GPU.
+void ProvideResolveOutputForGpuAccess(uint32_t address, uint32_t length) {
   if (!resolve_page_owners_ || !length ||
       address >= SharedMemory::kBufferSize) {
     return;
@@ -118,14 +119,75 @@ void ProvideResolveOutputForGpuWrite(uint32_t address, uint32_t length) {
   length = std::min(length, SharedMemory::kBufferSize - address);
   // Only submitted resolves can be copied.
   if (resolve_unsubmitted_owner_ &&
-      HasUnsubmittedResolveOutput(address, length)) {
+      HasUncopiedResolveOutput(address, length, true)) {
     EndResolveSubmission();
   }
   ProvideResolveOutput(address, length, false);
 }
 
-// Whether an unsubmitted resolve owns uncopied output in these pages.
-bool HasUnsubmittedResolveOutput(uint32_t address, uint32_t length) {
+// Before recording a draw that reads its vertex and index inputs through the
+// host buffer.
+void ProvideResolveOutputForDrawInputs(const RegisterFile& regs,
+                                       const Shader& vertex_shader,
+                                       const Shader* pixel_shader,
+                                       uint32_t index_base,
+                                       uint32_t index_length) {
+  auto provide = [this](uint32_t address, uint32_t length) {
+    ProvideResolveOutputForGpuAccess(address, length);
+    return false;
+  };
+  AnyVertexFetchRange(regs, vertex_shader, provide);
+  if (pixel_shader) {
+    AnyVertexFetchRange(regs, *pixel_shader, provide);
+  }
+  ProvideResolveOutputForGpuAccess(index_base, index_length);
+}
+
+// Whether a draw's vertex or index inputs hold resolve output that only the
+// shared memory buffer has so far.
+bool DrawInputsHaveUncopiedResolveOutput(const RegisterFile& regs,
+                                         const Shader& vertex_shader,
+                                         const Shader* pixel_shader,
+                                         uint32_t index_base,
+                                         uint32_t index_length) {
+  auto uncopied = [this](uint32_t address, uint32_t length) {
+    return HasUncopiedResolveOutput(address, length);
+  };
+  return AnyVertexFetchRange(regs, vertex_shader, uncopied) ||
+         (pixel_shader && AnyVertexFetchRange(regs, *pixel_shader, uncopied)) ||
+         HasUncopiedResolveOutput(index_base, index_length);
+}
+
+// Copies the export output among a draw's vertex and index inputs into the
+// shared memory buffer, for a draw reading them there rather than through the
+// host buffer.
+void EnsureDrawInputsInDeviceBuffer(const RegisterFile& regs,
+                                    const Shader& vertex_shader,
+                                    const Shader* pixel_shader,
+                                    uint32_t index_base,
+                                    uint32_t index_length) {
+  auto ensure = [this](uint32_t address, uint32_t length) {
+    EnsureMemexportRangeInDeviceBuffer(address, length);
+    return false;
+  };
+  AnyVertexFetchRange(regs, vertex_shader, ensure);
+  if (pixel_shader) {
+    AnyVertexFetchRange(regs, *pixel_shader, ensure);
+  }
+  if (index_length) {
+    EnsureMemexportRangeInDeviceBuffer(index_base, index_length);
+  }
+}
+
+// Whether a resolve owns output in these pages not copied into guest RAM yet,
+// or with unsubmitted_only, such output of a resolve not submitted yet.
+bool HasUncopiedResolveOutput(uint32_t address, uint32_t length,
+                              bool unsubmitted_only = false) {
+  if (!resolve_page_owners_ || !length ||
+      address >= SharedMemory::kBufferSize) {
+    return false;
+  }
+  length = std::min(length, SharedMemory::kBufferSize - address);
   const uint32_t page_count = SharedMemory::kBufferSize >> 12;
   uint32_t first_page = address >> 12;
   uint32_t last_page = std::min((address + length - 1) >> 12, page_count - 1);
@@ -142,7 +204,7 @@ bool HasUnsubmittedResolveOutput(uint32_t address, uint32_t length) {
     auto owner_it = resolve_owners_.find(owner_key);
     if (owner_it != resolve_owners_.end() && owner_it->second.copyable &&
         !owner_it->second.in_guest_ram &&
-        owner_it->second.submission > submitted) {
+        (!unsubmitted_only || owner_it->second.submission > submitted)) {
       return true;
     }
   }
