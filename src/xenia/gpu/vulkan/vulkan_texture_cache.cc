@@ -159,14 +159,14 @@ constexpr VulkanTextureCache::HostFormatPair
         // optional.
         {{kLoadShaderIndex32bpb, VK_FORMAT_G8B8G8R8_422_UNORM, true},
          {kLoadShaderIndexGBGR8ToRGB8, VK_FORMAT_R8G8B8A8_SNORM},
-         xenos::XE_GPU_TEXTURE_SWIZZLE_RGBB},
+         xenos::XE_GPU_TEXTURE_SWIZZLE_RGBR},
         // k_Y1_Cr_Y0_Cb_REP
         // VK_FORMAT_B8G8R8G8_422_UNORM (added in
         // VK_KHR_sampler_ycbcr_conversion and promoted to Vulkan 1.1) is
         // optional.
         {{kLoadShaderIndex32bpb, VK_FORMAT_B8G8R8G8_422_UNORM, true},
          {kLoadShaderIndexBGRG8ToRGB8, VK_FORMAT_R8G8B8A8_SNORM},
-         xenos::XE_GPU_TEXTURE_SWIZZLE_RGBB},
+         xenos::XE_GPU_TEXTURE_SWIZZLE_RGBR},
         // k_16_16_EDRAM
         // Not usable as a texture, also has -32...32 range.
         {{kLoadShaderIndexUnknown},
@@ -278,7 +278,7 @@ constexpr VulkanTextureCache::HostFormatPair
         // k_32_32
         {{kLoadShaderIndexUnknown},
          {kLoadShaderIndexUnknown},
-         xenos::XE_GPU_TEXTURE_SWIZZLE_RGGG},
+         xenos::XE_GPU_TEXTURE_SWIZZLE_RGRG},
         // k_32_32_32_32
         {{kLoadShaderIndexUnknown},
          {kLoadShaderIndexUnknown},
@@ -305,7 +305,7 @@ constexpr VulkanTextureCache::HostFormatPair
         // k_32_AS_8_8
         {{kLoadShaderIndexUnknown},
          {kLoadShaderIndexUnknown},
-         xenos::XE_GPU_TEXTURE_SWIZZLE_RGGG},
+         xenos::XE_GPU_TEXTURE_SWIZZLE_RGRG},
         // k_16_MPEG
         {{kLoadShaderIndexUnknown},
          {kLoadShaderIndexUnknown},
@@ -313,7 +313,7 @@ constexpr VulkanTextureCache::HostFormatPair
         // k_16_16_MPEG
         {{kLoadShaderIndexUnknown},
          {kLoadShaderIndexUnknown},
-         xenos::XE_GPU_TEXTURE_SWIZZLE_RGGG},
+         xenos::XE_GPU_TEXTURE_SWIZZLE_RGRG},
         // k_8_INTERLACED
         {{kLoadShaderIndexUnknown},
          {kLoadShaderIndexUnknown},
@@ -325,7 +325,7 @@ constexpr VulkanTextureCache::HostFormatPair
         // k_32_AS_8_8_INTERLACED
         {{kLoadShaderIndexUnknown},
          {kLoadShaderIndexUnknown},
-         xenos::XE_GPU_TEXTURE_SWIZZLE_RGGG},
+         xenos::XE_GPU_TEXTURE_SWIZZLE_RGRG},
         // k_16_INTERLACED
         {{kLoadShaderIndexUnknown},
          {kLoadShaderIndexUnknown},
@@ -337,7 +337,7 @@ constexpr VulkanTextureCache::HostFormatPair
         // k_16_16_MPEG_INTERLACED
         {{kLoadShaderIndexUnknown},
          {kLoadShaderIndexUnknown},
-         xenos::XE_GPU_TEXTURE_SWIZZLE_RGGG},
+         xenos::XE_GPU_TEXTURE_SWIZZLE_RGRG},
         // k_DXN
         // VK_FORMAT_BC5_UNORM_BLOCK is optional.
         {{kLoadShaderIndex128bpb, VK_FORMAT_BC5_UNORM_BLOCK, true},
@@ -374,13 +374,13 @@ constexpr VulkanTextureCache::HostFormatPair
         // instead.
         {{kLoadShaderIndexR11G11B10ToRGBA16, VK_FORMAT_R16G16B16A16_UNORM},
          {kLoadShaderIndexR11G11B10ToRGBA16SNorm, VK_FORMAT_R16G16B16A16_SNORM},
-         xenos::XE_GPU_TEXTURE_SWIZZLE_RGBB},
+         xenos::XE_GPU_TEXTURE_SWIZZLE_RGBR},
         // k_11_11_10_AS_16_16_16_16
         // TODO(Triang3l): 16_UNORM/SNORM are optional, convert to float16
         // instead.
         {{kLoadShaderIndexR10G11B11ToRGBA16, VK_FORMAT_R16G16B16A16_UNORM},
          {kLoadShaderIndexR10G11B11ToRGBA16SNorm, VK_FORMAT_R16G16B16A16_SNORM},
-         xenos::XE_GPU_TEXTURE_SWIZZLE_RGBB},
+         xenos::XE_GPU_TEXTURE_SWIZZLE_RGBR},
         // k_32_32_32_FLOAT
         {{kLoadShaderIndexUnknown},
          {kLoadShaderIndexUnknown},
@@ -422,14 +422,14 @@ constexpr VulkanTextureCache::HostFormatPair
     VulkanTextureCache::kHostFormatGBGRUnaligned = {
         {kLoadShaderIndexGBGR8ToRGB8, VK_FORMAT_R8G8B8A8_UNORM, false, true},
         {kLoadShaderIndexGBGR8ToRGB8, VK_FORMAT_R8G8B8A8_SNORM, false, true},
-        xenos::XE_GPU_TEXTURE_SWIZZLE_RGBB,
+        xenos::XE_GPU_TEXTURE_SWIZZLE_RGBR,
         true};
 
 constexpr VulkanTextureCache::HostFormatPair
     VulkanTextureCache::kHostFormatBGRGUnaligned = {
         {kLoadShaderIndexBGRG8ToRGB8, VK_FORMAT_R8G8B8A8_UNORM, false, true},
         {kLoadShaderIndexBGRG8ToRGB8, VK_FORMAT_R8G8B8A8_SNORM, false, true},
-        xenos::XE_GPU_TEXTURE_SWIZZLE_RGBB,
+        xenos::XE_GPU_TEXTURE_SWIZZLE_RGBR,
         true};
 
 VulkanTextureCache::~VulkanTextureCache() {
