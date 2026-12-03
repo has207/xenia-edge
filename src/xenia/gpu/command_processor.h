@@ -217,6 +217,12 @@ class CommandProcessor {
   // Complete queued accesses before playback overwrites aliased guest RAM.
   virtual void TracePlaybackWillWriteMemory(uint32_t base_ptr,
                                             uint32_t length) {}
+  // Waits for the GPU work so far and makes the guest memory it wrote in
+  // [base, base + size) visible to the host, on the command processor thread.
+  // Returns false if the work didn't complete.
+  virtual bool AwaitGuestMemoryWrites(uint32_t base, uint32_t size) {
+    return true;
+  }
   virtual void TracePlaybackWroteMemory(uint32_t base_ptr, uint32_t length) = 0;
 
   // Shadowed by backends that route memory export through guest RAM (see

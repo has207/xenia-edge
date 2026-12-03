@@ -167,7 +167,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // watches don't cover. Without zero-copy, resolve output otherwise reaches
   // guest RAM only when the CPU faults on it and staged memexport output only
   // at frame end.
-  bool AwaitGuestMemoryWrites(uint32_t base, uint32_t size) {
+  bool AwaitGuestMemoryWrites(uint32_t base, uint32_t size) override {
     if (!AwaitAllQueueOperationsCompletion()) {
       return false;
     }

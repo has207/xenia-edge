@@ -211,6 +211,22 @@ bool TraceDump::CaptureToPng(const std::filesystem::path& png_path) {
   return true;
 }
 
+void TraceDump::AwaitGuestMemoryWrites(uint32_t base, uint32_t size) {
+  // Playback waits for command translation but not for the GPU so resolves
+  // can still be queued.
+  CommandProcessor* command_processor = graphics_system_->command_processor();
+  bool completed = false;
+  threading::Fence fence;
+  command_processor->CallInThread([&]() {
+    completed = command_processor->AwaitGuestMemoryWrites(base, size);
+    fence.Signal();
+  });
+  fence.Wait();
+  if (!completed) {
+    XELOGE("Trace dump: GPU work did not complete before the memory readback");
+  }
+}
+
 int TraceDump::Run() {
   int capture_frame = cvars::trace_dump_capture_frame;
   if (capture_frame < 0) {

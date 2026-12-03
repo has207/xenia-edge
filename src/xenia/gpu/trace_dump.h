@@ -38,9 +38,6 @@ class TraceDump {
 
   virtual void BeginHostCapture() = 0;
   virtual void EndHostCapture() = 0;
-  // Makes the guest memory the replayed GPU work wrote in [base, base + size)
-  // visible to the host.
-  virtual void AwaitGuestMemoryWrites(uint32_t base, uint32_t size) {}
 
   std::unique_ptr<Emulator> emulator_;
   GraphicsSystem* graphics_system_ = nullptr;
@@ -51,6 +48,9 @@ class TraceDump {
   bool CaptureToPng(const std::filesystem::path& png_path);
   bool Load(const std::filesystem::path& trace_file_path);
   int Run();
+  // Makes the guest memory the replayed GPU work wrote in [base, base + size)
+  // visible to the host.
+  void AwaitGuestMemoryWrites(uint32_t base, uint32_t size);
 
   std::filesystem::path trace_file_path_;
   std::filesystem::path base_output_path_;

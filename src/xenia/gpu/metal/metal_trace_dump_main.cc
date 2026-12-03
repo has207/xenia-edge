@@ -116,19 +116,6 @@ class MetalTraceDump : public TraceDump {
            cvars::metal_trace_dump_capture);
   }
 
-  void AwaitGuestMemoryWrites(uint32_t base, uint32_t size) override {
-    // Zero-copy shared memory aliases guest memory so completing the queue is
-    // enough.
-    auto* command_processor = static_cast<MetalCommandProcessor*>(
-        graphics_system_->command_processor());
-    threading::Fence fence;
-    command_processor->CallInThread([&]() {
-      command_processor->AwaitAllQueueOperationsCompletion();
-      fence.Signal();
-    });
-    fence.Wait();
-  }
-
  private:
   bool capturing_ = false;
 };
