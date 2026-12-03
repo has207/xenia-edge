@@ -71,10 +71,107 @@ void TraceReader::Close() {
   trace_size_ = 0;
 }
 
+namespace {
+// The size of the record at ptr, or 0 if its type is unknown or it doesn't fit
+// in the available bytes. An indirect buffer end includes the packet end after
+// it.
+size_t GetTraceRecordSize(const uint8_t* ptr, size_t available) {
+  if (available < sizeof(TraceCommandType)) {
+    return 0;
+  }
+  auto type = static_cast<TraceCommandType>(xe::load<uint32_t>(ptr));
+  size_t header_size;
+  switch (type) {
+    case TraceCommandType::kPrimaryBufferStart:
+      header_size = sizeof(PrimaryBufferStartCommand);
+      break;
+    case TraceCommandType::kPrimaryBufferEnd:
+      header_size = sizeof(PrimaryBufferEndCommand);
+      break;
+    case TraceCommandType::kIndirectBufferStart:
+      header_size = sizeof(IndirectBufferStartCommand);
+      break;
+    case TraceCommandType::kIndirectBufferEnd:
+      header_size = sizeof(IndirectBufferEndCommand) + sizeof(PacketEndCommand);
+      break;
+    case TraceCommandType::kPacketStart:
+      header_size = sizeof(PacketStartCommand);
+      break;
+    case TraceCommandType::kPacketEnd:
+      header_size = sizeof(PacketEndCommand);
+      break;
+    case TraceCommandType::kMemoryRead:
+    case TraceCommandType::kMemoryWrite:
+      header_size = sizeof(MemoryCommand);
+      break;
+    case TraceCommandType::kEdramSnapshot:
+      header_size = sizeof(EdramSnapshotCommand);
+      break;
+    case TraceCommandType::kEvent:
+      header_size = sizeof(EventCommand);
+      break;
+    case TraceCommandType::kRegisters:
+      header_size = sizeof(RegistersCommand);
+      break;
+    case TraceCommandType::kGammaRamp:
+      header_size = sizeof(GammaRampCommand);
+      break;
+    default:
+      return 0;
+  }
+  if (available < header_size) {
+    return 0;
+  }
+  size_t payload_size = 0;
+  switch (type) {
+    case TraceCommandType::kPrimaryBufferStart:
+      payload_size =
+          size_t(
+              reinterpret_cast<const PrimaryBufferStartCommand*>(ptr)->count) *
+          4;
+      break;
+    case TraceCommandType::kIndirectBufferStart:
+      payload_size =
+          size_t(
+              reinterpret_cast<const IndirectBufferStartCommand*>(ptr)->count) *
+          4;
+      break;
+    case TraceCommandType::kPacketStart:
+      payload_size =
+          size_t(reinterpret_cast<const PacketStartCommand*>(ptr)->count) * 4;
+      break;
+    case TraceCommandType::kMemoryRead:
+    case TraceCommandType::kMemoryWrite:
+      payload_size =
+          reinterpret_cast<const MemoryCommand*>(ptr)->encoded_length;
+      break;
+    case TraceCommandType::kEdramSnapshot:
+      payload_size =
+          reinterpret_cast<const EdramSnapshotCommand*>(ptr)->encoded_length;
+      break;
+    case TraceCommandType::kRegisters:
+      payload_size =
+          reinterpret_cast<const RegistersCommand*>(ptr)->encoded_length;
+      break;
+    case TraceCommandType::kGammaRamp:
+      payload_size =
+          reinterpret_cast<const GammaRampCommand*>(ptr)->encoded_length;
+      break;
+    default:
+      break;
+  }
+  if (available - header_size < payload_size) {
+    return 0;
+  }
+  return header_size + payload_size;
+}
+}  // namespace
+
 void TraceReader::ParseTrace() {
   // Skip file header.
   auto trace_ptr = trace_data_;
   trace_ptr += sizeof(TraceHeader);
+  const uint8_t* trace_end = trace_data_ + trace_size_;
 
   Frame current_frame;
   current_frame.start_ptr = trace_ptr;
@@ -86,26 +183,27 @@ void TraceReader::ParseTrace() {
   current_frame.command_tree =
       std::unique_ptr<CommandBuffer>(current_command_buffer);
 
-  while (trace_ptr < trace_data_ + trace_size_) {
+  while (trace_ptr < trace_end) {
+    size_t record_size =
+        GetTraceRecordSize(trace_ptr, size_t(trace_end - trace_ptr));
+    if (!record_size) {
+      // A capture cut off mid-record, or a corrupt one. The last frame ends
+      // before it so playback doesn't read past the file.
+      XELOGW(
+          "Trace record at offset {:#x} is partial or unknown, ignoring it "
+          "and the rest of the trace",
+          size_t(trace_ptr - trace_data_));
+      break;
+    }
+    const uint8_t* record_ptr = trace_ptr;
+    trace_ptr += record_size;
     ++current_frame.command_count;
-    auto type = static_cast<TraceCommandType>(xe::load<uint32_t>(trace_ptr));
+    auto type = static_cast<TraceCommandType>(xe::load<uint32_t>(record_ptr));
     switch (type) {
-      case TraceCommandType::kPrimaryBufferStart: {
-        auto cmd =
-            reinterpret_cast<const PrimaryBufferStartCommand*>(trace_ptr);
-        trace_ptr += sizeof(*cmd) + cmd->count * 4;
+      case TraceCommandType::kPrimaryBufferStart:
+      case TraceCommandType::kPrimaryBufferEnd:
         break;
-      }
-      case TraceCommandType::kPrimaryBufferEnd: {
-        auto cmd = reinterpret_cast<const PrimaryBufferEndCommand*>(trace_ptr);
-        trace_ptr += sizeof(*cmd);
-        break;
-      }
       case TraceCommandType::kIndirectBufferStart: {
-        auto cmd =
-            reinterpret_cast<const IndirectBufferStartCommand*>(trace_ptr);
-        trace_ptr += sizeof(*cmd) + cmd->count * 4;
-
         // Traverse down a level.
         auto sub_command_buffer = new CommandBuffer();
         sub_command_buffer->parent = current_command_buffer;
@@ -115,13 +213,11 @@ void TraceReader::ParseTrace() {
         break;
       }
       case TraceCommandType::kIndirectBufferEnd: {
-        auto cmd = reinterpret_cast<const IndirectBufferEndCommand*>(trace_ptr);
-        trace_ptr += sizeof(*cmd);
-
-        // IB packet is wrapped in a kPacketStart/kPacketEnd. Skip the end.
-        auto end_cmd = reinterpret_cast<const PacketEndCommand*>(trace_ptr);
+        // IB packet is wrapped in a kPacketStart/kPacketEnd and the record
+        // includes the end.
+        auto end_cmd = reinterpret_cast<const PacketEndCommand*>(
+            record_ptr + sizeof(IndirectBufferEndCommand));
         assert_true(end_cmd->type == TraceCommandType::kPacketEnd);
-        trace_ptr += sizeof(*cmd);
 
         // Go back up a level. If parent is null, this frame started in an
         // indirect buffer.
@@ -131,15 +227,11 @@ void TraceReader::ParseTrace() {
         break;
       }
       case TraceCommandType::kPacketStart: {
-        auto cmd = reinterpret_cast<const PacketStartCommand*>(trace_ptr);
-        packet_start_ptr = trace_ptr;
-        packet_start = cmd;
-        trace_ptr += sizeof(*cmd) + cmd->count * 4;
+        packet_start_ptr = record_ptr;
+        packet_start = reinterpret_cast<const PacketStartCommand*>(record_ptr);
         break;
       }
       case TraceCommandType::kPacketEnd: {
-        auto cmd = reinterpret_cast<const PacketEndCommand*>(trace_ptr);
-        trace_ptr += sizeof(*cmd);
         if (!packet_start_ptr) {
           continue;
         }
@@ -187,24 +279,14 @@ void TraceReader::ParseTrace() {
         }
         break;
       }
-      case TraceCommandType::kMemoryRead: {
-        auto cmd = reinterpret_cast<const MemoryCommand*>(trace_ptr);
-        trace_ptr += sizeof(*cmd) + cmd->encoded_length;
+      case TraceCommandType::kMemoryRead:
+      case TraceCommandType::kMemoryWrite:
+      case TraceCommandType::kEdramSnapshot:
+      case TraceCommandType::kRegisters:
+      case TraceCommandType::kGammaRamp:
         break;
-      }
-      case TraceCommandType::kMemoryWrite: {
-        auto cmd = reinterpret_cast<const MemoryCommand*>(trace_ptr);
-        trace_ptr += sizeof(*cmd) + cmd->encoded_length;
-        break;
-      }
-      case TraceCommandType::kEdramSnapshot: {
-        auto cmd = reinterpret_cast<const EdramSnapshotCommand*>(trace_ptr);
-        trace_ptr += sizeof(*cmd) + cmd->encoded_length;
-        break;
-      }
       case TraceCommandType::kEvent: {
-        auto cmd = reinterpret_cast<const EventCommand*>(trace_ptr);
-        trace_ptr += sizeof(*cmd);
+        auto cmd = reinterpret_cast<const EventCommand*>(record_ptr);
         switch (cmd->event_type) {
           case EventCommand::Type::kSwap: {
             pending_break = true;
@@ -213,20 +295,6 @@ void TraceReader::ParseTrace() {
         }
         break;
       }
-      case TraceCommandType::kRegisters: {
-        auto cmd = reinterpret_cast<const RegistersCommand*>(trace_ptr);
-        trace_ptr += sizeof(*cmd) + cmd->encoded_length;
-        break;
-      }
-      case TraceCommandType::kGammaRamp: {
-        auto cmd = reinterpret_cast<const GammaRampCommand*>(trace_ptr);
-        trace_ptr += sizeof(*cmd) + cmd->encoded_length;
-        break;
-      }
-      default:
-        // Broken trace file?
-        assert_unhandled_case(type);
-        break;
     }
   }
   if (pending_break || current_frame.command_count) {
