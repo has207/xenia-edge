@@ -1875,9 +1875,11 @@ void VulkanCommandProcessor::DestroyReadbackStagingBuffer(
                                          buffer.memory);
 }
 
-// The copy into a staging buffer is recorded, so it has to drain first.
+// Evicted slots weren't used this frame so only submitted work can still be
+// copying into them. The open submission is left alone because a draw may be
+// recording into it.
 void VulkanCommandProcessor::PrepareReadbackStagingEviction() {
-  AwaitAllQueueOperationsCompletion();
+  CheckSubmissionCompletionAndDeviceLoss(GetCurrentSubmission() - 1);
 }
 
 // Orders a copy into a staging buffer against the previous one into the same
