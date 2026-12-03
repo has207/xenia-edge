@@ -137,6 +137,15 @@ void D3D12CommandProcessor::RequestFrameTrace(
   CommandProcessor::RequestFrameTrace(root_path);
 }
 
+void D3D12CommandProcessor::TracePlaybackWillWriteMemory(uint32_t base_ptr,
+                                                         uint32_t length) {
+  if (shared_memory_->is_zero_copy() && length) {
+    // Zero-copy GPU accesses read guest RAM directly so they have to finish
+    // before playback overwrites it.
+    AwaitAllQueueOperationsCompletion();
+  }
+}
+
 void D3D12CommandProcessor::TracePlaybackWroteMemory(uint32_t base_ptr,
                                                      uint32_t length) {
   shared_memory_->MemoryInvalidationCallback(base_ptr, length, true);
