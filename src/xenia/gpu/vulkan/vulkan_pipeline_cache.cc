@@ -1890,6 +1890,8 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
   shader_stage_fragment.module = VK_NULL_HANDLE;
   shader_stage_fragment.pName = "main";
   shader_stage_fragment.pSpecializationInfo = nullptr;
+  // Whether the fragment shader converts the depth to float24 per sample.
+  bool fragment_float24_depth_per_sample = false;
   if (fragment_shader_override != VK_NULL_HANDLE) {
     // Use the override shader (for placeholder pipelines).
     shader_stage_fragment.module = fragment_shader_override;
@@ -1903,6 +1905,19 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
     if (shader_stage_fragment.module == VK_NULL_HANDLE) {
       return false;
     }
+    using DepthStencilMode =
+        SpirvShaderTranslator::Modification::DepthStencilMode;
+    DepthStencilMode depth_stencil_mode =
+        SpirvShaderTranslator::Modification(
+            description.pixel_shader_modification)
+            .pixel.depth_stencil_mode;
+    fragment_float24_depth_per_sample =
+        !creation_arguments.pixel_shader->shader().writes_depth() &&
+        (depth_stencil_mode == DepthStencilMode::kFloat24Truncating ||
+         depth_stencil_mode == DepthStencilMode::kFloat24Rounding ||
+         depth_stencil_mode ==
+             DepthStencilMode::kFloat24TruncatingPolygonOffset ||
+         depth_stencil_mode == DepthStencilMode::kFloat24RoundingPolygonOffset);
   } else {
     if (description.zpd_total) {
       // Native ZPD query without a guest pixel shader.
@@ -1918,6 +1933,7 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
             render_target_cache_.depth_float24_round()
                 ? zpd_total_float24_round_fragment_shader_
                 : zpd_total_float24_truncate_fragment_shader_;
+        fragment_float24_depth_per_sample = true;
       }
     } else if (edram_fragment_shader_interlock) {
       // VIZ surveys only use the ZPass counter.
@@ -1938,6 +1954,7 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
       shader_stage_fragment.module = render_target_cache_.depth_float24_round()
                                          ? float24_round_fragment_shader_
                                          : float24_truncate_fragment_shader_;
+      fragment_float24_depth_per_sample = true;
     } else if (!description.depth_write_enable) {
       // Bind an empty PS to force rasterization.
       // D3D drops PS-less draws without depth/stencil writes,
@@ -2082,6 +2099,13 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
   } else {
     multisample_state.rasterizationSamples = VkSampleCountFlagBits(
         uint32_t(1) << uint32_t(description.render_pass_key.msaa_samples));
+  }
+  // Float24 depth must be the fixed function depth of each sample. The Sample
+  // decoration of FragCoord alone doesn't make every driver shade per sample.
+  if (fragment_float24_depth_per_sample &&
+      multisample_state.rasterizationSamples != VK_SAMPLE_COUNT_1_BIT) {
+    multisample_state.sampleShadingEnable = VK_TRUE;
+    multisample_state.minSampleShading = 1.0f;
   }
 
   VkPipelineSampleLocationsStateCreateInfoEXT sample_locations_state;
