@@ -15,6 +15,8 @@ UseRegisterGradients and computed LOD. Single mip level, linear mag/min.
   - diagonal: 4:1, major (16, 8) texels.
   Each with the fetch constant's aniso walk bits (mag, min) 00 and 11, more
   majors and minors with 11 only, and g 1, 2, 4 and 16 with 10 and 01.
+  - exp adjust h v: 4:1, walk 11, the fetch constant's horizontal and
+    vertical gradient exponent biases.
 - border / edge: 256x16 all 1.0, center swept from texel -24 to 40 with
   ClampToBorder (black) or ClampToEdge: how far toward the inside the
   footprint reaches.
@@ -32,8 +34,6 @@ VERTICES = 512
 WIDTH = 256
 HEIGHT = 16
 STEP = 1.0 / 8
-FETCH_SET_GRADIENTS_H = 25
-FETCH_SET_GRADIENTS_V = 26
 f2w = gpugen.f2w
 
 
@@ -57,18 +57,15 @@ def build(suite):
         x.alu(vector_op=x.V_MAX, vector_dest=5, vector_mask=0xF,
               src1=x.c(k + 3), src2=x.c(k + 3)),
     ]
-    # setGradientH/V write no register: with a written destination they
-    # overwrite it on a console (r0 holds the export index).
     fetches = [
-        x.tfetch(0, 4, 'xyx', 0, dst_swizzle='____',
-                 opcode=FETCH_SET_GRADIENTS_H).serialized(),
-        x.tfetch(0, 5, 'xyx', 0, dst_swizzle='____',
-                 opcode=FETCH_SET_GRADIENTS_V).serialized(),
+        x.set_texture_state(x.FETCH_SET_GRADIENTS_HORZ, 4, 'xy').serialized(),
+        x.set_texture_state(x.FETCH_SET_GRADIENTS_VERT, 5, 'xy').serialized(),
         x.tfetch(3, 1, 'xy', SLOT, use_reg_gradients=True).serialized(),
     ]
     move = gpugen.export_copy(3)
 
-    def test(name, texture, start, h, v, aniso=3, clamp=2, walk=(0, 0)):
+    def test(name, texture, start, h, v, aniso=3, clamp=2, walk=(0, 0),
+             grad_exp_adjust=(0, 0)):
         """`start` texels along x, `h` and `v` gradients in texels."""
         constants = {
             k: [f2w(STEP / WIDTH), 0, 0, 0],
@@ -78,7 +75,7 @@ def build(suite):
         }
         constant = gpugen.texture_constant(
             6, WIDTH, HEIGHT, filters=(1, 1, 0), clamp=(clamp, 2, 2),
-            aniso=aniso, aniso_walk=walk)
+            aniso=aniso, aniso_walk=walk, grad_exp_adjust=grad_exp_adjust)
         suite.test(name, gpugen.memexport_shader(
             0, [], [[move]], fetches=fetches, prologue=prologue),
             constants=constants,
@@ -118,3 +115,6 @@ def build(suite):
         for major in (1, 2, 4, 16):
             test(f'impulse g {major}{w}', 'impulse', center, (major, 0),
                  minor, walk=walk)
+    for adjust in ((-1, 0), (1, 0), (0, 5), (0, -1)):
+        test(f'impulse exp adjust {adjust[0]} {adjust[1]}', 'impulse', center,
+             (16, 0), minor, walk=(1, 1), grad_exp_adjust=adjust)
