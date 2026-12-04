@@ -25,7 +25,8 @@
 uint XeDownscaleScaledBlockByte(uint tile_src_base, uint tile_rel_bytes,
                                 uint pixel_size_log2, uint scale_x, uint scale_y,
                                 uint sample_x, uint sample_y) {
-  // A guest group spans the low 7 tiled-address bits (6 for 64bpp).
+  // A guest group spans the low 7 tiled-address bits (6 for 64bpp and
+  // 128bpp).
   uint group_size_log2 = (pixel_size_log2 <= 2u) ? 7u : 6u;
   uint group_index = tile_rel_bytes >> group_size_log2;
   uint in_group = tile_rel_bytes & ((1u << group_size_log2) - 1u);
@@ -46,10 +47,14 @@ uint XeDownscaleScaledBlockByte(uint tile_src_base, uint tile_rel_bytes,
     // 4bpp, group 16x2: bits X0 X1 Y0 X2 X3.
     px = (block_index & 3u) | (((block_index >> 3u) & 3u) << 2u);
     py = (block_index >> 2u) & 1u;
-  } else {
+  } else if (pixel_size_log2 == 3u) {
     // 8bpp, group 4x2: bits X0 Y0 X1.
     px = (block_index & 1u) | (((block_index >> 2u) & 1u) << 1u);
     py = (block_index >> 1u) & 1u;
+  } else {
+    // 16bpp, group 2x2: bits Y0 X0.
+    px = (block_index >> 1u) & 1u;
+    py = block_index & 1u;
   }
 
   // Group dimensions in blocks (XeniaTextureResolutionScaledGroupBlocksLog2).
@@ -76,7 +81,8 @@ uint XeDownscaleScaledBlockByte(uint tile_src_base, uint tile_rel_bytes,
 push_const_begin_xe(b0, space0)
   uint xe_downscale_scale_x;          // 1 to kMaxDrawResolutionScaleAlongAxis
   uint xe_downscale_scale_y;          // 1 to kMaxDrawResolutionScaleAlongAxis
-  uint xe_downscale_pixel_size_log2;  // 0=8bit, 1=16bit, 2=32bit, 3=64bit
+  uint xe_downscale_pixel_size_log2;  // 0=8bit, 1=16bit, 2=32bit, 3=64bit,
+                                      // 4=128bit
   uint xe_downscale_tile_count;       // Number of 32x32 tiles to process.
   uint xe_downscale_source_offset_bytes;  // Byte offset into the source buffer.
   // When non-zero, sample from (scale/2, scale/2) within each scaled block
@@ -116,7 +122,7 @@ entry_inputs_end_code_begin_compute_xe
   uint scale_xy = scale_x * scale_y;
   uint tile_size_1x = (32u * 32u) << pixel_size_log2;
   uint tile_size_scaled = tile_size_1x * scale_xy;
-  // Number of output dwords in a 1x tile (256, 512, 1024 or 2048).
+  // Number of output dwords in a 1x tile (256 to 4096).
   uint tile_dwords = tile_size_1x >> 2u;
 
   // Supersample to keep within each block: top-left, or center when requested.
@@ -146,12 +152,14 @@ entry_inputs_end_code_begin_compute_xe
       byte_buffer_align4_store4_xe(
           xe_resolve_dest, dst_dword_bytes,
           byte_buffer_align4_load4_xe(xe_resolve_source, src_bytes));
-    } else if (pixel_size_log2 == 3u) {
-      // 64bpp: one texel spans two contiguous output dwords.
-      uint src_bytes = XeDownscaleScaledBlockByte(
-                           tile_src_base, dword_rel_bytes, pixel_size_log2,
-                           scale_x, scale_y, sample_x, sample_y) +
-                       (dword_rel_bytes & 4u);
+    } else if (pixel_size_log2 >= 3u) {
+      // 64bpp and 128bpp: one texel spans two or four contiguous output
+      // dwords.
+      uint src_bytes =
+          XeDownscaleScaledBlockByte(tile_src_base, dword_rel_bytes,
+                                     pixel_size_log2, scale_x, scale_y,
+                                     sample_x, sample_y) +
+          (dword_rel_bytes & ((1u << pixel_size_log2) - 4u));
       byte_buffer_align4_store4_xe(
           xe_resolve_dest, dst_dword_bytes,
           byte_buffer_align4_load4_xe(xe_resolve_source, src_bytes));

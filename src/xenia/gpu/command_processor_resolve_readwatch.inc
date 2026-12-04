@@ -574,14 +574,6 @@ bool GetScaledResolveReadbackInfo(uint32_t address, uint32_t length,
   // RB_COPY_DEST_INFO, for depth the register can hold a different size.
   uint32_t pixel_size_log2 =
       draw_util::GetResolveDownscalePixelSizeLog2(copy_dest_info);
-  if (pixel_size_log2 > 3) {
-    // 128bpp, which the downscale shader's tiled addressing reversal cannot
-    // handle.
-    XELOGGPU(
-        "Skipping readback of a resolution-scaled resolve to a 128bpp "
-        "destination - not supported by the downscale shader");
-    return false;
-  }
   // The scaled addressing is periodic per guest group, so the written extent
   // must be group-aligned for the per-tile reversal to be valid.
   uint32_t group_bytes_log2 = pixel_size_log2 <= 2 ? 7 : 6;
