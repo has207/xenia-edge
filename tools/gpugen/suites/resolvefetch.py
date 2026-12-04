@@ -6,6 +6,9 @@
   output (32_32_FLOAT, 2 dwords per vertex) and exports it.
 - tfetch after resolve: the same through a point sampled texture fetch of
   the resolve output as the tiled 64x32 texture it is, at texel centers.
+- resolve 128bpp: the same draw into a 16_16_16_16_FLOAT render target,
+  resolved converted to a 32_32_32_32_FLOAT texture, and 'vfetch after
+  resolve 128bpp' reading it as 4 dwords per vertex.
 - export: a vertex shader exports (v, 2v, -v, 1 / (v + 1)) per vertex.
 - vfetch after export: vfetches the export output as above.
 Nothing touches the memory with the CPU in between, so a reader sees the
@@ -24,6 +27,7 @@ import xenos as x  # noqa: E402
 
 TEXELS = rb.WIDTH * rb.HEIGHT
 READ_SLOT = 2
+F32_32_32_32_TEXTURE = 38
 f2w = gpugen.f2w
 
 
@@ -57,6 +61,19 @@ def build(suite):
         0, [], [[move]], fetches=[vfetch]), draw=draw,
         fetch_constants={READ_SLOT: (vertex_fetch_constant(2 * TEXELS),
                                      ('vertex', 'resolve'))})
+
+    # A float16 render target resolved to 128bpp.
+    rt_format_16, _, _, _ = {f[0]: f for f in rb.FORMATS}[
+        '16_16_16_16_FLOAT'][1:]
+    resolve_128 = gpugen.resolve_registers(rb.WIDTH, rb.HEIGHT,
+                                           F32_32_32_32_TEXTURE, 16, 7)
+    rb.test(suite, 'resolve 128bpp', 'ramp', rb.registers(rt_format_16),
+            resolve_128)
+    vfetch_128 = x.vfetch(1, 0, 'x', READ_SLOT, 0, x.VF_32_32_32_32_FLOAT, 4)
+    suite.test('vfetch after resolve 128bpp', gpugen.memexport_shader(
+        0, [], [[move]], fetches=[vfetch_128]), draw=draw,
+        fetch_constants={READ_SLOT: (vertex_fetch_constant(4 * TEXELS),
+                                     ('vertex', 'resolve 128bpp'))})
 
     # tfetch r1 at ((v % 64) + 0.5, (v // 64) + 0.5) unnormalized:
     # r2 = v * (1, 1/64) floored for y, x = v - 64 y.
