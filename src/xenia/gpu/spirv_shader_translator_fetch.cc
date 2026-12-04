@@ -943,8 +943,11 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
         case xenos::FetchOpDimension::k2D:
           // A promoted tfetch1D always needs the size - the interpretation is
           // selected at runtime, and the width feeds the wide 1D remap.
+          // The size also gives the register gradients' anisotropy in texels.
           if (instr.dimension == xenos::FetchOpDimension::k1D ||
-              instr.attributes.unnormalized_coordinates || point_snap) {
+              instr.attributes.unnormalized_coordinates || point_snap ||
+              (instr.dimension == xenos::FetchOpDimension::k2D &&
+               use_computed_lod && instr.attributes.use_register_gradients)) {
             size_needed_components |= 0b0011;
           }
           break;
@@ -2510,6 +2513,237 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
               sample_result_unsigned_3d, sample_result_unsigned_stacked);
           sample_result_signed = if_data_is_3d.createMergePhi(
               sample_result_signed_3d, sample_result_signed_stacked);
+        } else if (instr.dimension == xenos::FetchOpDimension::k2D &&
+                   use_computed_lod && !use_lod_bias &&
+                   instr.attributes.use_register_gradients) {
+          // Anisotropic filtering walks the footprint of the gradients the
+          // shader sets, which the host doesn't do the same way, especially
+          // with a single mip level, so take the taps along the major axis
+          // here with explicit LOD.
+          spv::Id anisotropy;
+          if (instr.attributes.aniso_filter ==
+              xenos::AnisoFilter::kUseFetchConst) {
+            id_vector_temp_.clear();
+            id_vector_temp_.push_back(const_int_0_);
+            id_vector_temp_.push_back(builder_->makeIntConstant(
+                int((fetch_constant_word_0_index + 3) >> 2)));
+            id_vector_temp_.push_back(builder_->makeIntConstant(
+                int((fetch_constant_word_0_index + 3) & 3)));
+            anisotropy = builder_->createTriOp(
+                spv::OpBitFieldUExtract, type_uint_,
+                builder_->createLoad(
+                    builder_->createAccessChain(spv::StorageClassUniform,
+                                                uniform_fetch_constants_,
+                                                id_vector_temp_),
+                    spv::NoPrecision),
+                builder_->makeUintConstant(25), builder_->makeUintConstant(3));
+          } else {
+            anisotropy = builder_->makeUintConstant(
+                uint32_t(instr.attributes.aniso_filter));
+          }
+          // Disabled and 1:1 take a single tap, up to 16:1.
+          spv::Id max_tap_count = builder_->createUnaryOp(
+              spv::OpConvertUToF, type_float_,
+              builder_->createBinOp(
+                  spv::OpShiftLeftLogical, type_uint_,
+                  builder_->makeUintConstant(1),
+                  builder_->createNoContractionBinOp(
+                      spv::OpISub, type_uint_,
+                      builder_->createTriBuiltinCall(
+                          type_uint_, ext_inst_glsl_std_450_, GLSLstd450UClamp,
+                          anisotropy,
+                          builder_->makeUintConstant(
+                              uint32_t(xenos::AnisoFilter::kMax_1_1)),
+                          builder_->makeUintConstant(
+                              uint32_t(xenos::AnisoFilter::kMax_16_1))),
+                      builder_->makeUintConstant(1))));
+          // The footprint axes in texels.
+          spv::Id gradient_lengths[2];
+          for (uint32_t i = 0; i < 2; ++i) {
+            spv::Id gradient = i ? gradients_v : gradients_h;
+            id_vector_temp_.clear();
+            for (uint32_t j = 0; j < 2; ++j) {
+              id_vector_temp_.push_back(builder_->createNoContractionBinOp(
+                  spv::OpFMul, type_float_,
+                  builder_->createCompositeExtract(gradient, type_float_, j),
+                  size[j]));
+            }
+            gradient_lengths[i] = builder_->createUnaryBuiltinCall(
+                type_float_, ext_inst_glsl_std_450_, GLSLstd450Length,
+                builder_->createCompositeConstruct(type_float2_,
+                                                   id_vector_temp_));
+          }
+          spv::Id h_major =
+              builder_->createBinOp(spv::OpFOrdGreaterThanEqual, type_bool_,
+                                    gradient_lengths[0], gradient_lengths[1]);
+          spv::Id major_axis[2];
+          for (uint32_t i = 0; i < 2; ++i) {
+            major_axis[i] = builder_->createTriOp(
+                spv::OpSelect, type_float_, h_major,
+                builder_->createCompositeExtract(gradients_h, type_float_, i),
+                builder_->createCompositeExtract(gradients_v, type_float_, i));
+          }
+          spv::Id major_length = builder_->createBinBuiltinCall(
+              type_float_, ext_inst_glsl_std_450_, GLSLstd450FMax,
+              gradient_lengths[0], gradient_lengths[1]);
+          spv::Id minor_length = builder_->createBinBuiltinCall(
+              type_float_, ext_inst_glsl_std_450_, GLSLstd450FMin,
+              gradient_lengths[0], gradient_lengths[1]);
+          // Measured on a console: the tap count is the axis ratio rounded up
+          // to a power of two, at most the anisotropy and the major axis
+          // rounded up to a power of two. The taps cover min(major, 2 *
+          // (major - minor) rounded up to a power of two) of the major axis,
+          // each centered on its share. The walk needs the mag aniso walk bit
+          // of the fetch constant word 4 when log2(major / count) is at most 0
+          // and the min one above, otherwise a single tap is taken.
+          spv::Id length_min = builder_->makeFloatConstant(1.0f / 65536.0f);
+          auto pow2_ceil = [&](spv::Id value) {
+            return builder_->createUnaryBuiltinCall(
+                type_float_, ext_inst_glsl_std_450_, GLSLstd450Exp2,
+                builder_->createUnaryBuiltinCall(
+                    type_float_, ext_inst_glsl_std_450_, GLSLstd450Ceil,
+                    builder_->createUnaryBuiltinCall(
+                        type_float_, ext_inst_glsl_std_450_, GLSLstd450Log2,
+                        builder_->createBinBuiltinCall(
+                            type_float_, ext_inst_glsl_std_450_, GLSLstd450FMax,
+                            value, length_min))));
+          };
+          spv::Id walk_tap_count = builder_->createTriBuiltinCall(
+              type_float_, ext_inst_glsl_std_450_, GLSLstd450FClamp,
+              builder_->createBinBuiltinCall(
+                  type_float_, ext_inst_glsl_std_450_, GLSLstd450FMin,
+                  pow2_ceil(builder_->createNoContractionBinOp(
+                      spv::OpFDiv, type_float_, major_length,
+                      builder_->createBinBuiltinCall(
+                          type_float_, ext_inst_glsl_std_450_, GLSLstd450FMax,
+                          minor_length, length_min))),
+                  pow2_ceil(major_length)),
+              const_float_1_, max_tap_count);
+          spv::Id walk_enabled = builder_->createBinOp(
+              spv::OpINotEqual, type_bool_,
+              builder_->createTriOp(
+                  spv::OpBitFieldUExtract, type_uint_, fetch_constant_word_4,
+                  builder_->createTriOp(
+                      spv::OpSelect, type_uint_,
+                      builder_->createBinOp(spv::OpFOrdGreaterThan, type_bool_,
+                                            major_length, walk_tap_count),
+                      builder_->makeUintConstant(11),
+                      builder_->makeUintConstant(10)),
+                  builder_->makeUintConstant(1)),
+              const_uint_0_);
+          spv::Id tap_count =
+              builder_->createTriOp(spv::OpSelect, type_float_, walk_enabled,
+                                    walk_tap_count, const_float_1_);
+          spv::Id tap_count_rcp = builder_->createNoContractionBinOp(
+              spv::OpFDiv, type_float_, const_float_1_, tap_count);
+          // The covered part of the major axis as a fraction of it.
+          spv::Id walk_fraction = builder_->createNoContractionBinOp(
+              spv::OpFDiv, type_float_,
+              builder_->createBinBuiltinCall(
+                  type_float_, ext_inst_glsl_std_450_, GLSLstd450FMin,
+                  major_length,
+                  builder_->createNoContractionBinOp(
+                      spv::OpFMul, type_float_,
+                      builder_->makeFloatConstant(2.0f),
+                      pow2_ceil(builder_->createNoContractionBinOp(
+                          spv::OpFSub, type_float_, major_length,
+                          minor_length)))),
+              builder_->createBinBuiltinCall(
+                  type_float_, ext_inst_glsl_std_450_, GLSLstd450FMax,
+                  major_length, length_min));
+          spv::Builder::TextureParameters tap_parameters = texture_parameters;
+          tap_parameters.gradX = spv::NoResult;
+          tap_parameters.gradY = spv::NoResult;
+          tap_parameters.lod = builder_->createUnaryBuiltinCall(
+              type_float_, ext_inst_glsl_std_450_, GLSLstd450Log2,
+              builder_->createBinBuiltinCall(
+                  type_float_, ext_inst_glsl_std_450_, GLSLstd450FMax,
+                  builder_->createNoContractionBinOp(
+                      spv::OpFMul, type_float_, major_length, tap_count_rcp),
+                  length_min));
+
+          spv::Id var_tap_sums[2];
+          for (uint32_t i = 0; i < 2; ++i) {
+            var_tap_sums[i] = builder_->createVariable(
+                spv::NoPrecision, spv::StorageClassFunction, type_float4_,
+                i ? "xe_var_tfetch_aniso_sum_signed"
+                  : "xe_var_tfetch_aniso_sum_unsigned");
+            builder_->createStore(const_float4_0_, var_tap_sums[i]);
+          }
+          spv::Id var_tap_index = builder_->createVariable(
+              spv::NoPrecision, spv::StorageClassFunction, type_float_,
+              "xe_var_tfetch_aniso_tap");
+          builder_->createStore(const_float_0_, var_tap_index);
+          spv::Builder::LoopBlocks& tap_loop = builder_->makeNewLoop();
+          builder_->createBranch(&tap_loop.head);
+          builder_->setBuildPoint(&tap_loop.head);
+          spv::Id tap_index =
+              builder_->createLoad(var_tap_index, spv::NoPrecision);
+          spv::Id tap_remaining = builder_->createBinOp(
+              spv::OpFOrdLessThan, type_bool_, tap_index, tap_count);
+          uint_vector_temp_.clear();
+          builder_->createLoopMerge(&tap_loop.merge, &tap_loop.continue_target,
+                                    spv::LoopControlDontUnrollMask,
+                                    uint_vector_temp_);
+          builder_->createConditionalBranch(tap_remaining, &tap_loop.body,
+                                            &tap_loop.merge);
+          builder_->setBuildPoint(&tap_loop.body);
+          {
+            // ((index + 0.5) / count - 0.5) of the covered part.
+            spv::Id tap_offset = builder_->createNoContractionBinOp(
+                spv::OpFMul, type_float_,
+                builder_->createNoContractionBinOp(
+                    spv::OpFSub, type_float_,
+                    builder_->createNoContractionBinOp(
+                        spv::OpFMul, type_float_,
+                        builder_->createNoContractionBinOp(
+                            spv::OpFAdd, type_float_, tap_index,
+                            builder_->makeFloatConstant(0.5f)),
+                        tap_count_rcp),
+                    builder_->makeFloatConstant(0.5f)),
+                walk_fraction);
+            id_vector_temp_.clear();
+            for (uint32_t i = 0; i < 2; ++i) {
+              id_vector_temp_.push_back(builder_->createNoContractionBinOp(
+                  spv::OpFAdd, type_float_, coordinates[i],
+                  builder_->createNoContractionBinOp(
+                      spv::OpFMul, type_float_, major_axis[i], tap_offset)));
+            }
+            id_vector_temp_.push_back(coordinates[2]);
+            tap_parameters.coords = builder_->createCompositeConstruct(
+                type_float3_, id_vector_temp_);
+            spv::Id tap_results[2];
+            SampleTexture(tap_parameters, spv::ImageOperandsLodMask,
+                          image_2d_array_or_cube_unsigned,
+                          image_2d_array_or_cube_signed, sampler,
+                          is_any_unsigned, is_any_signed, tap_results[0],
+                          tap_results[1]);
+            for (uint32_t i = 0; i < 2; ++i) {
+              builder_->createStore(
+                  builder_->createNoContractionBinOp(
+                      spv::OpFAdd, type_float4_,
+                      builder_->createLoad(var_tap_sums[i], spv::NoPrecision),
+                      tap_results[i]),
+                  var_tap_sums[i]);
+            }
+          }
+          builder_->createBranch(&tap_loop.continue_target);
+          builder_->setBuildPoint(&tap_loop.continue_target);
+          builder_->createStore(
+              builder_->createNoContractionBinOp(spv::OpFAdd, type_float_,
+                                                 tap_index, const_float_1_),
+              var_tap_index);
+          builder_->createBranch(&tap_loop.head);
+          builder_->closeLoop();
+          builder_->setBuildPoint(&tap_loop.merge);
+          sample_result_unsigned = builder_->createNoContractionBinOp(
+              spv::OpVectorTimesScalar, type_float4_,
+              builder_->createLoad(var_tap_sums[0], spv::NoPrecision),
+              tap_count_rcp);
+          sample_result_signed = builder_->createNoContractionBinOp(
+              spv::OpVectorTimesScalar, type_float4_,
+              builder_->createLoad(var_tap_sums[1], spv::NoPrecision),
+              tap_count_rcp);
         } else {
           if (use_computed_lod && !use_lod_bias) {
             texture_parameters.gradX = gradients_h;
