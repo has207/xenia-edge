@@ -17,7 +17,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import gpugen  # noqa: E402
 import rb  # noqa: E402
 
-ZERO, ONE, SRC_ALPHA, INV_SRC_ALPHA = 0, 1, 6, 7
+ZERO, ONE, SRC_COLOR, INV_SRC_COLOR = 0, 1, 4, 5
+SRC_ALPHA, INV_SRC_ALPHA = 6, 7
 DST_COLOR, DST_ALPHA = 8, 10
 CONSTANT_COLOR, INV_CONSTANT_COLOR, SRC_ALPHA_SATURATE = 12, 13, 16
 ADD, SUBTRACT, MIN, MAX, REV_SUBTRACT = 0, 1, 2, 3, 4
@@ -40,6 +41,14 @@ MODES = [('alpha', blend(SRC_ALPHA, ADD, INV_SRC_ALPHA)),
          ('min', blend(ONE, MIN, ONE)), ('max', blend(ONE, MAX, ONE)),
          ('constant', blend(CONSTANT_COLOR, ADD, INV_CONSTANT_COLOR)),
          ('saturate', blend(SRC_ALPHA_SATURATE, ADD, ONE, (ONE, ADD, ONE)))]
+# Source factor blends on the 16-bit fixed formats with RB_COLOR_MASK.
+SOURCE_FACTOR_MODES = [
+    ('alpha rgb only', blend(SRC_ALPHA, ADD, INV_SRC_ALPHA), 0x7),
+    ('alpha add rgb only', blend(SRC_ALPHA, ADD, ONE), 0x7),
+    ('alpha separate', blend(SRC_ALPHA, ADD, INV_SRC_ALPHA,
+                             (ONE, ADD, INV_SRC_ALPHA)), 0xF),
+    ('source color', blend(SRC_COLOR, ADD, INV_SRC_COLOR), 0xF),
+]
 # rb.FORMATS entries blending 'src' over 'dst', and the float ones blending
 # the wide textures.
 UNIT_FORMATS = ['8_8_8_8', '8_8_8_8_GAMMA', '2_10_10_10', '16_16_16_16',
@@ -90,3 +99,19 @@ def build(suite):
                         passes=[([('RB_BLENDCONTROL0', [NO_BLEND])],
                                  rb.fetch(dst))],
                         after_passes=[('RB_BLENDCONTROL0', [control])])
+    # Source factors on the 16-bit fixed formats, which a host render target
+    # may remap: the alpha not written, the alpha blended apart, color
+    # factors. Appended so the tests above keep their results.
+    for fname in ('16_16_16_16', '16_16'):
+        _, rt_format, _, dest_format, number = formats[fname]
+        state = rb.registers(rt_format) + [
+            ('RB_BLEND_RED', [f2w(v) for v in CONSTANT])]
+        resolve = gpugen.resolve_registers(
+            rb.WIDTH, rb.HEIGHT, dest_format, rb.TEXEL_BYTES[dest_format],
+            number)
+        for mode, control, mask in SOURCE_FACTOR_MODES:
+            rb.test(suite, f'{fname} {mode}', 'src', state, resolve,
+                    passes=[([('RB_BLENDCONTROL0', [NO_BLEND])],
+                             rb.fetch('dst'))],
+                    after_passes=[('RB_BLENDCONTROL0', [control]),
+                                  ('RB_COLOR_MASK', [mask])])
