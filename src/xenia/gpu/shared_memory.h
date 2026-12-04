@@ -91,10 +91,9 @@ class SharedMemory {
                              unsigned int& current_upload_range,
                              std::pair<uint32_t, uint32_t>* uploads);
 
-  // Marks the range and, if not exact_range, potentially its surroundings
-  // (to up to the first GPU-written page, as an access violation exception
-  // count optimization) as modified by the CPU, also invalidating GPU-written
-  // pages directly in the range.
+  // Marks the pages of the range as modified by the CPU, also invalidating
+  // GPU-written pages in it. Only these pages, even for an access violation,
+  // so CPU writes next to textures leave them valid.
   std::pair<uint32_t, uint32_t> MemoryInvalidationCallback(
       uint32_t physical_address_start, uint32_t length, bool exact_range);
 
