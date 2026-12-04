@@ -6672,11 +6672,6 @@ MetalCommandProcessor::GetCurrentSpirvPixelShaderModification(
     modification.pixel.depth_stencil_mode = DepthStencilMode::kNoModifiers;
   }
 
-  // Initialize MIN/MAX blend pre-multiply factors to kOne (no pre-multiply).
-  modification.pixel.rt0_blend_rgb_factor_for_premult =
-      xenos::BlendFactor::kOne;
-  modification.pixel.rt0_blend_a_factor_for_premult = xenos::BlendFactor::kOne;
-
   bool rt0_minmax_premult_rgb_expected = false;
   bool rt0_minmax_premult_a_expected = false;
   if (shader.writes_color_target(0)) {
@@ -6692,14 +6687,10 @@ MetalCommandProcessor::GetCurrentSpirvPixelShaderModification(
          blend_control.alpha_comb_fcn == xenos::BlendOp::kMax) &&
         blend_control.alpha_srcblend == xenos::BlendFactor::kSrcAlpha &&
         blend_control.alpha_destblend == xenos::BlendFactor::kOne;
-    if (rt0_minmax_premult_rgb_expected) {
-      modification.pixel.rt0_blend_rgb_factor_for_premult =
-          xenos::BlendFactor::kSrcAlpha;
-    }
-    if (rt0_minmax_premult_a_expected) {
-      modification.pixel.rt0_blend_a_factor_for_premult =
-          xenos::BlendFactor::kSrcAlpha;
-    }
+    modification.pixel.rt0_rgb_premult_src_alpha =
+        uint32_t(rt0_minmax_premult_rgb_expected);
+    modification.pixel.rt0_a_premult_src_alpha =
+        uint32_t(rt0_minmax_premult_a_expected);
   }
   if (rt0_minmax_premult_rgb_expected || rt0_minmax_premult_a_expected) {
     XELOGD(
@@ -6707,8 +6698,8 @@ MetalCommandProcessor::GetCurrentSpirvPixelShaderModification(
         "a={}) selected(rgb={},a={})",
         shader.ucode_data_hash(), rt0_minmax_premult_rgb_expected ? 1 : 0,
         rt0_minmax_premult_a_expected ? 1 : 0,
-        uint32_t(modification.pixel.rt0_blend_rgb_factor_for_premult),
-        uint32_t(modification.pixel.rt0_blend_a_factor_for_premult));
+        uint32_t(modification.pixel.rt0_rgb_premult_src_alpha),
+        uint32_t(modification.pixel.rt0_a_premult_src_alpha));
   }
 
   // Extract 1 bit per RT from the 4-bits-per-RT normalized_color_mask.

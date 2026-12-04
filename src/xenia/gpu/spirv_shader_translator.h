@@ -136,12 +136,20 @@ class SpirvShaderTranslator : public ShaderTranslator {
       // has no such state, so it aliases these bits as fsi_msaa_samples. The
       // two paths are mutually exclusive per device.
       DepthStencilMode depth_stencil_mode : 3;
-      // For host render targets with MIN/MAX blend op - the source blend factor
-      // to pre-multiply the shader output by (since Vulkan/D3D12 MIN/MAX
-      // ignores blend factors, but Xbox 360 applies them). kOne means no
-      // pre-multiply. Only RT0 is supported for now.
-      xenos::BlendFactor rt0_blend_rgb_factor_for_premult : 5;
-      xenos::BlendFactor rt0_blend_a_factor_for_premult : 5;
+      // For host render targets with MIN/MAX blend op and SRC_ALPHA, ONE
+      // factors - pre-multiply the shader output by the source alpha (since
+      // Vulkan/D3D12 MIN/MAX ignores blend factors, but Xbox 360 applies
+      // them). Only RT0 is supported for now.
+      uint32_t rt0_rgb_premult_src_alpha : 1;
+      uint32_t rt0_a_premult_src_alpha : 1;
+      // For host render targets - RT0 is the only target, it's a 16-bit fixed
+      // format remapped to SNORM, and its blending takes source factors. The
+      // shader outputs the source without the remap at index 1 for the
+      // blender's SRC1 factors.
+      uint32_t rt0_dual_source_blend : 1;
+      // Only used by the FSI path, which needs the bits it carves from the host
+      // render target fields.
+      uint32_t fsi_only_bits : 7;
       // For host render targets - which color render targets are actually
       // bound.
       uint32_t color_targets_used : xenos::kMaxColorRenderTargets;
@@ -174,17 +182,18 @@ class SpirvShaderTranslator : public ShaderTranslator {
       // The shifts assume the widths declared above. Nothing in C++ can
       // measure a bitfield, so set_fsi_bits round-trips as the guard.
       uint32_t fsi_bits() const {
-        return uint32_t(depth_stencil_mode) |
-               (uint32_t(rt0_blend_rgb_factor_for_premult) << 3) |
-               (uint32_t(rt0_blend_a_factor_for_premult) << 8) |
-               (color_targets_used << 13) | (resolution_scale_native << 17);
+        return uint32_t(depth_stencil_mode) | (rt0_rgb_premult_src_alpha << 3) |
+               (rt0_a_premult_src_alpha << 4) | (rt0_dual_source_blend << 5) |
+               (fsi_only_bits << 6) | (color_targets_used << 13) |
+               (resolution_scale_native << 17);
       }
       void set_fsi_bits(uint32_t bits) {
         assert_zero(bits >> kFsiBitCount);
         depth_stencil_mode = DepthStencilMode(bits & 0x7);
-        rt0_blend_rgb_factor_for_premult =
-            xenos::BlendFactor((bits >> 3) & 0x1F);
-        rt0_blend_a_factor_for_premult = xenos::BlendFactor((bits >> 8) & 0x1F);
+        rt0_rgb_premult_src_alpha = (bits >> 3) & 1;
+        rt0_a_premult_src_alpha = (bits >> 4) & 1;
+        rt0_dual_source_blend = (bits >> 5) & 1;
+        fsi_only_bits = (bits >> 6) & 0x7F;
         color_targets_used = (bits >> 13) & 0xF;
         resolution_scale_native = (bits >> 17) & 1;
         // Catches a field having been narrowed under the shifts above.
@@ -1460,6 +1469,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // These are write-only and populated at the end of the shader from
   // output_or_var_fragment_data_.
   std::array<spv::Id, xenos::kMaxColorRenderTargets> output_fragment_data_;
+  // FBO only: RT0's index 1 output for dual-source blending.
+  spv::Id output_fragment_data_rt0_blend_source_;
 
   // Function-scoped staging variable for guest oDepth writes. Used by both
   // FSI (which writes the value to the EDRAM buffer inside the interlock)

@@ -132,6 +132,10 @@ class PipelineCache : public GuestSpirvShaderCache::Host {
   }
   bool raw_clipping_supported() const override { return true; }
   bool cull_distances_supported() const override { return true; }
+  bool CanUndoFixed16RemapForBlending(
+      xenos::ColorRenderTargetFormat format) const override {
+    return false;
+  }
   // Converts already-translated SPIR-V to signed Mesa DXIL, caching it by
   // (ucode hash, modification). Returns nullptr on failure. Thread safe (cache
   // guarded by mesa_dxil_cache_mutex_, conversion serialized internally), so it

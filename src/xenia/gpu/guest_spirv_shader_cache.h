@@ -77,6 +77,12 @@ class GuestSpirvShaderCache {
     // Whether the host has cull distances (see
     // draw_util::IsDiscardBandCulledWithCullDistances).
     virtual bool cull_distances_supported() const = 0;
+
+    // Whether render targets of the format are 16-bit fixed ones remapped to
+    // SNORM, and RT0's blending can take the source without the remap from a
+    // second output (dual-source blending).
+    virtual bool CanUndoFixed16RemapForBlending(
+        xenos::ColorRenderTargetFormat format) const = 0;
   };
 
   GuestSpirvShaderCache(Host& host, const RegisterFile& register_file,

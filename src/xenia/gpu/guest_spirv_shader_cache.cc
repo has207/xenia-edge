@@ -173,28 +173,45 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
 
     // MIN/MAX blend ignores fixed-function factors on the host, but the Xbox
     // 360 applies them. When the destination factor is ONE we pre-multiply the
-    // shader output by the source factor. Only RT0 is supported for now.
-    modification.pixel.rt0_blend_rgb_factor_for_premult =
-        xenos::BlendFactor::kOne;
-    modification.pixel.rt0_blend_a_factor_for_premult =
-        xenos::BlendFactor::kOne;
-
+    // shader output by the source alpha. Only RT0 is supported for now.
     if (shader.writes_color_target(0)) {
       auto blend_control = regs.Get<reg::RB_BLENDCONTROL>(
           reg::RB_BLENDCONTROL::rt_register_indices[0]);
-      if ((blend_control.color_comb_fcn == xenos::BlendOp::kMin ||
-           blend_control.color_comb_fcn == xenos::BlendOp::kMax) &&
+      bool color_min_max =
+          blend_control.color_comb_fcn == xenos::BlendOp::kMin ||
+          blend_control.color_comb_fcn == xenos::BlendOp::kMax;
+      bool alpha_min_max =
+          blend_control.alpha_comb_fcn == xenos::BlendOp::kMin ||
+          blend_control.alpha_comb_fcn == xenos::BlendOp::kMax;
+      modification.pixel.rt0_rgb_premult_src_alpha = uint32_t(
+          color_min_max &&
           blend_control.color_srcblend == xenos::BlendFactor::kSrcAlpha &&
-          blend_control.color_destblend == xenos::BlendFactor::kOne) {
-        modification.pixel.rt0_blend_rgb_factor_for_premult =
-            xenos::BlendFactor::kSrcAlpha;
-      }
-      if ((blend_control.alpha_comb_fcn == xenos::BlendOp::kMin ||
-           blend_control.alpha_comb_fcn == xenos::BlendOp::kMax) &&
+          blend_control.color_destblend == xenos::BlendFactor::kOne);
+      modification.pixel.rt0_a_premult_src_alpha = uint32_t(
+          alpha_min_max &&
           blend_control.alpha_srcblend == xenos::BlendFactor::kSrcAlpha &&
-          blend_control.alpha_destblend == xenos::BlendFactor::kOne) {
-        modification.pixel.rt0_blend_a_factor_for_premult =
-            xenos::BlendFactor::kSrcAlpha;
+          blend_control.alpha_destblend == xenos::BlendFactor::kOne);
+
+      // The remap to SNORM scales the source the blend factors take, and only
+      // a single target can have a second output for them.
+      if ((normalized_color_mask & 0xF) && !(normalized_color_mask >> 4) &&
+          host_.CanUndoFixed16RemapForBlending(
+              regs.Get<reg::RB_COLOR_INFO>(
+                      reg::RB_COLOR_INFO::rt_register_indices[0])
+                  .color_format)) {
+        auto is_source_factor = [](xenos::BlendFactor factor) {
+          return factor == xenos::BlendFactor::kSrcColor ||
+                 factor == xenos::BlendFactor::kOneMinusSrcColor ||
+                 factor == xenos::BlendFactor::kSrcAlpha ||
+                 factor == xenos::BlendFactor::kOneMinusSrcAlpha;
+        };
+        modification.pixel.rt0_dual_source_blend =
+            uint32_t((!color_min_max &&
+                      (is_source_factor(blend_control.color_srcblend) ||
+                       is_source_factor(blend_control.color_destblend))) ||
+                     (!alpha_min_max &&
+                      (is_source_factor(blend_control.alpha_srcblend) ||
+                       is_source_factor(blend_control.alpha_destblend))));
       }
     }
 

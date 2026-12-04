@@ -809,7 +809,8 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
     while (xe::bit_scan_forward(color_targets_remaining, &color_target_index)) {
       color_targets_remaining &= ~(UINT32_C(1) << color_target_index);
       spv::Id color_variable = output_or_var_fragment_data_[color_target_index];
-      spv::Id color = builder_->createLoad(color_variable, spv::NoPrecision);
+      spv::Id color_unbiased =
+          builder_->createLoad(color_variable, spv::NoPrecision);
 
       // Apply the exponent bias after the alpha test and alpha to coverage
       // because they need the unbiased alpha from the shader. The alpha has
@@ -831,8 +832,8 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
       id_vector_temp_.clear();
       id_vector_temp_.resize(3, exp_bias_scales[0]);
       id_vector_temp_.push_back(exp_bias_scales[1]);
-      color = builder_->createNoContractionBinOp(
-          spv::OpFMul, type_float4_, color,
+      spv::Id color = builder_->createNoContractionBinOp(
+          spv::OpFMul, type_float4_, color_unbiased,
           builder_->createCompositeConstruct(type_float4_, id_vector_temp_));
 
       if (edram_fragment_shader_interlock_) {
@@ -1341,6 +1342,19 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
               std::move(color_rgba_shuffle_op));
         }
 
+        if (color_target_index == 0 &&
+            output_fragment_data_rt0_blend_source_ != spv::NoResult) {
+          // The blend factors take the source without the remap to SNORM in
+          // the exponent bias.
+          builder_->createStore(
+              builder_->createNoContractionBinOp(
+                  spv::OpVectorTimesScalar, type_float4_, color_unbiased,
+                  builder_->createNoContractionBinOp(
+                      spv::OpFMul, type_float_, exp_bias_scales[0],
+                      builder_->makeFloatConstant(32767.0f / 1024.0f))),
+              output_fragment_data_rt0_blend_source_);
+        }
+
         builder_->createStore(color, color_variable);
       }
     }
@@ -1351,10 +1365,8 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
     // This is done at the end after alpha test/coverage so we can read the
     // color values during those operations.
     Modification shader_modification = GetHostRtShaderModification();
-    xenos::BlendFactor rt0_rgb_premult_factor =
-        shader_modification.pixel.rt0_blend_rgb_factor_for_premult;
-    xenos::BlendFactor rt0_a_premult_factor =
-        shader_modification.pixel.rt0_blend_a_factor_for_premult;
+    bool rt0_rgb_premult = shader_modification.pixel.rt0_rgb_premult_src_alpha;
+    bool rt0_a_premult = shader_modification.pixel.rt0_a_premult_src_alpha;
 
     uint32_t color_targets_to_copy = current_shader().writes_color_targets();
     uint32_t color_target_index;
@@ -1365,170 +1377,18 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
       if (var_color != spv::NoResult && out_color != spv::NoResult) {
         spv::Id color = builder_->createLoad(var_color, spv::NoPrecision);
 
-        // For RT0, apply pre-multiply by source blend factor if needed for
-        // MIN/MAX blend emulation (since Vulkan/D3D12 ignores blend factors
-        // for MIN/MAX but Xbox 360 applies them).
-        if (color_target_index == 0 &&
-            (rt0_rgb_premult_factor != xenos::BlendFactor::kOne ||
-             rt0_a_premult_factor != xenos::BlendFactor::kOne)) {
-          // Helper to extract RGB (xyz) from a float4.
-          auto extract_rgb = [&](spv::Id vec4) -> spv::Id {
-            uint_vector_temp_.clear();
-            uint_vector_temp_.push_back(0);
-            uint_vector_temp_.push_back(1);
-            uint_vector_temp_.push_back(2);
-            return builder_->createRvalueSwizzle(spv::NoPrecision, type_float3_,
-                                                 vec4, uint_vector_temp_);
-          };
-
-          // Get blend factor values.
-          auto get_factor_value = [&](xenos::BlendFactor factor,
-                                      bool for_alpha) -> spv::Id {
-            spv::Id src_color = color;
-            switch (factor) {
-              case xenos::BlendFactor::kZero:
-                return for_alpha ? const_float_0_ : const_float3_0_;
-              case xenos::BlendFactor::kOne:
-                return for_alpha ? const_float_1_ : const_float3_1_;
-              case xenos::BlendFactor::kSrcColor:
-                return for_alpha ? builder_->createCompositeExtract(
-                                       src_color, type_float_, 3)
-                                 : extract_rgb(src_color);
-              case xenos::BlendFactor::kOneMinusSrcColor: {
-                spv::Id src = for_alpha ? builder_->createCompositeExtract(
-                                              src_color, type_float_, 3)
-                                        : extract_rgb(src_color);
-                spv::Id one = for_alpha ? const_float_1_ : const_float3_1_;
-                return builder_->createBinOp(
-                    spv::OpFSub, for_alpha ? type_float_ : type_float3_, one,
-                    src);
-              }
-              case xenos::BlendFactor::kSrcAlpha: {
-                spv::Id alpha =
-                    builder_->createCompositeExtract(src_color, type_float_, 3);
-                if (for_alpha) {
-                  return alpha;
-                }
-                return builder_->smearScalar(spv::NoPrecision, alpha,
-                                             type_float3_);
-              }
-              case xenos::BlendFactor::kOneMinusSrcAlpha: {
-                spv::Id alpha =
-                    builder_->createCompositeExtract(src_color, type_float_, 3);
-                spv::Id one_minus_alpha = builder_->createBinOp(
-                    spv::OpFSub, type_float_, const_float_1_, alpha);
-                if (for_alpha) {
-                  return one_minus_alpha;
-                }
-                return builder_->smearScalar(spv::NoPrecision, one_minus_alpha,
-                                             type_float3_);
-              }
-              case xenos::BlendFactor::kConstantColor:
-              case xenos::BlendFactor::kConstantAlpha: {
-                // Load blend constant from system constants.
-                id_vector_temp_.clear();
-                id_vector_temp_.push_back(builder_->makeIntConstant(
-                    kSystemConstantEdramBlendConstant));
-                spv::Id blend_constant = builder_->createLoad(
-                    builder_->createAccessChain(spv::StorageClassUniform,
-                                                uniform_system_constants_,
-                                                id_vector_temp_),
-                    spv::NoPrecision);
-                if (factor == xenos::BlendFactor::kConstantAlpha) {
-                  spv::Id alpha = builder_->createCompositeExtract(
-                      blend_constant, type_float_, 3);
-                  if (for_alpha) {
-                    return alpha;
-                  }
-                  return builder_->smearScalar(spv::NoPrecision, alpha,
-                                               type_float3_);
-                }
-                if (for_alpha) {
-                  return builder_->createCompositeExtract(blend_constant,
-                                                          type_float_, 3);
-                }
-                return extract_rgb(blend_constant);
-              }
-              case xenos::BlendFactor::kOneMinusConstantColor:
-              case xenos::BlendFactor::kOneMinusConstantAlpha: {
-                id_vector_temp_.clear();
-                id_vector_temp_.push_back(builder_->makeIntConstant(
-                    kSystemConstantEdramBlendConstant));
-                spv::Id blend_constant = builder_->createLoad(
-                    builder_->createAccessChain(spv::StorageClassUniform,
-                                                uniform_system_constants_,
-                                                id_vector_temp_),
-                    spv::NoPrecision);
-                spv::Id constant_value;
-                if (factor == xenos::BlendFactor::kOneMinusConstantAlpha) {
-                  spv::Id alpha = builder_->createCompositeExtract(
-                      blend_constant, type_float_, 3);
-                  if (for_alpha) {
-                    constant_value = alpha;
-                  } else {
-                    constant_value = builder_->smearScalar(spv::NoPrecision,
-                                                           alpha, type_float3_);
-                  }
-                } else {
-                  if (for_alpha) {
-                    constant_value = builder_->createCompositeExtract(
-                        blend_constant, type_float_, 3);
-                  } else {
-                    constant_value = extract_rgb(blend_constant);
-                  }
-                }
-                spv::Id one = for_alpha ? const_float_1_ : const_float3_1_;
-                return builder_->createBinOp(
-                    spv::OpFSub, for_alpha ? type_float_ : type_float3_, one,
-                    constant_value);
-              }
-              default:
-                // Unsupported factors - return 1 (no multiply).
-                return for_alpha ? const_float_1_ : const_float3_1_;
-            }
-          };
-
-          // Apply RGB pre-multiply.
-          if (rt0_rgb_premult_factor != xenos::BlendFactor::kOne) {
-            spv::Id rgb_factor =
-                get_factor_value(rt0_rgb_premult_factor, false);
-            spv::Id rgb = extract_rgb(color);
-            rgb = builder_->createBinOp(spv::OpFMul, type_float3_, rgb,
-                                        rgb_factor);
-            // Reconstruct float4 with new RGB and original alpha.
-            spv::Id alpha =
-                builder_->createCompositeExtract(color, type_float_, 3);
-            id_vector_temp_.clear();
-            id_vector_temp_.push_back(
-                builder_->createCompositeExtract(rgb, type_float_, 0));
-            id_vector_temp_.push_back(
-                builder_->createCompositeExtract(rgb, type_float_, 1));
-            id_vector_temp_.push_back(
-                builder_->createCompositeExtract(rgb, type_float_, 2));
-            id_vector_temp_.push_back(alpha);
-            color = builder_->createCompositeConstruct(type_float4_,
-                                                       id_vector_temp_);
-          }
-
-          // Apply alpha pre-multiply.
-          if (rt0_a_premult_factor != xenos::BlendFactor::kOne) {
-            spv::Id a_factor = get_factor_value(rt0_a_premult_factor, true);
-            spv::Id alpha =
-                builder_->createCompositeExtract(color, type_float_, 3);
-            alpha = builder_->createBinOp(spv::OpFMul, type_float_, alpha,
-                                          a_factor);
-            // Replace alpha in color (extract RGB, reconstruct with new alpha).
-            id_vector_temp_.clear();
-            id_vector_temp_.push_back(
-                builder_->createCompositeExtract(color, type_float_, 0));
-            id_vector_temp_.push_back(
-                builder_->createCompositeExtract(color, type_float_, 1));
-            id_vector_temp_.push_back(
-                builder_->createCompositeExtract(color, type_float_, 2));
-            id_vector_temp_.push_back(alpha);
-            color = builder_->createCompositeConstruct(type_float4_,
-                                                       id_vector_temp_);
-          }
+        // For RT0, pre-multiply by the source alpha for MIN/MAX blend
+        // emulation (since Vulkan/D3D12 ignores blend factors for MIN/MAX but
+        // Xbox 360 applies them).
+        if (color_target_index == 0 && (rt0_rgb_premult || rt0_a_premult)) {
+          spv::Id alpha =
+              builder_->createCompositeExtract(color, type_float_, 3);
+          id_vector_temp_.clear();
+          id_vector_temp_.resize(3, rt0_rgb_premult ? alpha : const_float_1_);
+          id_vector_temp_.push_back(rt0_a_premult ? alpha : const_float_1_);
+          color = builder_->createBinOp(spv::OpFMul, type_float4_, color,
+                                        builder_->createCompositeConstruct(
+                                            type_float4_, id_vector_temp_));
         }
 
         builder_->createStore(color, out_color);

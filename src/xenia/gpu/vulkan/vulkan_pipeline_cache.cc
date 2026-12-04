@@ -118,6 +118,21 @@ bool VulkanPipelineCache::cull_distances_supported() const {
   return command_processor_.GetVulkanDevice()->properties().shaderCullDistance;
 }
 
+bool VulkanPipelineCache::CanUndoFixed16RemapForBlending(
+    xenos::ColorRenderTargetFormat format) const {
+  if (!command_processor_.GetVulkanDevice()->properties().dualSrcBlend) {
+    return false;
+  }
+  switch (format) {
+    case xenos::ColorRenderTargetFormat::k_16_16:
+      return !render_target_cache_.IsFixedRG16TruncatedToMinus1To1();
+    case xenos::ColorRenderTargetFormat::k_16_16_16_16:
+      return !render_target_cache_.IsFixedRGBA16TruncatedToMinus1To1();
+    default:
+      return false;
+  }
+}
+
 bool VulkanPipelineCache::Initialize() {
   const ui::vulkan::VulkanDevice* const vulkan_device =
       command_processor_.GetVulkanDevice();
@@ -1523,6 +1538,14 @@ bool VulkanPipelineCache::ArePipelineRequirementsMet(
     return false;
   }
 
+  if (!device_properties.dualSrcBlend &&
+      render_target_cache_.GetPath() ==
+          RenderTargetCache::Path::kHostRenderTargets &&
+      SpirvShaderTranslator::Modification(description.pixel_shader_modification)
+          .pixel.rt0_dual_source_blend) {
+    return false;
+  }
+
   if (!device_properties.triangleFans &&
       description.primitive_topology ==
           PipelinePrimitiveTopology::kTriangleFan) {
@@ -2156,11 +2179,13 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
       SpirvShaderTranslator::Modification pixel_shader_modification(
           description.pixel_shader_modification);
       bool rt0_rgb_premult =
-          pixel_shader_modification.pixel.rt0_blend_rgb_factor_for_premult !=
-          xenos::BlendFactor::kOne;
+          pixel_shader_modification.pixel.rt0_rgb_premult_src_alpha != 0;
       bool rt0_a_premult =
-          pixel_shader_modification.pixel.rt0_blend_a_factor_for_premult !=
-          xenos::BlendFactor::kOne;
+          pixel_shader_modification.pixel.rt0_a_premult_src_alpha != 0;
+      // The placeholder shader has no second output.
+      bool rt0_dual_source_blend =
+          pixel_shader_modification.pixel.rt0_dual_source_blend &&
+          fragment_shader_override == VK_NULL_HANDLE;
 
       uint32_t color_rts_remaining = color_rts_used;
       uint32_t color_rt_index;
@@ -2199,6 +2224,32 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
             }
             if (rt0_a_premult) {
               color_blend_attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+            }
+            // Source factors from the shader's output without the remap to
+            // SNORM.
+            if (rt0_dual_source_blend) {
+              for (VkBlendFactor* factor :
+                   {&color_blend_attachment.srcColorBlendFactor,
+                    &color_blend_attachment.dstColorBlendFactor,
+                    &color_blend_attachment.srcAlphaBlendFactor,
+                    &color_blend_attachment.dstAlphaBlendFactor}) {
+                switch (*factor) {
+                  case VK_BLEND_FACTOR_SRC_COLOR:
+                    *factor = VK_BLEND_FACTOR_SRC1_COLOR;
+                    break;
+                  case VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR:
+                    *factor = VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
+                    break;
+                  case VK_BLEND_FACTOR_SRC_ALPHA:
+                    *factor = VK_BLEND_FACTOR_SRC1_ALPHA;
+                    break;
+                  case VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA:
+                    *factor = VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
+                    break;
+                  default:
+                    break;
+                }
+              }
             }
           }
         }
