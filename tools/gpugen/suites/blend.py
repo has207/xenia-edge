@@ -49,6 +49,15 @@ SOURCE_FACTOR_MODES = [
                              (ONE, ADD, INV_SRC_ALPHA)), 0xF),
     ('source color', blend(SRC_COLOR, ADD, INV_SRC_COLOR), 0xF),
 ]
+# Destination factors on the source, which a host render target remapping
+# the format has to take without the remap.
+DESTINATION_FACTOR_MODES = [
+    ('destination alpha', blend(DST_ALPHA, ADD, SRC_ALPHA,
+                                (DST_ALPHA, ADD, ZERO)), 0xF),
+    ('destination color plus', blend(DST_COLOR, ADD, ONE), 0xF),
+    ('destination alpha rgb only', blend(DST_ALPHA, ADD, INV_SRC_ALPHA),
+     0x7),
+]
 # rb.FORMATS entries blending 'src' over 'dst', and the float ones blending
 # the wide textures.
 UNIT_FORMATS = ['8_8_8_8', '8_8_8_8_GAMMA', '2_10_10_10', '16_16_16_16',
@@ -115,3 +124,14 @@ def build(suite):
                              rb.fetch('dst'))],
                     after_passes=[('RB_BLENDCONTROL0', [control]),
                                   ('RB_COLOR_MASK', [mask])])
+    _, rt_format, _, dest_format, number = formats['16_16_16_16']
+    state = rb.registers(rt_format) + [
+        ('RB_BLEND_RED', [f2w(v) for v in CONSTANT])]
+    resolve = gpugen.resolve_registers(
+        rb.WIDTH, rb.HEIGHT, dest_format, rb.TEXEL_BYTES[dest_format], number)
+    for mode, control, mask in DESTINATION_FACTOR_MODES:
+        rb.test(suite, f'16_16_16_16 {mode}', 'src', state, resolve,
+                passes=[([('RB_BLENDCONTROL0', [NO_BLEND])],
+                         rb.fetch('dst'))],
+                after_passes=[('RB_BLENDCONTROL0', [control]),
+                              ('RB_COLOR_MASK', [mask])])
