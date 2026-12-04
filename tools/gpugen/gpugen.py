@@ -461,12 +461,17 @@ DIMENSION_2D = 1 << 9  # in dword 5
 def texture_constant(fmt, width, height=1, sign=0, num_format=0,
                      endian=pm4.ENDIAN_8IN32, filters=(0, 0, 0), clamp=2,
                      border_color=0, swizzle=SWIZZLE_XYZW, exp_adjust=0,
-                     pitch=None, aniso=0, aniso_walk=(0, 0)):
+                     pitch=None, aniso=0, mips=(0, 0), lod_bias=0,
+                     grad_exp_adjust=(0, 0), tri_clamp=0, aniso_bias=0,
+                     packed_mips=False, aniso_walk=(0, 0)):
     """A 2D texture fetch constant (xenos.h xe_gpu_texture_fetch_t) for a
     linear texture, the base address left to the test's texture: `sign` for
     every component, `filters` (mag, min, mip), `clamp` one ClampMode or
-    (x, y, z), `pitch` in texels, by default `width` rounded up to 32,
-    `aniso` the AnisoFilter and `aniso_walk` the (mag, min) aniso walk bits."""
+    (x, y, z), `pitch` in texels, by default `width` rounded up to 32. A
+    texture with mips gives the (min, max) levels; its mip address is left
+    to the test's mip texture (see emit_texture_fetch_constants). `lod_bias`
+    is in 1/32ths, `grad_exp_adjust` the (horizontal, vertical) gradient
+    exponent biases and `aniso_walk` the (mag, min) aniso walk bits."""
     clamp = clamp if isinstance(clamp, tuple) else (clamp,) * 3
     pitch = (pitch or max(width, 32) + 31) // 32
     return [2 | ((sign * 0x55) << 2) | (clamp[0] << 10) | (clamp[1] << 13) |
@@ -476,8 +481,12 @@ def texture_constant(fmt, width, height=1, sign=0, num_format=0,
             num_format | (swizzle << 1) | ((exp_adjust & 0x3F) << 13) |
             (filters[0] << 19) | (filters[1] << 21) | (filters[2] << 23) |
             (aniso << 25),
-            (aniso_walk[0] << 10) | (aniso_walk[1] << 11),
-            border_color | DIMENSION_2D]
+            (mips[0] << 2) | (mips[1] << 6) | (aniso_walk[0] << 10) |
+            (aniso_walk[1] << 11) | ((lod_bias & 0x3FF) << 12) |
+            ((grad_exp_adjust[0] & 0x1F) << 22) |
+            ((grad_exp_adjust[1] & 0x1F) << 27),
+            border_color | (tri_clamp << 3) | ((aniso_bias & 0xF) << 5) |
+            DIMENSION_2D | (int(packed_mips) << 11)]
 
 
 def texture_words(*rows, swap=False):
@@ -771,12 +780,21 @@ def emit_texture_fetch_constants(s, fetch_constants, layout):
     """{slot: (6 words, texture name or None)}, with the texture's block
     offset added to the base address. Instead of a texture name,
     ('texture', test name) bases a texture fetch constant on an earlier
-    test's output and ('vertex', test name) the vertex fetch constant in the
-    slot's first two words (address in word 0)."""
+    test's output, ('vertex', test name) the vertex fetch constant in the
+    slot's first two words (address in word 0) and (base texture, mips
+    texture) a texture with its mip levels at the mip address."""
     for slot, (words, texture) in sorted(fetch_constants.items()):
         pad_to(s, 2, 1)
         s.words.append(pm4.type0(FETCH_CONSTANTS + 6 * slot, 6))
-        if isinstance(texture, tuple):
+        if isinstance(texture, tuple) and texture[0] not in ('texture',
+                                                              'vertex'):
+            base, mips = texture
+            words = list(words)
+            s.relocations.append((len(s.words) + 1, 0))
+            words[1] += layout['textures'][base]
+            s.relocations.append((len(s.words) + 5, 0))
+            words[5] += layout['textures'][mips]
+        elif isinstance(texture, tuple):
             kind, name = texture
             word = 0 if kind == 'vertex' else 1
             s.relocations.append((len(s.words) + word, 0))

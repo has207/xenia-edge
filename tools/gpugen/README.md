@@ -62,6 +62,9 @@ Suites:
   conversions, block formats, endianness, filtering and addressing.
 - `taniso`: anisotropic filtering with register gradients, its tap count and
   placement and the fetch constant's aniso walk bits.
+- `tmips`, `texlod`, `texgrad`, `texaniso`: mip levels and their layout, the
+  LOD of register LODs and gradients and its precision, LOD biases and the
+  anisotropic LOD, from vertex shaders.
 - `getbcf`: getBCF in each clamp mode, filter, format and dimension, next to
   a tfetch of the border at the same coordinates.
 - `pixel`, `pixel_probes`, `snap`, `msaa`: pixel shader inputs (interpolation,

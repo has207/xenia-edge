@@ -29,6 +29,9 @@ ALLOC_MEMORY = 3
 FETCH_VERTEX = 0
 FETCH_TEXTURE = 1
 FETCH_BORDER_COLOR_FRAC = 16
+FETCH_SET_LOD = 24
+FETCH_SET_GRADIENTS_HORZ = 25
+FETCH_SET_GRADIENTS_VERT = 26
 
 # Vertex formats used here (xenos::VertexFormat).
 VF_32_32_FLOAT = 37
@@ -173,6 +176,16 @@ def vfetch(dst, src, src_component, const_index, const_sel, fmt, stride,
           ((1 if mini else 0) << 30))
     w2 = (stride & 0xFF) | ((offset & 0x7FFFFF) << 8)
     return Instruction((w0, w1, w2), True, is_vertex_fetch=True)
+
+
+def set_texture_state(opcode, src, src_swizzle):
+    """setTexLOD (FETCH_SET_LOD, one component) or setGradientH/V (two)
+    from r`src`, encoded as Direct3D's shaders do."""
+    swz = 0
+    for i, comp in enumerate(src_swizzle.ljust(3, src_swizzle[-1])):
+        swz |= 'xyzw'.index(comp) << (2 * i)
+    w0 = opcode | (src << 5) | (1 << 19) | (swz << 26)
+    return Instruction((w0, 0x8F1FFFFF, 0), True)
 
 
 def tfetch(dst, src, src_swizzle, const_index, dimension=1, dst_swizzle='xyzw',
