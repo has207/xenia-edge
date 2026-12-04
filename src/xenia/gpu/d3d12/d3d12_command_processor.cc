@@ -2510,6 +2510,18 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
       pipeline_cache_->GetCurrentSpirvVertexShaderModification(
           *vertex_shader, primitive_processing_result.host_vertex_shader_type,
           interpolator_mask));
+
+  // Put the window offset into the EDRAM bases when possible.
+  int32_t window_offset_tiles = render_target_cache_->GetWindowOffsetTiles(
+      regs, normalized_depth_control, normalized_color_mask, frame_current_);
+
+  // Set up the render targets - this may perform dispatches and draws.
+  if (!render_target_cache_->Update(
+          is_rasterization_done, normalized_depth_control,
+          normalized_color_mask, *vertex_shader, window_offset_tiles)) {
+    return false;
+  }
+  // The update decides whether the depth is converted to float24.
   SpirvShaderTranslator::Modification pixel_shader_modification(
       pixel_shader ? pipeline_cache_->GetCurrentSpirvPixelShaderModification(
                          *pixel_shader, interpolator_mask, ps_param_gen_pos,
@@ -2538,16 +2550,6 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
     }
   }
 
-  // Put the window offset into the EDRAM bases when possible.
-  int32_t window_offset_tiles = render_target_cache_->GetWindowOffsetTiles(
-      regs, normalized_depth_control, normalized_color_mask, frame_current_);
-
-  // Set up the render targets - this may perform dispatches and draws.
-  if (!render_target_cache_->Update(
-          is_rasterization_done, normalized_depth_control,
-          normalized_color_mask, *vertex_shader, window_offset_tiles)) {
-    return false;
-  }
   const char* stand_in_wait_reason =
       render_target_cache_->GetPipelineStandInWaitReason(
           frame_current_, *vertex_shader, pixel_shader, memexport_used_vertex,
@@ -2739,7 +2741,8 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
       true, D3D12_VIEWPORT_BOUNDS_MAX, D3D12_VIEWPORT_BOUNDS_MAX, false,
       normalized_depth_control,
       host_render_targets_used &&
-          render_target_cache_->depth_float24_convert_in_pixel_shader(),
+          (render_target_cache_->depth_float24_convert_in_pixel_shader() ||
+           render_target_cache_->IsDrawDepthFloat24Converted()),
       host_render_targets_used, pixel_shader && pixel_shader->writes_depth(),
       !host_render_targets_used || xenos_sample_positions_used_);
   gviargs.SetupRegisterValues(regs, window_offset_tiles != 0,

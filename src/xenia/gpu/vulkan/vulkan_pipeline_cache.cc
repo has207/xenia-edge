@@ -220,7 +220,7 @@ bool VulkanPipelineCache::Initialize() {
     };
     if (!build(DepthStencilMode::kNoModifiers,
                zpd_total_depth_only_fragment_shader_) ||
-        (render_target_cache_.depth_float24_convert_in_pixel_shader() &&
+        (render_target_cache_.depth_float24_conversion_supported() &&
          (!build(DepthStencilMode::kFloat24Truncating,
                  zpd_total_float24_truncate_fragment_shader_) ||
           !build(DepthStencilMode::kFloat24Rounding,
@@ -232,14 +232,14 @@ bool VulkanPipelineCache::Initialize() {
     }
   }
 
-  // Substitute fragment shaders for guest depth-only draws when in-PS float24
-  // conversion is active - keep the depth buffer's encoding consistent with
+  // Substitute fragment shaders for guest depth-only draws converting the
+  // depth to float24 - keep the depth buffer's encoding consistent with
   // PS-converted draws (matches the DXBC backend's
   // float24_{truncate,round}_ps).
   // Not on the FSI path - it converts the depth in the EDRAM ROP itself, and
   // the modification keeps the sample count where the mode would be.
   if (!edram_fragment_shader_interlock &&
-      render_target_cache_.depth_float24_convert_in_pixel_shader()) {
+      render_target_cache_.depth_float24_conversion_supported()) {
     using DepthStencilMode =
         SpirvShaderTranslator::Modification::DepthStencilMode;
     auto build = [&](DepthStencilMode mode, VkShaderModule& out) -> bool {
@@ -1273,6 +1273,10 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
   }
   description_out.render_pass_key = render_pass_key;
   description_out.zpd_total = uint32_t(zpd_total);
+  description_out.depth_float24_convert =
+      uint32_t(!pixel_shader &&
+               (render_target_cache_.depth_float24_convert_in_pixel_shader() ||
+                render_target_cache_.IsDrawDepthFloat24Converted()));
   description_out.viz_survey = uint32_t(
       viz_survey && render_target_cache_.GetPath() ==
                         RenderTargetCache::Path::kPixelShaderInterlock);
@@ -1923,7 +1927,7 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
       // Native ZPD query without a guest pixel shader.
       // Coverage still has to be counted.
       shader_stage_fragment.module = zpd_total_depth_only_fragment_shader_;
-      if (render_target_cache_.depth_float24_convert_in_pixel_shader() &&
+      if (description.depth_float24_convert &&
           (description.depth_write_enable ||
            description.depth_compare_op != xenos::CompareFunction::kAlways) &&
           (description.render_pass_key.depth_and_color_used & 0b1) &&
@@ -1941,7 +1945,7 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
           (description.viz_survey ? viz_survey_fragment_shaders_
                                   : depth_only_fragment_shaders_)[size_t(
               description.render_pass_key.msaa_samples)];
-    } else if (render_target_cache_.depth_float24_convert_in_pixel_shader() &&
+    } else if (description.depth_float24_convert &&
                (description.depth_write_enable ||
                 description.depth_compare_op !=
                     xenos::CompareFunction::kAlways) &&

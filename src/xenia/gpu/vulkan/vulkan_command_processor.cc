@@ -3658,6 +3658,26 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   bool skip_allowed = true;
   // Per shader (vertex, pixel), whether its samplers were gathered.
   bool samplers_gathered[2] = {};
+  auto get_pixel_shader_modification = [&]() {
+    if (!pixel_shader) {
+      return SpirvShaderTranslator::Modification(0);
+    }
+    SpirvShaderTranslator::Modification modification =
+        pipeline_cache_->GetCurrentPixelShaderModification(
+            *pixel_shader, interpolator_mask, ps_param_gen_pos,
+            normalized_depth_control, normalized_color_mask,
+            apply_host_depth_polygon_offset);
+    if (zpd_hybrid) {
+      modification.pixel.set_zpd_total(true);
+      // The counter buffer write disables early depth/stencil anyway.
+      if (modification.pixel.depth_stencil_mode ==
+          SpirvShaderTranslator::Modification::DepthStencilMode::kEarlyHint) {
+        modification.pixel.depth_stencil_mode =
+            SpirvShaderTranslator::Modification::DepthStencilMode::kNoModifiers;
+      }
+    }
+    return modification;
+  };
 
   // Two iterations because a submission (even the current one - in which case
   // it needs to be ended, and a new one must be started) may need to be awaited
@@ -3716,12 +3736,6 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
         pipeline_cache_->GetCurrentVertexShaderModification(
             *vertex_shader, primitive_processing_result.host_vertex_shader_type,
             interpolator_mask, ps_param_gen_pos != UINT32_MAX);
-    pixel_shader_modification =
-        pixel_shader ? pipeline_cache_->GetCurrentPixelShaderModification(
-                           *pixel_shader, interpolator_mask, ps_param_gen_pos,
-                           normalized_depth_control, normalized_color_mask,
-                           apply_host_depth_polygon_offset)
-                     : SpirvShaderTranslator::Modification(0);
     skip_allowed = !active_segment_.report_measuring() || viz_survey;
     // Hybrid occlusion query draw, counting coverage into the Total counter.
     // Only depth or stencil tested draws w/o depth writes, so scene geometry
@@ -3731,15 +3745,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
                  !viz_survey && !normalized_depth_control.z_write_enable &&
                  (normalized_depth_control.z_enable ||
                   normalized_depth_control.stencil_enable);
-    if (zpd_hybrid && pixel_shader) {
-      pixel_shader_modification.pixel.set_zpd_total(true);
-      // The counter buffer write disables early depth/stencil anyway.
-      if (pixel_shader_modification.pixel.depth_stencil_mode ==
-          SpirvShaderTranslator::Modification::DepthStencilMode::kEarlyHint) {
-        pixel_shader_modification.pixel.depth_stencil_mode =
-            SpirvShaderTranslator::Modification::DepthStencilMode::kNoModifiers;
-      }
-    }
+    pixel_shader_modification = get_pixel_shader_modification();
 
     // Translate the shaders now to obtain the sampler bindings.
     vertex_shader_translation = static_cast<VulkanShader::VulkanTranslation*>(
@@ -3876,6 +3882,16 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
           is_rasterization_done, normalized_depth_control,
           normalized_color_mask, *vertex_shader, window_offset_tiles)) {
     return false;
+  }
+  // The update decides whether the depth is converted to float24. The sampler
+  // bindings don't depend on the modification.
+  SpirvShaderTranslator::Modification updated_pixel_shader_modification =
+      get_pixel_shader_modification();
+  if (updated_pixel_shader_modification.value !=
+      pixel_shader_modification.value) {
+    pixel_shader_modification = updated_pixel_shader_modification;
+    pixel_shader_translation = static_cast<VulkanShader::VulkanTranslation*>(
+        pixel_shader->GetOrCreateTranslation(pixel_shader_modification.value));
   }
   const char* stand_in_wait_reason =
       render_target_cache_->GetPipelineStandInWaitReason(
@@ -4073,7 +4089,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
       device_properties.maxViewportDimensions[1], true,
       normalized_depth_control,
       host_render_targets_used &&
-          render_target_cache_->depth_float24_convert_in_pixel_shader(),
+          (render_target_cache_->depth_float24_convert_in_pixel_shader() ||
+           render_target_cache_->IsDrawDepthFloat24Converted()),
       host_render_targets_used, pixel_shader && pixel_shader->writes_depth(),
       !host_render_targets_used ||
           render_target_cache_->GetSampleLocationsInfo(

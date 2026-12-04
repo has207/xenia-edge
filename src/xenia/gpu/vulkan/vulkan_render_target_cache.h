@@ -180,6 +180,10 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   bool depth_float24_convert_in_pixel_shader() const {
     return depth_float24_convert_in_pixel_shader_;
   }
+  // Converting needs sampleRateShading, the float24 modes run per sample.
+  bool depth_float24_conversion_supported() const {
+    return depth_float24_conversion_supported_;
+  }
   bool gamma_render_target_as_unorm16() const {
     return gamma_render_target_as_unorm16_;
   }
@@ -236,6 +240,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
 
   bool IsHostDepthEncodingDifferent(
       xenos::DepthRenderTargetFormat format) const override;
+  bool IsDepthFloat24ConversionSupported() const override {
+    return depth_float24_conversion_supported();
+  }
 
   void RequestPixelShaderInterlockBarrier() override;
 
@@ -699,6 +706,7 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   bool depth_unorm24_vulkan_format_supported_ = false;
   bool depth_float24_round_ = false;
   bool depth_float24_convert_in_pixel_shader_ = false;
+  bool depth_float24_conversion_supported_ = false;
 
   bool msaa_2x_attachments_supported_ = false;
   bool msaa_2x_no_attachments_supported_ = false;

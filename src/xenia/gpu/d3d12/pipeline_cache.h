@@ -353,6 +353,10 @@ class PipelineCache : public GuestSpirvShaderCache::Host {
     xenos::StencilOp stencil_back_pass_op : 3;         // 29
     xenos::CompareFunction stencil_back_func : 3;      // 32
 
+    // Converts the depth to float24 in the depth-only pixel shader when
+    // there's no guest PS.
+    uint32_t depth_float24_convert : 1;  // 1
+
     PipelineRenderTarget render_targets[xenos::kMaxColorRenderTargets];
 
     inline bool operator==(const PipelineDescription& other) const;
@@ -362,8 +366,8 @@ class PipelineCache : public GuestSpirvShaderCache::Host {
     // guest_msaa_samples changing the bitfield layout; then again for
     // zpd_total; then again for it also covering VIZ surveys; then again for
     // dropping use_mesa_dxil; then again for the line geometry shader
-    // widening geometry_shader.
-    static constexpr uint32_t kVersion = 0x20261002;
+    // widening geometry_shader; then again for depth_float24_convert.
+    static constexpr uint32_t kVersion = 0x20261204;
   });
 
   XEPACKEDSTRUCT(PipelineStoredDescription, {

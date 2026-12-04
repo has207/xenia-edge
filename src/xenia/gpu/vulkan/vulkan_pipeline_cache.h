@@ -325,6 +325,9 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
     // Survey draw for conditional rendering (FSI + occlusion_query_viz).
     // Selects the depth-only fragment shader. Surveys don't have a guest PS.
     uint32_t viz_survey : 1;  // 11
+    // Converts the depth to float24 in the depth-only fragment shader when
+    // there's no guest PS.
+    uint32_t depth_float24_convert : 1;  // 12
 
     // Filled only for the attachments present in the render pass object.
     PipelineRenderTarget render_targets[xenos::kMaxColorRenderTargets];
@@ -349,8 +352,8 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
       }
     };
 
-    // Bumped for the line geometry shader widening geometry_shader.
-    static constexpr uint32_t kVersion = 0x20260926;
+    // Bumped for depth_float24_convert.
+    static constexpr uint32_t kVersion = 0x20261204;
   });
 
   // Pipeline storage constants.

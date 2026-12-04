@@ -542,9 +542,10 @@ bool VulkanRenderTargetCache::Initialize(uint32_t shared_memory_binding_count) {
     // In-PS conversion requires per-sample shading under MSAA for intersections
     // to antialias; without sampleRateShading, fall back to transfer-time
     // conversion so the host/PS encoding stays consistent across all draws.
+    depth_float24_conversion_supported_ = device_properties.sampleRateShading;
     depth_float24_convert_in_pixel_shader_ =
         cvars::depth_float24_convert_in_pixel_shader &&
-        device_properties.sampleRateShading;
+        depth_float24_conversion_supported_;
 
     // Host depth storing pipeline layout.
     VkDescriptorSetLayout host_depth_store_descriptor_set_layouts[] = {

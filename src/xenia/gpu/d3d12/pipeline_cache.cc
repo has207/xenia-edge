@@ -166,14 +166,12 @@ bool PipelineCache::Initialize() {
     zpd_total_depth_only_pixel_shader_ =
         TranslateDepthOnlyPixelShader(translator.CreateDepthOnlyFragmentShader(
             DepthStencilMode::kNoModifiers, true));
-    if (render_target_cache_.depth_float24_convert_in_pixel_shader()) {
-      zpd_total_float24_truncate_pixel_shader_ = TranslateDepthOnlyPixelShader(
-          translator.CreateDepthOnlyFragmentShader(
-              DepthStencilMode::kFloat24Truncating, true));
-      zpd_total_float24_round_pixel_shader_ = TranslateDepthOnlyPixelShader(
-          translator.CreateDepthOnlyFragmentShader(
-              DepthStencilMode::kFloat24Rounding, true));
-    }
+    zpd_total_float24_truncate_pixel_shader_ =
+        TranslateDepthOnlyPixelShader(translator.CreateDepthOnlyFragmentShader(
+            DepthStencilMode::kFloat24Truncating, true));
+    zpd_total_float24_round_pixel_shader_ =
+        TranslateDepthOnlyPixelShader(translator.CreateDepthOnlyFragmentShader(
+            DepthStencilMode::kFloat24Rounding, true));
     if (zpd_total_depth_only_pixel_shader_.empty()) {
       XELOGE(
           "spirv_to_dxil: failed to generate a ZPD Total depth-only pixel "
@@ -1602,6 +1600,10 @@ bool PipelineCache::GetCurrentStateDescription(
   }
   description_out.counting_depth_only =
       uint32_t(edram_rov_used ? viz_survey : zpd_total);
+  description_out.depth_float24_convert =
+      uint32_t(!pixel_shader &&
+               (render_target_cache_.depth_float24_convert_in_pixel_shader() ||
+                render_target_cache_.IsDrawDepthFloat24Converted()));
   if (tessellated && cvars::d3d12_tessellation_wireframe) {
     description_out.fill_mode_wireframe = 1;
   }
@@ -2042,7 +2044,7 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
     // Coverage still has to be counted.
     const std::vector<uint8_t>* zpd_total_pixel_shader =
         &zpd_total_depth_only_pixel_shader_;
-    if (render_target_cache_.depth_float24_convert_in_pixel_shader() &&
+    if (description.depth_float24_convert &&
         (description.depth_func != xenos::CompareFunction::kAlways ||
          description.depth_write) &&
         description.depth_format == xenos::DepthRenderTargetFormat::kD24FS8) {
@@ -2056,7 +2058,7 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
     // Guest depth-only draw on the ROV path.
     use_rov_depth_only_pixel_shader();
   } else {
-    if (render_target_cache_.depth_float24_convert_in_pixel_shader() &&
+    if (description.depth_float24_convert &&
         (description.depth_func != xenos::CompareFunction::kAlways ||
          description.depth_write) &&
         description.depth_format == xenos::DepthRenderTargetFormat::kD24FS8) {

@@ -148,7 +148,8 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
 
     using DepthStencilMode =
         SpirvShaderTranslator::Modification::DepthStencilMode;
-    if (host_.depth_float24_convert_in_pixel_shader() &&
+    if ((host_.depth_float24_convert_in_pixel_shader() ||
+         render_target_cache_.IsDrawDepthFloat24Converted()) &&
         normalized_depth_control.z_enable &&
         regs.Get<reg::RB_DEPTH_INFO>().depth_format ==
             xenos::DepthRenderTargetFormat::kD24FS8) {

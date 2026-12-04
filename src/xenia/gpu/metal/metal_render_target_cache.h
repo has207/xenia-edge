@@ -236,6 +236,8 @@ class MetalRenderTargetCache final : public gpu::RenderTargetCache {
 
   bool IsHostDepthEncodingDifferent(
       xenos::DepthRenderTargetFormat format) const override;
+  // The pixel shaders don't convert the depth to float24.
+  bool IsDepthFloat24ConversionSupported() const override { return false; }
 
  private:
   void RecordRenderTargetViewCreated();

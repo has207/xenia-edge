@@ -727,6 +727,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
   const RegisterFile& regs = register_file();
   bool interlock_barrier_only = GetPath() == Path::kPixelShaderInterlock;
   last_update_draw_target_ = RenderTargetKey();
+  last_update_depth_float24_converted_ = false;
 
   auto rb_surface_info = regs.Get<reg::RB_SURFACE_INFO>();
   xenos::MsaaSamples msaa_samples = rb_surface_info.msaa_samples;
@@ -1241,6 +1242,40 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
   if (interlock_barrier_only) {
     // No copying transfers or render target bindings - only needed the barrier.
     return true;
+  }
+
+  // Float24 depth of only the guest's precision, such as loaded from color,
+  // compares equal only to depth converted to float24 too. A draw overwriting
+  // the depth without comparing leaves the host precision instead.
+  for (uint32_t i = 0; i < edram_bases_sorted_count; ++i) {
+    if (edram_bases_sorted[i].second) {
+      continue;
+    }
+    const RenderTargetKey& depth_key = rt_keys[0];
+    if (depth_key.GetDepthFormat() == xenos::DepthRenderTargetFormat::kD24FS8 &&
+        !depth_key.scale_native && IsDepthFloat24ConversionSupported() &&
+        IsHostDepthEncodingDifferent(xenos::DepthRenderTargetFormat::kD24FS8)) {
+      bool depth_overwritten =
+          normalized_depth_control.z_enable &&
+          normalized_depth_control.z_write_enable &&
+          normalized_depth_control.zfunc == xenos::CompareFunction::kAlways;
+      last_update_depth_float24_converted_ =
+          !depth_overwritten &&
+          IsFloat24GuestPrecision(depth_key, rt_starts_tiles[i],
+                                  rt_lengths_tiles[i]);
+      if (last_update_depth_float24_converted_) {
+        // Load the guest's depth everywhere, not the host depth where it
+        // still matches, so all of it is float24.
+        for (Transfer& transfer : last_update_transfers_[0]) {
+          transfer.host_depth_source = nullptr;
+        }
+      } else {
+        // The transfers restore the host depth where it matches.
+        SetFloat24GuestPrecision(depth_key, rt_starts_tiles[i],
+                                 rt_lengths_tiles[i], false);
+      }
+    }
+    break;
   }
 
   // If everything succeeded, update the used render targets.
@@ -1847,6 +1882,10 @@ bool RenderTargetCache::PrepareHostRenderTargetsResolveClear(
     ChangeOwnership(
         depth_render_target_key, depth_clear_start_tiles_base_relative,
         depth_clear_length_tiles, &depth_transfers_out, &clear_rectangle);
+    // Cleared depth is exact at any precision.
+    SetFloat24GuestPrecision(depth_render_target_key,
+                             depth_clear_start_tiles_base_relative,
+                             depth_clear_length_tiles, false, &clear_rectangle);
   }
   color_render_target_out = color_render_target;
   color_transfers_out.clear();
@@ -2227,6 +2266,101 @@ bool RenderTargetCache::IsHostDepthCurrent(RenderTargetKey depth_target,
          is_current_in_extent(0, end_tiles & (xenos::kEdramTileCount - 1));
 }
 
+bool RenderTargetCache::IsFloat24GuestPrecision(
+    RenderTargetKey depth_target, uint32_t start_tiles_base_relative,
+    uint32_t length_tiles) const {
+  assert_true(length_tiles <= xenos::kEdramTileCount);
+  if (!length_tiles) {
+    return false;
+  }
+  auto is_guest_precision_in_extent = [&](uint32_t extent_start,
+                                          uint32_t extent_end) -> bool {
+    auto it = ownership_ranges_.lower_bound(extent_start);
+    if (it != ownership_ranges_.cbegin()) {
+      auto it_pre = std::prev(it);
+      if (it_pre->second.end_tiles > extent_start) {
+        it = it_pre;
+      }
+    }
+    for (; it != ownership_ranges_.cend() && it->first < extent_end; ++it) {
+      if (!it->second.float24_guest_precision) {
+        return false;
+      }
+    }
+    return true;
+  };
+  uint32_t start_tiles = (depth_target.base_tiles + start_tiles_base_relative) &
+                         (xenos::kEdramTileCount - 1);
+  uint32_t end_tiles = start_tiles + length_tiles;
+  if (!is_guest_precision_in_extent(
+          start_tiles, std::min(end_tiles, xenos::kEdramTileCount))) {
+    return false;
+  }
+  return end_tiles <= xenos::kEdramTileCount ||
+         is_guest_precision_in_extent(0,
+                                      end_tiles & (xenos::kEdramTileCount - 1));
+}
+
+void RenderTargetCache::SetFloat24GuestPrecision(
+    RenderTargetKey depth_target, uint32_t start_tiles_base_relative,
+    uint32_t length_tiles, bool value, const Transfer::Rectangle* cutout) {
+  assert_true(length_tiles <= xenos::kEdramTileCount);
+  auto set_in_extent = [&](uint32_t extent_start, uint32_t extent_end) {
+    auto it = ownership_ranges_.lower_bound(extent_start);
+    if (it != ownership_ranges_.begin()) {
+      auto it_pre = std::prev(it);
+      if (it_pre->second.end_tiles > extent_start) {
+        it = it_pre;
+      }
+    }
+    while (it != ownership_ranges_.end() && it->first < extent_end) {
+      if (it->second.float24_guest_precision == value ||
+          (cutout && Transfer::GetRangeRectangles(
+                         std::max(it->first, extent_start),
+                         std::min(it->second.end_tiles, extent_end),
+                         depth_target, nullptr, cutout))) {
+        ++it;
+        continue;
+      }
+      // Split off the parts outside the extent.
+      if (it->first < extent_start) {
+        auto it_head = it;
+        it = ownership_ranges_.emplace_hint(std::next(it_head), extent_start,
+                                            it_head->second);
+        it_head->second.end_tiles = extent_start;
+      }
+      if (it->second.end_tiles > extent_end) {
+        ownership_ranges_.emplace_hint(std::next(it), extent_end, it->second);
+        it->second.end_tiles = extent_end;
+      }
+      it->second.float24_guest_precision = value;
+      // Merge with the next and the previous ranges if they're the same now.
+      auto it_next = std::next(it);
+      if (it_next != ownership_ranges_.end() &&
+          it_next->second.AreOwnersSame(it->second)) {
+        it->second.end_tiles = it_next->second.end_tiles;
+        it_next = ownership_ranges_.erase(it_next);
+      }
+      if (it != ownership_ranges_.begin()) {
+        auto it_prev = std::prev(it);
+        if (it_prev->second.AreOwnersSame(it->second)) {
+          it_prev->second.end_tiles = it->second.end_tiles;
+          ownership_ranges_.erase(it);
+        }
+      }
+      it = it_next;
+    }
+  };
+  uint32_t start_tiles = (depth_target.base_tiles + start_tiles_base_relative) &
+                         (xenos::kEdramTileCount - 1);
+  uint32_t end_tiles = start_tiles + length_tiles;
+  set_in_extent(start_tiles, std::min(end_tiles, xenos::kEdramTileCount));
+  if (end_tiles > xenos::kEdramTileCount) {
+    set_in_extent(
+        0, std::min(end_tiles & (xenos::kEdramTileCount - 1), start_tiles));
+  }
+}
+
 void RenderTargetCache::ChangeOwnership(
     RenderTargetKey dest, uint32_t start_tiles_base_relative,
     uint32_t length_tiles, std::vector<Transfer>* transfers_append_out,
@@ -2315,6 +2449,18 @@ void RenderTargetCache::ChangeOwnership(
             if (transfer_host_depth_source == transfer_source) {
               // Same render target, don't provide a separate host depth source.
               transfer_host_depth_source = RenderTargetKey();
+            }
+            // Depth bits last written by something other than float24 depth,
+            // such as color, may be depth loaded from elsewhere, of only the
+            // guest's precision. Update keeps or drops this for the draw.
+            RenderTargetKey depth_bits_target = it->second.depth_bits_target;
+            if (host_depth_encoding_different && !resolve_clear_cutout &&
+                dest.GetDepthFormat() ==
+                    xenos::DepthRenderTargetFormat::kD24FS8 &&
+                !(depth_bits_target.is_depth &&
+                  depth_bits_target.GetDepthFormat() ==
+                      xenos::DepthRenderTargetFormat::kD24FS8)) {
+              it->second.float24_guest_precision = true;
             }
             if (!transfers_append_out->empty() &&
                 transfers_append_out->back().end_tiles == it->first &&

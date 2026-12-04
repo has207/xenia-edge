@@ -156,6 +156,7 @@ class D3D12RenderTargetCache final : public RenderTargetCache {
 
   bool IsHostDepthEncodingDifferent(
       xenos::DepthRenderTargetFormat format) const override;
+  bool IsDepthFloat24ConversionSupported() const override { return true; }
 
   void RequestPixelShaderInterlockBarrier() override;
 
