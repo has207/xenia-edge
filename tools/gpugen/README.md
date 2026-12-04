@@ -72,6 +72,9 @@ Suites:
 - `rb`, `blend`, `depth`, `zdepth`, `alpha`, `msaarb`: render target formats,
   blending, depth formats and polygon offset, alpha test and alpha to mask,
   MSAA samples and resolves.
+- `zreload`: depth copied out through a color view and drawn back as color
+  at another EDRAM base, then tested against the same geometry, at 1x and
+  2x.
 - `blend_products`: blending on the fixed point formats one product at a time,
   each operand swept or held.
 - `clip`: near and far Z clipping across viewport Z ranges, both clip spaces,
