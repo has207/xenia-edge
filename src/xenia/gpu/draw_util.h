@@ -631,6 +631,36 @@ inline uint32_t AddWindowOffsetToEdramBase(uint32_t base_tiles,
 // the render target are actually used to make sure the host driver doesn't try
 // to take a slow path involving reading and mixing if there are any disabled
 // components even if they don't actually exist).
+// For a 16-bit fixed render target the host stores remapped to -1...1, by
+// 1024/32767, whether the color and the alpha the pixel shader writes are
+// remapped too. A source factor taking the destination, which is stored
+// remapped, needs the source without the remap for their product to be in
+// the stored units. An alpha the target doesn't store is only a blend factor.
+inline void GetFixed16RemappedOutputs(reg::RB_BLENDCONTROL blend_control,
+                                      bool has_alpha, bool alpha_written,
+                                      bool& color_remapped_out,
+                                      bool& alpha_remapped_out) {
+  bool blending = (blend_control.value & 0x1FFF1FFF) != 0x00010001;
+  auto takes_destination = [&](xenos::BlendOp op, xenos::BlendFactor factor,
+                               bool alpha_control) {
+    // The host's MIN and MAX don't apply factors.
+    if (!blending || op == xenos::BlendOp::kMin || op == xenos::BlendOp::kMax) {
+      return false;
+    }
+    // In the alpha control a color factor is the alpha one.
+    if (factor == xenos::BlendFactor::kDstAlpha ||
+        (alpha_control && factor == xenos::BlendFactor::kDstColor)) {
+      return has_alpha;
+    }
+    return factor == xenos::BlendFactor::kDstColor;
+  };
+  color_remapped_out = !takes_destination(blend_control.color_comb_fcn,
+                                          blend_control.color_srcblend, false);
+  alpha_remapped_out = has_alpha && alpha_written &&
+                       !takes_destination(blend_control.alpha_comb_fcn,
+                                          blend_control.alpha_srcblend, true);
+}
+
 uint32_t GetNormalizedColorMask(const RegisterFile& regs,
                                 uint32_t pixel_shader_writes_color_targets);
 

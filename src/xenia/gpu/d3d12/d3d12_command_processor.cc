@@ -4313,13 +4313,19 @@ bool D3D12CommandProcessor::UpdateBindingsMesa(
       // Remap to -1...1 by scaling the output values by 1024/32767, losing
       // blending correctness, but getting the full range apart from -32,
       // which SNORM folds into -32767/1024. In the FSI path the EDRAM store
-      // handles the format, so the scale must not be applied. An alpha the
-      // target doesn't store is only a blend factor, which the remap would
-      // make 32 times smaller.
-      color_exp_bias_scale *= 1024.0f / 32767.0f;
-      if (color_info.color_format ==
-              xenos::ColorRenderTargetFormat::k_16_16_16_16 &&
-          ((normalized_color_mask >> (4 * i + 3)) & 1)) {
+      // handles the format, so the scale must not be applied.
+      bool color_remapped, alpha_remapped;
+      draw_util::GetFixed16RemappedOutputs(
+          regs.Get<reg::RB_BLENDCONTROL>(
+              reg::RB_BLENDCONTROL::rt_register_indices[i]),
+          color_info.color_format ==
+              xenos::ColorRenderTargetFormat::k_16_16_16_16,
+          (normalized_color_mask >> (4 * i + 3)) & 1, color_remapped,
+          alpha_remapped);
+      if (color_remapped) {
+        color_exp_bias_scale *= 1024.0f / 32767.0f;
+      }
+      if (alpha_remapped) {
         color_alpha_exp_bias_scale *= 1024.0f / 32767.0f;
       }
     }

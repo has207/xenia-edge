@@ -193,25 +193,42 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
           blend_control.alpha_destblend == xenos::BlendFactor::kOne);
 
       // The remap to SNORM scales the source the blend factors take, and only
-      // a single target can have a second output for them.
+      // a single target can have a second output for them. It's needed where
+      // a source factor reads a remapped channel, and derived from the remap
+      // of the color.
+      xenos::ColorRenderTargetFormat rt0_format =
+          regs.Get<reg::RB_COLOR_INFO>(
+                  reg::RB_COLOR_INFO::rt_register_indices[0])
+              .color_format;
       if ((normalized_color_mask & 0xF) && !(normalized_color_mask >> 4) &&
-          host_.CanUndoFixed16RemapForBlending(
-              regs.Get<reg::RB_COLOR_INFO>(
-                      reg::RB_COLOR_INFO::rt_register_indices[0])
-                  .color_format)) {
-        auto is_source_factor = [](xenos::BlendFactor factor) {
+          host_.CanUndoFixed16RemapForBlending(rt0_format)) {
+        bool color_remapped, alpha_remapped;
+        draw_util::GetFixed16RemappedOutputs(
+            blend_control,
+            rt0_format == xenos::ColorRenderTargetFormat::k_16_16_16_16,
+            (normalized_color_mask >> 3) & 1, color_remapped, alpha_remapped);
+        auto is_source_color = [](xenos::BlendFactor factor) {
           return factor == xenos::BlendFactor::kSrcColor ||
-                 factor == xenos::BlendFactor::kOneMinusSrcColor ||
-                 factor == xenos::BlendFactor::kSrcAlpha ||
+                 factor == xenos::BlendFactor::kOneMinusSrcColor;
+        };
+        auto is_source_alpha = [](xenos::BlendFactor factor) {
+          return factor == xenos::BlendFactor::kSrcAlpha ||
                  factor == xenos::BlendFactor::kOneMinusSrcAlpha;
         };
-        modification.pixel.rt0_dual_source_blend =
-            uint32_t((!color_min_max &&
-                      (is_source_factor(blend_control.color_srcblend) ||
-                       is_source_factor(blend_control.color_destblend))) ||
-                     (!alpha_min_max &&
-                      (is_source_factor(blend_control.alpha_srcblend) ||
-                       is_source_factor(blend_control.alpha_destblend))));
+        bool reads_color =
+            !color_min_max && (is_source_color(blend_control.color_srcblend) ||
+                               is_source_color(blend_control.color_destblend));
+        // In the alpha control a color factor is the alpha one.
+        bool reads_alpha = (!color_min_max &&
+                            (is_source_alpha(blend_control.color_srcblend) ||
+                             is_source_alpha(blend_control.color_destblend))) ||
+                           (!alpha_min_max &&
+                            (is_source_color(blend_control.alpha_srcblend) ||
+                             is_source_alpha(blend_control.alpha_srcblend) ||
+                             is_source_color(blend_control.alpha_destblend) ||
+                             is_source_alpha(blend_control.alpha_destblend)));
+        modification.pixel.rt0_dual_source_blend = uint32_t(
+            color_remapped && (reads_color || (reads_alpha && alpha_remapped)));
       }
     }
 

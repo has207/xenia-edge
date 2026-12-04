@@ -7188,13 +7188,19 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
               xenos::ColorRenderTargetFormat::k_16_16_16_16 &&
           !render_target_cache_->IsFixedRGBA16TruncatedToMinus1To1()))) {
       // Remap to -1...1 by scaling the output values by 1024/32767, so the
-      // SNORM bits are the EDRAM ones apart from -32. An alpha the target
-      // doesn't store is only a blend factor, which the remap would make 32
-      // times smaller.
-      color_exp_bias_scale *= 1024.0f / 32767.0f;
-      if (color_infos[i].color_format ==
-              xenos::ColorRenderTargetFormat::k_16_16_16_16 &&
-          ((normalized_color_mask >> (4 * i + 3)) & 1)) {
+      // SNORM bits are the EDRAM ones apart from -32.
+      bool color_remapped, alpha_remapped;
+      draw_util::GetFixed16RemappedOutputs(
+          regs.Get<reg::RB_BLENDCONTROL>(
+              reg::RB_BLENDCONTROL::rt_register_indices[i]),
+          color_infos[i].color_format ==
+              xenos::ColorRenderTargetFormat::k_16_16_16_16,
+          (normalized_color_mask >> (4 * i + 3)) & 1, color_remapped,
+          alpha_remapped);
+      if (color_remapped) {
+        color_exp_bias_scale *= 1024.0f / 32767.0f;
+      }
+      if (alpha_remapped) {
         color_alpha_exp_bias_scale *= 1024.0f / 32767.0f;
       }
     }
