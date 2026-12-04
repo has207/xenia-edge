@@ -55,14 +55,14 @@ class ImGuiDebugDialog : public ImGuiGamepadDialog {
   void ClearGpuCaches();
 
   // Setting change handlers
-  void ApplyBoolSetting(const char* section, const char* cvar_name, bool value,
+  void ApplyBoolSetting(const char* cvar_name, bool value,
                         bool clear_gpu_caches = false);
-  void ApplyInt32Setting(const char* section, const char* cvar_name,
-                         int32_t value, bool clear_gpu_caches = false);
-  void ApplyUint32Setting(const char* section, const char* cvar_name,
-                          uint32_t value, bool clear_gpu_caches = false);
-  void ApplyDoubleSetting(const char* section, const char* cvar_name,
-                          double value, bool clear_gpu_caches = false);
+  void ApplyInt32Setting(const char* cvar_name, int32_t value,
+                         bool clear_gpu_caches = false);
+  void ApplyUint32Setting(const char* cvar_name, uint32_t value,
+                          bool clear_gpu_caches = false);
+  void ApplyDoubleSetting(const char* cvar_name, double value,
+                          bool clear_gpu_caches = false);
 
   void ApplyAnisoOverride(int32_t value);
   void ApplyOQLowerThreshold();

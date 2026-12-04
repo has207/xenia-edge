@@ -22,7 +22,6 @@
 #include "xenia/app/emulator_window.h"
 #include "xenia/base/cvar.h"
 #include "xenia/base/profiling.h"
-#include "xenia/config.h"
 #include "xenia/cpu/backend/backend.h"
 #include "xenia/cpu/processor.h"
 #include "xenia/emulator.h"
@@ -374,26 +373,18 @@ void ImGuiDebugDialog::ClearGpuCaches() {
   graphics_system->ClearCaches();
 }
 
-void ImGuiDebugDialog::ApplyBoolSetting(const char* section,
-                                        const char* cvar_name, bool value,
+void ImGuiDebugDialog::ApplyBoolSetting(const char* cvar_name, bool value,
                                         bool clear_gpu_caches) {
   OverrideCvarByName<bool>(cvar_name, value);
-  Emulator* emulator =
-      emulator_window_ ? emulator_window_->emulator() : nullptr;
-  config::SaveGameConfigSetting(emulator, section, cvar_name, value);
   if (clear_gpu_caches) {
     ClearGpuCaches();
   }
   ShowNotification(cvar_name, value ? "Enabled" : "Disabled");
 }
 
-void ImGuiDebugDialog::ApplyInt32Setting(const char* section,
-                                         const char* cvar_name, int32_t value,
+void ImGuiDebugDialog::ApplyInt32Setting(const char* cvar_name, int32_t value,
                                          bool clear_gpu_caches) {
   OverrideCvarByName<int32_t>(cvar_name, value);
-  Emulator* emulator =
-      emulator_window_ ? emulator_window_->emulator() : nullptr;
-  config::SaveGameConfigSetting(emulator, section, cvar_name, value);
   if (clear_gpu_caches) {
     ClearGpuCaches();
   }
@@ -402,13 +393,9 @@ void ImGuiDebugDialog::ApplyInt32Setting(const char* section,
   ShowNotification(cvar_name, value_buffer);
 }
 
-void ImGuiDebugDialog::ApplyUint32Setting(const char* section,
-                                          const char* cvar_name, uint32_t value,
+void ImGuiDebugDialog::ApplyUint32Setting(const char* cvar_name, uint32_t value,
                                           bool clear_gpu_caches) {
   OverrideCvarByName<uint32_t>(cvar_name, value);
-  Emulator* emulator =
-      emulator_window_ ? emulator_window_->emulator() : nullptr;
-  config::SaveGameConfigSetting(emulator, section, cvar_name, value);
   if (clear_gpu_caches) {
     ClearGpuCaches();
   }
@@ -417,13 +404,9 @@ void ImGuiDebugDialog::ApplyUint32Setting(const char* section,
   ShowNotification(cvar_name, value_buffer);
 }
 
-void ImGuiDebugDialog::ApplyDoubleSetting(const char* section,
-                                          const char* cvar_name, double value,
+void ImGuiDebugDialog::ApplyDoubleSetting(const char* cvar_name, double value,
                                           bool clear_gpu_caches) {
   OverrideCvarByName<double>(cvar_name, value);
-  Emulator* emulator =
-      emulator_window_ ? emulator_window_->emulator() : nullptr;
-  config::SaveGameConfigSetting(emulator, section, cvar_name, value);
   if (clear_gpu_caches) {
     ClearGpuCaches();
   }
@@ -438,7 +421,7 @@ void ImGuiDebugDialog::ApplyAnisoOverride(int32_t value) {
   }
 
   anisotropic_override_ = value;
-  ApplyInt32Setting("GPU", "anisotropic_override", value, true);
+  ApplyInt32Setting("anisotropic_override", value, true);
 }
 
 void ImGuiDebugDialog::ApplyOQLowerThreshold() {
@@ -465,9 +448,9 @@ void ImGuiDebugDialog::ApplyOQLowerThreshold() {
   }
 
   occlusion_query_fake_lower_threshold_ = value;
-  ApplyInt32Setting("GPU", "occlusion_query_fake_lower_threshold", value);
+  ApplyInt32Setting("occlusion_query_fake_lower_threshold", value);
   if (upper_threshold_changed) {
-    ApplyInt32Setting("GPU", "occlusion_query_fake_upper_threshold",
+    ApplyInt32Setting("occlusion_query_fake_upper_threshold",
                       occlusion_query_fake_upper_threshold_);
   }
   SyncTextBuffers();
@@ -494,7 +477,7 @@ void ImGuiDebugDialog::ApplyOQUpperThreshold() {
   }
 
   occlusion_query_fake_upper_threshold_ = value;
-  ApplyInt32Setting("GPU", "occlusion_query_fake_upper_threshold", value);
+  ApplyInt32Setting("occlusion_query_fake_upper_threshold", value);
   SyncTextBuffers();
 }
 
@@ -517,7 +500,7 @@ void ImGuiDebugDialog::ApplyLogLevel() {
   }
 
   log_level_ = value;
-  ApplyInt32Setting("Logging", "log_level", value);
+  ApplyInt32Setting("log_level", value);
   SyncTextBuffers();
 }
 
@@ -534,7 +517,7 @@ void ImGuiDebugDialog::ApplyLogMask() {
   }
 
   log_mask_ = value;
-  ApplyUint32Setting("Logging", "log_mask", value);
+  ApplyUint32Setting("log_mask", value);
   SyncTextBuffers();
 }
 
@@ -557,7 +540,7 @@ void ImGuiDebugDialog::ApplyScribbleHeapValue() {
   }
 
   scribble_heap_value_ = value;
-  ApplyInt32Setting("Memory", "scribble_heap_value", value);
+  ApplyInt32Setting("scribble_heap_value", value);
   SyncTextBuffers();
 }
 
@@ -732,7 +715,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##gpu_allow_invalid_fetch_constants",
                                      &gpu_allow_invalid_fetch_constants_)) {
-              ApplyBoolSetting("GPU", "gpu_allow_invalid_fetch_constants",
+              ApplyBoolSetting("gpu_allow_invalid_fetch_constants",
                                gpu_allow_invalid_fetch_constants_);
             }
           }
@@ -744,8 +727,8 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##gpu_3d_to_2d_texture",
                                      &gpu_3d_to_2d_texture_)) {
-              ApplyBoolSetting("GPU", "gpu_3d_to_2d_texture",
-                               gpu_3d_to_2d_texture_, true);
+              ApplyBoolSetting("gpu_3d_to_2d_texture", gpu_3d_to_2d_texture_,
+                               true);
             }
           }
 
@@ -756,8 +739,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##half_pixel_offset",
                                      &half_pixel_offset_)) {
-              ApplyBoolSetting("GPU.Debug", "half_pixel_offset",
-                               half_pixel_offset_);
+              ApplyBoolSetting("half_pixel_offset", half_pixel_offset_);
             }
           }
 
@@ -768,7 +750,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##submit_on_primary_buffer_end",
                                      &submit_on_primary_buffer_end_)) {
-              ApplyBoolSetting("GPU", "submit_on_primary_buffer_end",
+              ApplyBoolSetting("submit_on_primary_buffer_end",
                                submit_on_primary_buffer_end_);
             }
           }
@@ -829,8 +811,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##present_letterbox",
                                      &present_letterbox_)) {
-              ApplyBoolSetting("Display", "present_letterbox",
-                               present_letterbox_);
+              ApplyBoolSetting("present_letterbox", present_letterbox_);
             }
           }
 
@@ -848,7 +829,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##readback_resolve",
                                      &readback_resolve_)) {
-              ApplyBoolSetting("GPU", "readback_resolve", readback_resolve_);
+              ApplyBoolSetting("readback_resolve", readback_resolve_);
             }
           }
 
@@ -860,7 +841,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             if (RightAlignedCheckbox(
                     "##draw_resolution_scaled_texture_offsets",
                     &draw_resolution_scaled_texture_offsets_)) {
-              ApplyBoolSetting("GPU", "draw_resolution_scaled_texture_offsets",
+              ApplyBoolSetting("draw_resolution_scaled_texture_offsets",
                                draw_resolution_scaled_texture_offsets_, true);
             }
           }
@@ -872,7 +853,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##readback_resolve_half_pixel_offset",
                                      &readback_resolve_half_pixel_offset_)) {
-              ApplyBoolSetting("GPU", "readback_resolve_half_pixel_offset",
+              ApplyBoolSetting("readback_resolve_half_pixel_offset",
                                readback_resolve_half_pixel_offset_);
             }
           }
@@ -887,7 +868,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
                     "##resolve_resolution_scale_fill_half_pixel_offset",
                     &resolve_resolution_scale_fill_half_pixel_offset_)) {
               ApplyBoolSetting(
-                  "GPU", "resolve_resolution_scale_fill_half_pixel_offset",
+                  "resolve_resolution_scale_fill_half_pixel_offset",
                   resolve_resolution_scale_fill_half_pixel_offset_);
             }
           }
@@ -906,7 +887,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##use_fuzzy_alpha_epsilon",
                                      &use_fuzzy_alpha_epsilon_)) {
-              ApplyBoolSetting("GPU", "use_fuzzy_alpha_epsilon",
+              ApplyBoolSetting("use_fuzzy_alpha_epsilon",
                                use_fuzzy_alpha_epsilon_, true);
             }
           }
@@ -918,8 +899,8 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##precise_interpolation",
                                      &precise_interpolation_)) {
-              ApplyBoolSetting("GPU", "precise_interpolation",
-                               precise_interpolation_, true);
+              ApplyBoolSetting("precise_interpolation", precise_interpolation_,
+                               true);
             }
           }
 
@@ -937,7 +918,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##execute_unclipped_draw_vs_on_cpu",
                                      &execute_unclipped_draw_vs_on_cpu_)) {
-              ApplyBoolSetting("GPU.Debug", "execute_unclipped_draw_vs_on_cpu",
+              ApplyBoolSetting("execute_unclipped_draw_vs_on_cpu",
                                execute_unclipped_draw_vs_on_cpu_);
             }
           }
@@ -953,7 +934,6 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
                     "##execute_unclipped_draw_vs_on_cpu_for_psi_render_backend",
                     &execute_unclipped_draw_vs_on_cpu_for_psi_render_backend_)) {
               ApplyBoolSetting(
-                  "GPU.Debug",
                   "execute_unclipped_draw_vs_on_cpu_for_psi_render_backend",
                   execute_unclipped_draw_vs_on_cpu_for_psi_render_backend_);
             }
@@ -967,8 +947,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             if (RightAlignedCheckbox(
                     "##execute_unclipped_draw_vs_on_cpu_with_scissor",
                     &execute_unclipped_draw_vs_on_cpu_with_scissor_)) {
-              ApplyBoolSetting("GPU.Debug",
-                               "execute_unclipped_draw_vs_on_cpu_with_scissor",
+              ApplyBoolSetting("execute_unclipped_draw_vs_on_cpu_with_scissor",
                                execute_unclipped_draw_vs_on_cpu_with_scissor_);
             }
           }
@@ -980,7 +959,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##mrt_edram_used_range_clamp_to_min",
                                      &mrt_edram_used_range_clamp_to_min_)) {
-              ApplyBoolSetting("GPU.Debug", "mrt_edram_used_range_clamp_to_min",
+              ApplyBoolSetting("mrt_edram_used_range_clamp_to_min",
                                mrt_edram_used_range_clamp_to_min_);
             }
           }
@@ -992,7 +971,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##value_convert_7e3_8888_reuse",
                                      &value_convert_7e3_8888_reuse_)) {
-              ApplyBoolSetting("GPU", "value_convert_7e3_8888_reuse",
+              ApplyBoolSetting("value_convert_7e3_8888_reuse",
                                value_convert_7e3_8888_reuse_);
             }
           }
@@ -1011,7 +990,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##clear_memory_page_state",
                                      &clear_memory_page_state_)) {
-              ApplyBoolSetting("GPU", "clear_memory_page_state",
+              ApplyBoolSetting("clear_memory_page_state",
                                clear_memory_page_state_);
             }
           }
@@ -1022,7 +1001,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             DrawLabelCell("scribble_heap");
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##scribble_heap", &scribble_heap_)) {
-              ApplyBoolSetting("Memory", "scribble_heap", scribble_heap_);
+              ApplyBoolSetting("scribble_heap", scribble_heap_);
             }
           }
 
@@ -1058,7 +1037,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##depth_bias_shader_offset",
                                      &depth_bias_shader_offset_)) {
-              ApplyBoolSetting("GPU", "depth_bias_shader_offset",
+              ApplyBoolSetting("depth_bias_shader_offset",
                                depth_bias_shader_offset_, true);
             }
           }
@@ -1070,7 +1049,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##depth_float24_convert_in_pixel_shader",
                                      &depth_float24_convert_in_pixel_shader_)) {
-              ApplyBoolSetting("GPU", "depth_float24_convert_in_pixel_shader",
+              ApplyBoolSetting("depth_float24_convert_in_pixel_shader",
                                depth_float24_convert_in_pixel_shader_, true);
             }
           }
@@ -1082,8 +1061,8 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##depth_float24_round",
                                      &depth_float24_round_)) {
-              ApplyBoolSetting("GPU", "depth_float24_round",
-                               depth_float24_round_, true);
+              ApplyBoolSetting("depth_float24_round", depth_float24_round_,
+                               true);
             }
           }
 
@@ -1094,7 +1073,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##depth_transfer_not_equal_test",
                                      &depth_transfer_not_equal_test_)) {
-              ApplyBoolSetting("GPU.Debug", "depth_transfer_not_equal_test",
+              ApplyBoolSetting("depth_transfer_not_equal_test",
                                depth_transfer_not_equal_test_, true);
             }
           }
@@ -1114,7 +1093,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             if (RightAlignedCheckbox(
                     "##force_convert_triangle_strips_to_lists",
                     &force_convert_triangle_strips_to_lists_)) {
-              ApplyBoolSetting("GPU", "force_convert_triangle_strips_to_lists",
+              ApplyBoolSetting("force_convert_triangle_strips_to_lists",
                                force_convert_triangle_strips_to_lists_);
             }
           }
@@ -1126,8 +1105,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##force_convert_triangle_fans_to_lists",
                                      &force_convert_triangle_fans_to_lists_)) {
-              ApplyBoolSetting("GPU.Debug",
-                               "force_convert_triangle_fans_to_lists",
+              ApplyBoolSetting("force_convert_triangle_fans_to_lists",
                                force_convert_triangle_fans_to_lists_);
             }
           }
@@ -1140,8 +1118,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             if (RightAlignedCheckbox(
                     "##force_convert_quad_lists_to_triangle_lists",
                     &force_convert_quad_lists_to_triangle_lists_)) {
-              ApplyBoolSetting("GPU.Debug",
-                               "force_convert_quad_lists_to_triangle_lists",
+              ApplyBoolSetting("force_convert_quad_lists_to_triangle_lists",
                                force_convert_quad_lists_to_triangle_lists_);
             }
           }
@@ -1153,8 +1130,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##force_convert_line_loops_to_strips",
                                      &force_convert_line_loops_to_strips_)) {
-              ApplyBoolSetting("GPU.Debug",
-                               "force_convert_line_loops_to_strips",
+              ApplyBoolSetting("force_convert_line_loops_to_strips",
                                force_convert_line_loops_to_strips_);
             }
           }
@@ -1297,7 +1273,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##log_high_frequency_kernel_calls",
                                      &log_high_frequency_kernel_calls_)) {
-              ApplyBoolSetting("Logging", "log_high_frequency_kernel_calls",
+              ApplyBoolSetting("log_high_frequency_kernel_calls",
                                log_high_frequency_kernel_calls_);
             }
           }
@@ -1309,8 +1285,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##occlusion_query_log",
                                      &occlusion_query_log_)) {
-              ApplyBoolSetting("GPU", "occlusion_query_log",
-                               occlusion_query_log_);
+              ApplyBoolSetting("occlusion_query_log", occlusion_query_log_);
             }
           }
 
@@ -1320,7 +1295,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             DrawLabelCell("log_draws");
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##log_draws", &log_draws_)) {
-              ApplyBoolSetting("GPU.Debug", "log_draws", log_draws_);
+              ApplyBoolSetting("log_draws", log_draws_);
             }
           }
 
@@ -1330,7 +1305,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             DrawLabelCell("log_resolves");
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##log_resolves", &log_resolves_)) {
-              ApplyBoolSetting("GPU.Debug", "log_resolves", log_resolves_);
+              ApplyBoolSetting("log_resolves", log_resolves_);
             }
           }
 
@@ -1340,7 +1315,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             DrawLabelCell("log_transfers");
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##log_transfers", &log_transfers_)) {
-              ApplyBoolSetting("GPU.Debug", "log_transfers", log_transfers_);
+              ApplyBoolSetting("log_transfers", log_transfers_);
             }
           }
 
@@ -1350,7 +1325,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             DrawLabelCell("log_samplers");
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##log_samplers", &log_samplers_)) {
-              ApplyBoolSetting("GPU.Debug", "log_samplers", log_samplers_);
+              ApplyBoolSetting("log_samplers", log_samplers_);
             }
           }
 
@@ -1361,8 +1336,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##log_texture_loads",
                                      &log_texture_loads_)) {
-              ApplyBoolSetting("GPU.Debug", "log_texture_loads",
-                               log_texture_loads_);
+              ApplyBoolSetting("log_texture_loads", log_texture_loads_);
             }
           }
 
@@ -1373,7 +1347,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##gpu_debug_markers",
                                      &gpu_debug_markers_)) {
-              ApplyBoolSetting("GPU", "gpu_debug_markers", gpu_debug_markers_);
+              ApplyBoolSetting("gpu_debug_markers", gpu_debug_markers_);
             }
           }
 
@@ -1384,7 +1358,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             DrawLabelCell("disassemble_pm4", "[Debug build only]");
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##disassemble_pm4", &disassemble_pm4_)) {
-              ApplyBoolSetting("Logging", "disassemble_pm4", disassemble_pm4_);
+              ApplyBoolSetting("disassemble_pm4", disassemble_pm4_);
             }
             ImGui::EndDisabled();
           }
@@ -1397,8 +1371,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             if (RightAlignedCheckbox(
                     "##log_guest_driven_gpu_register_written_values",
                     &log_guest_driven_gpu_register_written_values_)) {
-              ApplyBoolSetting("Logging",
-                               "log_guest_driven_gpu_register_written_values",
+              ApplyBoolSetting("log_guest_driven_gpu_register_written_values",
                                log_guest_driven_gpu_register_written_values_);
             }
           }
@@ -1412,8 +1385,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##log_ringbuffer_kickoff_initiator_bts",
                                      &log_ringbuffer_kickoff_initiator_bts_)) {
-              ApplyBoolSetting("Logging",
-                               "log_ringbuffer_kickoff_initiator_bts",
+              ApplyBoolSetting("log_ringbuffer_kickoff_initiator_bts",
                                log_ringbuffer_kickoff_initiator_bts_);
             }
             ImGui::EndDisabled();
@@ -1467,8 +1439,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::TableSetColumnIndex(1);
             if (RightAlignedCheckbox("##trace_gpu_stream",
                                      &trace_gpu_stream_)) {
-              ApplyBoolSetting("GPU.Debug", "trace_gpu_stream",
-                               trace_gpu_stream_);
+              ApplyBoolSetting("trace_gpu_stream", trace_gpu_stream_);
             }
             ImGui::EndDisabled();
           }
