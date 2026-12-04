@@ -679,15 +679,15 @@ bool D3D12CommandProcessor::SetupContext() {
     return false;
   }
 
-  // ROV always uses Xenos' MSAA sample positions.
-  // xenos_sample_positions targets host RTs with programmable position support.
+  // ROV uses Xenos' MSAA sample positions. Host render targets keep the
+  // default ones, as with Xenos ones their depth surfaces end up associated
+  // with the default pattern and the bottom tiles of tiled MSAA titles break.
   xenos_sample_positions_used_ =
       command_list_1_ != nullptr &&
       provider.GetProgrammableSamplePositionsTier() !=
           D3D12_PROGRAMMABLE_SAMPLE_POSITIONS_TIER_NOT_SUPPORTED &&
-      (render_target_cache_->GetPath() ==
-           RenderTargetCache::Path::kPixelShaderInterlock ||
-       cvars::xenos_sample_positions);
+      render_target_cache_->GetPath() ==
+          RenderTargetCache::Path::kPixelShaderInterlock;
 
   // Hybrid RTV queries count pre-test coverage in the pixel shader.
   zpd_hybrid_supported_ = cvars::occlusion_query_full_counters &&

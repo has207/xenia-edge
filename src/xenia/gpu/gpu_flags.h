@@ -87,8 +87,6 @@ DECLARE_bool(use_fuzzy_alpha_epsilon);
 
 DECLARE_bool(alu_round_toward_zero);
 
-DECLARE_bool(xenos_sample_positions);
-
 DECLARE_bool(texture_point_snap);
 
 DECLARE_bool(texture_border_color_frac);

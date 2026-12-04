@@ -49,19 +49,6 @@ DEFINE_bool(
     "be minimal if only a small portion of the scene is affected.",
     "GPU");
 
-DEFINE_bool(
-    window_offset_in_edram, true,
-    "Renders every tile of a predicated tiling frame at the same position as "
-    "the depth prepass by applying the window offset in EDRAM rather than "
-    "the viewport.\n"
-    "Fixes depth artifacts in the bottom tile of the screen. Disable this if "
-    "tiles start shifting or banding.\n"
-    "Works on every render target path. ROV and FSI apply it to every tile "
-    "since their pixel shaders directly address EDRAM and can offset sideways "
-    "or past the end of EDRAM, RTV and FBO keep sideways offsets, and tiles "
-    "that would run past the target, in the viewport.",
-    "GPU");
-
 namespace xe {
 namespace gpu {
 namespace draw_util {
@@ -1004,9 +991,6 @@ int32_t GetWindowOffsetTiles(const RegisterFile& XE_RESTRICT regs,
                              bool host_render_targets_used,
                              bool& kept_in_viewport_out) {
   kept_in_viewport_out = false;
-  if (!cvars::window_offset_in_edram) {
-    return 0;
-  }
 
   auto pa_sc_window_offset = regs.Get<reg::PA_SC_WINDOW_OFFSET>();
   int32_t window_x_offset = pa_sc_window_offset.window_x_offset;
