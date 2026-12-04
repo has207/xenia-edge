@@ -769,11 +769,20 @@ def build_stream(suite, layout):
 
 def emit_texture_fetch_constants(s, fetch_constants, layout):
     """{slot: (6 words, texture name or None)}, with the texture's block
-    offset added to the base address."""
+    offset added to the base address. Instead of a texture name,
+    ('texture', test name) bases a texture fetch constant on an earlier
+    test's output and ('vertex', test name) the vertex fetch constant in the
+    slot's first two words (address in word 0)."""
     for slot, (words, texture) in sorted(fetch_constants.items()):
         pad_to(s, 2, 1)
         s.words.append(pm4.type0(FETCH_CONSTANTS + 6 * slot, 6))
-        if texture is not None:
+        if isinstance(texture, tuple):
+            kind, name = texture
+            word = 0 if kind == 'vertex' else 1
+            s.relocations.append((len(s.words) + word, 0))
+            words = list(words)
+            words[word] += layout['outputs'][name]
+        elif texture is not None:
             s.relocations.append((len(s.words) + 1, 0))
             words = list(words)
             words[1] += layout['textures'][texture]

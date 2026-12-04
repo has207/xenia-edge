@@ -56,6 +56,8 @@ Suites:
   `.bin` files.
 - `vfetch`, `edges`, `mexport`: vertex fetch conversions and indexing, memory
   export formats and addressing.
+- `resolvefetch`: the next draw reading what a Resolve or a memory export
+  just wrote, by vertex and texture fetch.
 - `tfetch`, `tfetch_formats`, `tfilter`, `tfilter_probes`: texture fetch
   conversions, block formats, endianness, filtering and addressing.
 - `taniso`: anisotropic filtering with register gradients, its tap count and
