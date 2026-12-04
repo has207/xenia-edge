@@ -812,18 +812,28 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
       spv::Id color = builder_->createLoad(color_variable, spv::NoPrecision);
 
       // Apply the exponent bias after the alpha test and alpha to coverage
-      // because they need the unbiased alpha from the shader.
+      // because they need the unbiased alpha from the shader. The alpha has
+      // its own scale.
+      spv::Id exp_bias_scales[2];
+      for (uint32_t i = 0; i < 2; ++i) {
+        id_vector_temp_.clear();
+        id_vector_temp_.push_back(
+            builder_->makeIntConstant(i ? kSystemConstantColorAlphaExpBias
+                                        : kSystemConstantColorExpBias));
+        id_vector_temp_.push_back(
+            builder_->makeIntConstant(int32_t(color_target_index)));
+        exp_bias_scales[i] = builder_->createLoad(
+            builder_->createAccessChain(spv::StorageClassUniform,
+                                        uniform_system_constants_,
+                                        id_vector_temp_),
+            spv::NoPrecision);
+      }
       id_vector_temp_.clear();
-      id_vector_temp_.push_back(
-          builder_->makeIntConstant(kSystemConstantColorExpBias));
-      id_vector_temp_.push_back(
-          builder_->makeIntConstant(int32_t(color_target_index)));
+      id_vector_temp_.resize(3, exp_bias_scales[0]);
+      id_vector_temp_.push_back(exp_bias_scales[1]);
       color = builder_->createNoContractionBinOp(
-          spv::OpVectorTimesScalar, type_float4_, color,
-          builder_->createLoad(builder_->createAccessChain(
-                                   spv::StorageClassUniform,
-                                   uniform_system_constants_, id_vector_temp_),
-                               spv::NoPrecision));
+          spv::OpFMul, type_float4_, color,
+          builder_->createCompositeConstruct(type_float4_, id_vector_temp_));
 
       if (edram_fragment_shader_interlock_) {
         // Write the color to the target in the EDRAM only it was written on the

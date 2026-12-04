@@ -7187,6 +7187,7 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
     float color_exp_bias_scale;
     *reinterpret_cast<int32_t*>(&color_exp_bias_scale) =
         UINT32_C(0x3F800000) + (color_exp_bias << 23);
+    float color_alpha_exp_bias_scale = color_exp_bias_scale;
     if (render_target_cache_->GetPath() ==
             RenderTargetCache::Path::kHostRenderTargets &&
         ((color_infos[i].color_format ==
@@ -7196,10 +7197,18 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
               xenos::ColorRenderTargetFormat::k_16_16_16_16 &&
           !render_target_cache_->IsFixedRGBA16TruncatedToMinus1To1()))) {
       // Remap to -1...1 by scaling the output values by 1024/32767, so the
-      // SNORM bits are the EDRAM ones apart from -32.
+      // SNORM bits are the EDRAM ones apart from -32. An alpha the target
+      // doesn't store is only a blend factor, which the remap would make 32
+      // times smaller.
       color_exp_bias_scale *= 1024.0f / 32767.0f;
+      if (color_infos[i].color_format ==
+              xenos::ColorRenderTargetFormat::k_16_16_16_16 &&
+          ((normalized_color_mask >> (4 * i + 3)) & 1)) {
+        color_alpha_exp_bias_scale *= 1024.0f / 32767.0f;
+      }
     }
     consts.color_exp_bias[i] = color_exp_bias_scale;
+    consts.color_alpha_exp_bias[i] = color_alpha_exp_bias_scale;
   }
 
   // User clip planes and tessellation constants in the system constants.

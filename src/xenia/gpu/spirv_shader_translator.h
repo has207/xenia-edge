@@ -44,7 +44,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // version number! Backends add it to their dated
     // PipelineDescription::kVersion, so bumping either one is enough. Only
     // ever raise it, a reverted layout change needs another bump.
-    static constexpr uint32_t kVersion = 26;
+    static constexpr uint32_t kVersion = 27;
 
     enum class DepthStencilMode : uint32_t {
       kNoModifiers,
@@ -468,6 +468,11 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // 0 when it's in the viewport.
     float param_gen_window_offset[2];
     uint32_t param_gen_window_offset_padding[2];
+
+    // color_exp_bias for the alpha. Host render targets remapping 16_16_16_16
+    // to SNORM remap the alpha only where it's written, elsewhere it's only a
+    // blend factor.
+    float color_alpha_exp_bias[4];
   };
 
   // xenos_draw.glsli reads these fields from the system constants UBO at these
@@ -1356,6 +1361,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSystemConstantInterpreterCfInstrCount,
     kSystemConstantTextureIntegerScaleBits,
     kSystemConstantParamGenWindowOffset,
+    kSystemConstantColorAlphaExpBias,
   };
   spv::Id uniform_system_constants_;
   spv::Id uniform_float_constants_;
