@@ -461,11 +461,12 @@ DIMENSION_2D = 1 << 9  # in dword 5
 def texture_constant(fmt, width, height=1, sign=0, num_format=0,
                      endian=pm4.ENDIAN_8IN32, filters=(0, 0, 0), clamp=2,
                      border_color=0, swizzle=SWIZZLE_XYZW, exp_adjust=0,
-                     pitch=None):
+                     pitch=None, aniso=0, aniso_walk=(0, 0)):
     """A 2D texture fetch constant (xenos.h xe_gpu_texture_fetch_t) for a
     linear texture, the base address left to the test's texture: `sign` for
     every component, `filters` (mag, min, mip), `clamp` one ClampMode or
-    (x, y, z), `pitch` in texels, by default `width` rounded up to 32."""
+    (x, y, z), `pitch` in texels, by default `width` rounded up to 32,
+    `aniso` the AnisoFilter and `aniso_walk` the (mag, min) aniso walk bits."""
     clamp = clamp if isinstance(clamp, tuple) else (clamp,) * 3
     pitch = (pitch or max(width, 32) + 31) // 32
     return [2 | ((sign * 0x55) << 2) | (clamp[0] << 10) | (clamp[1] << 13) |
@@ -473,8 +474,9 @@ def texture_constant(fmt, width, height=1, sign=0, num_format=0,
             fmt | (endian << 6),
             (width - 1) | ((height - 1) << 13),
             num_format | (swizzle << 1) | ((exp_adjust & 0x3F) << 13) |
-            (filters[0] << 19) | (filters[1] << 21) | (filters[2] << 23),
-            0,
+            (filters[0] << 19) | (filters[1] << 21) | (filters[2] << 23) |
+            (aniso << 25),
+            (aniso_walk[0] << 10) | (aniso_walk[1] << 11),
             border_color | DIMENSION_2D]
 
 
