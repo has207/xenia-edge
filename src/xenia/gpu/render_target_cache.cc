@@ -1063,16 +1063,18 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
       ((height_used << uint32_t(msaa_samples >= xenos::MsaaSamples::k2X)) +
        (xenos::kEdramTileHeightSamples - 1)) /
       xenos::kEdramTileHeightSamples * pitch_tiles_at_32bpp;
-  // Start the ranges at the scissor with the window offset in the bases,
-  // without clamping between the bases. The draw touches nothing between a
-  // base and the scissor top, and a range starting past the base distance
-  // would be cut to nothing. An x offset shifts the whole range by its tiles,
-  // the scissor's left tile is past the pitch in the next row and the last
-  // row runs that far past it.
+  // Start the ranges at the scissor without clamping between the bases when
+  // the window offset is in the bases or the scissor starts below the top, as
+  // with surfaces placed so that only the rows past their scissor top are in
+  // the EDRAM. The draw touches nothing between a base and the scissor top,
+  // and a range starting past the base distance would be cut to nothing. An x
+  // offset shifts the whole range by its tiles, the scissor's left tile is
+  // past the pitch in the next row and the last row runs that far past it.
   uint32_t start_used_tiles_at_32bpp = 0;
-  if (window_offset_tiles) {
-    draw_util::Scissor scissor;
-    draw_util::GetScissor(regs, scissor, true, true);
+  draw_util::Scissor scissor;
+  draw_util::GetScissor(regs, scissor, true, window_offset_tiles != 0);
+  bool ranges_from_scissor = window_offset_tiles || scissor.offset[1];
+  if (ranges_from_scissor) {
     uint32_t msaa_samples_x_log2 =
         uint32_t(msaa_samples >= xenos::MsaaSamples::k4X);
     start_used_tiles_at_32bpp =
@@ -1103,10 +1105,10 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
     uint32_t rt_is_64bpp = (rts_are_64bpp >> rt_bit_index) & 1;
     uint32_t range_start_tiles = 0;
     uint32_t range_end_tiles = 0;
-    if (window_offset_tiles) {
+    if (ranges_from_scissor) {
       range_start_tiles = start_used_tiles_at_32bpp << rt_is_64bpp;
       range_end_tiles = length_used_tiles_at_32bpp << rt_is_64bpp;
-      if (!interlock_barrier_only) {
+      if (window_offset_tiles && !interlock_barrier_only) {
         // Take the render target of the period the scissor top is in and end
         // the range with it, 64bpp color rows span two.
         rt_key.next_period = std::min(
@@ -1123,7 +1125,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
       }
       rts[rt_bit_index] = render_target;
     }
-    if (window_offset_tiles) {
+    if (ranges_from_scissor) {
       // Wrap the start into the period and take at most one period from it.
       // ChangeOwnership wraps a range crossing the end of EDRAM, like the last
       // render target wrapping to the first base below.
