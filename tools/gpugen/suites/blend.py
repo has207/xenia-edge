@@ -6,6 +6,9 @@ Textures (64x32 float4, texel i = x + 64y): 'src'/'dst' channels in [0, 1],
 over the first 100 texels every pair of the edge values 0, 1, 0.5 and k/255
 in each channel, the rest random 24-bit fractions; 'src wide'/'dst wide' in
 [-4, 40) for the float formats.
+
+The 7e3 formats also blend 'src' over 'dst' LAYERS times in a row, which
+shows their 2-bit alpha being rounded after each blend.
 """
 
 import os
@@ -48,6 +51,13 @@ SOURCE_FACTOR_MODES = [
     ('alpha separate', blend(SRC_ALPHA, ADD, INV_SRC_ALPHA,
                              (ONE, ADD, INV_SRC_ALPHA)), 0xF),
     ('source color', blend(SRC_COLOR, ADD, INV_SRC_COLOR), 0xF),
+]
+# Blends layered on the 7e3 formats, the alpha and the destination alpha as a
+# color factor.
+LAYERS = 8
+LAYERED_MODES = [
+    ('alpha', blend(SRC_ALPHA, ADD, INV_SRC_ALPHA)),
+    ('destination alpha', blend(DST_ALPHA, ADD, INV_SRC_ALPHA)),
 ]
 # Destination factors on the source, which a host render target remapping
 # the format has to take without the remap.
@@ -135,3 +145,18 @@ def build(suite):
                          rb.fetch('dst'))],
                 after_passes=[('RB_BLENDCONTROL0', [control]),
                               ('RB_COLOR_MASK', [mask])])
+    # Alpha blends one after another on the 7e3 formats, whose 2-bit alpha is
+    # rounded after each: 'dst' unblended, then 'src' LAYERS times.
+    for fname in ('2_10_10_10_FLOAT', '2_10_10_10_FLOAT_AS_16_16_16_16'):
+        _, rt_format, _, dest_format, number = formats[fname]
+        state = rb.registers(rt_format)
+        resolve = gpugen.resolve_registers(
+            rb.WIDTH, rb.HEIGHT, dest_format, rb.TEXEL_BYTES[dest_format],
+            number)
+        for mode, control in LAYERED_MODES:
+            layers = [([('RB_BLENDCONTROL0', [NO_BLEND])], rb.fetch('dst'))]
+            layers += [([('RB_BLENDCONTROL0', [control])],
+                        rb.fetch('src'))] * (LAYERS - 1)
+            rb.test(suite, f'{fname} {mode} x{LAYERS}', 'src', state, resolve,
+                    passes=layers,
+                    after_passes=[('RB_BLENDCONTROL0', [control])])
