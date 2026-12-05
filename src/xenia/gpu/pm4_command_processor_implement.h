@@ -1096,7 +1096,13 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_REG_TO_MEM(
   uint32_t reg_val;
 
   assert_true(reg_addr < RegisterFile::kRegisterCount);
-  reg_val = register_file_->values[reg_addr];
+  if (reg_addr >= XE_GPU_REG_RBBM_PERFCOUNTER0_LOW &&
+      reg_addr <= XE_GPU_REG_RBBM_PERFCOUNTER1_HI) {
+    // The same clock the CPU reads.
+    reg_val = graphics_system_->ReadPerfCounter(reg_addr);
+  } else {
+    reg_val = register_file_->values[reg_addr];
+  }
 
   auto endianness = static_cast<xenos::Endian>(mem_addr & 0x3);
   mem_addr &= ~0x3;

@@ -344,6 +344,11 @@ uint32_t GraphicsSystem::ReadRegister(uint32_t addr) {
       return 0x0000200E;
     case XE_GPU_REG_RB_HSIO_INTERFACE_ALIGNER_VALUE:
       return 0x00BBBBBB;
+    case XE_GPU_REG_RBBM_PERFCOUNTER0_LOW:
+    case XE_GPU_REG_RBBM_PERFCOUNTER0_HI:
+    case XE_GPU_REG_RBBM_PERFCOUNTER1_LOW:
+    case XE_GPU_REG_RBBM_PERFCOUNTER1_HI:
+      return ReadPerfCounter(r);
     case XE_GPU_REG_D1MODE_V_COUNTER: {
       // Free-running scanline counter, like Xenos drives off the pixel clock.
       // Cycles 0..(total_lines-1) every frame, including the vertical-blank
@@ -422,6 +427,9 @@ void GraphicsSystem::WriteRegister(uint32_t addr, uint32_t value) {
       }
       value |= 0b10;
       break;
+    case XE_GPU_REG_CP_PERFMON_CNTL:
+      WritePerfmonControl(value);
+      break;
     default:
       XELOGW("Unknown GPU register {:04X} write: {:08X}", r, value);
       break;
@@ -429,6 +437,52 @@ void GraphicsSystem::WriteRegister(uint32_t addr, uint32_t value) {
 
   assert_true(r < RegisterFile::kRegisterCount);
   this->register_file()->values[r] = value;
+}
+
+// CP_PERFMON_CNTL: 0 resets the count, 1 starts it, anything else holds it.
+// While counting, RBBM_PERFCOUNTER0 and 1 with select 0 count GPU clocks, ten
+// per guest time base tick (498.75 MHz).
+void GraphicsSystem::WritePerfmonControl(uint32_t value) {
+  std::lock_guard<std::mutex> lock(perfmon_mutex_);
+  const uint64_t now = Clock::QueryGuestTickCount();
+  if (perfmon_counting_) {
+    perfmon_clocks_ += (now - perfmon_start_tick_) * 10;
+  }
+  switch (value) {
+    case 0:
+      perfmon_counting_ = false;
+      perfmon_clocks_ = 0;
+      break;
+    case 1:
+      perfmon_counting_ = true;
+      perfmon_start_tick_ = now;
+      break;
+    default:
+      perfmon_counting_ = false;
+      break;
+  }
+}
+
+uint32_t GraphicsSystem::ReadPerfCounter(uint32_t index) {
+  const uint32_t select =
+      register_file_->values[index <= XE_GPU_REG_RBBM_PERFCOUNTER0_HI
+                                 ? XE_GPU_REG_RBBM_PERFCOUNTER0_SELECT
+                                 : XE_GPU_REG_RBBM_PERFCOUNTER1_SELECT];
+  if (select) {
+    return register_file_->values[index];
+  }
+  uint64_t clocks;
+  {
+    std::lock_guard<std::mutex> lock(perfmon_mutex_);
+    clocks = perfmon_clocks_;
+    if (perfmon_counting_) {
+      clocks += (Clock::QueryGuestTickCount() - perfmon_start_tick_) * 10;
+    }
+  }
+  return (index == XE_GPU_REG_RBBM_PERFCOUNTER0_HI ||
+          index == XE_GPU_REG_RBBM_PERFCOUNTER1_HI)
+             ? uint32_t(clocks >> 32)
+             : uint32_t(clocks);
 }
 
 void GraphicsSystem::InitializeRingBuffer(uint32_t ptr, uint32_t size_log2) {
