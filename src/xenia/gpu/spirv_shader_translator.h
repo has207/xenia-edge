@@ -510,7 +510,30 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // to SNORM remap the alpha only where it's written, elsewhere it's only a
     // blend factor.
     float color_alpha_exp_bias[4];
+
+    // Host render targets: GetColorUnormMax of each color render target's
+    // format.
+    uint32_t color_unorm_max[4];
   };
+
+  // For host render targets, the maximum of the RGB in the lower 16 bits and of
+  // the alpha in the upper of a fixed-point format the pixel shader converts
+  // the color to itself, 0 for other formats. Its conversion truncates to 23
+  // fractional bits and rounds half up, more precisely than the host's.
+  static uint32_t GetColorUnormMax(xenos::ColorRenderTargetFormat format) {
+    switch (format) {
+      case xenos::ColorRenderTargetFormat::k_8_8_8_8:
+        return 255 | (255 << 16);
+      case xenos::ColorRenderTargetFormat::k_2_10_10_10:
+        return 1023 | (3 << 16);
+      case xenos::ColorRenderTargetFormat::k_2_10_10_10_AS_10_10_10_10:
+        // The alpha has 10 bits too, the host render target only 2, which
+        // keep its rounding. The blending still takes all 10.
+        return 1023 | (1023 << 16);
+      default:
+        return 0;
+    }
+  }
 
   // xenos_draw.glsli reads these fields from the system constants UBO at these
   // fixed std140 offsets, and ucode_interpreter.vs.slang the vertex index
@@ -1421,6 +1444,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSystemConstantTextureIntegerScaleBits,
     kSystemConstantParamGenWindowOffset,
     kSystemConstantColorAlphaExpBias,
+    kSystemConstantColorUnormMax,
   };
   spv::Id uniform_system_constants_;
   spv::Id uniform_float_constants_;

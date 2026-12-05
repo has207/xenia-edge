@@ -707,6 +707,8 @@ void SpirvShaderTranslator::StartTranslation() {
        offsetof(SystemConstants, param_gen_window_offset), type_float2_},
       {"color_alpha_exp_bias", offsetof(SystemConstants, color_alpha_exp_bias),
        type_float4_},
+      {"color_unorm_max", offsetof(SystemConstants, color_unorm_max),
+       type_uint4_},
   };
   id_vector_temp_.clear();
   id_vector_temp_.reserve(xe::countof(system_constants));

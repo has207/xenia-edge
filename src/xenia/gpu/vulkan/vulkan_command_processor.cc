@@ -6972,6 +6972,12 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
     dirty |=
         system_constants_.color_alpha_exp_bias[i] != color_alpha_exp_bias_scale;
     system_constants_.color_alpha_exp_bias[i] = color_alpha_exp_bias_scale;
+    uint32_t color_unorm_max =
+        edram_fragment_shader_interlock
+            ? 0
+            : SpirvShaderTranslator::GetColorUnormMax(color_info.color_format);
+    dirty |= system_constants_.color_unorm_max[i] != color_unorm_max;
+    system_constants_.color_unorm_max[i] = color_unorm_max;
   }
 
   if (!edram_fragment_shader_interlock && host_depth_polygon_offset) {

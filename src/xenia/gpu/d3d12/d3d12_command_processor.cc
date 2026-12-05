@@ -4345,6 +4345,10 @@ bool D3D12CommandProcessor::UpdateBindingsMesa(
     }
     sc.color_exp_bias[i] = color_exp_bias_scale;
     sc.color_alpha_exp_bias[i] = color_alpha_exp_bias_scale;
+    sc.color_unorm_max[i] =
+        edram_fsi
+            ? 0
+            : SpirvShaderTranslator::GetColorUnormMax(color_info.color_format);
   }
 
   // Host depth polygon offset (applied in the pixel shader when depth is not

@@ -1345,6 +1345,120 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
         if_7e3.makeEndIf();
         color = if_7e3.createMergePhi(color_7e3, color);
 
+        // Fixed-point formats take the color truncated to 23 fractional bits
+        // times the format's maximum, rounded half up, NaN as 1 if positive
+        // and 0 if negative. The host conversion of the quotient is exact,
+        // unlike its own rounding near the halfway points.
+        id_vector_temp_.clear();
+        id_vector_temp_.push_back(
+            builder_->makeIntConstant(kSystemConstantColorUnormMax));
+        id_vector_temp_.push_back(
+            builder_->makeIntConstant(int32_t(color_target_index)));
+        spv::Id unorm_max_packed = builder_->createLoad(
+            builder_->createAccessChain(spv::StorageClassUniform,
+                                        uniform_system_constants_,
+                                        id_vector_temp_),
+            spv::NoPrecision);
+        SpirvBuilder::IfBuilder if_unorm(
+            builder_->createBinOp(spv::OpINotEqual, type_bool_,
+                                  unorm_max_packed, const_uint_0_),
+            spv::SelectionControlDontFlattenMask, *builder_);
+        spv::Id color_unorm;
+        {
+          spv::Id unorm_max_rgb = builder_->createBinOp(
+              spv::OpBitwiseAnd, type_uint_, unorm_max_packed,
+              builder_->makeUintConstant(0xFFFF));
+          spv::Id unorm_max_alpha = builder_->createBinOp(
+              spv::OpShiftRightLogical, type_uint_, unorm_max_packed,
+              builder_->makeUintConstant(16));
+          id_vector_temp_.clear();
+          id_vector_temp_.resize(3, unorm_max_rgb);
+          id_vector_temp_.push_back(unorm_max_alpha);
+          spv::Id unorm_max =
+              builder_->createCompositeConstruct(type_uint4_, id_vector_temp_);
+          auto make_uint4 = [this](uint32_t value) {
+            id_vector_temp_.clear();
+            id_vector_temp_.resize(4, builder_->makeUintConstant(value));
+            return builder_->makeCompositeConstant(type_uint4_,
+                                                   id_vector_temp_);
+          };
+          spv::Id color_positive_nan = builder_->createBinOp(
+              spv::OpLogicalAnd, type_bool4_,
+              builder_->createUnaryOp(spv::OpIsNan, type_bool4_, color),
+              builder_->createBinOp(
+                  spv::OpSGreaterThanEqual, type_bool4_,
+                  builder_->createUnaryOp(spv::OpBitcast, type_int4_, color),
+                  builder_->makeCompositeConstant(
+                      type_int4_,
+                      std::vector<spv::Id>(4, builder_->makeIntConstant(0)))));
+          spv::Id color_clamped = builder_->createTriOp(
+              spv::OpSelect, type_float4_, color_positive_nan, const_float4_1_,
+              builder_->createTriBuiltinCall(
+                  type_float4_, ext_inst_glsl_std_450_, GLSLstd450NClamp, color,
+                  const_float4_0_, const_float4_1_));
+          id_vector_temp_.clear();
+          id_vector_temp_.resize(4, builder_->makeFloatConstant(8388608.0f));
+          spv::Id color_fixed = builder_->createUnaryOp(
+              spv::OpConvertFToU, type_uint4_,
+              builder_->createNoContractionBinOp(
+                  spv::OpFMul, type_float4_, color_clamped,
+                  builder_->makeCompositeConstant(type_float4_,
+                                                  id_vector_temp_)));
+          // (fixed * max + 2^22) >> 23 without overflowing 32 bits, from the
+          // fixed value's upper 12 and lower 11 bits.
+          spv::Id color_quotient = builder_->createBinOp(
+              spv::OpShiftRightLogical, type_uint4_,
+              builder_->createBinOp(
+                  spv::OpIAdd, type_uint4_,
+                  builder_->createBinOp(
+                      spv::OpIMul, type_uint4_,
+                      builder_->createBinOp(spv::OpShiftRightLogical,
+                                            type_uint4_, color_fixed,
+                                            make_uint4(11)),
+                      unorm_max),
+                  builder_->createBinOp(
+                      spv::OpShiftRightLogical, type_uint4_,
+                      builder_->createBinOp(
+                          spv::OpIAdd, type_uint4_,
+                          builder_->createBinOp(
+                              spv::OpIMul, type_uint4_,
+                              builder_->createBinOp(spv::OpBitwiseAnd,
+                                                    type_uint4_, color_fixed,
+                                                    make_uint4(0x7FF)),
+                              unorm_max),
+                          make_uint4(UINT32_C(1) << 22)),
+                      make_uint4(11))),
+              make_uint4(12));
+          color_quotient = builder_->createBinBuiltinCall(
+              type_uint4_, ext_inst_glsl_std_450_, GLSLstd450UMin,
+              color_quotient, unorm_max);
+          // The quotient times the reciprocal of the maximum, which is off by
+          // far less than the host conversion's rounding needs.
+          auto make_float4 = [this](float value) {
+            id_vector_temp_.clear();
+            id_vector_temp_.resize(4, builder_->makeFloatConstant(value));
+            return builder_->makeCompositeConstant(type_float4_,
+                                                   id_vector_temp_);
+          };
+          spv::Id unorm_max_reciprocal = builder_->createTriOp(
+              spv::OpSelect, type_float4_,
+              builder_->createBinOp(spv::OpIEqual, type_bool4_, unorm_max,
+                                    make_uint4(255)),
+              make_float4(1.0f / 255.0f),
+              builder_->createTriOp(
+                  spv::OpSelect, type_float4_,
+                  builder_->createBinOp(spv::OpIEqual, type_bool4_, unorm_max,
+                                        make_uint4(1023)),
+                  make_float4(1.0f / 1023.0f), make_float4(1.0f / 3.0f)));
+          color_unorm = builder_->createNoContractionBinOp(
+              spv::OpFMul, type_float4_,
+              builder_->createUnaryOp(spv::OpConvertUToF, type_float4_,
+                                      color_quotient),
+              unorm_max_reciprocal);
+        }
+        if_unorm.makeEndIf();
+        color = if_unorm.createMergePhi(color_unorm, color);
+
         // Convert to gamma space - this is incorrect, since it must be done
         // after blending on the Xbox 360, but this is just one of many blending
         // issues in the host render target path.
