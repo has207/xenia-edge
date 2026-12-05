@@ -1244,11 +1244,53 @@ void CommandProcessor::EndVIZQuery(uint32_t id) {
     // No survey draw ever reached the backend, a real not-visible.
     query.resolved = true;
     query.visible = false;
+    WriteVIZQueryStatus(id, false);
   } else if (query.fallback || !query.pending_segments) {
     // Fallbacks are visible, no matter what pending segments say.
     query.resolved = true;
     query.visible = query.fallback || query.accumulated_visible;
+    WriteVIZQueryStatus(id, query.visible);
   }
+}
+
+// On a console a query's end wrote its result into its bit of
+// PA_SC_VIZ_QUERY_STATUS_0, ids 32 to 63 into PA_SC_VIZ_QUERY_STATUS_1, set or
+// cleared, the other bits kept, even from an earlier title
+// (xsdk:docs/HARDWARE.md, "Occlusion queries, vulkan4xenon milestone 28").
+void CommandProcessor::WriteVIZQueryStatus(uint32_t id, bool visible) {
+  uint32_t& status =
+      register_file_->values[id < 32 ? XE_GPU_REG_PA_SC_VIZ_QUERY_STATUS_0
+                                     : XE_GPU_REG_PA_SC_VIZ_QUERY_STATUS_1];
+  const uint32_t bit = UINT32_C(1) << (id & 31);
+  status = visible ? (status | bit) : (status & ~bit);
+}
+
+// The command processor's copy of a status word at a query's end held the bits
+// from before it, its copy once the GPU was idle the query's
+// (xsdk:docs/HARDWARE.md, "Occlusion queries, vulkan4xenon milestone 28"). The
+// guest waits for idle before copying, so every ended query of the word is
+// answered first.
+uint32_t CommandProcessor::ReadVIZQueryStatus(uint32_t index) {
+  const uint32_t first_id =
+      index == XE_GPU_REG_PA_SC_VIZ_QUERY_STATUS_0 ? 0 : 32;
+  bool pumped = false;
+  for (uint32_t id = first_id; id < first_id + 32; ++id) {
+    VIZQuery& query = viz_queries_[id];
+    if (query.resolved || query.active) {
+      continue;
+    }
+    if (!pumped) {
+      PumpQueryResolves();
+      pumped = true;
+    }
+    if (!query.resolved && query.pending_segments) {
+      // The segment may still be in the submission being recorded, which
+      // has to end before its resolve can be waited for.
+      EndSubmissionForHeldSignals(query.last_segment_end_submission);
+      AwaitVIZQueryResolve(query.last_segment_end_submission);
+    }
+  }
+  return register_file_->values[index];
 }
 
 void CommandProcessor::OnVIZSurveyDraw(bool measured) {
@@ -1290,6 +1332,7 @@ void CommandProcessor::OnVIZQueryResolved(uint32_t id, uint64_t generation,
   if (!query.resolved && !query.active && !query.pending_segments) {
     query.resolved = true;
     query.visible = query.fallback || query.accumulated_visible;
+    WriteVIZQueryStatus(id, query.visible);
   }
 }
 
