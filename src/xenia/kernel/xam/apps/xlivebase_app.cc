@@ -51,6 +51,7 @@ constexpr uint32_t kRequestSize = 0x28;
 constexpr uint32_t kTaskRequestOffset = 0x18;
 constexpr uint32_t kTaskResultsOffset = 0x2C;
 constexpr uint32_t kStringVerifyRequest = 0x0801;
+constexpr uint32_t kStorageEnumerateRequest = 0x0E14;
 // Titles of different XDKs send XInviteSend as either.
 constexpr uint32_t kInviteSendRequest = 0x0587;
 constexpr uint32_t kInviteSendRequestOld = 0x0583;
@@ -228,6 +229,9 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
         case kStringVerifyRequest:
           XELOGD("XStringVerify({:08X})", task_ptr);
           return XStringVerify(task_ptr);
+        case kStorageEnumerateRequest:
+          XELOGD("XStorageEnumerate({:08X})", task_ptr);
+          return XStorageEnumerate(task_ptr);
         case kInviteSendRequest:
         case kInviteSendRequestOld:
           XELOGD("XInviteSend({:08X})", task_ptr);
@@ -287,6 +291,26 @@ X_HRESULT XLiveBaseApp::XStringVerify(uint32_t task_ptr) {
   std::memset(results, 0, 8 + count * 4u);
   xe::store_and_swap<uint16_t>(results, count);
   xe::store_and_swap<uint32_t>(results + 4, results_ptr + 8);
+  return X_E_SUCCESS;
+}
+
+X_HRESULT XLiveBaseApp::XStorageEnumerate(uint32_t task_ptr) {
+  auto task = memory_->TranslateVirtual(task_ptr);
+  const uint32_t results_ptr =
+      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset);
+  const uint32_t results_size =
+      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset + 4);
+  if (!results_ptr) {
+    return X_E_INVALIDARG;
+  }
+  // XSTORAGE_ENUMERATE_RESULTS: the total, how many are returned and where.
+  // There is no storage server so nothing is ever stored.
+  if (results_size < 12) {
+    return X_E_INSUFFICIENT_BUFFER;
+  }
+  auto results = memory_->TranslateVirtual(results_ptr);
+  std::memset(results, 0, 12);
+  xe::store_and_swap<uint32_t>(results + 8, results_ptr + 12);
   return X_E_SUCCESS;
 }
 
