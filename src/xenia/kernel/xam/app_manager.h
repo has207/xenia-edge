@@ -53,6 +53,9 @@ class App {
   }
   // Each app completes its own requests.
   virtual Completion CompleteRequest(X_HRESULT result) const;
+  // Runs after DispatchMessageSync has run a started request, on its buffer.
+  virtual void FinishRequest(uint32_t message, uint32_t buffer_ptr,
+                             uint32_t buffer_length) {}
 
   virtual ~App() = default;
 

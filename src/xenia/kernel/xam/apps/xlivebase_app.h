@@ -30,6 +30,8 @@ class XLiveBaseApp : public App {
 
   X_HRESULT DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
                                 uint32_t buffer_length) override;
+  void FinishRequest(uint32_t message, uint32_t buffer_ptr,
+                     uint32_t buffer_length) override;
 
  private:
   // The address of argument |index| of an in-process call: of its value, or

@@ -93,7 +93,9 @@ X_HRESULT AppManager::DispatchMessageAsync(uint32_t app_id, uint32_t message,
     return *result;
   }
   if (!overlapped_ptr) {
-    return Dispatch(*app, message, buffer_ptr, buffer_length);
+    const X_HRESULT result = Dispatch(*app, message, buffer_ptr, buffer_length);
+    app->FinishRequest(message, buffer_ptr, buffer_length);
+    return result;
   }
 
   // A title can depend on the request staying pending for a while after this
@@ -118,6 +120,7 @@ X_HRESULT AppManager::DispatchMessageAsync(uint32_t app_id, uint32_t message,
                                               uint32_t& length) -> X_RESULT {
         const App::Completion completion = app->CompleteRequest(
             Dispatch(*app, message, copy_ptr, buffer_length));
+        app->FinishRequest(message, copy_ptr, buffer_length);
         extended_error = completion.extended_error;
         length = completion.length;
         return completion.result;
