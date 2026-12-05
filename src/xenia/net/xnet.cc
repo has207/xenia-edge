@@ -1994,11 +1994,21 @@ void XNet::QosLookup(
   Random(lookup.nonce);
   const auto mac = Enet(state_->identity);
   const auto context = state_->ServiceContext();
+  const auto describe = [](const QosTarget& target) {
+    std::string id;
+    for (uint8_t byte : target.id) {
+      id += fmt::format("{:02x}", byte);
+    }
+    return fmt::format("{} at {}", id, MacText(Enet(target.address)));
+  };
   for (size_t i = 0; i < targets.size(); ++i) {
     const auto& target = targets[i];
     const auto host = Enet(target.address);
     if (host == mac) {
-      done(i, state_->LocalQos(target.id));
+      const auto own = state_->LocalQos(target.id);
+      XELOGD("XNet QoS: {} is this console's, {} bytes", describe(target),
+             own.data.size());
+      done(i, own);
       continue;
     }
     // Only System Link keys and, while online, online peer keys cross the LAN.
@@ -2007,10 +2017,21 @@ void XNet::QosLookup(
     const bool usable =
         secure::SystemLinkKeyId(target.id, cross_platform.has_value()) ||
         (secure::OnlineKeyId(target.id) && state_->online);
-    if (!usable ||
-        (cross_platform &&
-         !secure::SubnetPeer(target.address, *cross_platform)) ||
-        host == secure::Mac{} || i > 0xFFFF || !state_->transport->healthy()) {
+    const char* unreachable = nullptr;
+    if (!usable) {
+      unreachable = "its key doesn't cross the LAN";
+    } else if (cross_platform &&
+               !secure::SubnetPeer(target.address, *cross_platform)) {
+      unreachable = "it's off the cross-platform subnet";
+    } else if (host == secure::Mac{}) {
+      unreachable = "its XNADDR has no MAC";
+    } else if (i > 0xFFFF) {
+      unreachable = "replies can't name it";
+    } else if (!state_->transport->healthy()) {
+      unreachable = "the LAN is down";
+    }
+    if (unreachable) {
+      XELOGD("XNet QoS: not probing {}, {}", describe(target), unreachable);
       done(i, {});
       continue;
     }
@@ -2018,9 +2039,15 @@ void XNet::QosLookup(
     if (std::ranges::any_of(state_->services, [&](const auto& service) {
           return service->AnswerQos(context, target, answer);
         })) {
+      XELOGD("XNet QoS: {} answered without probing, {} bytes{}",
+             describe(target), answer.data.size(),
+             !answer.contacted ? ", unreachable"
+             : answer.disabled ? ", not listening"
+                               : "");
       done(i, answer);
       continue;
     }
+    XELOGD("XNet QoS: probing {}", describe(target));
     lookup.probing.push_back(
         {i, target.address, target.id,
          secure::DeriveRegistration(state_->broadcast_auth, target.id,

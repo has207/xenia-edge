@@ -1047,6 +1047,12 @@ dword_result_t NetDll_XNetQosLookup_entry(
       }
     }
     info.flags = info_flags;
+    std::string data;
+    for (uint8_t byte : result.data) {
+      data += fmt::format("{:02X}", byte);
+    }
+    XELOGD("XNetQosLookup: target {}, flags {:02X}, data {}", target,
+           info_flags, data);
     // Titles poll the pending count, which drops only once the entry is done.
     std::atomic_thread_fence(std::memory_order_release);
     qos->count_pending = qos->count_pending - 1;

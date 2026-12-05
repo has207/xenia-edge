@@ -270,6 +270,35 @@ std::optional<X_HRESULT> XgiApp::StartRequest(uint32_t message,
   return std::nullopt;
 }
 
+// Attributes as id=value, strings and blobs by their size.
+static std::string DescribeAttributes(
+    std::span<const SessionAttribute> attributes) {
+  std::string text;
+  for (const auto& attribute : attributes) {
+    text += attribute.data.empty()
+                ? fmt::format(" {:08X}={:X}", attribute.id, attribute.value)
+                : fmt::format(" {:08X}=[{} bytes]", attribute.id,
+                              attribute.data.size());
+  }
+  return text;
+}
+
+// A session a search found: its XNKID, the MAC of its host's XNADDR, its open
+// and filled public and private slots, and its attributes.
+static std::string DescribeFound(const SessionDescription& session) {
+  std::string text;
+  for (size_t i = 0; i < 8; ++i) {
+    text += fmt::format("{:02x}", session.info[i]);
+  }
+  text += fmt::format(
+      " at {:02X}:{:02X}:{:02X}:{:02X}:{:02X}:{:02X}, open {}+{}, filled {}+{}",
+      session.info[0x12], session.info[0x13], session.info[0x14],
+      session.info[0x15], session.info[0x16], session.info[0x17],
+      session.open_public_slots, session.open_private_slots,
+      session.filled_public_slots, session.filled_private_slots);
+  return text + DescribeAttributes(session.attributes);
+}
+
 X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
                                  uint32_t overlapped_ptr) {
   constexpr uint32_t kSearchById = 0x000B001B;
@@ -356,6 +385,8 @@ X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
       search->parameters.push_back(
           {contexts[i].context_id, contexts[i].value, {}});
     }
+    XELOGD("XSessionSearch: parameters{}",
+           DescribeAttributes(search->parameters));
     for (auto& attribute : GamerAttributes(kernel_state_, user_index, false)) {
       search->parameters.push_back(std::move(attribute));
     }
@@ -399,6 +430,7 @@ X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
         sessions.push_back(std::move(*session));
       }
     }
+    const size_t described = sessions.size();
     std::vector<SessionDescription> found;
     if (search->query) {
       found =
@@ -413,6 +445,10 @@ X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
           break;
         }
       }
+    }
+    XELOGD("XSessionSearch: {} of {} sessions found", found.size(), described);
+    for (const auto& session : found) {
+      XELOGD("XSessionSearch: {}", DescribeFound(session));
     }
     // The size counts from the results, which follow the header.
     const std::span<uint8_t> results(
