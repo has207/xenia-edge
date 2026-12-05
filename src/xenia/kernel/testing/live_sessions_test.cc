@@ -347,6 +347,22 @@ TEST_CASE("Session searches order, trim and return what the query asks for",
         std::vector<uint8_t>{3, 4, 2, 1});
 }
 
+TEST_CASE("Session search results name the host whatever the query returns",
+          "[live_sessions]") {
+  MatchmakingQuery query;
+  query.returns = {kLevel};
+  const std::vector<SessionDescription> sessions{
+      Session(1, {{kHostname, 0, {0, 'x', 0, 0}}, {kLevel, 5, {}}}),
+      Session(2, {{kLevel, 6, {}}}),
+  };
+  const auto found = FindSessions(query, sessions, {}, 1, 10);
+  REQUIRE(found.size() == 2);
+  CHECK(found[0].attributes ==
+        std::vector<SessionAttribute>{{kLevel, 5, {}},
+                                      {kHostname, 0, {0, 'x', 0, 0}}});
+  CHECK(found[1].attributes == std::vector<SessionAttribute>{{kLevel, 6, {}}});
+}
+
 TEST_CASE("Search results start each session's attributes on four bytes",
           "[live_sessions]") {
   constexpr uint32_t kGuest = 0x40001000;

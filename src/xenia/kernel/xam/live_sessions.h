@@ -65,9 +65,9 @@ std::vector<std::pair<std::string, std::string>> PublicAttributes(
     const std::function<bool(uint32_t id)>& names_values);
 
 // The matchmaking sessions with public room for |users| that |query| finds,
-// in its order and with the attributes it returns, at most |max_results|. A
-// filter holds a session back only when it has the attribute and the search
-// gave the parameter.
+// in its order and with the attributes it returns and the host's gamertag, at
+// most |max_results|. A filter holds a session back only when it has the
+// attribute and the search gave the parameter.
 std::vector<SessionDescription> FindSessions(
     const util::MatchmakingQuery& query,
     std::vector<SessionDescription> sessions,

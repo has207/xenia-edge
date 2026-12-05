@@ -38,6 +38,8 @@ constexpr uint32_t kSystemScope = 0x8000;
 constexpr uint32_t kContextGameType = 0x800A;
 constexpr uint32_t kContextGameMode = 0x800B;
 constexpr uint32_t kGameTypeRanked = 0;
+// X_PROPERTY_GAMER_HOSTNAME
+constexpr uint32_t kGamerHostname = 0x40008109;
 
 constexpr uint32_t kInsufficientBuffer = 0x80155207;
 constexpr size_t kHeaderSize = 8;
@@ -405,6 +407,14 @@ std::vector<SessionDescription> FindSessions(
         returned.push_back({id, 0, {0, 0}});
       } else {
         returned.push_back({id, 0, {}});
+      }
+    }
+    // Titles read the host's gamertag from every result, even when the query
+    // doesn't return it.
+    if (std::ranges::find(query.returns, kGamerHostname) ==
+        query.returns.end()) {
+      if (const auto* hostname = Find(session.attributes, kGamerHostname)) {
+        returned.push_back(*hostname);
       }
     }
     session.attributes = std::move(returned);
