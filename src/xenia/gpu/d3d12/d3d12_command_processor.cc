@@ -4200,6 +4200,17 @@ bool D3D12CommandProcessor::UpdateBindingsMesa(
       }
     }
   }
+  // 7e3 is float16 on the host, which doesn't convert to 7e3 before blending.
+  if (!edram_fsi) {
+    for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+      if (regs.Get<reg::RB_COLOR_INFO>(
+                  reg::RB_COLOR_INFO::rt_register_indices[i])
+              .color_format ==
+          xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT) {
+        flags |= SpirvShaderTranslator::kSysFlag_ConvertColor0To7e3 << i;
+      }
+    }
+  }
   sc.flags = flags;
 
   // Vertex index. The shader endian-swaps SV_VertexID and adds the base index.

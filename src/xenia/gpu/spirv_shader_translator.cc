@@ -404,6 +404,7 @@ void SpirvShaderTranslator::Reset() {
   var_main_fsi_zpd_samples_.fill(spv::NoResult);
   var_main_zpd_coverage_ = spv::NoResult;
   std::ranges::fill(output_fragment_data_, spv::NoResult);
+  std::ranges::fill(output_fragment_alpha_7e3_, spv::NoResult);
   output_or_var_fragment_depth_ = spv::NoResult;
   output_fragment_depth_ = spv::NoResult;
   main_fbo_depth_unbiased_ = spv::NoResult;
@@ -3693,12 +3694,19 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
     // to the Output variables at the end.
     if (!edram_fragment_shader_interlock_) {
       std::ranges::fill(output_fragment_data_, spv::NoResult);
+      std::ranges::fill(output_fragment_alpha_7e3_, spv::NoResult);
       output_fragment_data_rt0_blend_source_ = spv::NoResult;
       static const char* const kFragmentDataOutputNames[] = {
           "xe_out_fragment_data_0",
           "xe_out_fragment_data_1",
           "xe_out_fragment_data_2",
           "xe_out_fragment_data_3",
+      };
+      static const char* const kFragmentAlpha7e3OutputNames[] = {
+          "xe_out_fragment_alpha_7e3_0",
+          "xe_out_fragment_alpha_7e3_1",
+          "xe_out_fragment_alpha_7e3_2",
+          "xe_out_fragment_alpha_7e3_3",
       };
       // Only create outputs for color targets that are both written by the
       // shader and actually bound in the render pass.
@@ -3722,6 +3730,18 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
         builder_->addDecoration(output_fragment_data_rt,
                                 spv::DecorationInvariant);
         main_interface_.push_back(output_fragment_data_rt);
+        if (shader_modification.pixel.alpha_7e3_companions() &
+            (UINT32_C(1) << color_target_index)) {
+          spv::Id output_alpha_7e3 = builder_->createVariable(
+              spv::NoPrecision, spv::StorageClassOutput, type_float4_,
+              kFragmentAlpha7e3OutputNames[color_target_index]);
+          output_fragment_alpha_7e3_[color_target_index] = output_alpha_7e3;
+          builder_->addDecoration(
+              output_alpha_7e3, spv::DecorationLocation,
+              int(xenos::kMaxColorRenderTargets + color_target_index));
+          builder_->addDecoration(output_alpha_7e3, spv::DecorationInvariant);
+          main_interface_.push_back(output_alpha_7e3);
+        }
       }
       if (shader_modification.pixel.rt0_dual_source_blend &&
           output_fragment_data_[0] != spv::NoResult) {

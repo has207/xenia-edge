@@ -2927,8 +2927,10 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
   if (use_dynamic_rendering) {
     // Use dynamic rendering - construct VkRenderingInfo from render targets.
     // The PSI ("accuracy") path emulates EDRAM via SSBOs and uses no real
-    // attachments (mirrors the zero-attachment fsi_render_pass_).
-    VkRenderingAttachmentInfo color_attachments[xenos::kMaxColorRenderTargets];
+    // attachments (mirrors the zero-attachment fsi_render_pass_). The 7e3
+    // alpha companions are at 4 + index.
+    VkRenderingAttachmentInfo
+        color_attachments[2 * xenos::kMaxColorRenderTargets];
     VkRenderingAttachmentInfo depth_attachment = {};
     VkRenderingAttachmentInfo stencil_attachment = {};
     uint32_t color_attachment_count = 0;
@@ -6628,6 +6630,15 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
       if (color_infos[i].color_format ==
           xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA) {
         flags |= SpirvShaderTranslator::kSysFlag_ConvertColor0ToGamma << i;
+      }
+    }
+  }
+  // 7e3 is float16 on the host, which doesn't convert to 7e3 before blending.
+  if (!edram_fragment_shader_interlock) {
+    for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+      if (color_infos[i].color_format ==
+          xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT) {
+        flags |= SpirvShaderTranslator::kSysFlag_ConvertColor0To7e3 << i;
       }
     }
   }

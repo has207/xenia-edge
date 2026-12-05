@@ -1304,6 +1304,47 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
         if_rt_write_mask_not_empty.makeEndIf();
         if_fsi_color_written.makeEndIf();
       } else {
+        // k_2_10_10_10_FLOAT converts the color to 7e3 before blending, so
+        // blends take RGB clamped to 0 to 31.875 and the alpha rounded to 2
+        // bits, as the value and as the factor. NClamp also makes NaN 0.
+        spv::Id is_7e3 = builder_->createBinOp(
+            spv::OpINotEqual, type_bool_,
+            builder_->createBinOp(
+                spv::OpBitwiseAnd, type_uint_, main_system_constant_flags_,
+                builder_->makeUintConstant(kSysFlag_ConvertColor0To7e3
+                                           << color_target_index)),
+            const_uint_0_);
+        SpirvBuilder::IfBuilder if_7e3(
+            is_7e3, spv::SelectionControlDontFlattenMask, *builder_);
+        spv::Id color_7e3;
+        {
+          id_vector_temp_.clear();
+          id_vector_temp_.resize(3, builder_->makeFloatConstant(31.875f));
+          id_vector_temp_.push_back(const_float_1_);
+          color_7e3 = builder_->createTriBuiltinCall(
+              type_float4_, ext_inst_glsl_std_450_, GLSLstd450NClamp, color,
+              const_float4_0_,
+              builder_->makeCompositeConstant(type_float4_, id_vector_temp_));
+          // floor(alpha * 3 + 0.5) / 3, halfway rounding up.
+          spv::Id alpha_7e3 =
+              builder_->createCompositeExtract(color_7e3, type_float_, 3);
+          alpha_7e3 = builder_->createNoContractionBinOp(
+              spv::OpFMul, type_float_,
+              builder_->createUnaryBuiltinCall(
+                  type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
+                  builder_->createNoContractionBinOp(
+                      spv::OpFAdd, type_float_,
+                      builder_->createNoContractionBinOp(
+                          spv::OpFMul, type_float_, alpha_7e3,
+                          builder_->makeFloatConstant(3.0f)),
+                      builder_->makeFloatConstant(0.5f))),
+              builder_->makeFloatConstant(1.0f / 3.0f));
+          color_7e3 = builder_->createCompositeInsert(alpha_7e3, color_7e3,
+                                                      type_float4_, 3);
+        }
+        if_7e3.makeEndIf();
+        color = if_7e3.createMergePhi(color_7e3, color);
+
         // Convert to gamma space - this is incorrect, since it must be done
         // after blending on the Xbox 360, but this is just one of many blending
         // issues in the host render target path.
@@ -1392,6 +1433,11 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
         }
 
         builder_->createStore(color, out_color);
+        // Only the alpha is written to the companion.
+        if (output_fragment_alpha_7e3_[color_target_index] != spv::NoResult) {
+          builder_->createStore(color,
+                                output_fragment_alpha_7e3_[color_target_index]);
+        }
       }
     }
   }

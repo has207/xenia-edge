@@ -238,6 +238,9 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
         (((normalized_color_mask >> 4) & 0xF) ? 2 : 0) |
         (((normalized_color_mask >> 8) & 0xF) ? 4 : 0) |
         (((normalized_color_mask >> 12) & 0xF) ? 8 : 0);
+    modification.pixel.set_alpha_7e3_companions(
+        host_.alpha_7e3_companions() & shader.writes_color_targets() &
+        modification.pixel.color_targets_used);
   } else {
     // The FSI shader runs the EDRAM ROP itself, so specialize it for the
     // sample count. No new pipeline permutations, they already vary by it.

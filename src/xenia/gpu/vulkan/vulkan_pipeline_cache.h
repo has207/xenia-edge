@@ -432,6 +432,9 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
   }
   bool CanUndoFixed16RemapForBlending(
       xenos::ColorRenderTargetFormat format) const override;
+  uint32_t alpha_7e3_companions() const override {
+    return render_target_cache_.last_update_alpha_7e3_companions();
+  }
 
   // Get the appropriate tessellation control shader (hull shader) module.
   VkShaderModule GetTessellationControlShader(

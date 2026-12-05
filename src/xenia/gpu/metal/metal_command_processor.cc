@@ -7048,6 +7048,13 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
       flags |= SpirvShaderTranslator::kSysFlag_ConvertColor0ToGamma << i;
     }
   }
+  // 7e3 is float16 on the host, which doesn't convert to 7e3 before blending.
+  for (uint32_t i = 0; i < 4; ++i) {
+    if (color_infos[i].color_format ==
+        xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT) {
+      flags |= SpirvShaderTranslator::kSysFlag_ConvertColor0To7e3 << i;
+    }
+  }
 
   // Vertex index loading for VS-based primitive expansion (point sprites,
   // rectangle lists).  When the primitive processor builds a host-side

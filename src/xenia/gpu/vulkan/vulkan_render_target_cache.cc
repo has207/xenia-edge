@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <vector>
 
 #include "third_party/glslang/SPIRV/GLSL.std.450.h"
 #include "xenia/base/assert.h"
@@ -67,6 +68,135 @@ namespace shaders {
 #include "xenia/gpu/shaders/bytecode/vulkan_spirv/resolve_full_8bpp_cs.h"
 #include "xenia/gpu/shaders/bytecode/vulkan_spirv/resolve_full_8bpp_scaled_cs.h"
 }  // namespace shaders
+
+static bool IsColorRenderTargetFormat7e3(
+    xenos::ColorRenderTargetFormat format) {
+  return format == xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT ||
+         format ==
+             xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16;
+}
+
+static constexpr VkFormat kAlpha7e3CompanionFormat =
+    VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+
+// Copies the color of the same pixel and sample of the source, for a pipeline
+// writing only the alpha. To the companion, the alpha is rounded to 2 bits like
+// the console rounds blending results, truncated to 10 bits, then the upper 2
+// bits after adding 1 to them, so the unorm conversion is exact.
+static std::vector<uint32_t> BuildAlpha7e3CopyShader(unsigned int spirv_version,
+                                                     bool to_companion,
+                                                     bool multisampled) {
+  SpirvBuilder builder(spirv_version,
+                       (SpirvShaderTranslator::kSpirvMagicToolId << 16) | 1,
+                       nullptr);
+  spv::Id ext_inst_glsl_std_450 = builder.import("GLSL.std.450");
+  builder.addCapability(spv::CapabilityShader);
+  builder.setMemoryModel(spv::AddressingModelLogical, spv::MemoryModelGLSL450);
+  builder.setSource(spv::SourceLanguageUnknown, 0);
+
+  spv::Id type_void = builder.makeVoidType();
+  spv::Id type_int = builder.makeIntType(32);
+  spv::Id type_int2 = builder.makeVectorType(type_int, 2);
+  spv::Id type_float = builder.makeFloatType(32);
+  spv::Id type_float2 = builder.makeVectorType(type_float, 2);
+  spv::Id type_float4 = builder.makeVectorType(type_float, 4);
+
+  std::vector<spv::Id> main_interface;
+  spv::Id source_texture = builder.createVariable(
+      spv::NoPrecision, spv::StorageClassUniformConstant,
+      builder.makeImageType(type_float, spv::Dim2D, false, false, multisampled,
+                            1, spv::ImageFormatUnknown),
+      "xe_alpha_7e3_source");
+  builder.addDecoration(source_texture, spv::DecorationDescriptorSet, 0);
+  builder.addDecoration(source_texture, spv::DecorationBinding, 0);
+  spv::Id input_fragment_coord = builder.createVariable(
+      spv::NoPrecision, spv::StorageClassInput, type_float4, "gl_FragCoord");
+  builder.addDecoration(input_fragment_coord, spv::DecorationBuiltIn,
+                        static_cast<int>(spv::BuiltIn::FragCoord));
+  main_interface.push_back(input_fragment_coord);
+  spv::Id input_sample_id = spv::NoResult;
+  if (multisampled) {
+    builder.addCapability(spv::CapabilitySampleRateShading);
+    input_sample_id = builder.createVariable(
+        spv::NoPrecision, spv::StorageClassInput, type_int, "gl_SampleID");
+    builder.addDecoration(input_sample_id, spv::DecorationFlat);
+    builder.addDecoration(input_sample_id, spv::DecorationBuiltIn,
+                          static_cast<int>(spv::BuiltIn::SampleId));
+    main_interface.push_back(input_sample_id);
+  }
+  spv::Id output_fragment_data =
+      builder.createVariable(spv::NoPrecision, spv::StorageClassOutput,
+                             type_float4, "xe_alpha_7e3_fragment_data");
+  builder.addDecoration(output_fragment_data, spv::DecorationLocation, 0);
+  main_interface.push_back(output_fragment_data);
+
+  std::vector<spv::Id> main_param_types;
+  std::vector<std::vector<spv::Decoration>> main_precisions;
+  spv::Block* main_entry;
+  spv::Function* main_function =
+      builder.makeFunctionEntry(spv::NoPrecision, type_void, "main",
+                                main_param_types, main_precisions, &main_entry);
+
+  spv::Builder::TextureParameters texture_parameters = {};
+  texture_parameters.sampler =
+      builder.createLoad(source_texture, spv::NoPrecision);
+  std::vector<unsigned int> fragment_coord_xy_swizzle = {0, 1};
+  texture_parameters.coords = builder.createUnaryOp(
+      spv::OpConvertFToS, type_int2,
+      builder.createRvalueSwizzle(
+          spv::NoPrecision, type_float2,
+          builder.createLoad(input_fragment_coord, spv::NoPrecision),
+          fragment_coord_xy_swizzle));
+  if (multisampled) {
+    texture_parameters.sample =
+        builder.createLoad(input_sample_id, spv::NoPrecision);
+  } else {
+    texture_parameters.lod = builder.makeIntConstant(0);
+  }
+  spv::Id color = builder.createTextureCall(
+      spv::NoPrecision, type_float4, false, true, false, false, false,
+      texture_parameters, spv::ImageOperandsMaskNone);
+  if (to_companion) {
+    // min(floor((floor(clamp(alpha, 0, 1) * 1023) + 1) / 256), 3) / 3.
+    spv::Id alpha = builder.createCompositeExtract(color, type_float, 3);
+    std::vector<spv::Id> builtin_operands = {alpha,
+                                             builder.makeFloatConstant(0.0f),
+                                             builder.makeFloatConstant(1.0f)};
+    alpha = builder.createBuiltinCall(type_float, ext_inst_glsl_std_450,
+                                      GLSLstd450NClamp, builtin_operands);
+    alpha = builder.createBinOp(spv::OpFMul, type_float, alpha,
+                                builder.makeFloatConstant(1023.0f));
+    builtin_operands = {alpha};
+    alpha = builder.createBuiltinCall(type_float, ext_inst_glsl_std_450,
+                                      GLSLstd450Floor, builtin_operands);
+    alpha = builder.createBinOp(spv::OpFAdd, type_float, alpha,
+                                builder.makeFloatConstant(1.0f));
+    alpha = builder.createBinOp(spv::OpFMul, type_float, alpha,
+                                builder.makeFloatConstant(1.0f / 256.0f));
+    builtin_operands = {alpha};
+    alpha = builder.createBuiltinCall(type_float, ext_inst_glsl_std_450,
+                                      GLSLstd450Floor, builtin_operands);
+    builtin_operands = {alpha, builder.makeFloatConstant(3.0f)};
+    alpha = builder.createBuiltinCall(type_float, ext_inst_glsl_std_450,
+                                      GLSLstd450FMin, builtin_operands);
+    alpha = builder.createBinOp(spv::OpFMul, type_float, alpha,
+                                builder.makeFloatConstant(1.0f / 3.0f));
+    color = builder.createCompositeInsert(alpha, color, type_float4, 3);
+  }
+  builder.createStore(color, output_fragment_data);
+
+  builder.leaveFunction();
+  builder.addExecutionMode(main_function, spv::ExecutionModeOriginUpperLeft);
+  spv::Instruction* entry_point =
+      builder.addEntryPoint(spv::ExecutionModelFragment, main_function, "main");
+  for (spv::Id interface_id : main_interface) {
+    entry_point->addIdOperand(interface_id);
+  }
+
+  std::vector<unsigned int> shader_code;
+  builder.dump(shader_code);
+  return shader_code;
+}
 
 const VulkanRenderTargetCache::ResolveCopyShaderCode
     VulkanRenderTargetCache::kResolveCopyShaders[size_t(
@@ -547,6 +677,30 @@ bool VulkanRenderTargetCache::Initialize(uint32_t shared_memory_binding_count) {
         cvars::depth_float24_convert_in_pixel_shader &&
         depth_float24_conversion_supported_;
 
+    // The 2-bit alpha companions of the 7e3 render targets are attached at
+    // color locations 4 to 7 with their own blending, and copied per sample.
+    alpha_7e3_companions_supported_ = device_properties.maxColorAttachments >=
+                                          2 * xenos::kMaxColorRenderTargets &&
+                                      device_properties.independentBlend &&
+                                      device_properties.sampleRateShading;
+    if (alpha_7e3_companions_supported_) {
+      VkPipelineLayoutCreateInfo alpha_7e3_copy_pipeline_layout_create_info =
+          {};
+      alpha_7e3_copy_pipeline_layout_create_info.sType =
+          VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO;
+      alpha_7e3_copy_pipeline_layout_create_info.setLayoutCount = 1;
+      alpha_7e3_copy_pipeline_layout_create_info.pSetLayouts =
+          &descriptor_set_layout_sampled_image_;
+      if (dfn.vkCreatePipelineLayout(
+              device, &alpha_7e3_copy_pipeline_layout_create_info, nullptr,
+              &alpha_7e3_copy_pipeline_layout_) != VK_SUCCESS) {
+        XELOGE(
+            "VulkanRenderTargetCache: Failed to create the 7e3 alpha copy "
+            "pipeline layout");
+        alpha_7e3_companions_supported_ = false;
+      }
+    }
+
     // Host depth storing pipeline layout.
     VkDescriptorSetLayout host_depth_store_descriptor_set_layouts[] = {
         // Destination EDRAM storage buffer.
@@ -980,6 +1134,27 @@ void VulkanRenderTargetCache::Shutdown(bool from_destructor) {
   }
   framebuffers_.clear();
 
+  for (size_t i = 0; i < 2; ++i) {
+    for (VkPipeline& pipeline : alpha_7e3_copy_pipelines_[i]) {
+      ui::vulkan::util::DestroyAndNullHandle(dfn.vkDestroyPipeline, device,
+                                             pipeline);
+    }
+    for (VkShaderModule& shader : alpha_7e3_copy_shaders_[i]) {
+      ui::vulkan::util::DestroyAndNullHandle(dfn.vkDestroyShaderModule, device,
+                                             shader);
+    }
+  }
+  std::memset(alpha_7e3_copy_pipelines_created_, 0,
+              sizeof(alpha_7e3_copy_pipelines_created_));
+  std::memset(alpha_7e3_copy_shaders_created_, 0,
+              sizeof(alpha_7e3_copy_shaders_created_));
+  for (VkRenderPass& render_pass : alpha_7e3_companion_render_passes_) {
+    ui::vulkan::util::DestroyAndNullHandle(dfn.vkDestroyRenderPass, device,
+                                           render_pass);
+  }
+  ui::vulkan::util::DestroyAndNullHandle(dfn.vkDestroyPipelineLayout, device,
+                                         alpha_7e3_copy_pipeline_layout_);
+
   last_update_render_pass_ = VK_NULL_HANDLE;
   for (const auto& render_pass_pair : render_passes_) {
     if (render_pass_pair.second != VK_NULL_HANDLE) {
@@ -1078,6 +1253,9 @@ void VulkanRenderTargetCache::RenderTargetReused(RenderTarget& render_target,
         framebuffer_pair.second.framebuffer);
   }
   framebuffers_.clear();
+  // The companion holds the old render target's alpha.
+  static_cast<VulkanRenderTarget&>(render_target)
+      .SetAlpha7e3Newer(VulkanRenderTarget::Alpha7e3Newer::kFloat16);
 }
 
 void VulkanRenderTargetCache::EndSubmission() {
@@ -1590,6 +1768,58 @@ bool VulkanRenderTargetCache::Update(
             depth_and_color_render_targets[4]->key().GetColorFormat();
       }
 
+      // The draw blends the alpha of a 7e3 render target in both of its
+      // images, the companion's is the current one after it.
+      bool alpha_7e3_companions = alpha_7e3_companions_supported_;
+      uint32_t alpha_7e3_render_targets = 0;
+      for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+        RenderTarget* rt = depth_and_color_render_targets[1 + i];
+        if (!rt || !IsColorRenderTargetFormat7e3(rt->key().GetColorFormat())) {
+          continue;
+        }
+        alpha_7e3_render_targets |= uint32_t(1) << i;
+        if (alpha_7e3_companions &&
+            !EnsureAlpha7e3Companion(*static_cast<VulkanRenderTarget*>(rt))) {
+          alpha_7e3_companions = false;
+        }
+      }
+      uint32_t alpha_7e3_rt_index;
+      if (alpha_7e3_companions) {
+        uint32_t alpha_7e3_rts_remaining = alpha_7e3_render_targets;
+        while (xe::bit_scan_forward(alpha_7e3_rts_remaining,
+                                    &alpha_7e3_rt_index)) {
+          alpha_7e3_rts_remaining &= ~(uint32_t(1) << alpha_7e3_rt_index);
+          auto& vulkan_rt = *static_cast<VulkanRenderTarget*>(
+              depth_and_color_render_targets[1 + alpha_7e3_rt_index]);
+          if ((normalized_color_mask & (0b1000 << (4 * alpha_7e3_rt_index))) &&
+              vulkan_rt.alpha_7e3_newer() ==
+                  VulkanRenderTarget::Alpha7e3Newer::kFloat16 &&
+              !CopyAlpha7e3(vulkan_rt, true)) {
+            alpha_7e3_companions = false;
+            break;
+          }
+        }
+      }
+      uint32_t alpha_7e3_rts_remaining = alpha_7e3_render_targets;
+      while (
+          xe::bit_scan_forward(alpha_7e3_rts_remaining, &alpha_7e3_rt_index)) {
+        alpha_7e3_rts_remaining &= ~(uint32_t(1) << alpha_7e3_rt_index);
+        auto& vulkan_rt = *static_cast<VulkanRenderTarget*>(
+            depth_and_color_render_targets[1 + alpha_7e3_rt_index]);
+        uint32_t rt_write_mask =
+            (normalized_color_mask >> (4 * alpha_7e3_rt_index)) & 0b1111;
+        if (alpha_7e3_companions) {
+          if (rt_write_mask & 0b1000) {
+            vulkan_rt.SetAlpha7e3Newer(
+                VulkanRenderTarget::Alpha7e3Newer::kCompanion);
+          }
+        } else if (rt_write_mask) {
+          UpdateFloat16Alpha7e3(vulkan_rt, (rt_write_mask & 0b1000) != 0);
+        }
+      }
+      render_pass_key.alpha_7e3_companions =
+          uint32_t(alpha_7e3_companions && alpha_7e3_render_targets);
+
       const Framebuffer* framebuffer = last_update_framebuffer_;
       VkRenderPass render_pass = last_update_render_pass_key_ == render_pass_key
                                      ? last_update_render_pass_
@@ -1649,6 +1879,10 @@ bool VulkanRenderTargetCache::Update(
                                          &rt_dst_access_mask, &rt_new_layout);
         TransitionRenderTarget(vulkan_rt, rt_dst_stage_mask, rt_dst_access_mask,
                                rt_new_layout);
+        if (i && (GetAlpha7e3Companions(render_pass_key) & (1 << (i - 1)))) {
+          TransitionAlpha7e3Companion(vulkan_rt, rt_dst_stage_mask,
+                                      rt_dst_access_mask, rt_new_layout);
+        }
       }
     } break;
 
@@ -1705,12 +1939,27 @@ void VulkanRenderTargetCache::GetLastUpdateRenderingAttachments(
   }
 
   // Set up color attachments. The slot count must match what pipeline creation
-  // declared (colorAttachmentCount from key.depth_and_color_used bits 1-4),
-  // otherwise the pipeline's FS may write a Location that has no destination
-  // and the result is undefined per the Vulkan spec - RADV hangs on this.
-  // Null RT entries get imageView=VK_NULL_HANDLE; writes to them are silently
-  // dropped per spec.
+  // declared (colorAttachmentCount from key.depth_and_color_used bits 1-4 and
+  // the 7e3 alpha companions at 4 + index), otherwise the pipeline's FS may
+  // write a Location that has no destination and the result is undefined per
+  // the Vulkan spec - RADV hangs on this. Null RT entries get
+  // imageView=VK_NULL_HANDLE; writes to them are silently dropped per spec.
   uint32_t color_attachment_count = 0;
+  uint32_t alpha_7e3_companions = GetAlpha7e3Companions(key);
+  for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+    VkRenderingAttachmentInfo& companion_attachment =
+        color_attachments[xenos::kMaxColorRenderTargets + i];
+    std::memset(&companion_attachment, 0, sizeof(VkRenderingAttachmentInfo));
+    companion_attachment.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    if (!(alpha_7e3_companions & (uint32_t(1) << i)) || !rts[1 + i]) {
+      continue;
+    }
+    companion_attachment.imageView =
+        static_cast<const VulkanRenderTarget*>(rts[1 + i])->alpha_7e3().view;
+    companion_attachment.imageLayout = VulkanRenderTarget::kColorDrawLayout;
+    companion_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    companion_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  }
   for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
     VkRenderingAttachmentInfo& color_attachment = color_attachments[i];
     std::memset(&color_attachment, 0, sizeof(VkRenderingAttachmentInfo));
@@ -1728,6 +1977,10 @@ void VulkanRenderTargetCache::GetLastUpdateRenderingAttachments(
     color_attachment.imageLayout = VulkanRenderTarget::kColorDrawLayout;
     color_attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
     color_attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  }
+  if (alpha_7e3_companions) {
+    color_attachment_count =
+        xenos::kMaxColorRenderTargets + 32 - xe::lzcnt(alpha_7e3_companions);
   }
   *color_attachment_count_out = color_attachment_count;
 }
@@ -1758,7 +2011,7 @@ VkRenderPass VulkanRenderTargetCache::GetHostRenderTargetsRenderPass(
       return VK_NULL_HANDLE;
   }
 
-  VkAttachmentDescription attachments[1 + xenos::kMaxColorRenderTargets];
+  VkAttachmentDescription attachments[1 + 2 * xenos::kMaxColorRenderTargets];
   if (key.depth_and_color_used & 0b1) {
     VkAttachmentDescription& attachment = attachments[0];
     attachment.flags = 0;
@@ -1771,7 +2024,7 @@ VkRenderPass VulkanRenderTargetCache::GetHostRenderTargetsRenderPass(
     attachment.initialLayout = VulkanRenderTarget::kDepthDrawLayout;
     attachment.finalLayout = VulkanRenderTarget::kDepthDrawLayout;
   }
-  VkAttachmentReference color_attachments[xenos::kMaxColorRenderTargets];
+  VkAttachmentReference color_attachments[2 * xenos::kMaxColorRenderTargets];
   xenos::ColorRenderTargetFormat color_formats[] = {
       key.color_0_view_format,
       key.color_1_view_format,
@@ -1804,6 +2057,31 @@ VkRenderPass VulkanRenderTargetCache::GetHostRenderTargetsRenderPass(
     attachment.initialLayout = VulkanRenderTarget::kColorDrawLayout;
     attachment.finalLayout = VulkanRenderTarget::kColorDrawLayout;
   }
+  uint32_t attachment_count = xe::bit_count(key.depth_and_color_used);
+  uint32_t color_attachment_count =
+      32 - xe::lzcnt(uint32_t(key.depth_and_color_used >> 1));
+  uint32_t alpha_7e3_companions = GetAlpha7e3Companions(key);
+  for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+    VkAttachmentReference& companion_attachment =
+        color_attachments[xenos::kMaxColorRenderTargets + i];
+    companion_attachment.layout = VulkanRenderTarget::kColorDrawLayout;
+    if (!(alpha_7e3_companions & (uint32_t(1) << i))) {
+      companion_attachment.attachment = VK_ATTACHMENT_UNUSED;
+      continue;
+    }
+    companion_attachment.attachment = attachment_count;
+    VkAttachmentDescription& attachment = attachments[attachment_count++];
+    attachment.flags = 0;
+    attachment.format = kAlpha7e3CompanionFormat;
+    attachment.samples = samples;
+    attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+    attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+    attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+    attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+    attachment.initialLayout = VulkanRenderTarget::kColorDrawLayout;
+    attachment.finalLayout = VulkanRenderTarget::kColorDrawLayout;
+    color_attachment_count = xenos::kMaxColorRenderTargets + i + 1;
+  }
 
   VkAttachmentReference depth_stencil_attachment;
   depth_stencil_attachment.attachment =
@@ -1815,8 +2093,7 @@ VkRenderPass VulkanRenderTargetCache::GetHostRenderTargetsRenderPass(
   subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
   subpass.inputAttachmentCount = 0;
   subpass.pInputAttachments = nullptr;
-  subpass.colorAttachmentCount =
-      32 - xe::lzcnt(uint32_t(key.depth_and_color_used >> 1));
+  subpass.colorAttachmentCount = color_attachment_count;
   subpass.pColorAttachments = color_attachments;
   subpass.pResolveAttachments = nullptr;
   subpass.pDepthStencilAttachment =
@@ -1854,8 +2131,7 @@ VkRenderPass VulkanRenderTargetCache::GetHostRenderTargetsRenderPass(
   render_pass_create_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
   render_pass_create_info.pNext = nullptr;
   render_pass_create_info.flags = 0;
-  render_pass_create_info.attachmentCount =
-      xe::bit_count(key.depth_and_color_used);
+  render_pass_create_info.attachmentCount = attachment_count;
   render_pass_create_info.pAttachments = attachments;
   render_pass_create_info.subpassCount = 1;
   render_pass_create_info.pSubpasses = &subpass;
@@ -1958,6 +2234,15 @@ VulkanRenderTargetCache::VulkanRenderTarget::~VulkanRenderTarget() {
       render_target_cache_.command_processor_.GetVulkanDevice();
   const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();
   const VkDevice device = vulkan_device->device();
+  if (alpha_7e3_.image != VK_NULL_HANDLE) {
+    dfn.vkDestroyFramebuffer(device, alpha_7e3_.framebuffer.framebuffer,
+                             nullptr);
+    render_target_cache_.descriptor_set_pool_sampled_image_->Free(
+        alpha_7e3_.descriptor_set_index);
+    dfn.vkDestroyImageView(device, alpha_7e3_.view, nullptr);
+    dfn.vkDestroyImage(device, alpha_7e3_.image, nullptr);
+    dfn.vkFreeMemory(device, alpha_7e3_.memory, nullptr);
+  }
   ui::vulkan::SingleLayoutDescriptorSetPool& descriptor_set_pool =
       key().is_depth
           ? *render_target_cache_.descriptor_set_pool_sampled_image_x2_
@@ -2360,6 +2645,645 @@ void VulkanRenderTargetCache::TransitionRenderTarget(
   render_target.SetUsage(dst_stage_mask, dst_access_mask, new_layout);
 }
 
+uint32_t VulkanRenderTargetCache::GetAlpha7e3Companions(RenderPassKey key) {
+  if (!key.alpha_7e3_companions) {
+    return 0;
+  }
+  xenos::ColorRenderTargetFormat color_formats[] = {
+      key.color_0_view_format,
+      key.color_1_view_format,
+      key.color_2_view_format,
+      key.color_3_view_format,
+  };
+  uint32_t companions = 0;
+  for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+    if ((key.depth_and_color_used & (uint32_t(1) << (1 + i))) &&
+        IsColorRenderTargetFormat7e3(color_formats[i])) {
+      companions |= uint32_t(1) << i;
+    }
+  }
+  return companions;
+}
+
+void VulkanRenderTargetCache::TransitionAlpha7e3Companion(
+    VulkanRenderTarget& render_target, VkPipelineStageFlags dst_stage_mask,
+    VkAccessFlags dst_access_mask, VkImageLayout new_layout) {
+  VulkanRenderTarget::Alpha7e3Companion& companion = render_target.alpha_7e3();
+  command_processor_.PushImageMemoryBarrier(
+      companion.image,
+      ui::vulkan::util::InitializeSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT),
+      companion.stage_mask, dst_stage_mask, companion.access_mask,
+      dst_access_mask, companion.layout, new_layout);
+  companion.stage_mask = dst_stage_mask;
+  companion.access_mask = dst_access_mask;
+  companion.layout = new_layout;
+}
+
+VkRenderPass VulkanRenderTargetCache::GetAlpha7e3CompanionRenderPass(
+    xenos::MsaaSamples msaa_samples) {
+  VkRenderPass& render_pass =
+      alpha_7e3_companion_render_passes_[size_t(msaa_samples)];
+  if (render_pass != VK_NULL_HANDLE) {
+    return render_pass;
+  }
+
+  VkAttachmentDescription attachment;
+  attachment.flags = 0;
+  attachment.format = kAlpha7e3CompanionFormat;
+  if (msaa_samples == xenos::MsaaSamples::k2X &&
+      !msaa_2x_attachments_supported_) {
+    attachment.samples = VK_SAMPLE_COUNT_4_BIT;
+  } else {
+    attachment.samples =
+        VkSampleCountFlagBits(uint32_t(1) << uint32_t(msaa_samples));
+  }
+  attachment.loadOp = VK_ATTACHMENT_LOAD_OP_LOAD;
+  attachment.storeOp = VK_ATTACHMENT_STORE_OP_STORE;
+  attachment.stencilLoadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE;
+  attachment.stencilStoreOp = VK_ATTACHMENT_STORE_OP_DONT_CARE;
+  attachment.initialLayout = VulkanRenderTarget::kColorDrawLayout;
+  attachment.finalLayout = VulkanRenderTarget::kColorDrawLayout;
+
+  VkAttachmentReference color_attachment;
+  color_attachment.attachment = 0;
+  color_attachment.layout = VulkanRenderTarget::kColorDrawLayout;
+
+  VkSubpassDescription subpass = {};
+  subpass.pipelineBindPoint = VK_PIPELINE_BIND_POINT_GRAPHICS;
+  subpass.colorAttachmentCount = 1;
+  subpass.pColorAttachments = &color_attachment;
+
+  VkSubpassDependency subpass_dependencies[2];
+  subpass_dependencies[0].srcSubpass = VK_SUBPASS_EXTERNAL;
+  subpass_dependencies[0].dstSubpass = 0;
+  subpass_dependencies[0].srcStageMask =
+      VulkanRenderTarget::kColorDrawStageMask;
+  subpass_dependencies[0].dstStageMask =
+      VulkanRenderTarget::kColorDrawStageMask;
+  subpass_dependencies[0].srcAccessMask =
+      VulkanRenderTarget::kColorDrawAccessMask;
+  subpass_dependencies[0].dstAccessMask =
+      VulkanRenderTarget::kColorDrawAccessMask;
+  subpass_dependencies[0].dependencyFlags = VK_DEPENDENCY_BY_REGION_BIT;
+  subpass_dependencies[1] = subpass_dependencies[0];
+  subpass_dependencies[1].srcSubpass = 0;
+  subpass_dependencies[1].dstSubpass = VK_SUBPASS_EXTERNAL;
+
+  VkRenderPassCreateInfo render_pass_create_info = {};
+  render_pass_create_info.sType = VK_STRUCTURE_TYPE_RENDER_PASS_CREATE_INFO;
+  render_pass_create_info.attachmentCount = 1;
+  render_pass_create_info.pAttachments = &attachment;
+  render_pass_create_info.subpassCount = 1;
+  render_pass_create_info.pSubpasses = &subpass;
+  render_pass_create_info.dependencyCount =
+      uint32_t(xe::countof(subpass_dependencies));
+  render_pass_create_info.pDependencies = subpass_dependencies;
+
+  const ui::vulkan::VulkanDevice* const vulkan_device =
+      command_processor_.GetVulkanDevice();
+  if (vulkan_device->functions().vkCreateRenderPass(
+          vulkan_device->device(), &render_pass_create_info, nullptr,
+          &render_pass) != VK_SUCCESS) {
+    XELOGE(
+        "VulkanRenderTargetCache: Failed to create the 7e3 alpha companion "
+        "render pass");
+    render_pass = VK_NULL_HANDLE;
+  }
+  return render_pass;
+}
+
+bool VulkanRenderTargetCache::EnsureAlpha7e3Companion(
+    VulkanRenderTarget& render_target) {
+  VulkanRenderTarget::Alpha7e3Companion& companion = render_target.alpha_7e3();
+  if (companion.image != VK_NULL_HANDLE) {
+    return true;
+  }
+  RenderTargetKey key = render_target.key();
+  VkRenderPass render_pass = GetAlpha7e3CompanionRenderPass(key.msaa_samples);
+  if (render_pass == VK_NULL_HANDLE) {
+    return false;
+  }
+
+  const ui::vulkan::VulkanDevice* const vulkan_device =
+      command_processor_.GetVulkanDevice();
+  const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();
+  const VkDevice device = vulkan_device->device();
+
+  // The same size and sample count as the render target's image.
+  VkImageCreateInfo image_create_info = {};
+  image_create_info.sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO;
+  image_create_info.imageType = VK_IMAGE_TYPE_2D;
+  image_create_info.format = kAlpha7e3CompanionFormat;
+  image_create_info.extent.width = key.GetWidth() * GetKeyScaleX(key);
+  image_create_info.extent.height =
+      GetRenderTargetHeight(key.pitch_tiles_at_32bpp, key.msaa_samples) *
+      GetKeyScaleY(key);
+  image_create_info.extent.depth = 1;
+  image_create_info.mipLevels = 1;
+  image_create_info.arrayLayers = 1;
+  if (key.msaa_samples == xenos::MsaaSamples::k2X &&
+      !msaa_2x_attachments_supported_) {
+    image_create_info.samples = VK_SAMPLE_COUNT_4_BIT;
+  } else {
+    image_create_info.samples =
+        VkSampleCountFlagBits(uint32_t(1) << uint32_t(key.msaa_samples));
+  }
+  image_create_info.tiling = VK_IMAGE_TILING_OPTIMAL;
+  image_create_info.usage =
+      VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_SAMPLED_BIT;
+  image_create_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+  image_create_info.initialLayout = VK_IMAGE_LAYOUT_UNDEFINED;
+  VkImage image;
+  VkDeviceMemory memory;
+  if (!ui::vulkan::util::CreateDedicatedAllocationImage(
+          vulkan_device, image_create_info,
+          ui::vulkan::util::MemoryPurpose::kDeviceLocal, image, memory)) {
+    XELOGE(
+        "VulkanRenderTargetCache: Failed to create the 7e3 alpha companion "
+        "image for {}",
+        key.GetDebugName());
+    return false;
+  }
+  std::string debug_name = key.GetDebugName() + " 7e3 alpha";
+  vulkan_device->SetObjectName(VK_OBJECT_TYPE_IMAGE, image, debug_name.c_str());
+
+  VkImageViewCreateInfo view_create_info = {};
+  view_create_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
+  view_create_info.image = image;
+  view_create_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
+  view_create_info.format = kAlpha7e3CompanionFormat;
+  view_create_info.subresourceRange =
+      ui::vulkan::util::InitializeSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT);
+  VkImageView view;
+  if (dfn.vkCreateImageView(device, &view_create_info, nullptr, &view) !=
+      VK_SUCCESS) {
+    XELOGE(
+        "VulkanRenderTargetCache: Failed to create the 7e3 alpha companion "
+        "view for {}",
+        key.GetDebugName());
+    dfn.vkDestroyImage(device, image, nullptr);
+    dfn.vkFreeMemory(device, memory, nullptr);
+    return false;
+  }
+
+  size_t descriptor_set_index = descriptor_set_pool_sampled_image_->Allocate();
+  if (descriptor_set_index == SIZE_MAX) {
+    XELOGE(
+        "VulkanRenderTargetCache: Failed to allocate the 7e3 alpha companion "
+        "descriptor for {}",
+        key.GetDebugName());
+    dfn.vkDestroyImageView(device, view, nullptr);
+    dfn.vkDestroyImage(device, image, nullptr);
+    dfn.vkFreeMemory(device, memory, nullptr);
+    return false;
+  }
+  VkDescriptorImageInfo descriptor_image_info;
+  descriptor_image_info.sampler = VK_NULL_HANDLE;
+  descriptor_image_info.imageView = view;
+  descriptor_image_info.imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  VkWriteDescriptorSet descriptor_set_write = {};
+  descriptor_set_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+  descriptor_set_write.dstSet =
+      descriptor_set_pool_sampled_image_->Get(descriptor_set_index);
+  descriptor_set_write.dstBinding = 0;
+  descriptor_set_write.descriptorCount = 1;
+  descriptor_set_write.descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE;
+  descriptor_set_write.pImageInfo = &descriptor_image_info;
+  dfn.vkUpdateDescriptorSets(device, 1, &descriptor_set_write, 0, nullptr);
+
+  VkExtent2D host_extent;
+  host_extent.width = image_create_info.extent.width;
+  host_extent.height = image_create_info.extent.height;
+  VkFramebufferCreateInfo framebuffer_create_info = {};
+  framebuffer_create_info.sType = VK_STRUCTURE_TYPE_FRAMEBUFFER_CREATE_INFO;
+  framebuffer_create_info.renderPass = render_pass;
+  framebuffer_create_info.attachmentCount = 1;
+  framebuffer_create_info.pAttachments = &view;
+  framebuffer_create_info.width = host_extent.width;
+  framebuffer_create_info.height = host_extent.height;
+  framebuffer_create_info.layers = 1;
+  VkFramebuffer framebuffer;
+  if (dfn.vkCreateFramebuffer(device, &framebuffer_create_info, nullptr,
+                              &framebuffer) != VK_SUCCESS) {
+    XELOGE(
+        "VulkanRenderTargetCache: Failed to create the 7e3 alpha companion "
+        "framebuffer for {}",
+        key.GetDebugName());
+    descriptor_set_pool_sampled_image_->Free(descriptor_set_index);
+    dfn.vkDestroyImageView(device, view, nullptr);
+    dfn.vkDestroyImage(device, image, nullptr);
+    dfn.vkFreeMemory(device, memory, nullptr);
+    return false;
+  }
+  // Begun like a render pass with one color attachment, for the same sample
+  // locations as the render target's.
+  RenderPassKey framebuffer_render_pass_key;
+  framebuffer_render_pass_key.msaa_samples = key.msaa_samples;
+  framebuffer_render_pass_key.depth_and_color_used = 0b10;
+
+  companion.image = image;
+  companion.memory = memory;
+  companion.view = view;
+  companion.descriptor_set_index = descriptor_set_index;
+  companion.framebuffer =
+      Framebuffer(framebuffer, host_extent, framebuffer_render_pass_key);
+  companion.stage_mask = 0;
+  companion.access_mask = 0;
+  companion.layout = VK_IMAGE_LAYOUT_UNDEFINED;
+  render_target.SetAlpha7e3Newer(VulkanRenderTarget::Alpha7e3Newer::kFloat16);
+  return true;
+}
+
+VkPipeline VulkanRenderTargetCache::GetAlpha7e3CopyPipeline(
+    bool to_companion, xenos::MsaaSamples msaa_samples) {
+  VkPipeline& pipeline =
+      alpha_7e3_copy_pipelines_[to_companion][size_t(msaa_samples)];
+  bool& pipeline_created =
+      alpha_7e3_copy_pipelines_created_[to_companion][size_t(msaa_samples)];
+  if (pipeline_created) {
+    return pipeline;
+  }
+  pipeline_created = true;
+
+  const ui::vulkan::VulkanDevice* const vulkan_device =
+      command_processor_.GetVulkanDevice();
+  const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();
+  const VkDevice device = vulkan_device->device();
+  bool use_dynamic_rendering = cvars::vulkan_dynamic_rendering &&
+                               vulkan_device->properties().dynamicRendering;
+
+  bool multisampled = msaa_samples != xenos::MsaaSamples::k1X;
+  VkShaderModule& shader = alpha_7e3_copy_shaders_[to_companion][multisampled];
+  bool& shader_created =
+      alpha_7e3_copy_shaders_created_[to_companion][multisampled];
+  if (!shader_created) {
+    shader_created = true;
+    std::vector<uint32_t> shader_code =
+        BuildAlpha7e3CopyShader(spirv_version_, to_companion, multisampled);
+    shader = ui::vulkan::util::CreateShaderModule(
+        vulkan_device, shader_code.data(),
+        sizeof(uint32_t) * shader_code.size());
+  }
+
+  VkFormat dest_format;
+  VkRenderPass render_pass = VK_NULL_HANDLE;
+  if (to_companion) {
+    dest_format = kAlpha7e3CompanionFormat;
+    render_pass = GetAlpha7e3CompanionRenderPass(msaa_samples);
+  } else {
+    // Both 7e3 formats have the same host format.
+    dest_format = GetColorVulkanFormat(
+        xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT);
+    RenderPassKey render_pass_key;
+    render_pass_key.msaa_samples = msaa_samples;
+    render_pass_key.depth_and_color_used = 0b10;
+    render_pass_key.color_0_view_format =
+        xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT;
+    render_pass = GetHostRenderTargetsRenderPass(render_pass_key);
+  }
+  if (shader == VK_NULL_HANDLE || render_pass == VK_NULL_HANDLE) {
+    XELOGE(
+        "VulkanRenderTargetCache: Failed to create the 7e3 alpha copy shader "
+        "or render pass, falling back to float16 alpha");
+    alpha_7e3_companions_supported_ = false;
+    return VK_NULL_HANDLE;
+  }
+
+  VkPipelineShaderStageCreateInfo shader_stages[2] = {};
+  shader_stages[0].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+  shader_stages[0].stage = VK_SHADER_STAGE_VERTEX_BIT;
+  shader_stages[0].module = transfer_passthrough_vertex_shader_;
+  shader_stages[0].pName = "main";
+  shader_stages[1].sType = VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO;
+  shader_stages[1].stage = VK_SHADER_STAGE_FRAGMENT_BIT;
+  shader_stages[1].module = shader;
+  shader_stages[1].pName = "main";
+
+  VkVertexInputBindingDescription vertex_input_binding;
+  vertex_input_binding.binding = 0;
+  vertex_input_binding.stride = sizeof(float) * 2;
+  vertex_input_binding.inputRate = VK_VERTEX_INPUT_RATE_VERTEX;
+  VkVertexInputAttributeDescription vertex_input_attribute;
+  vertex_input_attribute.location = 0;
+  vertex_input_attribute.binding = 0;
+  vertex_input_attribute.format = VK_FORMAT_R32G32_SFLOAT;
+  vertex_input_attribute.offset = 0;
+  VkPipelineVertexInputStateCreateInfo vertex_input_state = {};
+  vertex_input_state.sType =
+      VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO;
+  vertex_input_state.vertexBindingDescriptionCount = 1;
+  vertex_input_state.pVertexBindingDescriptions = &vertex_input_binding;
+  vertex_input_state.vertexAttributeDescriptionCount = 1;
+  vertex_input_state.pVertexAttributeDescriptions = &vertex_input_attribute;
+
+  VkPipelineInputAssemblyStateCreateInfo input_assembly_state = {};
+  input_assembly_state.sType =
+      VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO;
+  input_assembly_state.topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST;
+
+  VkPipelineViewportStateCreateInfo viewport_state = {};
+  viewport_state.sType = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO;
+  viewport_state.viewportCount = 1;
+  viewport_state.scissorCount = 1;
+
+  VkPipelineRasterizationStateCreateInfo rasterization_state = {};
+  rasterization_state.sType =
+      VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO;
+  rasterization_state.polygonMode = VK_POLYGON_MODE_FILL;
+  rasterization_state.cullMode = VK_CULL_MODE_NONE;
+  rasterization_state.frontFace = VK_FRONT_FACE_COUNTER_CLOCKWISE;
+  rasterization_state.lineWidth = 1.0f;
+
+  // Every sample of the source to the same sample of the destination.
+  VkPipelineMultisampleStateCreateInfo multisample_state = {};
+  multisample_state.sType =
+      VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
+  if (msaa_samples == xenos::MsaaSamples::k2X &&
+      !msaa_2x_attachments_supported_) {
+    multisample_state.rasterizationSamples = VK_SAMPLE_COUNT_4_BIT;
+  } else {
+    multisample_state.rasterizationSamples =
+        VkSampleCountFlagBits(uint32_t(1) << uint32_t(msaa_samples));
+  }
+  if (multisampled) {
+    multisample_state.sampleShadingEnable = VK_TRUE;
+    multisample_state.minSampleShading = 1.0f;
+  }
+  VkPipelineSampleLocationsStateCreateInfoEXT sample_locations_state;
+  const VkSampleLocationsInfoEXT* sample_locations_info =
+      GetSampleLocationsInfo(msaa_samples, true);
+  if (sample_locations_info) {
+    sample_locations_state.sType =
+        VK_STRUCTURE_TYPE_PIPELINE_SAMPLE_LOCATIONS_STATE_CREATE_INFO_EXT;
+    sample_locations_state.pNext = nullptr;
+    sample_locations_state.sampleLocationsEnable = VK_TRUE;
+    sample_locations_state.sampleLocationsInfo = *sample_locations_info;
+    multisample_state.pNext = &sample_locations_state;
+  }
+
+  VkPipelineDepthStencilStateCreateInfo depth_stencil_state = {};
+  depth_stencil_state.sType =
+      VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
+
+  VkPipelineColorBlendAttachmentState color_blend_attachment = {};
+  color_blend_attachment.colorWriteMask = VK_COLOR_COMPONENT_A_BIT;
+  VkPipelineColorBlendStateCreateInfo color_blend_state = {};
+  color_blend_state.sType =
+      VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
+  color_blend_state.attachmentCount = 1;
+  color_blend_state.pAttachments = &color_blend_attachment;
+
+  VkDynamicState dynamic_states[] = {VK_DYNAMIC_STATE_VIEWPORT,
+                                     VK_DYNAMIC_STATE_SCISSOR};
+  VkPipelineDynamicStateCreateInfo dynamic_state = {};
+  dynamic_state.sType = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO;
+  dynamic_state.dynamicStateCount = uint32_t(xe::countof(dynamic_states));
+  dynamic_state.pDynamicStates = dynamic_states;
+
+  VkPipelineRenderingCreateInfo pipeline_rendering_create_info = {};
+  pipeline_rendering_create_info.sType =
+      VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO;
+  pipeline_rendering_create_info.colorAttachmentCount = 1;
+  pipeline_rendering_create_info.pColorAttachmentFormats = &dest_format;
+
+  VkGraphicsPipelineCreateInfo pipeline_create_info = {};
+  pipeline_create_info.sType = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO;
+  pipeline_create_info.pNext =
+      use_dynamic_rendering ? &pipeline_rendering_create_info : nullptr;
+  pipeline_create_info.stageCount = uint32_t(xe::countof(shader_stages));
+  pipeline_create_info.pStages = shader_stages;
+  pipeline_create_info.pVertexInputState = &vertex_input_state;
+  pipeline_create_info.pInputAssemblyState = &input_assembly_state;
+  pipeline_create_info.pViewportState = &viewport_state;
+  pipeline_create_info.pRasterizationState = &rasterization_state;
+  pipeline_create_info.pMultisampleState = &multisample_state;
+  pipeline_create_info.pDepthStencilState = &depth_stencil_state;
+  pipeline_create_info.pColorBlendState = &color_blend_state;
+  pipeline_create_info.pDynamicState = &dynamic_state;
+  pipeline_create_info.layout = alpha_7e3_copy_pipeline_layout_;
+  pipeline_create_info.renderPass =
+      use_dynamic_rendering ? VK_NULL_HANDLE : render_pass;
+  pipeline_create_info.basePipelineIndex = -1;
+  if (dfn.vkCreateGraphicsPipelines(device, VK_NULL_HANDLE, 1,
+                                    &pipeline_create_info, nullptr,
+                                    &pipeline) != VK_SUCCESS) {
+    XELOGE(
+        "VulkanRenderTargetCache: Failed to create the 7e3 alpha copy "
+        "pipeline, falling back to float16 alpha");
+    pipeline = VK_NULL_HANDLE;
+    alpha_7e3_companions_supported_ = false;
+  }
+  return pipeline;
+}
+
+bool VulkanRenderTargetCache::CopyAlpha7e3(
+    VulkanRenderTarget& render_target, bool to_companion,
+    const Transfer::Rectangle* rectangles, uint32_t rectangle_count,
+    const VkClearRect* clear_rectangle, float clear_alpha) {
+  if (rectangles && !rectangle_count && !clear_rectangle) {
+    return true;
+  }
+  RenderTargetKey key = render_target.key();
+  VkPipeline pipeline = GetAlpha7e3CopyPipeline(to_companion, key.msaa_samples);
+  if (pipeline == VK_NULL_HANDLE) {
+    return false;
+  }
+  VulkanRenderTarget::Alpha7e3Companion& companion = render_target.alpha_7e3();
+
+  const Framebuffer* framebuffer;
+  VkRenderPass render_pass;
+  VkImageView dest_view;
+  if (to_companion) {
+    framebuffer = &companion.framebuffer;
+    render_pass = GetAlpha7e3CompanionRenderPass(key.msaa_samples);
+    dest_view = companion.view;
+  } else {
+    RenderPassKey render_pass_key;
+    render_pass_key.msaa_samples = key.msaa_samples;
+    render_pass_key.depth_and_color_used = 0b10;
+    render_pass_key.color_0_view_format = key.GetColorFormat();
+    const RenderTarget* render_targets[1 + xenos::kMaxColorRenderTargets] = {
+        nullptr, &render_target};
+    framebuffer = GetHostRenderTargetsFramebuffer(
+        render_pass_key, key.pitch_tiles_at_32bpp, render_targets);
+    render_pass = GetHostRenderTargetsRenderPass(render_pass_key);
+    dest_view = render_target.view_depth_color();
+  }
+  uint64_t current_submission = command_processor_.GetCurrentSubmission();
+  VkBuffer vertex_buffer;
+  VkDeviceSize vertex_buffer_offset;
+  float* vertices =
+      framebuffer && render_pass != VK_NULL_HANDLE
+          ? reinterpret_cast<float*>(transfer_vertex_buffer_pool_->Request(
+                current_submission, sizeof(float) * 2 * 3, sizeof(float),
+                vertex_buffer, vertex_buffer_offset))
+          : nullptr;
+  if (!vertices) {
+    return false;
+  }
+  // A triangle covering the whole viewport.
+  vertices[0] = -1.0f;
+  vertices[1] = -1.0f;
+  vertices[2] = 3.0f;
+  vertices[3] = -1.0f;
+  vertices[4] = -1.0f;
+  vertices[5] = 3.0f;
+
+  command_processor_.EndRenderPass();
+  constexpr VkPipelineStageFlags kSourceStageMask =
+      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT;
+  constexpr VkAccessFlags kSourceAccessMask = VK_ACCESS_SHADER_READ_BIT;
+  constexpr VkImageLayout kSourceLayout =
+      VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
+  if (to_companion) {
+    TransitionRenderTarget(render_target, kSourceStageMask, kSourceAccessMask,
+                           kSourceLayout);
+    TransitionAlpha7e3Companion(render_target,
+                                VulkanRenderTarget::kColorDrawStageMask,
+                                VulkanRenderTarget::kColorDrawAccessMask,
+                                VulkanRenderTarget::kColorDrawLayout);
+  } else {
+    TransitionAlpha7e3Companion(render_target, kSourceStageMask,
+                                kSourceAccessMask, kSourceLayout);
+    TransitionRenderTarget(render_target,
+                           VulkanRenderTarget::kColorDrawStageMask,
+                           VulkanRenderTarget::kColorDrawAccessMask,
+                           VulkanRenderTarget::kColorDrawLayout);
+  }
+  command_processor_.SubmitBarriersAndEnterRenderTargetCacheRenderPass(
+      render_pass, framebuffer, dest_view, false);
+
+  command_processor_.BindExternalGraphicsPipeline(pipeline);
+  DeferredCommandBuffer& command_buffer =
+      command_processor_.deferred_command_buffer();
+  VkDescriptorSet source_descriptor_set =
+      to_companion ? render_target.GetDescriptorSetTransferSource()
+                   : descriptor_set_pool_sampled_image_->Get(
+                         companion.descriptor_set_index);
+  command_buffer.CmdVkBindDescriptorSets(VK_PIPELINE_BIND_POINT_GRAPHICS,
+                                         alpha_7e3_copy_pipeline_layout_, 0, 1,
+                                         &source_descriptor_set, 0, nullptr);
+  VkViewport viewport;
+  viewport.x = 0.0f;
+  viewport.y = 0.0f;
+  viewport.width = float(framebuffer->host_extent.width);
+  viewport.height = float(framebuffer->host_extent.height);
+  viewport.minDepth = 0.0f;
+  viewport.maxDepth = 1.0f;
+  command_processor_.SetViewport(viewport);
+  command_buffer.CmdVkBindVertexBuffers(0, 1, &vertex_buffer,
+                                        &vertex_buffer_offset);
+  VkRect2D scissor;
+  if (rectangles) {
+    uint32_t scale_x = GetKeyScaleX(key);
+    uint32_t scale_y = GetKeyScaleY(key);
+    for (uint32_t i = 0; i < rectangle_count; ++i) {
+      const Transfer::Rectangle& rectangle = rectangles[i];
+      scissor.offset.x = int32_t(rectangle.x_pixels * scale_x);
+      scissor.offset.y = int32_t(rectangle.y_pixels * scale_y);
+      scissor.extent.width =
+          std::min(rectangle.width_pixels * scale_x,
+                   framebuffer->host_extent.width - uint32_t(scissor.offset.x));
+      scissor.extent.height = std::min(
+          rectangle.height_pixels * scale_y,
+          framebuffer->host_extent.height - uint32_t(scissor.offset.y));
+      command_processor_.SetScissor(scissor);
+      command_buffer.CmdVkDraw(3, 1, 0, 0);
+    }
+  } else {
+    scissor.offset.x = 0;
+    scissor.offset.y = 0;
+    scissor.extent = framebuffer->host_extent;
+    command_processor_.SetScissor(scissor);
+    command_buffer.CmdVkDraw(3, 1, 0, 0);
+  }
+  if (clear_rectangle) {
+    assert_true(to_companion);
+    VkClearAttachment clear_attachment;
+    clear_attachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    clear_attachment.colorAttachment = 0;
+    clear_attachment.clearValue.color.float32[0] = 0.0f;
+    clear_attachment.clearValue.color.float32[1] = 0.0f;
+    clear_attachment.clearValue.color.float32[2] = 0.0f;
+    clear_attachment.clearValue.color.float32[3] = clear_alpha;
+    command_buffer.CmdVkClearAttachments(1, &clear_attachment, 1,
+                                         clear_rectangle);
+  }
+  return true;
+}
+
+void VulkanRenderTargetCache::UpdateFloat16Alpha7e3(
+    VulkanRenderTarget& render_target, bool overwritten) {
+  RenderTargetKey key = render_target.key();
+  if (key.is_depth || !IsColorRenderTargetFormat7e3(key.GetColorFormat()) ||
+      render_target.alpha_7e3().image == VK_NULL_HANDLE) {
+    return;
+  }
+  if (render_target.alpha_7e3_newer() ==
+      VulkanRenderTarget::Alpha7e3Newer::kCompanion) {
+    // If the copy fails, the float16 alpha is all that's left.
+    CopyAlpha7e3(render_target, false);
+    render_target.SetAlpha7e3Newer(VulkanRenderTarget::Alpha7e3Newer::kNeither);
+  }
+  if (overwritten) {
+    render_target.SetAlpha7e3Newer(VulkanRenderTarget::Alpha7e3Newer::kFloat16);
+  }
+}
+
+void VulkanRenderTargetCache::UpdateFloat16Alpha7e3Range(
+    VulkanRenderTarget& render_target, uint32_t start_tiles,
+    uint32_t end_tiles) {
+  RenderTargetKey key = render_target.key();
+  if (key.is_depth || !IsColorRenderTargetFormat7e3(key.GetColorFormat()) ||
+      render_target.alpha_7e3().image == VK_NULL_HANDLE ||
+      render_target.alpha_7e3_newer() !=
+          VulkanRenderTarget::Alpha7e3Newer::kCompanion) {
+    return;
+  }
+  Transfer::Rectangle rectangles[Transfer::kMaxRectanglesWithoutCutout];
+  uint32_t rectangle_count =
+      Transfer::GetRangeRectangles(start_tiles, end_tiles, key, rectangles);
+  if (!CopyAlpha7e3(render_target, false, rectangles, rectangle_count)) {
+    // The float16 alpha is all that's left.
+    render_target.SetAlpha7e3Newer(VulkanRenderTarget::Alpha7e3Newer::kNeither);
+    return;
+  }
+  // The companion's alpha is newer only outside what's been copied.
+  uint64_t copied_pixels = 0;
+  for (uint32_t i = 0; i < rectangle_count; ++i) {
+    copied_pixels +=
+        uint64_t(rectangles[i].width_pixels) * rectangles[i].height_pixels;
+  }
+  if (copied_pixels >=
+      uint64_t(key.GetWidth()) *
+          GetRenderTargetHeight(key.pitch_tiles_at_32bpp, key.msaa_samples)) {
+    render_target.SetAlpha7e3Newer(VulkanRenderTarget::Alpha7e3Newer::kNeither);
+  }
+}
+
+void VulkanRenderTargetCache::UpdateFloat16Alpha7e3ForDump(
+    const ResolveCopyDumpRectangle& rectangle, uint32_t dump_base,
+    uint32_t dump_pitch) {
+  // The tiles from the first to the last of the rectangle, also between its
+  // rows where they're shorter than the pitch.
+  uint32_t start_tiles =
+      dump_base + rectangle.row_first * dump_pitch + rectangle.row_first_start;
+  uint32_t end_tiles = dump_base +
+                       (rectangle.row_first + rectangle.rows - 1) * dump_pitch +
+                       rectangle.row_last_end;
+  // Past the end of the EDRAM addressing period.
+  if (start_tiles >= xenos::kEdramTileCount) {
+    start_tiles -= xenos::kEdramTileCount;
+    end_tiles -= xenos::kEdramTileCount;
+  }
+  end_tiles = std::min(end_tiles, xenos::kEdramTileCount);
+  if (start_tiles < end_tiles) {
+    UpdateFloat16Alpha7e3Range(
+        *static_cast<VulkanRenderTarget*>(rectangle.render_target), start_tiles,
+        end_tiles);
+  }
+}
+
 const VulkanRenderTargetCache::Framebuffer*
 VulkanRenderTargetCache::GetHostRenderTargetsFramebuffer(
     RenderPassKey render_pass_key, uint32_t pitch_tiles_at_32bpp,
@@ -2403,7 +3327,7 @@ VulkanRenderTargetCache::GetHostRenderTargetsFramebuffer(
     return nullptr;
   }
 
-  VkImageView attachments[1 + xenos::kMaxColorRenderTargets];
+  VkImageView attachments[1 + 2 * xenos::kMaxColorRenderTargets];
   uint32_t attachment_count = 0;
   uint32_t depth_and_color_rts_remaining = render_pass_key.depth_and_color_used;
   uint32_t rt_index;
@@ -2420,6 +3344,23 @@ VulkanRenderTargetCache::GetHostRenderTargetsFramebuffer(
       attachment = vulkan_rt.view_depth_stencil();
     }
     attachments[attachment_count++] = attachment;
+  }
+  uint32_t alpha_7e3_companions_remaining =
+      GetAlpha7e3Companions(render_pass_key);
+  uint32_t alpha_7e3_companion_index;
+  while (xe::bit_scan_forward(alpha_7e3_companions_remaining,
+                              &alpha_7e3_companion_index)) {
+    alpha_7e3_companions_remaining &=
+        ~(uint32_t(1) << alpha_7e3_companion_index);
+    VkImageView companion_view =
+        static_cast<const VulkanRenderTarget*>(
+            depth_and_color_render_targets[1 + alpha_7e3_companion_index])
+            ->alpha_7e3()
+            .view;
+    if (companion_view == VK_NULL_HANDLE) {
+      return nullptr;
+    }
+    attachments[attachment_count++] = companion_view;
   }
 
   VkFramebufferCreateInfo framebuffer_create_info;
@@ -2883,6 +3824,26 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
                resolve_clear_needed ? resolve_clear_rectangle : nullptr);
 
   command_processor_.PushDebugMarker("PerformTransfersAndResolveClears");
+
+  // Transfers read the float16 images of 7e3 render targets, which need the
+  // current alpha there. Their companions take what's transferred to them and
+  // cleared in them after that.
+  for (uint32_t i = 0; i < render_target_count; ++i) {
+    RenderTarget* dest_rt = render_targets[i];
+    if (!dest_rt ||
+        (render_target_transfers[i].empty() && !resolve_clear_needed)) {
+      continue;
+    }
+    for (const Transfer& transfer : render_target_transfers[i]) {
+      UpdateFloat16Alpha7e3Range(
+          *static_cast<VulkanRenderTarget*>(transfer.source),
+          transfer.start_tiles, transfer.end_tiles);
+    }
+    if (!alpha_7e3_companions_supported_) {
+      // The float16 image alone takes it, so keep its other alpha current.
+      UpdateFloat16Alpha7e3(*static_cast<VulkanRenderTarget*>(dest_rt), true);
+    }
+  }
 
   const ui::vulkan::VulkanDevice* const vulkan_device =
       command_processor_.GetVulkanDevice();
@@ -3781,6 +4742,38 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
       command_buffer.CmdVkClearAttachments(1, &resolve_clear_attachment, 1,
                                            &resolve_clear_rect);
     }
+
+    // The companion takes the transferred alpha and the cleared one.
+    if (alpha_7e3_companions_supported_ && !dest_rt_key.is_depth &&
+        IsColorRenderTargetFormat7e3(dest_rt_key.GetColorFormat()) &&
+        dest_vulkan_rt.alpha_7e3().image != VK_NULL_HANDLE &&
+        dest_vulkan_rt.alpha_7e3_newer() !=
+            VulkanRenderTarget::Alpha7e3Newer::kFloat16) {
+      alpha_7e3_rectangles_.clear();
+      for (const Transfer& transfer : current_transfers) {
+        Transfer::Rectangle
+            transfer_rectangles[Transfer::kMaxRectanglesWithCutout];
+        uint32_t transfer_rectangle_count = transfer.GetRectangles(
+            dest_rt_key, transfer_rectangles,
+            resolve_clear_needed ? resolve_clear_rectangle : nullptr);
+        alpha_7e3_rectangles_.insert(
+            alpha_7e3_rectangles_.end(), transfer_rectangles,
+            transfer_rectangles + transfer_rectangle_count);
+      }
+      // The clear values are only there for resolve clears.
+      float clear_alpha =
+          resolve_clear_needed
+              ? float((render_target_resolve_clear_values[i] >> 30) & 0x3) *
+                    (1.0f / 0x3)
+              : 0.0f;
+      if (!CopyAlpha7e3(dest_vulkan_rt, true, alpha_7e3_rectangles_.data(),
+                        uint32_t(alpha_7e3_rectangles_.size()),
+                        resolve_clear_needed ? &resolve_clear_rect : nullptr,
+                        clear_alpha)) {
+        dest_vulkan_rt.SetAlpha7e3Newer(
+            VulkanRenderTarget::Alpha7e3Newer::kFloat16);
+      }
+    }
   }
 
   command_processor_.PopDebugMarker();
@@ -3948,6 +4941,11 @@ bool VulkanRenderTargetCache::DirectResolveRenderTargets(
 
   command_processor_.PushDebugMarker("DirectResolveRenderTargets: base tile %u",
                                      dump_base);
+
+  // The resolve reads the float16 images of 7e3 render targets.
+  for (const ResolveCopyDumpRectangle& rectangle : dump_rectangles_) {
+    UpdateFloat16Alpha7e3ForDump(rectangle, dump_base, dump_pitch);
+  }
 
   if (copy_dest_scaled) {
     // The scaled buffer was last read by texture loads. Pushed rather than
@@ -4344,6 +5342,11 @@ void VulkanRenderTargetCache::DumpRenderTargets(uint32_t dump_base,
 
   command_processor_.PushDebugMarker(
       "DumpRenderTargets (EDRAM Write): base tile %u", dump_base);
+
+  // The dump reads the float16 images of 7e3 render targets.
+  for (const ResolveCopyDumpRectangle& rectangle : dump_rectangles_) {
+    UpdateFloat16Alpha7e3ForDump(rectangle, dump_base, dump_pitch);
+  }
 
   // Clear previously set temporary indices.
   for (const ResolveCopyDumpRectangle& rectangle : dump_rectangles_) {

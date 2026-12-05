@@ -1550,6 +1550,12 @@ bool VulkanPipelineCache::ArePipelineRequirementsMet(
     return false;
   }
 
+  // Possibly in pipeline storage from another device.
+  if (description.render_pass_key.alpha_7e3_companions &&
+      !render_target_cache_.alpha_7e3_companions_supported()) {
+    return false;
+  }
+
   if (!device_properties.triangleFans &&
       description.primitive_topology ==
           PipelinePrimitiveTopology::kTriangleFan) {
@@ -2172,10 +2178,13 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
   color_blend_state.sType =
       VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
   VkPipelineColorBlendAttachmentState
-      color_blend_attachments[xenos::kMaxColorRenderTargets] = {};
+      color_blend_attachments[2 * xenos::kMaxColorRenderTargets] = {};
   if (!edram_fragment_shader_interlock) {
     uint32_t color_rts_used =
         description.render_pass_key.depth_and_color_used >> 1;
+    uint32_t alpha_7e3_companions =
+        VulkanRenderTargetCache::GetAlpha7e3Companions(
+            description.render_pass_key);
     {
       static constexpr VkBlendFactor kBlendFactorMap[] = {
           VK_BLEND_FACTOR_ZERO,
@@ -2290,6 +2299,36 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
       }
     }
     color_blend_state.attachmentCount = 32 - xe::lzcnt(color_rts_used);
+    // The 2-bit alpha companions blend the alpha like their render targets,
+    // where the shader writes them.
+    uint32_t shader_alpha_7e3_companions =
+        fragment_shader_override == VK_NULL_HANDLE
+            ? SpirvShaderTranslator::Modification(
+                  description.pixel_shader_modification)
+                  .pixel.alpha_7e3_companions()
+            : 0;
+    uint32_t alpha_7e3_companions_remaining = alpha_7e3_companions;
+    uint32_t alpha_7e3_companion_index;
+    while (xe::bit_scan_forward(alpha_7e3_companions_remaining,
+                                &alpha_7e3_companion_index)) {
+      alpha_7e3_companions_remaining &=
+          ~(uint32_t(1) << alpha_7e3_companion_index);
+      VkPipelineColorBlendAttachmentState& companion_blend_attachment =
+          color_blend_attachments[xenos::kMaxColorRenderTargets +
+                                  alpha_7e3_companion_index];
+      companion_blend_attachment =
+          color_blend_attachments[alpha_7e3_companion_index];
+      companion_blend_attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+      companion_blend_attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+      companion_blend_attachment.colorBlendOp = VK_BLEND_OP_ADD;
+      if (!(shader_alpha_7e3_companions &
+            (uint32_t(1) << alpha_7e3_companion_index))) {
+        companion_blend_attachment.colorWriteMask = 0;
+      }
+      companion_blend_attachment.colorWriteMask &= VK_COLOR_COMPONENT_A_BIT;
+      color_blend_state.attachmentCount =
+          xenos::kMaxColorRenderTargets + alpha_7e3_companion_index + 1;
+    }
     color_blend_state.pAttachments = color_blend_attachments;
   }
 
@@ -2342,7 +2381,7 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
 
   // Dynamic rendering support (VK_KHR_dynamic_rendering / Vulkan 1.3).
   VkPipelineRenderingCreateInfo pipeline_rendering_create_info = {};
-  VkFormat color_attachment_formats[xenos::kMaxColorRenderTargets] = {};
+  VkFormat color_attachment_formats[2 * xenos::kMaxColorRenderTargets] = {};
   bool use_dynamic_rendering = cvars::vulkan_dynamic_rendering &&
                                vulkan_device->properties().dynamicRendering;
 
@@ -2362,6 +2401,15 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
         color_attachment_formats[i] =
             render_target_cache_.GetColorVulkanFormat(color_formats[i]);
         color_attachment_count = i + 1;
+      }
+    }
+    uint32_t alpha_7e3_companions =
+        VulkanRenderTargetCache::GetAlpha7e3Companions(key);
+    for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+      if (alpha_7e3_companions & (uint32_t(1) << i)) {
+        color_attachment_formats[xenos::kMaxColorRenderTargets + i] =
+            VK_FORMAT_A2B10G10R10_UNORM_PACK32;
+        color_attachment_count = xenos::kMaxColorRenderTargets + i + 1;
       }
     }
     pipeline_rendering_create_info.colorAttachmentCount =

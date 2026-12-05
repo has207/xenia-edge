@@ -147,8 +147,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
       // shader outputs the source without the remap at index 1 for the
       // blender's SRC1 factors.
       uint32_t rt0_dual_source_blend : 1;
-      // Only used by the FSI path, which needs the bits it carves from the host
-      // render target fields.
+      // The FSI path needs these on top of the bits it carves from the host
+      // render target fields. The host render target path keeps the 7e3 alpha
+      // companion mask in the lower 4 (see alpha_7e3_companions).
       uint32_t fsi_only_bits : 7;
       // For host render targets - which color render targets are actually
       // bound.
@@ -227,6 +228,13 @@ class SpirvShaderTranslator : public ShaderTranslator {
       void set_fsi_no_blending(bool value) {
         fsi_no_blending_or_zpd_total = uint32_t(value);
       }
+      // Host render target path - the color render targets that also output
+      // their alpha at location 4 + index, to their 2-bit alpha companion.
+      uint32_t alpha_7e3_companions() const { return fsi_only_bits & 0xF; }
+      void set_alpha_7e3_companions(uint32_t mask) {
+        assert_zero(mask >> xenos::kMaxColorRenderTargets);
+        fsi_only_bits = (fsi_only_bits & ~uint32_t(0xF)) | mask;
+      }
       bool zpd_total() const { return fsi_no_blending_or_zpd_total != 0; }
       void set_zpd_total(bool value) {
         fsi_no_blending_or_zpd_total = uint32_t(value);
@@ -292,6 +300,14 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // should be safe at least temporarily).
     kSysFlag_FSIDepthStencilEarlyWrite_Shift,
 
+    // Host render targets: whether color target N is k_2_10_10_10_FLOAT, which
+    // converts the color to 7e3 before blending. Its host float16 render target
+    // would blend whatever it's given.
+    kSysFlag_ConvertColor0To7e3_Shift,
+    kSysFlag_ConvertColor1To7e3_Shift,
+    kSysFlag_ConvertColor2To7e3_Shift,
+    kSysFlag_ConvertColor3To7e3_Shift,
+
     kSysFlag_Count,
 
     // For HostVertexShaderType kVertex, if fullDrawIndexUint32 is not
@@ -331,6 +347,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSysFlag_FSIStencilTest = 1u << kSysFlag_FSIStencilTest_Shift,
     kSysFlag_FSIDepthStencilEarlyWrite =
         1u << kSysFlag_FSIDepthStencilEarlyWrite_Shift,
+    kSysFlag_ConvertColor0To7e3 = 1u << kSysFlag_ConvertColor0To7e3_Shift,
   };
   static_assert(kSysFlag_Count <= 32, "Too many flags in the system constants");
 
@@ -1469,6 +1486,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // These are write-only and populated at the end of the shader from
   // output_or_var_fragment_data_.
   std::array<spv::Id, xenos::kMaxColorRenderTargets> output_fragment_data_;
+  // FBO only: the same color for the 2-bit alpha companion of a 7e3 render
+  // target, at location 4 + index.
+  std::array<spv::Id, xenos::kMaxColorRenderTargets> output_fragment_alpha_7e3_;
   // FBO only: RT0's index 1 output for dual-source blending.
   spv::Id output_fragment_data_rt0_blend_source_;
 

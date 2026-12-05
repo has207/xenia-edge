@@ -69,6 +69,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
       xenos::ColorRenderTargetFormat color_3_view_format
           : xenos::kColorRenderTargetFormatBits;    // 24
       uint32_t color_rts_use_transfer_formats : 1;  // 25
+      // Each 7e3 color render target has its 2-bit alpha companion attached at
+      // color location 4 + index.
+      uint32_t alpha_7e3_companions : 1;  // 26
     };
     uint32_t key = 0;
     struct Hasher {
@@ -142,6 +145,11 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   RenderPassKey last_update_render_pass_key() const {
     return last_update_render_pass_key_;
   }
+  // The color render targets with a 2-bit alpha companion in the render pass.
+  static uint32_t GetAlpha7e3Companions(RenderPassKey key);
+  uint32_t last_update_alpha_7e3_companions() const {
+    return GetAlpha7e3Companions(last_update_render_pass_key_);
+  }
   VkRenderPass last_update_render_pass() const {
     return last_update_render_pass_;
   }
@@ -181,6 +189,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
     return depth_float24_convert_in_pixel_shader_;
   }
   // Converting needs sampleRateShading, the float24 modes run per sample.
+  bool alpha_7e3_companions_supported() const {
+    return alpha_7e3_companions_supported_;
+  }
   bool depth_float24_conversion_supported() const {
     return depth_float24_conversion_supported_;
   }
@@ -474,6 +485,30 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
       temporary_sort_index_ = index;
     }
 
+    // A 7e3 render target's alpha also kept in a 2-bit image, whose blending
+    // rounds like the console's. Created on first use.
+    struct Alpha7e3Companion {
+      VkImage image = VK_NULL_HANDLE;
+      VkDeviceMemory memory = VK_NULL_HANDLE;
+      VkImageView view = VK_NULL_HANDLE;
+      size_t descriptor_set_index = SIZE_MAX;
+      // The framebuffer is only for render passes, not dynamic rendering.
+      Framebuffer framebuffer;
+      VkPipelineStageFlags stage_mask = 0;
+      VkAccessFlags access_mask = 0;
+      VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
+    };
+    // Which of the two images has an alpha the other lacks.
+    enum class Alpha7e3Newer {
+      kNeither,
+      kFloat16,
+      kCompanion,
+    };
+    Alpha7e3Companion& alpha_7e3() { return alpha_7e3_; }
+    const Alpha7e3Companion& alpha_7e3() const { return alpha_7e3_; }
+    Alpha7e3Newer alpha_7e3_newer() const { return alpha_7e3_newer_; }
+    void SetAlpha7e3Newer(Alpha7e3Newer newer) { alpha_7e3_newer_ = newer; }
+
    private:
     VulkanRenderTargetCache& render_target_cache_;
 
@@ -497,6 +532,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
 
     // Temporary storage for indices in operations like transfers and dumps.
     uint32_t temporary_sort_index_ = 0;
+
+    Alpha7e3Companion alpha_7e3_;
+    Alpha7e3Newer alpha_7e3_newer_ = Alpha7e3Newer::kFloat16;
   };
 
   // Pushes the barrier to the new usage and records it.
@@ -504,6 +542,35 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
                               VkPipelineStageFlags dst_stage_mask,
                               VkAccessFlags dst_access_mask,
                               VkImageLayout new_layout);
+  void TransitionAlpha7e3Companion(VulkanRenderTarget& render_target,
+                                   VkPipelineStageFlags dst_stage_mask,
+                                   VkAccessFlags dst_access_mask,
+                                   VkImageLayout new_layout);
+
+  bool EnsureAlpha7e3Companion(VulkanRenderTarget& render_target);
+  VkRenderPass GetAlpha7e3CompanionRenderPass(xenos::MsaaSamples msaa_samples);
+  VkPipeline GetAlpha7e3CopyPipeline(bool to_companion,
+                                     xenos::MsaaSamples msaa_samples);
+  // Copies the alpha of a 7e3 render target from one of its two images to the
+  // other, within the rectangles in guest pixels, or all of it if rectangles
+  // is null. Copying to the companion can also clear its alpha within a
+  // rectangle in host pixels.
+  bool CopyAlpha7e3(VulkanRenderTarget& render_target, bool to_companion,
+                    const Transfer::Rectangle* rectangles = nullptr,
+                    uint32_t rectangle_count = 0,
+                    const VkClearRect* clear_rectangle = nullptr,
+                    float clear_alpha = 0.0f);
+  // Before the float16 image of a 7e3 render target is drawn to without the
+  // companion, puts the current alpha in all of it. With overwritten, its
+  // alpha becomes newer than the companion's.
+  void UpdateFloat16Alpha7e3(VulkanRenderTarget& render_target,
+                             bool overwritten);
+  // Before the float16 image of a 7e3 render target is read within the EDRAM
+  // tile range, puts the current alpha there.
+  void UpdateFloat16Alpha7e3Range(VulkanRenderTarget& render_target,
+                                  uint32_t start_tiles, uint32_t end_tiles);
+  void UpdateFloat16Alpha7e3ForDump(const ResolveCopyDumpRectangle& rectangle,
+                                    uint32_t dump_base, uint32_t dump_pitch);
 
   struct FramebufferKey {
     RenderPassKey render_pass_key;
@@ -710,6 +777,27 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
 
   bool msaa_2x_attachments_supported_ = false;
   bool msaa_2x_no_attachments_supported_ = false;
+
+  bool alpha_7e3_companions_supported_ = false;
+  // Set 0 - the source sampled image.
+  VkPipelineLayout alpha_7e3_copy_pipeline_layout_ = VK_NULL_HANDLE;
+  // Indexed by whether the copy is to the companion, then whether the images
+  // are multisampled. VK_NULL_HANDLE if failed to create.
+  VkShaderModule alpha_7e3_copy_shaders_[2][2] = {};
+  bool alpha_7e3_copy_shaders_created_[2][2] = {};
+  // Indexed by the guest sample count, for render passes, not dynamic
+  // rendering.
+  VkRenderPass
+      alpha_7e3_companion_render_passes_[size_t(xenos::MsaaSamples::k4X) + 1] =
+          {};
+  // Indexed by whether the copy is to the companion, then the guest sample
+  // count. VK_NULL_HANDLE if failed to create.
+  VkPipeline alpha_7e3_copy_pipelines_[2][size_t(xenos::MsaaSamples::k4X) + 1] =
+      {};
+  bool alpha_7e3_copy_pipelines_created_[2][size_t(xenos::MsaaSamples::k4X) +
+                                            1] = {};
+  // Temporary storage for PerformTransfersAndResolveClears.
+  std::vector<Transfer::Rectangle> alpha_7e3_rectangles_;
 
   // Indexed by subpass_has_attachments, then whether MSAA is 4x.
   // sampleLocationsCount is 0 when using the default sample locations.
