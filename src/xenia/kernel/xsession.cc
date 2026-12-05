@@ -558,7 +558,8 @@ xam::SessionDescription XSession::Describe() const {
   if (!profile || !database || !database->IsValid()) {
     return session;
   }
-  // The title's matchmaking contexts and properties as the host set them.
+  // The title's matchmaking contexts, at its defaults where the host hasn't set
+  // them, and the properties the host set.
   const auto schema = database->GetMatchmakingCollection();
   const auto* tracker = xam->user_tracker();
   for (uint32_t id : schema.contexts) {
@@ -569,8 +570,10 @@ xam::SessionDescription XSession::Describe() const {
       // The mode follows the creator's context while the session is in the
       // lobby.
       value = state_ == kLobby ? CreatorContext(id) : game_mode_;
-    } else {
-      value = tracker->GetUserContext(profile->xuid(), id);
+    } else if (const auto set = tracker->GetUserContext(profile->xuid(), id)) {
+      value = set;
+    } else if (const auto context = database->GetContext(id)) {
+      value = context->default_value;
     }
     if (value) {
       session.attributes.push_back({id, *value, {}});
