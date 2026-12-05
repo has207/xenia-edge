@@ -1100,6 +1100,9 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_REG_TO_MEM(
       reg_addr <= XE_GPU_REG_RBBM_PERFCOUNTER1_HI) {
     // The same clock the CPU reads.
     reg_val = graphics_system_->ReadPerfCounter(reg_addr);
+  } else if (reg_addr == XE_GPU_REG_PA_SC_VIZ_QUERY_STATUS_0 ||
+             reg_addr == XE_GPU_REG_PA_SC_VIZ_QUERY_STATUS_1) {
+    reg_val = ReadVIZQueryStatus(reg_addr);
   } else {
     reg_val = register_file_->values[reg_addr];
   }
@@ -1792,9 +1795,10 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_VIZ_QUERY(
   // https://www.google.com/patents/US20050195186
   // VIZ_QUERY (VIZ) is Xenos' GPU-side conditional rendering / predication
   // query mechanism. It's not actually an occlusion query like EVENT_WRITE_ZPD.
-  // There's no sample counts to return to the guest and no buffer that the CPU
-  // needs to read. Mercifully, VIZ has distinct BEGIN and END event types which
-  // clear the internal state of the scan converter.
+  // There's no sample counts to return to the guest, only each ID's visible bit
+  // in PA_SC_VIZ_QUERY_STATUS_0/1, which PM4_REG_TO_MEM can copy. Mercifully,
+  // VIZ has distinct BEGIN and END event types which clear the internal state
+  // of the scan converter.
   //
   // The scan converter tracks a state of 64 IDs, and geometry submissions
   // between BEGIN/END events update one of those IDs, and later draw packets
