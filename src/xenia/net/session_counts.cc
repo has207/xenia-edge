@@ -9,6 +9,7 @@
 
 #include "xenia/net/session_counts.h"
 
+#include <algorithm>
 #include <condition_variable>
 #include <mutex>
 #include <thread>
@@ -79,6 +80,9 @@ struct SessionCounts::State {
       return entry.second.created_at < oldest;
     });
     Counts counts;
+    // A host's sessions of a title hold the same players, such as a party and
+    // the game it plays, so a host counts as many as its fullest session.
+    std::map<std::pair<uint32_t, nostr::PublicKey>, uint32_t> fullest;
     for (const auto& [key, listing] : listings) {
       const auto& slots = listing.summary.slots;
       if (!slots) {
@@ -86,8 +90,12 @@ struct SessionCounts::State {
       }
       auto& title = counts[listing.summary.title_id];
       ++title.sessions;
-      title.players += slots->filled_public + slots->filled_private;
       title.open_public_slots += slots->open_public;
+      auto& players = fullest[{listing.summary.title_id, key.first}];
+      players = std::max(players, slots->filled_public + slots->filled_private);
+    }
+    for (const auto& [host, players] : fullest) {
+      counts[host.first].players += players;
     }
     return counts;
   }

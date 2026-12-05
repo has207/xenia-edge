@@ -137,6 +137,28 @@ TEST_CASE("Session counts add up each title's listings",
   CHECK(WaitFor([&] { return watcher.Latest() == expected; }));
 }
 
+TEST_CASE("Session counts take each host's players once",
+          "[net][live][counts]") {
+  FakeRelay relay;
+  const auto a = nostr::Keys::Generate(), b = nostr::Keys::Generate();
+  const int64_t now = Now();
+  // A party and the game it plays, then another host.
+  relay.AddStored(
+      ListingJson(a, Tags("party", "584109DD", {"3", "0", "1", "0"}), now - 5));
+  relay.AddStored(
+      ListingJson(a, Tags("game", "584109DD", {"2", "0", "1", "1"}), now - 5));
+  relay.AddStored(
+      ListingJson(b, Tags("s1", "584109DD", {"1", "0", "1", "0"}), now - 5));
+  // The same host in another title counts there.
+  relay.AddStored(
+      ListingJson(a, Tags("s1", "4D5307E6", {"0", "0", "3", "0"}), now - 5));
+
+  Watcher watcher(Fast(relay));
+  const Counts expected = {{kFinalFight, Title{3, 3, 6}},
+                           {kHalo, Title{1, 3, 0}}};
+  CHECK(WaitFor([&] { return watcher.Latest() == expected; }));
+}
+
 TEST_CASE("Session counts follow listings as hosts change them",
           "[net][live][counts]") {
   FakeRelay relay;

@@ -27,7 +27,7 @@ class SessionCounts {
  public:
   struct Title {
     uint32_t sessions = 0;
-    // Filled slots.
+    // The filled slots of each host's fullest session.
     uint32_t players = 0;
     uint32_t open_public_slots = 0;
     bool operator==(const Title&) const = default;
