@@ -218,7 +218,10 @@ void XSession::Join(uint32_t count, uint32_t xuids_ptr,
     } else if (xuids_ptr) {
       member.xuid = xe::load_and_swap<uint64_t>(
           memory()->TranslateVirtual(xuids_ptr + i * 8));
-      member.user_index = XUserIndexNone;
+      // A signed-in user's XUID joins them as a local member.
+      const uint8_t local =
+          xam->profile_manager()->GetUserIndexAssignedToProfile(member.xuid);
+      member.user_index = local < XUserMaxUserCount ? local : XUserIndexNone;
     } else {
       return;
     }
