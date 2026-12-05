@@ -82,9 +82,11 @@ class LiveDirectory final : public XNetService {
 
   // Lists the Live session of online key |id|, replacing what it was listed
   // with. Fails with kWsaMessageSize when |description| doesn't fit one frame.
-  // With |slots|, which anyone can read there, it's listed beyond the LAN too.
+  // With |slots| it's listed beyond the LAN too, where anyone can read them
+  // and |attributes|.
   uint32_t Advertise(const KeyId& id, std::span<const uint8_t> description,
-                     std::optional<secure::SessionSlots> slots = std::nullopt);
+                     std::optional<secure::SessionSlots> slots = std::nullopt,
+                     secure::ListingAttributes attributes = {});
   void Withdraw(const KeyId& id);
   // Collects what the consoles on the LAN and the transport's listings
   // describe their sessions with, this console's included. A session found
@@ -107,6 +109,7 @@ class LiveDirectory final : public XNetService {
   struct Session {
     std::vector<uint8_t> description;
     std::optional<secure::SessionSlots> slots;
+    secure::ListingAttributes attributes;
   };
   // What the transport found, set on its thread.
   struct Beyond {

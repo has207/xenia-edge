@@ -224,7 +224,8 @@ LiveDirectory::~LiveDirectory() = default;
 
 uint32_t LiveDirectory::Advertise(const KeyId& id,
                                   std::span<const uint8_t> description,
-                                  std::optional<secure::SessionSlots> slots) {
+                                  std::optional<secure::SessionSlots> slots,
+                                  secure::ListingAttributes attributes) {
   if (!secure::OnlineKeyId(id)) {
     return kWsaInvalid;
   }
@@ -239,7 +240,7 @@ uint32_t LiveDirectory::Advertise(const KeyId& id,
   if (!sessions_.contains(id) && sessions_.size() >= kSessionLimit) {
     return kWsaNoBuffers;
   }
-  sessions_[id] = {std::move(answer.description), slots};
+  sessions_[id] = {std::move(answer.description), slots, std::move(attributes)};
   return 0;
 }
 
@@ -389,7 +390,8 @@ void LiveDirectory::UpdateListings(const Context& context) {
         *session.slots,
         directory::EncodeDetails(
             id, qos != context.qos_listens.end() ? &qos->second : nullptr,
-            session.description)};
+            session.description),
+        session.attributes};
     auto [listed, added] = listed_.try_emplace(id);
     if (added || listed->second != listing) {
       context.transport.ListSession(id, listing);

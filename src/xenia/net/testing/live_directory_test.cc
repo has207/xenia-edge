@@ -286,7 +286,9 @@ TEST_CASE("Live directory lists sessions beyond the LAN while online",
   const std::vector<uint8_t> description{1, 2, 3}, qos_data{7, 8};
   REQUIRE(lan.pair.a->QosListen(id, kQosListenEnable | kQosListenSetData,
                                 qos_data) == 0);
-  REQUIRE(lan.a->Advertise(id, description, SessionSlots{3, 1, 1, 0}) == 0);
+  const ListingAttributes attributes{{"Map", "Gridlock"}};
+  REQUIRE(lan.a->Advertise(id, description, SessionSlots{3, 1, 1, 0},
+                           attributes) == 0);
   std::this_thread::sleep_for(std::chrono::milliseconds(100));
   CHECK(transport.Listed().empty());
 
@@ -294,6 +296,7 @@ TEST_CASE("Live directory lists sessions beyond the LAN while online",
   REQUIRE(WaitFor([&] { return transport.Listed().contains(id); }));
   const auto listing = transport.Listed().at(id);
   CHECK(listing.slots == SessionSlots{3, 1, 1, 0});
+  CHECK(listing.attributes == attributes);
   const auto details = directory::DecodeDetails(listing.details);
   REQUIRE(details);
   CHECK(details->id == id);

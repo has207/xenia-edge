@@ -28,6 +28,7 @@
 #include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
 #include "xenia/cpu/processor.h"
+#include "xenia/emulator.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/xam/xam_live.h"
@@ -267,6 +268,7 @@ std::unique_ptr<net::secure::PacketTransport> AddInternet(
   const std::string& room = cvars::network_test_room;
   config.test_room.assign(room.begin(), room.end());
   config.listings.title_id = title_id;
+  config.listings.title_version = kernel_state->emulator()->title_version();
   config.listings.title_secret.assign(lan_key.begin(), lan_key.end());
   config.upnp = cvars::network_upnp;
   config.relays_reached = [kernel_state] {

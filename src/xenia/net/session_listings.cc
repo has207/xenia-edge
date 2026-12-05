@@ -106,6 +106,8 @@ struct SessionListings::State {
     // Relays keep the event of a listing dated last, and of two dated alike
     // the one with the lower id.
     int64_t created_at = 0;
+    // When the session was first listed, which every event of it tells.
+    int64_t listed_at = 0;
   };
   struct Found {
     int64_t created_at = 0;
@@ -144,6 +146,14 @@ struct SessionListings::State {
                             std::to_string(slots.open_private),
                             std::to_string(slots.filled_public),
                             std::to_string(slots.filled_private)});
+      // NIP-23's first time an addressable event was published.
+      event.tags.push_back({"published_at", std::to_string(listing.listed_at)});
+      if (!config.title_version.empty()) {
+        event.tags.push_back({"version", config.title_version});
+      }
+      for (const auto& [name, value] : listing.current.attributes) {
+        event.tags.push_back({"attr", name, value});
+      }
       event.content =
           nostr::Seal(key, listing.current.details, AsBytes(context));
     }
@@ -214,7 +224,11 @@ SessionListings::~SessionListings() {
 void SessionListings::List(const KeyId& id,
                            const secure::SessionListing& listing) {
   std::lock_guard lock(state_->mutex);
-  state_->listings[id].current = listing;
+  auto& listed = state_->listings[id];
+  if (!listed.listed_at) {
+    listed.listed_at = Now();
+  }
+  listed.current = listing;
 }
 
 void SessionListings::Unlist(const KeyId& id) {

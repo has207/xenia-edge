@@ -49,6 +49,8 @@ class SessionListings {
  public:
   struct Config {
     uint32_t title_id = 0;
+    // Which of the title's versions runs, which anyone can read in listings.
+    std::string title_version;
     // What every copy of the title has, such as its LAN key, which seals the
     // details of its listings.
     std::vector<uint8_t> title_secret;

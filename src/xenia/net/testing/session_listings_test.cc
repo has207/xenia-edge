@@ -157,6 +157,65 @@ TEST_CASE("Searches find the sessions listed for their title",
   CHECK(other_secret.Search().empty());
 }
 
+TEST_CASE("Listings show anyone the title's version and session's settings",
+          "[net][live][listings]") {
+  FakeRelay relay;
+  auto config = Fast();
+  config.title_version = "1.0.0.5";
+  Instance host(relay, config);
+  auto listing = Listing({1});
+  listing.attributes = {{"Game Type", "Ranked Match"}, {"Map", "Gridlock"}};
+  host.listings.List(kId, listing);
+  host.Publish(relay, 1);
+  auto event = relay.events()[0];
+  REQUIRE(Tag(event, "version"));
+  CHECK(*Tag(event, "version") ==
+        std::vector<std::string>{"version", "1.0.0.5"});
+  std::vector<std::vector<std::string>> attributes;
+  for (const auto& tag : event.tags) {
+    if (tag[0] == "attr") {
+      attributes.push_back(tag);
+    }
+  }
+  CHECK(attributes == std::vector<std::vector<std::string>>{
+                          {"attr", "Game Type", "Ranked Match"},
+                          {"attr", "Map", "Gridlock"}});
+
+  // A closed listing shows neither.
+  host.listings.Unlist(kId);
+  host.Publish(relay, 2);
+  event = relay.events()[1];
+  CHECK_FALSE(Tag(event, "version"));
+  CHECK_FALSE(Tag(event, "attr"));
+}
+
+TEST_CASE("Listings tell when the session was first listed",
+          "[net][live][listings]") {
+  FakeRelay relay;
+  auto config = Fast();
+  config.republish_delay = 0ms;
+  Instance host(relay, config);
+  const int64_t before = Now();
+  host.listings.List(kId, Listing({1}));
+  host.Publish(relay, 1);
+  host.listings.List(kId, Listing({2}));
+  host.Publish(relay, 2);
+  const auto events = relay.events();
+  REQUIRE(Tag(events[0], "published_at"));
+  const std::string listed = Tag(events[0], "published_at")->at(1);
+  CHECK(std::stoll(listed) >= before);
+  CHECK(std::stoll(listed) <= events[0].created_at);
+  // Later events of the listing keep it.
+  REQUIRE(Tag(events[1], "published_at"));
+  CHECK(Tag(events[1], "published_at")->at(1) == listed);
+  CHECK(events[1].created_at > events[0].created_at);
+
+  // A closed listing doesn't.
+  host.listings.Unlist(kId);
+  host.Publish(relay, 3);
+  CHECK_FALSE(Tag(relay.events()[2], "published_at"));
+}
+
 TEST_CASE("Unlisted sessions close for searches", "[net][live][listings]") {
   FakeRelay relay;
   relay.Store();
