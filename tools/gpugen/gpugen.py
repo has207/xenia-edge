@@ -136,7 +136,7 @@ class Test:
     def __init__(self, name, shader, constants, elements, export,
                  fetch_constants, stream=None, pixel_shader=None,
                  program_cntl=None, registers=(), draw=None, resolve=None,
-                 passes=(), after_passes=()):
+                 passes=(), after_passes=(), resolve_to=None):
         self.name = name
         self.shader = shader
         self.constants = constants  # first vec4 index -> words
@@ -165,6 +165,9 @@ class Test:
         # the test's, then `after_passes` registers for the test's draw.
         self.passes = passes
         self.after_passes = after_passes
+        # The suite texture the Resolve writes instead of the test's output,
+        # so later tests sample what it wrote there.
+        self.resolve_to = resolve_to
 
     @property
     def element_bytes(self):
@@ -221,13 +224,17 @@ class Suite:
     def test(self, name, shader, constants=None, elements=1,
              export=EXPORT_FLOAT4, fetch_constants=None, stream=None,
              pixel_shader=None, program_cntl=None, registers=(), draw=None,
-             resolve=None, passes=(), after_passes=()):
+             resolve=None, passes=(), after_passes=(), resolve_to=None):
         if any(test.name == name for test in self.tests):
             raise ValueError(f'two tests named {name!r}')
+        if resolve_to is not None and (resolve is None or
+                                       resolve_to not in self.textures):
+            raise ValueError(f'{name}: resolve_to needs a resolve and an '
+                             'added texture')
         self.tests.append(Test(name, shader, constants or {}, elements, export,
                                fetch_constants or {}, stream, pixel_shader,
                                program_cntl, registers, draw, resolve, passes,
-                               after_passes))
+                               after_passes, resolve_to))
 
     def add_texture(self, name, words):
         self.textures[name] = [w & 0xFFFFFFFF for w in words]
@@ -771,7 +778,9 @@ def build_stream(suite, layout):
         emit_texture_fetch_constants(s, test.fetch_constants, layout)
         emit_draw(s, vertices, primitive, first)
         if test.resolve:
-            emit_resolve(s, test.resolve, output, layout['input'])
+            dest = (layout['textures'][test.resolve_to] if test.resolve_to
+                    else output)
+            emit_resolve(s, test.resolve, dest, layout['input'])
         emit_fence(s)
     return s
 

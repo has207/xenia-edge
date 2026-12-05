@@ -75,6 +75,9 @@ Suites:
 - `zreload`: depth copied out through a color view and drawn back as color
   at another EDRAM base, then tested against the same geometry, at 1x and
   2x.
+- `volume2d`: a 3D and a stacked texture read by 2D and 3D fetches, with z
+  from the third source component, the 3D one also through a second swizzle
+  and after a Resolve rewrites part of it.
 - `blend_products`: blending on the fixed point formats one product at a time,
   each operand swept or held.
 - `clip`: near and far Z clipping across viewport Z ranges, both clip spaces,
