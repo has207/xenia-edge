@@ -158,12 +158,16 @@ TEST_CASE("A room whose port is taken moves to another", "[live_room]") {
   FakeRelay relay;
   Member a(relay, "room");
   const uint16_t port = a.room->port();
-  // Another program has it before anyone joins.
+  // Another program has it before anyone joins, over IPv4 too where a
+  // dual-stack socket doesn't hold that.
   asio::io_context io;
-  asio::ip::udp::socket taken(io);
+  asio::ip::udp::socket taken(io), taken_v4(io);
   taken.open(asio::ip::udp::v6());
   taken.set_option(asio::ip::v6_only(false));
   taken.bind({asio::ip::udp::v6(), port});
+  asio::error_code ignored;
+  taken_v4.open(asio::ip::udp::v4());
+  taken_v4.bind({asio::ip::udp::v4(), port}, ignored);
   Member b(relay, "room");
   REQUIRE(
       WaitFor([&] { return a.connected() == 1 && b.connected() == 1; }, 20s));
