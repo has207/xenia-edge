@@ -405,6 +405,23 @@ void GraphicsSystem::WriteRegister(uint32_t addr, uint32_t value) {
       break;
     case 0x1844:  // AVIVO_D1GRPH_PRIMARY_SURFACE_ADDRESS
       break;
+    case XE_GPU_REG_D1CRTC_DOUBLE_BUFFER_CONTROL:
+      // Bit 0 takes the new surface registers and clears at once. Frames are
+      // shown from the guest's swaps, so there's nothing to take.
+      value &= ~UINT32_C(1);
+      break;
+    case XE_GPU_REG_DC_LUT_AUTOFILL:
+      // The fill finishes at once. Whether bit 0 stays set afterwards isn't
+      // known.
+      if (value & 0b1) {
+        const uint32_t write_enable_mask =
+            register_file()->values[XE_GPU_REG_DC_LUT_WRITE_EN_MASK];
+        command_processor_->CallInThread([this, write_enable_mask]() {
+          command_processor_->AutofillGammaRamp256EntryTable(write_enable_mask);
+        });
+      }
+      value |= 0b10;
+      break;
     default:
       XELOGW("Unknown GPU register {:04X} write: {:08X}", r, value);
       break;

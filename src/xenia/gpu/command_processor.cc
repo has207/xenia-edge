@@ -383,6 +383,29 @@ void CommandProcessor::RestoreGammaRamp(
   OnGammaRampPWLValueWritten();
 }
 
+void CommandProcessor::AutofillGammaRamp256EntryTable(
+    uint32_t write_enable_mask) {
+  // The same linear ramp as Initialize's.
+  write_enable_mask &= 0b111;
+  if (!write_enable_mask) {
+    return;
+  }
+  for (uint32_t i = 0; i < 256; ++i) {
+    const uint32_t value = i * 0x3FF / 0xFF;
+    reg::DC_LUT_30_COLOR& gamma_ramp_entry = gamma_ramp_256_entry_table_[i];
+    if (write_enable_mask & 0b001) {
+      gamma_ramp_entry.color_10_blue = value;
+    }
+    if (write_enable_mask & 0b010) {
+      gamma_ramp_entry.color_10_green = value;
+    }
+    if (write_enable_mask & 0b100) {
+      gamma_ramp_entry.color_10_red = value;
+    }
+  }
+  OnGammaRamp256EntryTableValueWritten();
+}
+
 void CommandProcessor::CallInThread(std::function<void()> fn) {
   {
     std::lock_guard<std::mutex> lock(pending_fns_mutex_);

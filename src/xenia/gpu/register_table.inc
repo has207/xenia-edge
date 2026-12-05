@@ -1100,6 +1100,10 @@ XE_GPU_REGISTER(0x1925, kDword, DC_LUT_30_COLOR)
 // Default: 0x00000007 (though 0x0000003F on the M56 where there are two pipes).
 XE_GPU_REGISTER(0x1927, kDword, DC_LUT_WRITE_EN_MASK)
 
+// Bit 0 - fill the 256-entry LUT's enabled channels with a linear ramp.
+// Bit 1 - the fill is done.
+XE_GPU_REGISTER(0x1928, kDword, DC_LUT_AUTOFILL)
+
 // Single set of parameters for all channels apparently unlike on the M56
 // (4D5307E6 sets DC_LUTA_CONTROL to 0x00000003 for the data increment of 8 in
 // the 128-entry PWL gamma ramp for a 10bpc framebuffer). Also set not only
