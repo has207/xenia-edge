@@ -872,6 +872,10 @@ void CommandProcessor::HandleSpecialRegisterWrite(uint32_t index,
         regs.values[index] |= UINT32_C(0x80000000);
       } break;
 
+      case XE_GPU_REG_CP_PERFMON_CNTL: {
+        graphics_system_->WritePerfmonControl(value);
+      } break;
+
       case XE_GPU_REG_DC_LUT_RW_INDEX: {
         // Reset the sequential read / write component index (see the M56
         // DC_LUT_SEQ_COLOR documentation).
@@ -1010,6 +1014,7 @@ void CommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
 
     unsigned expr = (index - XE_GPU_REG_SCRATCH_REG0 < 8) |
                     (index == XE_GPU_REG_COHER_STATUS_HOST) |
+                    (index == XE_GPU_REG_CP_PERFMON_CNTL) |
                     ((index - XE_GPU_REG_DC_LUT_RW_INDEX) <=
                      (XE_GPU_REG_DC_LUT_30_COLOR - XE_GPU_REG_DC_LUT_RW_INDEX));
     // chrispy: reordered for msvc branch probability (assumes if is taken and
