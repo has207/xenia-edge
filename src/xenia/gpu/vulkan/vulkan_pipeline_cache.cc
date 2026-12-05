@@ -99,9 +99,10 @@ std::unique_ptr<SpirvShaderTranslator> VulkanPipelineCache::CreateTranslator()
   bool edram_fragment_shader_interlock =
       render_target_cache_.GetPath() ==
       RenderTargetCache::Path::kPixelShaderInterlock;
+  SpirvShaderTranslator::Features features(vulkan_device);
+  features.fetch_2d_as_3d = true;
   return std::make_unique<SpirvShaderTranslator>(
-      SpirvShaderTranslator::Features(vulkan_device),
-      render_target_cache_.msaa_2x_attachments_supported(),
+      features, render_target_cache_.msaa_2x_attachments_supported(),
       render_target_cache_.msaa_2x_no_attachments_supported(),
       edram_fragment_shader_interlock, precise_interpolation_,
       render_target_cache_.draw_resolution_scale_x(),
@@ -1055,8 +1056,7 @@ bool VulkanPipelineCache::TranslateAnalyzedShader(
 }
 
 void VulkanPipelineCache::TranslateShadersForStorage(
-    const std::set<std::pair<uint64_t, uint64_t>>& translations_needed,
-    bool edram_fsi_used) {
+    const std::set<std::pair<uint64_t, uint64_t>>& translations_needed) {
   uint64_t translation_start = xe::Clock::QueryHostTickCount();
 
   std::vector<std::pair<VulkanShader*, uint64_t>> translations_to_do;
@@ -1087,43 +1087,30 @@ void VulkanPipelineCache::TranslateShadersForStorage(
   std::atomic<size_t> translation_index{0};
   std::atomic<size_t> translations_completed{0};
 
-  const ui::vulkan::VulkanDevice* vulkan_device =
-      command_processor_.GetVulkanDevice();
-  bool msaa_2x_attachments =
-      render_target_cache_.msaa_2x_attachments_supported();
-  bool msaa_2x_no_attachments =
-      render_target_cache_.msaa_2x_no_attachments_supported();
-  uint32_t draw_res_x = render_target_cache_.draw_resolution_scale_x();
-  uint32_t draw_res_y = render_target_cache_.draw_resolution_scale_y();
-  bool precise_interpolation = precise_interpolation_;
+  auto translate_function = [this, &translations_to_do, &translation_index,
+                             &translations_completed]() {
+    // Each thread needs its own translator, configured like the runtime
+    // one so the shaders' bindings come out the same.
+    std::unique_ptr<SpirvShaderTranslator> translator =
+        guest_shader_cache_.CreateWorkerTranslator();
 
-  auto translate_function =
-      [this, &translations_to_do, &translation_index, &translations_completed,
-       vulkan_device, msaa_2x_attachments, msaa_2x_no_attachments,
-       edram_fsi_used, precise_interpolation, draw_res_x, draw_res_y]() {
-        // Each thread needs its own translator.
-        SpirvShaderTranslator translator(
-            SpirvShaderTranslator::Features(vulkan_device), msaa_2x_attachments,
-            msaa_2x_no_attachments, edram_fsi_used, precise_interpolation,
-            draw_res_x, draw_res_y);
-
-        while (true) {
-          size_t index = translation_index.fetch_add(1);
-          if (index >= translations_to_do.size()) {
-            break;
-          }
-          VulkanShader* shader = translations_to_do[index].first;
-          uint64_t modification = translations_to_do[index].second;
-          VulkanShader::VulkanTranslation* translation =
-              static_cast<VulkanShader::VulkanTranslation*>(
-                  shader->GetTranslation(modification));
-          if (translation && !translation->is_translated()) {
-            if (TranslateAnalyzedShader(translator, *translation)) {
-              translations_completed.fetch_add(1);
-            }
-          }
+    while (true) {
+      size_t index = translation_index.fetch_add(1);
+      if (index >= translations_to_do.size()) {
+        break;
+      }
+      VulkanShader* shader = translations_to_do[index].first;
+      uint64_t modification = translations_to_do[index].second;
+      VulkanShader::VulkanTranslation* translation =
+          static_cast<VulkanShader::VulkanTranslation*>(
+              shader->GetTranslation(modification));
+      if (translation && !translation->is_translated()) {
+        if (TranslateAnalyzedShader(*translator, *translation)) {
+          translations_completed.fetch_add(1);
         }
-      };
+      }
+    }
+  };
 
   size_t thread_count = 0;
   if (cvars::vulkan_pipeline_creation_threads != 0) {
@@ -2658,9 +2645,9 @@ void VulkanPipelineCache::InitializeShaderStorage(
                               ucode_data_hash);
           },
           // Shader translate callback - handles parallel translation.
-          [this, edram_fsi_used](const std::set<std::pair<uint64_t, uint64_t>>
-                                     & translations_needed) {
-            TranslateShadersForStorage(translations_needed, edram_fsi_used);
+          [this](const std::set<std::pair<uint64_t, uint64_t>>
+                     & translations_needed) {
+            TranslateShadersForStorage(translations_needed);
           },
           pipeline_stored_descriptions)) {
     if (completion_callback) {

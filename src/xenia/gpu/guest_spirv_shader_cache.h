@@ -165,6 +165,10 @@ class GuestSpirvShaderCache {
   // without a dependency cycle.
 
  private:
+  // Whether a 2D fetch of the shader is from a 3D or a stacked texture, so the
+  // modification has to translate 2D fetches as 3D ones.
+  bool IsFetch2DFrom3D(const Shader& shader) const;
+
   Host& host_;
   const RegisterFile& register_file_;
   const RenderTargetCache& render_target_cache_;

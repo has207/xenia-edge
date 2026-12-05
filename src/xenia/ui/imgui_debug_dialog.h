@@ -16,6 +16,7 @@
 #include <string>
 #include <utility>
 
+#include "xenia/base/platform.h"
 #include "xenia/ui/imgui_gamepad_dialog.h"
 
 namespace xe {
@@ -78,7 +79,9 @@ class ImGuiDebugDialog : public ImGuiGamepadDialog {
   // Common Overrides
   int32_t anisotropic_override_;
   bool gpu_allow_invalid_fetch_constants_;
-  bool gpu_3d_to_2d_texture_;
+#if XE_PLATFORM_MAC
+  bool metal_3d_to_2d_texture_;
+#endif  // XE_PLATFORM_MAC
   bool half_pixel_offset_;
   bool submit_on_primary_buffer_end_;
   int32_t occlusion_query_fake_lower_threshold_;

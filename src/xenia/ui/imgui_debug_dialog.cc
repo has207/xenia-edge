@@ -21,6 +21,7 @@
 #include "third_party/imgui/imgui.h"
 #include "xenia/app/emulator_window.h"
 #include "xenia/base/cvar.h"
+#include "xenia/base/platform.h"
 #include "xenia/base/profiling.h"
 #include "xenia/cpu/backend/backend.h"
 #include "xenia/cpu/processor.h"
@@ -31,7 +32,9 @@
 
 DECLARE_int32(anisotropic_override);
 DECLARE_bool(gpu_allow_invalid_fetch_constants);
-DECLARE_bool(gpu_3d_to_2d_texture);
+#if XE_PLATFORM_MAC
+DECLARE_bool(metal_3d_to_2d_texture);
+#endif  // XE_PLATFORM_MAC
 DECLARE_bool(half_pixel_offset);
 DECLARE_bool(depth_bias_shader_offset);
 DECLARE_bool(submit_on_primary_buffer_end);
@@ -292,7 +295,9 @@ void ImGuiDebugDialog::SyncTextBuffers() {
 void ImGuiDebugDialog::LoadCurrentSettings() {
   anisotropic_override_ = cvars::anisotropic_override;
   gpu_allow_invalid_fetch_constants_ = cvars::gpu_allow_invalid_fetch_constants;
-  gpu_3d_to_2d_texture_ = cvars::gpu_3d_to_2d_texture;
+#if XE_PLATFORM_MAC
+  metal_3d_to_2d_texture_ = cvars::metal_3d_to_2d_texture;
+#endif  // XE_PLATFORM_MAC
   half_pixel_offset_ = cvars::half_pixel_offset;
   depth_bias_shader_offset_ = cvars::depth_bias_shader_offset;
   submit_on_primary_buffer_end_ = cvars::submit_on_primary_buffer_end;
@@ -601,7 +606,9 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
   bool show_common = AnyMatchesFilter({
       "anisotropic_override",
       "gpu_allow_invalid_fetch_constants",
-      "gpu_3d_to_2d_texture",
+#if XE_PLATFORM_MAC
+      "metal_3d_to_2d_texture",
+#endif  // XE_PLATFORM_MAC
       "half_pixel_offset",
       "submit_on_primary_buffer_end",
       "occlusion_query_fake_lower_threshold",
@@ -720,17 +727,19 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             }
           }
 
-          if (MatchesFilter("gpu_3d_to_2d_texture")) {
+#if XE_PLATFORM_MAC
+          if (MatchesFilter("metal_3d_to_2d_texture")) {
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
-            DrawLabelCell("gpu_3d_to_2d_texture");
+            DrawLabelCell("metal_3d_to_2d_texture");
             ImGui::TableSetColumnIndex(1);
-            if (RightAlignedCheckbox("##gpu_3d_to_2d_texture",
-                                     &gpu_3d_to_2d_texture_)) {
-              ApplyBoolSetting("gpu_3d_to_2d_texture", gpu_3d_to_2d_texture_,
-                               true);
+            if (RightAlignedCheckbox("##metal_3d_to_2d_texture",
+                                     &metal_3d_to_2d_texture_)) {
+              ApplyBoolSetting("metal_3d_to_2d_texture",
+                               metal_3d_to_2d_texture_, true);
             }
           }
+#endif  // XE_PLATFORM_MAC
 
           if (MatchesFilter("half_pixel_offset")) {
             ImGui::TableNextRow();

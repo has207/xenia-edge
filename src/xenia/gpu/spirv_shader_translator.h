@@ -116,6 +116,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
       // from the raw position, after the user clip plane and vertex kill cull
       // distances (see draw_util::IsDiscardBandCulledWithCullDistances).
       uint32_t discard_band_cull_distances : 1;
+      // A 2D fetch of the shader is from a 3D or a stacked texture, so 2D
+      // fetches are 3D ones with Z from the third source component (see
+      // Features::fetch_2d_as_3d).
+      uint32_t fetch_2d_as_3d : 1;
     } vertex;
     struct PixelShaderModification {
       // uint32_t 0.
@@ -149,7 +153,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
       uint32_t rt0_dual_source_blend : 1;
       // The FSI path needs these on top of the bits it carves from the host
       // render target fields. The host render target path keeps the 7e3 alpha
-      // companion mask in the lower 4 (see alpha_7e3_companions).
+      // companion mask in the lower 4 (see alpha_7e3_companions) and
+      // fetch_2d_as_3d in the next.
       uint32_t fsi_only_bits : 7;
       // For host render targets - which color render targets are actually
       // bound.
@@ -234,6 +239,12 @@ class SpirvShaderTranslator : public ShaderTranslator {
       void set_alpha_7e3_companions(uint32_t mask) {
         assert_zero(mask >> xenos::kMaxColorRenderTargets);
         fsi_only_bits = (fsi_only_bits & ~uint32_t(0xF)) | mask;
+      }
+      // Host render target path - as vertex.fetch_2d_as_3d.
+      bool fetch_2d_as_3d() const { return (fsi_only_bits >> 4) & 1; }
+      void set_fetch_2d_as_3d(bool value) {
+        fsi_only_bits =
+            (fsi_only_bits & ~uint32_t(1 << 4)) | (uint32_t(value) << 4);
       }
       bool zpd_total() const { return fsi_no_blending_or_zpd_total != 0; }
       void set_zpd_total(bool value) {
@@ -611,6 +622,13 @@ class SpirvShaderTranslator : public ShaderTranslator {
     uint32_t max_geometry_shader_interpolators = 0;
 
     bool allow_float_contraction = false;
+
+    // A 2D fetch from a 3D or a stacked texture is a 3D fetch with Z from the
+    // third source component. Shaders always bind 3D textures for their 2D
+    // fetches too, and the modifications for draws having such a texture
+    // translate the 2D fetches as 3D ones. Not on the FSI path for pixel
+    // shaders, which has no modification bit left.
+    bool fetch_2d_as_3d = false;
   };
 
   SpirvShaderTranslator(const Features& features,
@@ -819,6 +837,21 @@ class SpirvShaderTranslator : public ShaderTranslator {
   Modification GetHostRtShaderModification() const {
     assert_false(edram_fragment_shader_interlock_);
     return GetSpirvShaderModification();
+  }
+
+  // Whether the shader binds 3D textures for its 2D fetches.
+  bool AreFetches2DAs3DPossible() const {
+    return features_.fetch_2d_as_3d &&
+           (!is_pixel_shader() || !edram_fragment_shader_interlock_);
+  }
+  // Whether the 2D fetches are translated as 3D ones.
+  bool AreFetches2DAs3D() const {
+    if (!AreFetches2DAs3DPossible()) {
+      return false;
+    }
+    Modification modification = GetSpirvShaderModification();
+    return is_pixel_shader() ? modification.pixel.fetch_2d_as_3d()
+                             : modification.vertex.fetch_2d_as_3d != 0;
   }
 
   // The modification bit is shared with fsi_no_blending, so it only means

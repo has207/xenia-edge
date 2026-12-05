@@ -1603,8 +1603,10 @@ void ParseTextureFetchInstruction(const TextureFetchInstruction& op,
       src_op.component_count = 2;
     }
   }
+  // All three, also past the dimension's, which a 2D fetch from a 3D texture
+  // uses as Z.
   uint32_t swizzle = op.src_swizzle();
-  for (uint32_t j = 0; j < src_op.component_count; ++j, swizzle >>= 2) {
+  for (uint32_t j = 0; j < 3; ++j, swizzle >>= 2) {
     src_op.components[j] = GetSwizzleFromComponentIndex(swizzle & 0x3);
   }
 

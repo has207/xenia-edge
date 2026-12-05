@@ -389,8 +389,7 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
 
   // Translates shaders in parallel for storage loading.
   void TranslateShadersForStorage(
-      const std::set<std::pair<uint64_t, uint64_t>>& translations_needed,
-      bool edram_fsi_used);
+      const std::set<std::pair<uint64_t, uint64_t>>& translations_needed);
   // Queues the creation of a pipeline loaded from storage for
   // ReplayStoredPipelines. Returns nullptr with |vertex_shader_out| set, or why
   // it didn't.

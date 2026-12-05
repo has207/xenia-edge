@@ -102,7 +102,31 @@ uint64_t GuestSpirvShaderCache::GetVertexShaderModification(
                      xenos::PrimitiveType::kPointList);
   }
 
+  modification.vertex.fetch_2d_as_3d = uint32_t(IsFetch2DFrom3D(shader));
+
   return modification.value;
+}
+
+bool GuestSpirvShaderCache::IsFetch2DFrom3D(const Shader& shader) const {
+  if (!translator_->features().fetch_2d_as_3d) {
+    return false;
+  }
+  for (const Shader::TextureBinding& binding : shader.texture_bindings()) {
+    const ParsedTextureFetchInstruction& fetch_instr = binding.fetch_instr;
+    if (fetch_instr.dimension != xenos::FetchOpDimension::k2D ||
+        (fetch_instr.opcode != ucode::FetchOpcode::kTextureFetch &&
+         fetch_instr.opcode != ucode::FetchOpcode::kGetTextureComputedLod)) {
+      continue;
+    }
+    xenos::xe_gpu_texture_fetch_t fetch =
+        register_file_.GetTextureFetch(binding.fetch_constant);
+    if (fetch.dimension == xenos::DataDimension::k3D ||
+        (fetch.dimension == xenos::DataDimension::k2DOrStacked &&
+         fetch.stacked && fetch.size_2d.stack_depth)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
@@ -241,6 +265,8 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
     modification.pixel.set_alpha_7e3_companions(
         host_.alpha_7e3_companions() & shader.writes_color_targets() &
         modification.pixel.color_targets_used);
+    // The FSI path has no bit for it.
+    modification.pixel.set_fetch_2d_as_3d(IsFetch2DFrom3D(shader));
   } else {
     // The FSI shader runs the EDRAM ROP itself, so specialize it for the
     // sample count. No new pipeline permutations, they already vary by it.

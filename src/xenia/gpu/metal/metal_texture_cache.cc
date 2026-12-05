@@ -109,6 +109,10 @@ DEFINE_bool(metal_use_heaps, true,
             "Metal");
 DEFINE_int32(metal_heap_min_bytes, 33554432,
              "Minimum heap size (bytes) for Metal heap allocations.", "Metal");
+DEFINE_bool(metal_3d_to_2d_texture, true,
+            "Handle shaders that sample 3D textures as 2D by creating a 2D "
+            "texture from slice 0 of the guest memory.",
+            "Metal");
 
 namespace xe {
 namespace gpu {
@@ -3467,7 +3471,7 @@ MTL::Texture* MetalTextureCache::MetalTexture::GetOrCreate3DAs2DView(
   if (!metal_texture_ || key().dimension != xenos::DataDimension::k3D) {
     return nullptr;
   }
-  if (!::cvars::gpu_3d_to_2d_texture) {
+  if (!::cvars::metal_3d_to_2d_texture) {
     return nullptr;
   }
 
