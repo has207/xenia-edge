@@ -22,6 +22,7 @@ using xe::kernel::xam::AcceptedInvite;
 using xe::kernel::xam::LiveFriend;
 using xe::kernel::xam::LiveFriends;
 using xe::kernel::xam::PresenceSession;
+using xe::kernel::xam::SessionInviteError;
 using xe::kernel::xam::SessionPresenceState;
 using xe::net::presence::User;
 namespace xam = xe::kernel::xam;
@@ -29,6 +30,7 @@ namespace xam = xe::kernel::xam;
 constexpr uint32_t kPresence = 0x02;
 constexpr uint32_t kArbitration = 0x10;
 constexpr uint32_t kPeerNetwork = 0x20;
+constexpr uint32_t kInvitesDisabled = 0x100;
 constexpr uint32_t kJoinViaPresenceDisabled = 0x200;
 constexpr uint32_t kJoinInProgressDisabled = 0x400;
 constexpr uint32_t kFriendsOnly = 0x800;
@@ -112,6 +114,46 @@ TEST_CASE("Live presence sessions tell friends whether to join",
   edited = session;
   edited.deleted = true;
   CHECK(SessionPresenceState(edited) == 0);
+}
+
+TEST_CASE("Live presence sessions take invites to private slots",
+          "[live_friends]") {
+  constexpr uint32_t kIllegal = 0x80155203, kFull = 0x80155202;
+  PresenceSession session;
+  session.flags = kPresence | kPeerNetwork | kJoinViaPresenceDisabled;
+  session.max_private_slots = 2;
+  session.filled_private_slots = 1;
+  session.game_type = 1;
+  CHECK(SessionPresenceState(session) == 0);
+  CHECK(SessionInviteError(session) == 0);
+  session.in_progress = true;
+  CHECK(SessionInviteError(session) == 0);
+
+  auto edited = session;
+  edited.flags |= kInvitesDisabled;
+  CHECK(SessionInviteError(edited) == kIllegal);
+  edited = session;
+  edited.flags &= ~kPeerNetwork;
+  CHECK(SessionInviteError(edited) == kIllegal);
+  edited = session;
+  edited.game_type = 0;
+  CHECK(SessionInviteError(edited) == kIllegal);
+  edited = session;
+  edited.flags |= kJoinInProgressDisabled;
+  CHECK(SessionInviteError(edited) == kIllegal);
+  edited.in_progress = false;
+  CHECK(SessionInviteError(edited) == 0);
+  edited = session;
+  edited.flags |= kArbitration;
+  CHECK(SessionInviteError(edited) == kIllegal);
+
+  // Public and private slots fill up together.
+  edited = session;
+  edited.max_public_slots = 1;
+  edited.filled_public_slots = 1;
+  CHECK(SessionInviteError(edited) == 0);
+  edited.filled_private_slots = 2;
+  CHECK(SessionInviteError(edited) == kFull);
 }
 
 TEST_CASE("Live friends are everyone seen on the LAN", "[live_friends]") {

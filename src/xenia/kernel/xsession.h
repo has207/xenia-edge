@@ -27,6 +27,9 @@ class XNet;
 }  // namespace net
 
 namespace kernel {
+namespace xam {
+struct PresenceSession;
+}  // namespace xam
 
 enum SessionFlags {
   HOST = 0x01,
@@ -136,6 +139,7 @@ class XSession : public XObject {
   // Public and private slots others may still join.
   std::pair<uint32_t, uint32_t> OpenSlots() const;
   xam::SessionDescription Describe() const;
+  xam::PresenceSession DescribePresence() const;
   // Lists the session as it is now, if it is listed.
   void UpdateListing();
   void Withdraw();

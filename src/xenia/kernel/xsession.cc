@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstring>
 #include <span>
+#include <tuple>
 
 #include "xenia/base/logging.h"
 #include "xenia/emulator.h"
@@ -289,21 +290,7 @@ X_RESULT XSession::GetInvitationData(KernelState* kernel_state,
       return X_E_INVALIDARG;
     }
     *info = session->info_;
-    const uint32_t flags = session->flags_;
-    if (flags & SessionFlags::INVITES_DISABLED ||
-        !(flags & SessionFlags::PEER_NETWORK) || !session->game_type_ ||
-        (session->state_ == kInGame &&
-         flags & (SessionFlags::JOIN_IN_PROGRESS_DISABLED |
-                  SessionFlags::ARBITRATION))) {
-      // Friends can't join it.
-      return 0x80155203;
-    }
-    const auto [used_public, used_private] = session->UsedSlots();
-    if (used_public + used_private >=
-        session->max_public_slots_ + session->max_private_slots_) {
-      return 0x80155202;  // X_ONLINE_E_SESSION_FULL
-    }
-    return X_ERROR_SUCCESS;
+    return xam::SessionInviteError(session->DescribePresence());
   }
   return 0x80155200;  // X_ONLINE_E_SESSION_NOT_FOUND
 }
@@ -662,23 +649,31 @@ void XSession::UpdatePresence() {
       xam::LeavePresenceSession(kernel_state_, user, info_.session_id);
     }
   }
+  const auto session = DescribePresence();
+  const uint32_t state = xam::SessionPresenceState(session);
+  const bool invitable = !xam::SessionInviteError(session);
+  xam::SessionInfo info;
+  std::memcpy(info.data(), &info_, sizeof(info_));
+  for (uint32_t user : users) {
+    xam::SetPresenceSession(
+        kernel_state_, user, info, state, invitable,
+        session.filled_public_slots + session.filled_private_slots,
+        session.max_public_slots + session.max_private_slots);
+  }
+  presence_users_ = std::move(users);
+}
+
+xam::PresenceSession XSession::DescribePresence() const {
   xam::PresenceSession session;
   session.flags = flags_;
   session.in_progress = state_ == kInGame;
   session.deleted = state_ == kDeleted;
   session.max_public_slots = max_public_slots_;
-  session.filled_public_slots = UsedSlots().first;
+  session.max_private_slots = max_private_slots_;
+  std::tie(session.filled_public_slots, session.filled_private_slots) =
+      UsedSlots();
   session.game_type = game_type_;
-  const uint32_t state = xam::SessionPresenceState(session);
-  xam::SessionInfo info;
-  std::memcpy(info.data(), &info_, sizeof(info_));
-  const auto [filled_public, filled_private] = UsedSlots();
-  for (uint32_t user : users) {
-    xam::SetPresenceSession(kernel_state_, user, info, state,
-                            filled_public + filled_private,
-                            max_public_slots_ + max_private_slots_);
-  }
-  presence_users_ = std::move(users);
+  return session;
 }
 
 uint32_t XSession::CreatorContext(uint32_t id) const {

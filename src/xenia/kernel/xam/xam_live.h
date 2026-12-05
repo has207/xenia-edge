@@ -91,6 +91,8 @@ struct LocalPresence {
   // it gives them and its info sealed with the title's keys.
   net::KeyId session{};
   uint32_t state = 0;
+  // Whether the user may invite others to it.
+  bool invitable = false;
   SessionInfo session_info{};
   std::vector<uint8_t> sealed_info;
   uint32_t filled_slots = 0;
@@ -100,10 +102,10 @@ struct LocalPresence {
 // Tells the LAN what each user signed in to Live is doing.
 void PublishPresence(KernelState* kernel_state);
 // User |user_index| is in the presence session of |info|, which gives them
-// the kFriendSessionMask bits |state| and has |filled_slots| of |max_slots|
-// taken.
+// the kFriendSessionMask bits |state|, takes their invites while |invitable|
+// and has |filled_slots| of |max_slots| taken.
 void SetPresenceSession(KernelState* kernel_state, uint32_t user_index,
-                        const SessionInfo& info, uint32_t state,
+                        const SessionInfo& info, uint32_t state, bool invitable,
                         uint32_t filled_slots, uint32_t max_slots);
 // User |user_index| left presence session |session|, if still in it.
 void LeavePresenceSession(KernelState* kernel_state, uint32_t user_index,

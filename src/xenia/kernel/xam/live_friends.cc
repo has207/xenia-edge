@@ -24,6 +24,7 @@ namespace {
 // XSESSION_CREATE_* flags.
 constexpr uint32_t kSessionArbitration = 0x10;
 constexpr uint32_t kSessionPeerNetwork = 0x20;
+constexpr uint32_t kSessionInvitesDisabled = 0x100;
 constexpr uint32_t kSessionJoinViaPresenceDisabled = 0x200;
 constexpr uint32_t kSessionJoinInProgressDisabled = 0x400;
 constexpr uint32_t kSessionJoinViaPresenceFriendsOnly = 0x800;
@@ -132,6 +133,20 @@ uint32_t SessionPresenceState(const PresenceSession& session) {
                  : kFriendJoinable;
   }
   return state;
+}
+
+uint32_t SessionInviteError(const PresenceSession& session) {
+  if (session.flags & kSessionInvitesDisabled ||
+      !(session.flags & kSessionPeerNetwork) || !session.game_type ||
+      (session.in_progress && session.flags & (kSessionJoinInProgressDisabled |
+                                               kSessionArbitration))) {
+    return 0x80155203;
+  }
+  if (session.filled_public_slots + session.filled_private_slots >=
+      session.max_public_slots + session.max_private_slots) {
+    return 0x80155202;  // X_ONLINE_E_SESSION_FULL
+  }
+  return 0;
 }
 
 LiveFriends::Change LiveFriends::Update(

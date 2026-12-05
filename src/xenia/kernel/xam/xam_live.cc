@@ -300,14 +300,15 @@ void PublishPresence(KernelState* kernel_state) {
     XELOGW("Live: the presence of the signed-in users can't be published");
   }
 
-  // The first user's session, one that friends could join through presence
-  // over one they couldn't.
+  // The first user's session, one that friends could join through presence or
+  // an invite over one they couldn't.
   std::optional<LiveParty> party;
   for (uint32_t i = 0; i < XUserMaxUserCount; ++i) {
     const auto* profile = LiveProfile(kernel_state, i);
     const auto& local = presence[i];
     const bool joinable =
-        local.state & (kFriendJoinable | kFriendJoinableFriendsOnly);
+        (local.state & (kFriendJoinable | kFriendJoinableFriendsOnly)) ||
+        local.invitable;
     if (!profile || local.session == net::KeyId{} ||
         (party && (party->joinable || !joinable))) {
       continue;
@@ -324,7 +325,7 @@ void PublishPresence(KernelState* kernel_state) {
 }
 
 void SetPresenceSession(KernelState* kernel_state, uint32_t user_index,
-                        const SessionInfo& info, uint32_t state,
+                        const SessionInfo& info, uint32_t state, bool invitable,
                         uint32_t filled_slots, uint32_t max_slots) {
   auto xam = kernel_state->GetKernelModule<XamModule>("xam.xex");
   if (!xam) {
@@ -342,6 +343,7 @@ void SetPresenceSession(KernelState* kernel_state, uint32_t user_index,
                                : std::vector<uint8_t>();
     }
     local.state = state;
+    local.invitable = invitable;
     local.filled_slots = filled_slots;
     local.max_slots = max_slots;
   });
@@ -358,6 +360,7 @@ void LeavePresenceSession(KernelState* kernel_state, uint32_t user_index,
     if (local.session == session) {
       local.session = {};
       local.state = 0;
+      local.invitable = false;
       local.session_info = {};
       local.sealed_info.clear();
       local.filled_slots = 0;

@@ -57,11 +57,15 @@ struct PresenceSession {
   bool deleted = false;
   uint32_t max_public_slots = 0;
   uint32_t filled_public_slots = 0;
+  uint32_t max_private_slots = 0;
+  uint32_t filled_private_slots = 0;
   // X_CONTEXT_GAME_TYPE, 0 for ranked.
   uint32_t game_type = 0;
 };
 // Its kFriendSessionMask bits, which say whether friends may join it.
 uint32_t SessionPresenceState(const PresenceSession& session);
+// Zero when its local members may invite others, else why they can't.
+uint32_t SessionInviteError(const PresenceSession& session);
 
 struct LiveFriend {
   uint64_t xuid = 0;
