@@ -110,6 +110,11 @@ class XLast {
                                             const XLanguage language);
   const std::optional<uint32_t> GetContextStringId(
       const uint32_t context_id, const uint32_t context_value);
+  // What the XLAST's authors named context or property |id|. Empty when it
+  // declares no such thing.
+  std::string GetFriendlyName(uint32_t id) const;
+  // The strings of every value of context |context_id|.
+  std::vector<uint32_t> GetContextValueStringIds(uint32_t context_id) const;
   std::optional<MatchmakingQuery> GetMatchmakingQuery(uint32_t query_id) const;
 
   void Dump(std::string file_name) const;
@@ -118,6 +123,10 @@ class XLast {
 
  private:
   std::string GetLocaleStringFromLanguage(XLanguage language) const;
+  // Where the values of context |context_id| are, game modes for
+  // X_CONTEXT_GAME_MODE.
+  std::string ContextValuesPath(uint32_t context_id) const;
+  pugi::xml_node FindContextValue(uint32_t context_id, uint32_t value) const;
 
   std::vector<uint8_t> xlast_decompressed_xml_;
   std::unique_ptr<pugi::xml_document> parsed_xlast_ = nullptr;

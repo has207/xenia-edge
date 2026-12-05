@@ -609,13 +609,28 @@ void XSession::UpdateListing() {
   // Searches find only matchmaking sessions with public slots. Only those are
   // listed where anyone with the title reads them, keys included.
   std::optional<net::secure::SessionSlots> slots;
+  net::secure::ListingAttributes attributes;
   if ((flags_ & SessionFlags::MATCHMAKING) && max_public_slots_) {
     slots = net::secure::SessionSlots{
         session.open_public_slots, session.open_private_slots,
         session.filled_public_slots, session.filled_private_slots};
+    const auto* database = kernel_state_->emulator()->game_info_database();
+    attributes = xam::PublicAttributes(
+        game_type_, session.attributes,
+        [&](uint32_t id) {
+          return database ? database->GetAttributeName(id) : std::string();
+        },
+        [&](uint32_t id, uint32_t value) {
+          return database ? database->GetContextValueName(id, value)
+                          : std::string();
+        },
+        [&](uint32_t id) {
+          return database && database->NamesContextValues(id);
+        });
   }
   const uint32_t error =
-      directory->Advertise(info_.session_id, SerializeSession(session), slots);
+      directory->Advertise(info_.session_id, SerializeSession(session), slots,
+                           std::move(attributes));
   if (error) {
     XELOGW("XSession: the Live directory can't list the session, error {}",
            error);

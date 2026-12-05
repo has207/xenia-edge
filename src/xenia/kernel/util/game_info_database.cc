@@ -8,12 +8,29 @@
  */
 
 #include "xenia/kernel/util/game_info_database.h"
+
+#include <algorithm>
+#include <span>
+#include <string_view>
+
 #include "xenia/base/logging.h"
 #include "xenia/kernel/xam/user_data.h"
 
 namespace xe {
 namespace kernel {
 namespace util {
+
+namespace {
+// What the XLAST editor fills a new string with, which some titles kept.
+constexpr std::string_view kStringPlaceholder = "<String text>";
+
+// Whether |name| tells players something, which a placeholder or a name several
+// of |names| share, such as one left to be translated, doesn't.
+bool Tells(const std::string& name, std::span<const std::string> names) {
+  return !name.empty() && name != kStringPlaceholder &&
+         std::ranges::count(names, name) == 1;
+}
+}  // namespace
 
 GameInfoDatabase::GameInfoDatabase(const xam::SpaInfo* data) {
   if (!data) {
@@ -315,6 +332,59 @@ std::u16string GameInfoDatabase::GetContextValueString(
     text = xlast_gamedata_->GetLocalizedString(*string_id, XLanguage::kEnglish);
   }
   return text;
+}
+
+std::string GameInfoDatabase::GetAttributeName(uint32_t id) const {
+  if (!is_valid_) {
+    return {};
+  }
+  std::optional<uint32_t> string_id;
+  if (const auto* context = spa_gamedata_->GetContext(id)) {
+    string_id = context->string_id;
+  } else if (const auto* property = spa_gamedata_->GetProperty(id)) {
+    string_id = property->string_id;
+  }
+  const auto english = [&](uint32_t string_id) {
+    return GetLocalizedString(string_id, XLanguage::kEnglish);
+  };
+  const std::string name = string_id ? english(*string_id) : "";
+  std::vector<std::string> names;
+  for (const auto* context : spa_gamedata_->GetContexts()) {
+    names.push_back(english(context->string_id));
+  }
+  for (const auto* property : spa_gamedata_->GetProperties()) {
+    names.push_back(english(property->string_id));
+  }
+  if (Tells(name, names)) {
+    return name;
+  }
+  return xlast_gamedata_ ? xlast_gamedata_->GetFriendlyName(id) : "";
+}
+
+std::string GameInfoDatabase::GetContextValueName(uint32_t id,
+                                                  uint32_t value) const {
+  const std::string name =
+      xe::to_utf8(GetContextValueString(id, value, XLanguage::kEnglish));
+  return Tells(name, GetContextValueNames(id)) ? name : "";
+}
+
+bool GameInfoDatabase::NamesContextValues(uint32_t id) const {
+  const auto names = GetContextValueNames(id);
+  return std::ranges::any_of(
+      names, [&](const std::string& name) { return Tells(name, names); });
+}
+
+std::vector<std::string> GameInfoDatabase::GetContextValueNames(
+    uint32_t id) const {
+  std::vector<std::string> names;
+  if (!xlast_gamedata_) {
+    return names;
+  }
+  for (uint32_t string_id : xlast_gamedata_->GetContextValueStringIds(id)) {
+    names.push_back(xe::to_utf8(
+        xlast_gamedata_->GetLocalizedString(string_id, XLanguage::kEnglish)));
+  }
+  return names;
 }
 
 std::vector<XLanguage> GameInfoDatabase::GetSupportedLanguages() const {

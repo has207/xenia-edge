@@ -11,8 +11,10 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "xenia/kernel/util/xlast.h"
@@ -26,6 +28,7 @@ using xe::kernel::util::MatchmakingQuery;
 using xe::kernel::util::ReadMatchmakingQuery;
 using xe::kernel::xam::FindSessions;
 using xe::kernel::xam::ParseSession;
+using xe::kernel::xam::PublicAttributes;
 using xe::kernel::xam::SerializeSession;
 using xe::kernel::xam::SessionAttribute;
 using xe::kernel::xam::SessionDescription;
@@ -103,6 +106,91 @@ TEST_CASE("Session descriptions cross the LAN whole", "[live_sessions]") {
   auto other_version = bytes;
   other_version[0] ^= 0xFF;
   CHECK_FALSE(ParseSession(other_version));
+}
+
+TEST_CASE("Listings show anyone the title's settings by name",
+          "[live_sessions]") {
+  constexpr uint32_t kMap = 0x00000001, kGameType = 0x800A, kLobby = 0x40000021,
+                     kRatio = 0x30000022, kStarted = 0x70000023,
+                     kUnnamed = 0x10000024, kOwner = 0x20000035,
+                     kGuest = 0x20000036;
+  // 2009-02-13 23:31:30 UTC.
+  constexpr uint64_t kFiletime = 128790414900000000;
+  const std::vector<SessionAttribute> attributes{
+      {kHostname, 0, {0, 'A', 0, 0}},
+      {kRating, 7, {}},
+      {kMap, 3, {}},
+      {kGameType, 1, {}},
+      {kLevel, 0xFFFFFFFB, {}},
+      {kScore, 1234567890123, {}},
+      {kLobby, 0, {0, 'H', 0, 'i', 0, 0, 0, 'x'}},
+      {kRatio, std::bit_cast<uint64_t>(0.5), {}},
+      {kBlob, 0, {0xAB, 0x01}},
+      {kStarted, kFiletime, {}},
+      {kUnnamed, 4, {}},
+      {kGameMode, 2, {}},
+  };
+  const std::map<uint32_t, std::string> names{
+      {kMap, "Map"},     {kGameMode, "Mode"},   {kLevel, "Level"},
+      {kScore, "Score"}, {kLobby, "Lobby"},     {kRatio, "Ratio"},
+      {kBlob, "Blob"},   {kStarted, "Started"}, {kOwner, "Owner"},
+      {kGuest, "Guest"}, {kHostname, "Host"},   {kRating, "Rating"}};
+  const auto name = [&](uint32_t id) {
+    const auto found = names.find(id);
+    return found != names.end() ? found->second : std::string();
+  };
+  const auto value_name = [&](uint32_t id, uint32_t value) -> std::string {
+    if (id == kMap && value == 3) {
+      return "Gridlock";
+    }
+    return id == kGameMode && value == 2 ? "Versus" : "";
+  };
+  const auto names_values = [&](uint32_t id) { return id == kMap; };
+  using Words = std::vector<std::pair<std::string, std::string>>;
+  // The game type and mode first, nothing xam tells of the host, no blob and
+  // nothing the title doesn't name.
+  CHECK(PublicAttributes(1, attributes, name, value_name, names_values) ==
+        Words{{"Game Type", "Player Match"},
+              {"Mode", "Versus"},
+              {"Map", "Gridlock"},
+              {"Level", "-5"},
+              {"Score", "1234567890123"},
+              {"Lobby", "Hi"},
+              {"Ratio", "0.5"},
+              {"Started", "2009-02-13 23:31 UTC"}});
+  // Values the title doesn't word show as numbers, an unnamed game mode too.
+  const std::vector<SessionAttribute> unworded{{kMap, 9, {}},
+                                               {kGameMode, 1, {}}};
+  CHECK(PublicAttributes(0, unworded, name, value_name, names_values) ==
+        Words{{"Game Type", "Ranked Match"}, {"Mode", "1"}, {"Map", "9"}});
+  CHECK(PublicAttributes(
+            0, unworded, [](uint32_t) { return std::string(); }, value_name,
+            names_values) ==
+        Words{{"Game Type", "Ranked Match"}, {"Game Mode", "1"}});
+  // Nor a context none of whose values the title words, unlike the game mode.
+  const auto words_none = [](uint32_t) { return false; };
+  CHECK(PublicAttributes(1, attributes, name, value_name, words_none) ==
+        Words{{"Game Type", "Player Match"},
+              {"Mode", "Versus"},
+              {"Level", "-5"},
+              {"Score", "1234567890123"},
+              {"Lobby", "Hi"},
+              {"Ratio", "0.5"},
+              {"Started", "2009-02-13 23:31 UTC"}});
+
+  // XUIDs a title keeps in its properties stay hidden.
+  const std::vector<SessionAttribute> xuids{{kOwner, 0x000900002AF7A0E2, {}},
+                                            {kGuest, 0xE000000012345678, {}},
+                                            {kScore, 5, {}}};
+  CHECK(PublicAttributes(1, xuids, name, value_name, names_values) ==
+        Words{{"Game Type", "Player Match"}, {"Score", "5"}});
+  // The title's own words come first.
+  CHECK(PublicAttributes(
+            0, {}, [&](uint32_t id) { return id == kGameType ? "Match" : ""; },
+            [&](uint32_t id, uint32_t value) {
+              return id == kGameType && !value ? "Ranked" : "";
+            },
+            names_values) == Words{{"Match", "Ranked"}});
 }
 
 TEST_CASE("Matchmaking queries come from the XLAST", "[live_sessions]") {

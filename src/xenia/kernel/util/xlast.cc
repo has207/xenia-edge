@@ -356,29 +356,63 @@ const std::u16string XLast::GetPresenceRawString(const uint32_t presence_value,
 
 const std::optional<uint32_t> XLast::GetContextStringId(
     const uint32_t context_id, const uint32_t context_value) {
-  std::string xpath = fmt::format(
-      "/XboxLiveSubmissionProject/GameConfigProject/Contexts/Context[@id = "
-      "\"0x{:08X}\"]/ContextValue[@value = \"{}\"]",
-      context_id, context_value);
+  const pugi::xml_node node = FindContextValue(context_id, context_value);
+  if (!node) {
+    return std::nullopt;
+  }
+  return xe::string_util::from_string<uint32_t>(
+      node.attribute("stringId").value());
+}
 
-  std::optional<uint32_t> value = std::nullopt;
-
+std::string XLast::GetFriendlyName(uint32_t id) const {
   if (!HasXLast()) {
-    return value;
+    return {};
   }
+  const std::string xpath = fmt::format(
+      "/XboxLiveSubmissionProject/GameConfigProject/*[self::Contexts or "
+      "self::Properties]/*[@id = \"0x{:08X}\"]",
+      id);
+  return parsed_xlast_->select_node(xpath.c_str())
+      .node()
+      .attribute("friendlyName")
+      .value();
+}
 
-  pugi::xpath_node node = parsed_xlast_->select_node(xpath.c_str());
-
-  if (node) {
-    // const auto default_value =
-    //     node.node().parent().attribute("defaultValue").value();
-    // value = xe::string_util::from_string<uint32_t>(default_value);
-
-    const auto string_id_value = node.node().attribute("stringId").value();
-    value = xe::string_util::from_string<uint32_t>(string_id_value);
+std::vector<uint32_t> XLast::GetContextValueStringIds(
+    uint32_t context_id) const {
+  std::vector<uint32_t> string_ids;
+  if (!HasXLast()) {
+    return string_ids;
   }
+  const std::string xpath = ContextValuesPath(context_id);
+  for (const pugi::xpath_node& node :
+       parsed_xlast_->select_nodes(xpath.c_str())) {
+    string_ids.push_back(xe::string_util::from_string<uint32_t>(
+        node.node().attribute("stringId").value()));
+  }
+  return string_ids;
+}
 
-  return value;
+std::string XLast::ContextValuesPath(uint32_t context_id) const {
+  // Game modes are X_CONTEXT_GAME_MODE's values.
+  return context_id == 0x0000800B
+             ? std::string(
+                   "/XboxLiveSubmissionProject/GameConfigProject/GameModes/"
+                   "GameMode")
+             : fmt::format(
+                   "/XboxLiveSubmissionProject/GameConfigProject/Contexts/"
+                   "Context[@id = \"0x{:08X}\"]/ContextValue",
+                   context_id);
+}
+
+pugi::xml_node XLast::FindContextValue(uint32_t context_id,
+                                       uint32_t value) const {
+  if (!HasXLast()) {
+    return {};
+  }
+  const std::string xpath =
+      fmt::format("{}[@value = \"{}\"]", ContextValuesPath(context_id), value);
+  return parsed_xlast_->select_node(xpath.c_str()).node();
 }
 
 std::optional<MatchmakingQuery> XLast::GetMatchmakingQuery(

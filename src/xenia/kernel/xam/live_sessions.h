@@ -12,9 +12,11 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <optional>
 #include <span>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace xe {
@@ -48,6 +50,19 @@ struct SessionDescription {
 
 std::vector<uint8_t> SerializeSession(const SessionDescription& session);
 std::optional<SessionDescription> ParseSession(std::span<const uint8_t> bytes);
+
+// What anyone may read of a Live session where it's listed beyond the LAN, as
+// names and values in English: its X_CONTEXT_GAME_TYPE |game_type|, then its
+// game mode and the contexts and properties of |attributes| the title names,
+// but nothing xam tells of its host, no XUIDs or blobs and no context whose
+// values the title never words. |name| and |value_name| word ids and context
+// values as the title does, empty where it doesn't, and |names_values| is
+// whether it words any value of a context.
+std::vector<std::pair<std::string, std::string>> PublicAttributes(
+    uint32_t game_type, std::span<const SessionAttribute> attributes,
+    const std::function<std::string(uint32_t id)>& name,
+    const std::function<std::string(uint32_t id, uint32_t value)>& value_name,
+    const std::function<bool(uint32_t id)>& names_values);
 
 // The matchmaking sessions with public room for |users| that |query| finds,
 // in its order and with the attributes it returns, at most |max_results|. A

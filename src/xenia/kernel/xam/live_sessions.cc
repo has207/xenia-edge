@@ -11,12 +11,17 @@
 
 #include <algorithm>
 #include <bit>
+#include <chrono>
 #include <cmath>
 #include <compare>
 #include <cstring>
 #include <string_view>
 #include <variant>
 
+#include "third_party/fmt/include/fmt/format.h"
+#include "xenia/base/chrono.h"
+#include "xenia/base/string.h"
+#include "xenia/kernel/kernel.h"
 #include "xenia/kernel/util/xlast.h"
 
 namespace xe {
@@ -27,6 +32,12 @@ namespace {
 
 constexpr uint8_t kDescriptionVersion = 1;
 constexpr uint32_t kMatchmaking = 0x08;
+
+// Contexts and properties of the system rather than the title.
+constexpr uint32_t kSystemScope = 0x8000;
+constexpr uint32_t kContextGameType = 0x800A;
+constexpr uint32_t kContextGameMode = 0x800B;
+constexpr uint32_t kGameTypeRanked = 0;
 
 constexpr uint32_t kInsufficientBuffer = 0x80155207;
 constexpr size_t kHeaderSize = 8;
@@ -188,6 +199,56 @@ void Store64(std::span<uint8_t> buffer, size_t offset, uint64_t value) {
   Store32(buffer, offset + 4, uint32_t(value));
 }
 
+// How |attribute| reads, none for a type there's no telling.
+std::optional<std::string> WordValue(
+    const SessionAttribute& attribute,
+    const std::function<std::string(uint32_t id, uint32_t value)>& value_name) {
+  const uint32_t low = uint32_t(attribute.value);
+  switch (TypeOf(attribute.id)) {
+    case kContext: {
+      std::string text = value_name(attribute.id, low);
+      return text.empty() ? std::to_string(low) : text;
+    }
+    case kInt32:
+      return std::to_string(int32_t(low));
+    case kInt64:
+      return std::to_string(int64_t(attribute.value));
+    case kDouble:
+      return fmt::format("{}", std::bit_cast<double>(attribute.value));
+    case kFloat:
+      return fmt::format("{}", std::bit_cast<float>(low));
+    case kString: {
+      // Big-endian UTF-16 up to its terminator.
+      std::u16string text;
+      for (size_t i = 0; i + 1 < attribute.data.size(); i += 2) {
+        const auto unit =
+            char16_t(attribute.data[i] << 8 | attribute.data[i + 1]);
+        if (!unit) {
+          break;
+        }
+        text.push_back(unit);
+      }
+      return xe::to_utf8(text);
+    }
+    case kBinary:
+      // A blob means nothing to a reader and may hold anything of the host's.
+      return std::nullopt;
+    case kDateTime: {
+      const auto time =
+          xe::chrono::filetime_epoch +
+          xe::chrono::hundrednanoseconds{int64_t(attribute.value)};
+      const auto day = date::floor<date::days>(time);
+      const date::year_month_day calendar{day};
+      const date::hh_mm_ss clock{date::floor<std::chrono::minutes>(time - day)};
+      return fmt::format("{:04}-{:02}-{:02} {:02}:{:02} UTC",
+                         int(calendar.year()), unsigned(calendar.month()),
+                         unsigned(calendar.day()), clock.hours().count(),
+                         clock.minutes().count());
+    }
+  }
+  return std::nullopt;
+}
+
 }  // namespace
 
 std::vector<uint8_t> SerializeSession(const SessionDescription& session) {
@@ -250,6 +311,48 @@ std::optional<SessionDescription> ParseSession(std::span<const uint8_t> bytes) {
     return std::nullopt;
   }
   return session;
+}
+
+std::vector<std::pair<std::string, std::string>> PublicAttributes(
+    uint32_t game_type, std::span<const SessionAttribute> attributes,
+    const std::function<std::string(uint32_t id)>& name,
+    const std::function<std::string(uint32_t id, uint32_t value)>& value_name,
+    const std::function<bool(uint32_t id)>& names_values) {
+  const auto named = [&](uint32_t id, std::string_view otherwise) {
+    std::string text = name(id);
+    return text.empty() ? std::string(otherwise) : text;
+  };
+  std::string type = value_name(kContextGameType, game_type);
+  if (type.empty()) {
+    type = game_type == kGameTypeRanked ? "Ranked Match" : "Player Match";
+  }
+  std::vector<std::pair<std::string, std::string>> words{
+      {named(kContextGameType, "Game Type"), std::move(type)}};
+  std::vector<std::pair<std::string, std::string>> own;
+  for (const auto& attribute : attributes) {
+    // Some titles keep a player's XUID in a property, which isn't anyone's to
+    // read.
+    if ((attribute.id & kSystemScope && attribute.id != kContextGameMode) ||
+        (TypeOf(attribute.id) == kInt64 && IsValidXUID(attribute.value))) {
+      continue;
+    }
+    auto value = WordValue(attribute, value_name);
+    if (!value) {
+      continue;
+    }
+    if (attribute.id == kContextGameMode) {
+      words.emplace_back(named(attribute.id, "Game Mode"), std::move(*value));
+      continue;
+    }
+    // What a title doesn't name or word means nothing to anyone else.
+    std::string attribute_name = name(attribute.id);
+    if (!attribute_name.empty() &&
+        (TypeOf(attribute.id) != kContext || names_values(attribute.id))) {
+      own.emplace_back(std::move(attribute_name), std::move(*value));
+    }
+  }
+  words.insert(words.end(), own.begin(), own.end());
+  return words;
 }
 
 std::vector<SessionDescription> FindSessions(
