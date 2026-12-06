@@ -239,12 +239,13 @@ DEFINE_bool(
     "GPU");
 
 DEFINE_bool(
-    readback_resolve_half_pixel_offset, false,
-    "When resolution scaling is active, sample from the center of each scaled "
-    "pixel block during readback resolve instead of the top-left corner. May "
-    "improve image quality in some cases but can break games that rely on "
-    "reading back specific pixel values (e.g., for gamma detection).",
+    readback_resolve_half_pixel_offset, true,
+    "When resolution scaling is active, read back the sample at the center of "
+    "each scaled pixel block instead of the top-left one. The center one is "
+    "the closest to the 1x pixel, which guest code deriving data from pixel "
+    "positions relies on.",
     "GPU");
+UPDATE_from_bool(readback_resolve_half_pixel_offset, 2026, 12, 6, 14, false);
 
 DEFINE_int32(anisotropic_override, -1,
              "Forces anisotropic filtering (AF) for eligible textures.\n"
