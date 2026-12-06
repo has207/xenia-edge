@@ -280,9 +280,10 @@ DEFINE_bool(
 
 DEFINE_bool(texture_point_snap, false,
             "Snap normalized point sampled 2D texture coordinates to texel "
-            "centers, and pick the guest texel when the resolution is scaled. "
-            "Fixes texture seams in titles that use virtual textures, e.g. "
-            "idTech 5, but may cause rendering issues in other titles.",
+            "centers and pick the texel the guest pixel center samples when "
+            "the resolution is scaled. Fixes exploding characters in Dragon's "
+            "Dogma at 3x and 4x resolution scaling but may cause rendering "
+            "issues in other titles.",
             "GPU");
 
 DEFINE_bool(texture_border_color_frac, true,
