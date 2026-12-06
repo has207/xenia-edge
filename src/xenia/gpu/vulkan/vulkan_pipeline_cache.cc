@@ -429,6 +429,8 @@ void VulkanPipelineCache::Shutdown() {
 
   // Destroy all pipelines.
   last_pipeline_ = nullptr;
+  late_bound_pipelines_.clear();
+  late_bound_sequence_max_ = 0;
   for (const auto& pipeline_pair : pipelines_) {
     if (pipeline_pair.second.pipeline != VK_NULL_HANDLE) {
       dfn.vkDestroyPipeline(device, pipeline_pair.second.pipeline, nullptr);
@@ -838,11 +840,13 @@ bool VulkanPipelineCache::ConfigurePipeline(
     creation_arguments.render_pass_key = render_pass_key;
     pipeline_pair.second.creation_pending.store(true,
                                                 std::memory_order_relaxed);
-    creation_queue_.Push(creation_arguments);
+    pipeline_pair.second.creation_sequence.store(
+        creation_queue_.Push(creation_arguments), std::memory_order_relaxed);
   } else {
     // Sync mode (no creation threads / async off / no pixel shader without
     // async_shader_skip_draws / storage warm-up / no stand-in allowed):
-    // translate on this thread and create the pipeline immediately.
+    // translate on this thread, then create the pipeline here, or with
+    // creation threads, queue it first for the submission to wait for.
     if (!vertex_shader_translated ||
         (pixel_shader && !pixel_shader_translated)) {
       if (!EnsureShadersTranslated(vertex_shader, pixel_shader)) {
@@ -866,8 +870,20 @@ bool VulkanPipelineCache::ConfigurePipeline(
         tessellation_control_shader;
     creation_arguments.render_pass = render_pass;
     creation_arguments.render_pass_key = render_pass_key;
-    if (!EnsurePipelineCreated(creation_arguments)) {
-      return false;
+    if (async_plan.late_bind) {
+      // Created on a creation thread while the submission is recorded, which
+      // waits for it in the end.
+      pipeline_pair.second.late_bound.store(true, std::memory_order_relaxed);
+      pipeline_pair.second.creation_pending.store(true,
+                                                  std::memory_order_relaxed);
+      pipeline_pair.second.creation_sequence.store(
+          creation_queue_.PushFirst(creation_arguments),
+          std::memory_order_relaxed);
+    } else {
+      CreationQueue::BusyScope busy_scope(creation_queue_);
+      if (!EnsurePipelineCreated(creation_arguments)) {
+        return false;
+      }
     }
   }
 
@@ -877,6 +893,32 @@ bool VulkanPipelineCache::ConfigurePipeline(
 }
 
 void VulkanPipelineCache::EndSubmission() {
+  // The submission binds them once its commands are executed. They're stored
+  // in the order the game drew them, so this waits for everything queued
+  // before them too, also creating it here.
+  if (!late_bound_pipelines_.empty()) {
+    uint64_t await_start = xe::Clock::QueryHostTickCount();
+    size_t awaited_count = 0;
+    for (Pipeline* pipeline : late_bound_pipelines_) {
+      if (pipeline->creation_pending.load(std::memory_order_acquire)) {
+        creation_queue_.AwaitStored(
+            [pipeline](const PipelineCreationArguments& request) {
+              return &request.pipeline->second == pipeline;
+            },
+            &guest_shader_cache_.translator());
+        ++awaited_count;
+      }
+    }
+    late_bound_pipelines_.clear();
+    late_bound_sequence_max_ = 0;
+    if (awaited_count) {
+      XELOGI("Awaited {} late bound pipelines for a submission, {:.2f} ms",
+             awaited_count,
+             double(xe::Clock::QueryHostTickCount() - await_start) * 1000.0 /
+                 double(xe::Clock::QueryHostTickFrequency()));
+    }
+  }
+
   if (shader_storage_file_flush_needed_ ||
       pipeline_storage_file_flush_needed_) {
     storage_writer_.RequestFlush(shader_storage_file_flush_needed_,
@@ -887,8 +929,8 @@ void VulkanPipelineCache::EndSubmission() {
 
   // Release placeholder pipelines the GPU is now done with.
   ProcessDeferredDestructions();
-  // Pipeline creation isn't awaited. Draws use a placeholder or skip until it's
-  // done.
+  // Other pipeline creation isn't awaited. Draws use a placeholder or skip
+  // until it's done.
   creation_queue_.Notify();
 }
 
@@ -898,6 +940,32 @@ void VulkanPipelineCache::ExpeditePipeline(Pipeline* pipeline) {
         return &request.pipeline->second == pipeline;
       },
       &guest_shader_cache_.translator());
+}
+
+bool VulkanPipelineCache::PrepareLateBoundPipeline(
+    Pipeline* pipeline, VulkanShader::VulkanTranslation* vertex_shader,
+    VulkanShader::VulkanTranslation* pixel_shader) {
+  // An async pipeline is queued with the shaders its creation thread is left
+  // to translate. An invalid shader fails the draw rather than have it wait
+  // for a pipeline that can't be created.
+  if (!EnsureShadersTranslated(vertex_shader, pixel_shader)) {
+    return false;
+  }
+  if (pipeline->late_bound.load(std::memory_order_acquire)) {
+    return true;
+  }
+  const PipelineLayoutProvider* pipeline_layout =
+      GetGuestGraphicsPipelineLayout(vertex_shader, pixel_shader);
+  if (!pipeline_layout) {
+    return false;
+  }
+  pipeline->pipeline_layout.store(pipeline_layout, std::memory_order_release);
+  pipeline->late_bound.store(true, std::memory_order_release);
+  creation_queue_.Prioritize(
+      [pipeline](const PipelineCreationArguments& request) {
+        return &request.pipeline->second == pipeline;
+      });
+  return true;
 }
 
 VkPipeline VulkanPipelineCache::CreateQueuedPipeline(

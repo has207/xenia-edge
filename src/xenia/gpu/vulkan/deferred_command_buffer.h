@@ -10,6 +10,7 @@
 #ifndef XENIA_GPU_VULKAN_DEFERRED_COMMAND_BUFFER_H_
 #define XENIA_GPU_VULKAN_DEFERRED_COMMAND_BUFFER_H_
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -128,6 +129,20 @@ class DeferredCommandBuffer {
         WriteCommand(Command::kVkBindPipeline, sizeof(ArgsVkBindPipeline)));
     args.pipeline_bind_point = pipeline_bind_point;
     args.pipeline = pipeline;
+  }
+
+  // Binds what |pipeline| holds when the commands are executed, which must be
+  // final by then. Draws are dropped until the next bind if it's null or
+  // |placeholder_pipeline|, which a failed creation leaves.
+  void CmdVkBindPipelineLate(
+      VkPipelineBindPoint pipeline_bind_point,
+      const std::atomic<VkPipeline>* pipeline,
+      const std::atomic<VkPipeline>* placeholder_pipeline) {
+    auto& args = *reinterpret_cast<ArgsVkBindPipelineLate*>(WriteCommand(
+        Command::kVkBindPipelineLate, sizeof(ArgsVkBindPipelineLate)));
+    args.pipeline_bind_point = pipeline_bind_point;
+    args.pipeline = pipeline;
+    args.placeholder_pipeline = placeholder_pipeline;
   }
 
   void CmdVkBindVertexBuffers(uint32_t first_binding, uint32_t binding_count,
@@ -551,6 +566,7 @@ class DeferredCommandBuffer {
     kVkBindDescriptorSets,
     kVkBindIndexBuffer,
     kVkBindPipeline,
+    kVkBindPipelineLate,
     kVkBindVertexBuffers,
     kVkBeginQuery,
     kVkEndQuery,
@@ -643,6 +659,12 @@ class DeferredCommandBuffer {
   struct ArgsVkBindPipeline {
     VkPipelineBindPoint pipeline_bind_point;
     VkPipeline pipeline;
+  };
+
+  struct ArgsVkBindPipelineLate {
+    VkPipelineBindPoint pipeline_bind_point;
+    const std::atomic<VkPipeline>* pipeline;
+    const std::atomic<VkPipeline>* placeholder_pipeline;
   };
 
   struct ArgsVkBindVertexBuffers {

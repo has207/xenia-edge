@@ -31,6 +31,9 @@ struct AsyncPipelineDraw {
   // async_shader_compilation is on and the backend can create pipelines on
   // creation threads.
   bool async_available = false;
+  // The backend can create the pipeline of a draw that waits for it on a
+  // creation thread and bind it when the submission is executed.
+  bool late_bind_available = false;
   // RenderTargetCache::GetPipelineStandInWaitReason found no reason to wait.
   bool stand_in_allowed = false;
   // Not an occlusion query being measured, which a skipped draw counts nothing
@@ -58,6 +61,9 @@ struct AsyncPipelinePlan {
   // Whether the real pipeline is created on a creation thread rather than on
   // the draw's thread.
   bool async = false;
+  // Without async, whether a creation thread still creates the pipeline, for
+  // the submission to wait for. A frame's waits are then built in parallel.
+  bool late_bind = false;
   StandIn stand_in = StandIn::kNone;
   // Whether the draw's thread readies each shader, translating it if needed.
   // The creation thread does the rest.
@@ -72,6 +78,7 @@ inline AsyncPipelinePlan PlanAsyncPipeline(const AsyncPipelineDraw& draw) {
   plan.async = draw.async_available && draw.stand_in_allowed &&
                (draw.has_pixel_shader || cvars::async_shader_skip_draws);
   if (!plan.async) {
+    plan.late_bind = draw.late_bind_available;
     plan.vertex_shader_on_draw_thread = true;
     plan.pixel_shader_on_draw_thread = draw.has_pixel_shader;
     return plan;

@@ -3457,6 +3457,7 @@ void VulkanCommandProcessor::BindExternalGraphicsPipeline(
                                              pipeline);
   current_external_graphics_pipeline_ = pipeline;
   current_guest_graphics_pipeline_ = VK_NULL_HANDLE;
+  current_guest_graphics_pipeline_late_ = nullptr;
   current_guest_graphics_pipeline_layout_ = VK_NULL_HANDLE;
 }
 
@@ -3761,6 +3762,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
     // The interpreter additionally needs a single shared memory binding and
     // full 32-bit indices.
     async_draw.async_available = pipeline_cache_->IsAsyncCreationAvailable();
+    async_draw.late_bind_available = pipeline_cache_->IsLateBindingAvailable();
     async_draw.skip_allowed = skip_allowed;
     async_draw.has_pixel_shader = pixel_shader != nullptr;
     async_draw.placeholder_supported = true;
@@ -3924,30 +3926,47 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   EndInlinePipelineWork(inline_work_start, *render_target_cache_,
                         stand_in_wait_reason, *vertex_shader, pixel_shader);
 
-  // If async mode is active, this may be a placeholder pipeline. The real
-  // pipeline will be swapped in by the creation thread when ready.
-  if (!AwaitDrawPipeline(
-          *render_target_cache_, stand_in_wait_reason, skip_allowed,
-          *vertex_shader, pixel_shader,
-          [&]() {
-            return pipeline->pipeline.load(std::memory_order_acquire) !=
-                   VK_NULL_HANDLE;
-          },
-          [&]() {
-            return pipeline->creation_pending.load(std::memory_order_acquire);
-          },
-          [&]() { pipeline_cache_->ExpeditePipeline(pipeline); })) {
+  // A draw without a stand-in binds a pipeline still being created late, as
+  // the submission waits for all of those together, created in parallel. So
+  // does any draw of a pipeline the submission waits for anyway, rather than
+  // skipping it or drawing with a placeholder. Otherwise, if async mode is
+  // active, this may be a placeholder pipeline. The real pipeline will be
+  // swapped in by the creation thread when ready.
+  bool pipeline_late_bound = false;
+  if (pipeline->creation_pending.load(std::memory_order_acquire) &&
+      (async_plan.late_bind ||
+       pipeline->late_bound.load(std::memory_order_acquire) ||
+       pipeline_cache_->IsAwaitedBySubmission(*pipeline))) {
+    if (!pipeline_cache_->PrepareLateBoundPipeline(
+            pipeline, vertex_shader_translation, pixel_shader_translation)) {
+      return false;
+    }
+    pipeline_late_bound = true;
+  } else if (!AwaitDrawPipeline(
+                 *render_target_cache_, stand_in_wait_reason, skip_allowed,
+                 *vertex_shader, pixel_shader,
+                 [&]() {
+                   return pipeline->pipeline.load(std::memory_order_acquire) !=
+                          VK_NULL_HANDLE;
+                 },
+                 [&]() {
+                   return pipeline->creation_pending.load(
+                       std::memory_order_acquire);
+                 },
+                 [&]() { pipeline_cache_->ExpeditePipeline(pipeline); })) {
     OnVIZSurveyDraw(false);
     return true;
   }
   VkPipeline current_pipeline =
-      pipeline->pipeline.load(std::memory_order_acquire);
+      pipeline_late_bound ? VK_NULL_HANDLE
+                          : pipeline->pipeline.load(std::memory_order_acquire);
   // Whether the placeholder pipeline is bound rather than the real one. Derived
   // from the handle actually bound so it stays consistent with current_pipeline
   // when a creation thread swaps in the real pipeline mid-draw.
   bool bound_is_placeholder =
+      !pipeline_late_bound &&
       current_pipeline ==
-      pipeline->placeholder_pipeline.load(std::memory_order_acquire);
+          pipeline->placeholder_pipeline.load(std::memory_order_acquire);
   // The interpreter placeholder (interpreter VS + no-op PS) also needs its
   // ucode location + full float constants fed to it.
   bool interpreter_placeholder =
@@ -4001,10 +4020,21 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   // Update the graphics pipeline, and if the new graphics pipeline has a
   // different layout, invalidate incompatible descriptor sets before updating
   // current_guest_graphics_pipeline_layout_.
-  if (current_guest_graphics_pipeline_ != current_pipeline) {
+  if (pipeline_late_bound) {
+    if (current_guest_graphics_pipeline_late_ != pipeline) {
+      deferred_command_buffer_.CmdVkBindPipelineLate(
+          VK_PIPELINE_BIND_POINT_GRAPHICS, &pipeline->pipeline,
+          &pipeline->placeholder_pipeline);
+      pipeline_cache_->AddLateBoundPipeline(pipeline);
+      current_guest_graphics_pipeline_ = VK_NULL_HANDLE;
+      current_guest_graphics_pipeline_late_ = pipeline;
+      current_external_graphics_pipeline_ = VK_NULL_HANDLE;
+    }
+  } else if (current_guest_graphics_pipeline_ != current_pipeline) {
     deferred_command_buffer_.CmdVkBindPipeline(VK_PIPELINE_BIND_POINT_GRAPHICS,
                                                current_pipeline);
     current_guest_graphics_pipeline_ = current_pipeline;
+    current_guest_graphics_pipeline_late_ = nullptr;
     current_external_graphics_pipeline_ = VK_NULL_HANDLE;
   }
   auto pipeline_layout = static_cast<const PipelineLayout*>(
@@ -5759,6 +5789,7 @@ bool VulkanCommandProcessor::BeginSubmission(bool is_guest_command) {
     current_framebuffer_ = nullptr;
     in_render_pass_ = false;
     current_guest_graphics_pipeline_ = VK_NULL_HANDLE;
+    current_guest_graphics_pipeline_late_ = nullptr;
     current_external_graphics_pipeline_ = VK_NULL_HANDLE;
     current_external_compute_pipeline_ = VK_NULL_HANDLE;
     current_guest_graphics_pipeline_layout_ = nullptr;

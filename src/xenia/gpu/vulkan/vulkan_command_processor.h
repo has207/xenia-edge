@@ -1043,9 +1043,12 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // Currently bound graphics pipeline, either from the pipeline cache (with
   // potentially deferred creation - current_external_graphics_pipeline_ is
   // VK_NULL_HANDLE in this case) or a non-Xenos one
-  // (current_guest_graphics_pipeline_ is VK_NULL_HANDLE in this case).
-  // TODO(Triang3l): Change to a deferred compilation handle.
+  // (current_guest_graphics_pipeline_ is VK_NULL_HANDLE in this case). One
+  // from the pipeline cache bound late is current_guest_graphics_pipeline_late_
+  // instead, with both handles VK_NULL_HANDLE.
   VkPipeline current_guest_graphics_pipeline_;
+  const VulkanPipelineCache::Pipeline* current_guest_graphics_pipeline_late_ =
+      nullptr;
   VkPipeline current_external_graphics_pipeline_;
   VkPipeline current_external_compute_pipeline_;
 

@@ -146,13 +146,80 @@ class PipelineCreationQueue {
   }
 
   // Queues a pipeline the game is drawing now - it is stored once every request
-  // queued before it has been.
-  void Push(TRequest request) { PushRequest(std::move(request), true); }
+  // queued before it has been. Returns its place in that order, from 1.
+  uint32_t Push(TRequest request) {
+    return PushRequest(std::move(request), true, false);
+  }
 
   // Queues one nothing is drawing yet (the storage warm-up), stored as soon as
   // it is built.
   void PushUnordered(TRequest request) {
-    PushRequest(std::move(request), false);
+    PushRequest(std::move(request), false, false);
+  }
+
+  // Queues one a draw waits for when its submission is executed, built ahead
+  // of everything else, but like Push stored once every request queued before
+  // it has been. Returns its place in that order, from 1.
+  uint32_t PushFirst(TRequest request) {
+    return PushRequest(std::move(request), true, true);
+  }
+
+  // Moves the queued request |match| picks to the front if no creation thread
+  // has taken it yet, for a draw that waits for it like one queued by
+  // PushFirst.
+  template <typename Match>
+  void Prioritize(Match match) {
+    auto matches = [&](const std::pair<uint32_t, TRequest>& entry) {
+      return match(entry.second);
+    };
+    std::lock_guard<std::mutex> lock(lock_);
+    auto queued = std::find_if(queue_.begin(), queue_.end(), matches);
+    if (queued == queue_.end() || queued == queue_.begin()) {
+      return;
+    }
+    auto entry = std::move(*queued);
+    queue_.erase(queued);
+    queue_.push_front(std::move(entry));
+  }
+
+  // Returns once the request |match| picks is stored, so everything queued in
+  // order before it is too. Meanwhile, those still queued are created here
+  // with |context|.
+  template <typename Match>
+  void AwaitStored(Match match, TThreadContext* context) {
+    auto matches = [&](const std::pair<uint32_t, TRequest>& entry) {
+      return match(entry.second);
+    };
+    std::unique_lock<std::mutex> lock(lock_);
+    while (true) {
+      uint32_t sequence;
+      auto queued = std::find_if(queue_.begin(), queue_.end(), matches);
+      if (queued != queue_.end()) {
+        sequence = queued->first;
+      } else {
+        auto taken = std::find_if(taken_.begin(), taken_.end(), matches);
+        if (taken == taken_.end()) {
+          return;
+        }
+        sequence = taken->first;
+      }
+      auto next = std::find_if(
+          queue_.begin(), queue_.end(),
+          [&](const std::pair<uint32_t, TRequest>& entry) {
+            return matches(entry) ||
+                   (sequence && entry.first && entry.first < sequence);
+          });
+      if (next == queue_.end()) {
+        stored_cond_.wait(lock);
+        continue;
+      }
+      auto taken = taken_.insert(taken_.end(), std::move(*next));
+      queue_.erase(next);
+      ++threads_busy_;
+      lock.unlock();
+      Create(taken, context);
+      lock.lock();
+    }
   }
 
   // Wakes a creation thread without waiting for it.
@@ -276,16 +343,22 @@ class PipelineCreationQueue {
     }
   }
 
-  void PushRequest(TRequest request, bool ordered) {
+  uint32_t PushRequest(TRequest request, bool ordered, bool first) {
+    uint32_t sequence;
     {
       std::lock_guard<std::mutex> lock(lock_);
       // Numbered under the lock that orders the push, so the publish order
       // matches the queue order.
-      queue_.emplace_back(ordered ? publish_order_.NextSequence() : 0,
-                          std::move(request));
+      sequence = ordered ? publish_order_.NextSequence() : 0;
+      if (first) {
+        queue_.emplace_front(sequence, std::move(request));
+      } else {
+        queue_.emplace_back(sequence, std::move(request));
+      }
       ReportBusyLocked();
     }
     cond_.notify_one();
+    return sequence;
   }
 
   // Creates the next queued pipeline, or returns false with nothing queued.
@@ -389,7 +462,8 @@ class PipelineCreationQueue {
   std::condition_variable cond_;
   // Pipelines are never evicted - games have a finite set that should all stay
   // cached - so this holds nothing but requests waiting for a thread. FIFO, so
-  // they build in the order the game first drew them, unless one is expedited.
+  // they build in the order the game first drew them, unless one is expedited
+  // or put first.
   std::deque<std::pair<uint32_t, TRequest>> queue_;
   // Requests taken off the queue and not stored yet. Guarded by lock_.
   TakenList taken_;
