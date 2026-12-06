@@ -414,11 +414,9 @@ class PipelineCache : public GuestSpirvShaderCache::Host {
                           uint64_t data_hash);
 
   // Queues the creation of a pipeline loaded from storage for
-  // ReplayStoredPipelines. Returns nullptr with |vertex_shader_out| set, or why
-  // it didn't.
+  // ReplayStoredPipelines. Returns nullptr, or why it didn't.
   const char* QueueStoredPipeline(
-      const PipelineStoredDescription& pipeline_stored_description,
-      Shader*& vertex_shader_out);
+      const PipelineStoredDescription& pipeline_stored_description);
 
   // Builds the Mesa DXIL (vertex/domain + tessellation host shaders + pixel +
   // built-in geometry) for a pipeline being rebuilt from storage and fills the

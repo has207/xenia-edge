@@ -629,9 +629,8 @@ class ShaderStorageWriter {
 };
 
 // Hands each pipeline description loaded from storage to |queue_stored|, which
-// either queues the pipeline's creation, setting its Shader*& argument to the
-// vertex shader, and returns nullptr, or returns why it didn't. Logs the
-// outcome and returns how many were queued.
+// either queues the pipeline's creation and returns nullptr, or returns why it
+// didn't. Logs the outcome and returns how many were queued.
 template <typename TPipelineStoredDescription, typename QueueStored>
 size_t ReplayStoredPipelines(
     const std::vector<TPipelineStoredDescription>& stored_descriptions,
@@ -644,8 +643,7 @@ size_t ReplayStoredPipelines(
   std::vector<std::pair<std::string_view, size_t>> skip_counts;
   for (const TPipelineStoredDescription& stored_description :
        stored_descriptions) {
-    Shader* vertex_shader = nullptr;
-    const char* skip_reason = queue_stored(stored_description, vertex_shader);
+    const char* skip_reason = queue_stored(stored_description);
     if (skip_reason) {
       auto skip_it = std::find_if(skip_counts.begin(), skip_counts.end(),
                                   [&](const auto& skip_count) {
@@ -658,9 +656,6 @@ size_t ReplayStoredPipelines(
       }
       continue;
     }
-    // Stored shaders count as drawn only with a pipeline queued for them here,
-    // which those only another backend or render target path drew lack.
-    vertex_shader->set_drawn();
     ++queued_count;
   }
   std::string skipped;

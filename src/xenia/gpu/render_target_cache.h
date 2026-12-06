@@ -252,12 +252,12 @@ class RenderTargetCache {
   // fine. A stand-in only suits a pass redrawn every frame. The draw waits for
   // a render target not drawn recently (maybe a one-off render to a texture), a
   // small render target (generated data) or pixel shader memexport, whose
-  // output isn't redone. A new vertex shader with memexport waits too, as its
-  // output may be written only once. Nothing uses a stand-in while the storage
-  // warm-up runs or for shaders in async_shader_inline_hashes. Call once per
-  // draw, after Update.
+  // output isn't redone. Vertex shader memexport waits too, as its output may
+  // be written only once. Nothing uses a stand-in while the storage warm-up
+  // runs or for shaders in async_shader_inline_hashes. Call once per draw,
+  // after Update.
   const char* GetPipelineStandInWaitReason(uint64_t frame,
-                                           Shader& vertex_shader,
+                                           const Shader& vertex_shader,
                                            const Shader* pixel_shader,
                                            bool vertex_memexport_used,
                                            bool pixel_memexport_used,

@@ -1383,12 +1383,10 @@ static bool IsAsyncShaderInlineHash(uint64_t hash) {
 }
 
 const char* RenderTargetCache::GetPipelineStandInWaitReason(
-    uint64_t frame, Shader& vertex_shader, const Shader* pixel_shader,
+    uint64_t frame, const Shader& vertex_shader, const Shader* pixel_shader,
     bool vertex_memexport_used, bool pixel_memexport_used,
     bool storage_warm_up_running) {
   bool draw_target_recurring = TrackLastUpdateDrawTarget(frame);
-  bool vertex_shader_drawn = vertex_shader.is_drawn();
-  vertex_shader.set_drawn();
   if (IsAsyncShaderInlineHash(vertex_shader.ucode_data_hash()) ||
       (pixel_shader &&
        IsAsyncShaderInlineHash(pixel_shader->ucode_data_hash()))) {
@@ -1404,8 +1402,8 @@ const char* RenderTargetCache::GetPipelineStandInWaitReason(
     return "pixel memexport";
   }
   // A recurring render target says nothing about memexport output.
-  if (vertex_memexport_used && !vertex_shader_drawn) {
-    return "new memexport VS";
+  if (vertex_memexport_used) {
+    return "vertex memexport";
   }
   if (!draw_target_recurring) {
     return "not drawn recently";

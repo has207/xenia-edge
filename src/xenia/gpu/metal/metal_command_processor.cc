@@ -2276,15 +2276,14 @@ void MetalCommandProcessor::CreateStoredPipelines(
   }
 
   ReplayStoredPipelines(stored_descriptions,
-                        [this](const PipelineStoredDescription& stored,
-                               Shader*& vertex_shader_out) {
-                          return QueueStoredPipeline(stored, vertex_shader_out);
+                        [this](const PipelineStoredDescription& stored) {
+                          return QueueStoredPipeline(stored);
                         });
   replaying_stored_pipelines_ = false;
 }
 
 const char* MetalCommandProcessor::QueueStoredPipeline(
-    const PipelineStoredDescription& stored, Shader*& vertex_shader_out) {
+    const PipelineStoredDescription& stored) {
   const PipelineDescription& description = stored.description;
   // A tessellation pipeline belongs to the path that recorded it, and its
   // shaders are the wrong subclass for the other one.
@@ -2351,7 +2350,6 @@ const char* MetalCommandProcessor::QueueStoredPipeline(
   if (pipeline_status == PipelineCompileStatus::kFailed) {
     return "pipeline failed";
   }
-  vertex_shader_out = vertex_it->second.get();
   return nullptr;
 }
 

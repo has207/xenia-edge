@@ -2782,10 +2782,8 @@ void VulkanPipelineCache::InitializeShaderStorage(
 
   if (ReplayStoredPipelines(
           pipeline_stored_descriptions,
-          [this](const PipelineStoredDescription& pipeline_stored_description,
-                 Shader*& vertex_shader) {
-            return QueueStoredPipeline(pipeline_stored_description,
-                                       vertex_shader);
+          [this](const PipelineStoredDescription& pipeline_stored_description) {
+            return QueueStoredPipeline(pipeline_stored_description);
           })) {
     creation_queue_.FinishWarmUp(blocking, &guest_shader_cache_.translator(),
                                  completion_callback);
@@ -2798,8 +2796,7 @@ void VulkanPipelineCache::InitializeShaderStorage(
 }
 
 const char* VulkanPipelineCache::QueueStoredPipeline(
-    const PipelineStoredDescription& pipeline_stored_description,
-    Shader*& vertex_shader_out) {
+    const PipelineStoredDescription& pipeline_stored_description) {
   const PipelineDescription& pipeline_description =
       pipeline_stored_description.description;
 
@@ -2924,7 +2921,6 @@ const char* VulkanPipelineCache::QueueStoredPipeline(
   // Nothing is drawing these yet, so they publish as they are built.
   pipeline_pair.second.creation_pending.store(true, std::memory_order_relaxed);
   creation_queue_.PushUnordered(creation_arguments);
-  vertex_shader_out = vertex_shader;
   return nullptr;
 }
 

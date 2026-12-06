@@ -320,10 +320,8 @@ void PipelineCache::InitializeShaderStorage(
 
   if (ReplayStoredPipelines(
           pipeline_stored_descriptions,
-          [this](const PipelineStoredDescription& pipeline_stored_description,
-                 Shader*& vertex_shader) {
-            return QueueStoredPipeline(pipeline_stored_description,
-                                       vertex_shader);
+          [this](const PipelineStoredDescription& pipeline_stored_description) {
+            return QueueStoredPipeline(pipeline_stored_description);
           })) {
     creation_queue_.FinishWarmUp(blocking, &guest_shader_cache_.translator(),
                                  completion_callback);
@@ -340,8 +338,7 @@ void PipelineCache::InitializeShaderStorage(
 }
 
 const char* PipelineCache::QueueStoredPipeline(
-    const PipelineStoredDescription& pipeline_stored_description,
-    Shader*& vertex_shader_out) {
+    const PipelineStoredDescription& pipeline_stored_description) {
   PipelineDescription pipeline_description =
       pipeline_stored_description.description;
   uint64_t pipeline_description_hash =
@@ -429,7 +426,6 @@ const char* PipelineCache::QueueStoredPipeline(
   // yet, so they publish as they are built.
   new_pipeline->creation_pending.store(true, std::memory_order_relaxed);
   creation_queue_.PushUnordered(new_pipeline);
-  vertex_shader_out = mesa_vertex_shader;
   return nullptr;
 }
 
