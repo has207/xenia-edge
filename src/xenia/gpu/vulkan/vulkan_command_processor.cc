@@ -3099,8 +3099,6 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
   }
   in_render_pass_ = true;
   ++render_passes_total_;
-
-  OpenQuerySegment(false);
 }
 
 void VulkanCommandProcessor::EndRenderPass() {
