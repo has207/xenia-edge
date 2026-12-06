@@ -1538,8 +1538,10 @@ bool VulkanPipelineCache::ArePipelineRequirementsMet(
   }
 
   // Possibly in pipeline storage from another device.
-  if (description.render_pass_key.alpha_7e3_companions &&
-      !render_target_cache_.alpha_7e3_companions_supported()) {
+  if ((description.render_pass_key.alpha_7e3_companions &&
+       !render_target_cache_.alpha_7e3_companions_supported()) ||
+      (description.render_pass_key.color_float16_as_unorm16 &&
+       !render_target_cache_.float16_as_unorm16_supported())) {
     return false;
   }
 
@@ -2379,14 +2381,11 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
         creation_arguments.render_pass_key;
 
     // Set up color attachment formats.
-    xenos::ColorRenderTargetFormat color_formats[] = {
-        key.color_0_view_format, key.color_1_view_format,
-        key.color_2_view_format, key.color_3_view_format};
     uint32_t color_attachment_count = 0;
     for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
       if (key.depth_and_color_used & (1 << (1 + i))) {
         color_attachment_formats[i] =
-            render_target_cache_.GetColorVulkanFormat(color_formats[i]);
+            render_target_cache_.GetRenderPassColorVulkanFormat(key, i);
         color_attachment_count = i + 1;
       }
     }

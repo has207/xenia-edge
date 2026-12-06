@@ -72,6 +72,10 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
       // Each 7e3 color render target has its 2-bit alpha companion attached at
       // color location 4 + index.
       uint32_t alpha_7e3_companions : 1;  // 26
+      // Color render targets with a 16-bit float format that the draw writes
+      // without blending, attached through their 16-bit unorm view for the
+      // Xenos float16 bits, whose exponent 31 is infinity or NaN on the host.
+      uint32_t color_float16_as_unorm16 : xenos::kMaxColorRenderTargets;  // 30
     };
     uint32_t key = 0;
     struct Hasher {
@@ -192,6 +196,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   bool alpha_7e3_companions_supported() const {
     return alpha_7e3_companions_supported_;
   }
+  bool float16_as_unorm16_supported() const {
+    return float16_as_unorm16_supported_;
+  }
   bool depth_float24_conversion_supported() const {
     return depth_float24_conversion_supported_;
   }
@@ -238,6 +245,11 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   VkFormat GetColorOwnershipTransferVulkanFormat(
       xenos::ColorRenderTargetFormat format,
       bool* is_integer_out = nullptr) const;
+  // VK_FORMAT_UNDEFINED for formats other than the 16-bit float ones.
+  static VkFormat GetFloat16AsUnorm16VulkanFormat(
+      xenos::ColorRenderTargetFormat format);
+  VkFormat GetRenderPassColorVulkanFormat(RenderPassKey key,
+                                          uint32_t color_rt_index) const;
 
  protected:
   bool IsGammaFormatHostStorageSeparate() const override;
@@ -415,6 +427,7 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
                        VkImageView view_depth_color,
                        VkImageView view_depth_stencil, VkImageView view_stencil,
                        VkImageView view_color_transfer_separate,
+                       VkImageView view_color_float16_as_unorm16,
                        size_t descriptor_set_index_transfer_source)
         : RenderTarget(key),
           render_target_cache_(render_target_cache),
@@ -424,6 +437,7 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
           view_depth_stencil_(view_depth_stencil),
           view_stencil_(view_stencil),
           view_color_transfer_separate_(view_color_transfer_separate),
+          view_color_float16_as_unorm16_(view_color_float16_as_unorm16),
           descriptor_set_index_transfer_source_(
               descriptor_set_index_transfer_source) {}
     ~VulkanRenderTarget();
@@ -439,6 +453,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
       return view_color_transfer_separate_ != VK_NULL_HANDLE
                  ? view_color_transfer_separate_
                  : view_depth_color_;
+    }
+    VkImageView view_color_float16_as_unorm16() const {
+      return view_color_float16_as_unorm16_;
     }
     VkDescriptorSet GetDescriptorSetTransferSource() const {
       ui::vulkan::SingleLayoutDescriptorSetPool& descriptor_set_pool =
@@ -522,6 +539,7 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
     VkImageView view_depth_stencil_;
     VkImageView view_stencil_;
     VkImageView view_color_transfer_separate_;
+    VkImageView view_color_float16_as_unorm16_;
 
     // 2 sampled images for depth / stencil, 1 sampled image for color.
     size_t descriptor_set_index_transfer_source_;
@@ -777,6 +795,8 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
 
   bool msaa_2x_attachments_supported_ = false;
   bool msaa_2x_no_attachments_supported_ = false;
+
+  bool float16_as_unorm16_supported_ = false;
 
   bool alpha_7e3_companions_supported_ = false;
   // Set 0 - the source sampled image.

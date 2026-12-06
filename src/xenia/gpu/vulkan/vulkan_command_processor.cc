@@ -6934,6 +6934,11 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
   system_constants_.alpha_to_mask = alpha_to_mask;
 
   // Color exponent bias.
+  uint32_t color_float16_as_unorm16 =
+      edram_fragment_shader_interlock
+          ? 0
+          : render_target_cache_->last_update_render_pass_key()
+                .color_float16_as_unorm16;
   for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
     reg::RB_COLOR_INFO color_info = color_infos[i];
     // Exponent bias is in bits 20:25 of RB_COLOR_INFO.
@@ -6972,10 +6977,17 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
     dirty |=
         system_constants_.color_alpha_exp_bias[i] != color_alpha_exp_bias_scale;
     system_constants_.color_alpha_exp_bias[i] = color_alpha_exp_bias_scale;
-    uint32_t color_unorm_max =
-        edram_fragment_shader_interlock
-            ? 0
-            : SpirvShaderTranslator::GetColorUnormMax(color_info.color_format);
+    uint32_t color_unorm_max = 0;
+    if ((color_float16_as_unorm16 >> i) & 1) {
+      color_unorm_max = SpirvShaderTranslator::kColorUnormMaxFloat16;
+      if (color_info.color_format ==
+          xenos::ColorRenderTargetFormat::k_16_16_16_16_FLOAT) {
+        color_unorm_max |= SpirvShaderTranslator::kColorUnormMaxFloat16 << 16;
+      }
+    } else if (!edram_fragment_shader_interlock) {
+      color_unorm_max =
+          SpirvShaderTranslator::GetColorUnormMax(color_info.color_format);
+    }
     dirty |= system_constants_.color_unorm_max[i] != color_unorm_max;
     system_constants_.color_unorm_max[i] = color_unorm_max;
   }

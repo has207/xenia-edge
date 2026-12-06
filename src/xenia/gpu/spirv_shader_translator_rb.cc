@@ -1359,9 +1359,19 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
                                         uniform_system_constants_,
                                         id_vector_temp_),
             spv::NoPrecision);
+        spv::Id is_float16 = builder_->createBinOp(
+            spv::OpIEqual, type_bool_,
+            builder_->createBinOp(spv::OpBitwiseAnd, type_uint_,
+                                  unorm_max_packed,
+                                  builder_->makeUintConstant(0xFFFF)),
+            builder_->makeUintConstant(kColorUnormMaxFloat16));
         SpirvBuilder::IfBuilder if_unorm(
-            builder_->createBinOp(spv::OpINotEqual, type_bool_,
-                                  unorm_max_packed, const_uint_0_),
+            builder_->createBinOp(
+                spv::OpLogicalAnd, type_bool_,
+                builder_->createBinOp(spv::OpINotEqual, type_bool_,
+                                      unorm_max_packed, const_uint_0_),
+                builder_->createUnaryOp(spv::OpLogicalNot, type_bool_,
+                                        is_float16)),
             spv::SelectionControlDontFlattenMask, *builder_);
         spv::Id color_unorm;
         {
@@ -1458,6 +1468,63 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
         }
         if_unorm.makeEndIf();
         color = if_unorm.createMergePhi(color_unorm, color);
+
+        // 16-bit float render targets drawn through their 16-bit unorm view
+        // take the Xenos float16 bits, the host float16 conversion makes
+        // infinity or NaN of exponent 31.
+        SpirvBuilder::IfBuilder if_float16(
+            is_float16, spv::SelectionControlDontFlattenMask, *builder_);
+        spv::Id color_float16;
+        {
+          uint_vector_temp_.clear();
+          uint_vector_temp_.push_back(0);
+          uint_vector_temp_.push_back(1);
+          spv::Id color_bits_rg =
+              PackFloat16x2ExtendedRangeLanes(builder_->createRvalueSwizzle(
+                  spv::NoPrecision, type_float2_, color, uint_vector_temp_));
+          // 16_16_FLOAT has no blue and alpha.
+          SpirvBuilder::IfBuilder if_float16_ba(
+              builder_->createBinOp(
+                  spv::OpINotEqual, type_bool_,
+                  builder_->createBinOp(spv::OpShiftRightLogical, type_uint_,
+                                        unorm_max_packed,
+                                        builder_->makeUintConstant(16)),
+                  const_uint_0_),
+              spv::SelectionControlDontFlattenMask, *builder_);
+          spv::Id color_bits_ba;
+          {
+            uint_vector_temp_.clear();
+            uint_vector_temp_.push_back(2);
+            uint_vector_temp_.push_back(3);
+            color_bits_ba =
+                PackFloat16x2ExtendedRangeLanes(builder_->createRvalueSwizzle(
+                    spv::NoPrecision, type_float2_, color, uint_vector_temp_));
+          }
+          if_float16_ba.makeEndIf();
+          color_bits_ba = if_float16_ba.createMergePhi(
+              color_bits_ba, builder_->smearUintConstant(0, type_uint2_));
+          std::unique_ptr<spv::Instruction> color_bits_shuffle_op =
+              std::make_unique<spv::Instruction>(
+                  builder_->getUniqueId(), type_uint4_, spv::OpVectorShuffle);
+          color_bits_shuffle_op->addIdOperand(color_bits_rg);
+          color_bits_shuffle_op->addIdOperand(color_bits_ba);
+          for (unsigned int i = 0; i < 4; ++i) {
+            color_bits_shuffle_op->addImmediateOperand(i);
+          }
+          spv::Id color_bits = color_bits_shuffle_op->getResultId();
+          builder_->getBuildPoint()->addInstruction(
+              std::move(color_bits_shuffle_op));
+          id_vector_temp_.clear();
+          id_vector_temp_.resize(4,
+                                 builder_->makeFloatConstant(1.0f / 65535.0f));
+          color_float16 = builder_->createNoContractionBinOp(
+              spv::OpFMul, type_float4_,
+              builder_->createUnaryOp(spv::OpConvertUToF, type_float4_,
+                                      color_bits),
+              builder_->makeCompositeConstant(type_float4_, id_vector_temp_));
+        }
+        if_float16.makeEndIf();
+        color = if_float16.createMergePhi(color_float16, color);
 
         // Convert to gamma space - this is incorrect, since it must be done
         // after blending on the Xbox 360, but this is just one of many blending
@@ -2960,7 +3027,7 @@ void SpirvShaderTranslator::FSI_DepthStencilTest(
   }
 }
 
-spv::Id SpirvShaderTranslator::PackFloat16x2ExtendedRange(
+spv::Id SpirvShaderTranslator::PackFloat16x2ExtendedRangeLanes(
     spv::Id float2_value) {
   // Encoded with integers since the rounding and overflow of the host's
   // float16 conversion differ between drivers. The Xenos rounds the mantissa
@@ -3006,7 +3073,7 @@ spv::Id SpirvShaderTranslator::PackFloat16x2ExtendedRange(
                uint2_op(spv::OpShiftLeftLogical, uint2_constant(1),
                         uint2_op(spv::OpISub, shift, uint2_constant(1)))),
       shift);
-  spv::Id lanes = uint2_op(
+  return uint2_op(
       spv::OpBitwiseOr,
       uint2_op(spv::OpBitwiseAnd,
                uint2_op(spv::OpShiftRightLogical, bits, uint2_constant(16)),
@@ -3016,6 +3083,11 @@ spv::Id SpirvShaderTranslator::PackFloat16x2ExtendedRange(
           builder_->createBinOp(spv::OpUGreaterThanEqual, type_bool2_,
                                 magnitude, uint2_constant(0x38800000)),
           normal, denormal));
+}
+
+spv::Id SpirvShaderTranslator::PackFloat16x2ExtendedRange(
+    spv::Id float2_value) {
+  spv::Id lanes = PackFloat16x2ExtendedRangeLanes(float2_value);
   return builder_->createBinOp(
       spv::OpBitwiseOr, type_uint_,
       builder_->createCompositeExtract(lanes, type_uint_, 0),

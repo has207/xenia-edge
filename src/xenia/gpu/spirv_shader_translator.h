@@ -512,7 +512,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     float color_alpha_exp_bias[4];
 
     // Host render targets: GetColorUnormMax of each color render target's
-    // format.
+    // format, or kColorUnormMaxFloat16.
     uint32_t color_unorm_max[4];
   };
 
@@ -534,6 +534,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
         return 0;
     }
   }
+  // A 16-bit float render target drawn through its 16-bit unorm view, which
+  // takes the Xenos float16 bits as the quotient. In the lower 16 bits, and in
+  // the upper too with blue and alpha.
+  static constexpr uint32_t kColorUnormMaxFloat16 = 0xFFFF;
 
   // xenos_draw.glsli reads these fields from the system constants UBO at these
   // fixed std140 offsets, and ucode_interpreter.vs.slang the vertex index
@@ -1057,6 +1061,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
   spv::Id RoundTowardZero(spv::Id rounded, spv::Id error, spv::Id a, spv::Id b);
   // Pack/unpack two floats as Xbox 360 extended-range float16, where exponent
   // 31 is a large finite value (up to +-131008), not Inf/NaN.
+  // The lanes version returns them in a uint2 rather than one uint.
+  spv::Id PackFloat16x2ExtendedRangeLanes(spv::Id float2_value);
   spv::Id PackFloat16x2ExtendedRange(spv::Id float2_value);
   spv::Id UnpackFloat16x2ExtendedRange(spv::Id packed_uint);
   // Conditionally discard the current fragment. Changes the build point.
