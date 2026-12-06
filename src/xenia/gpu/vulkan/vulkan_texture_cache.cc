@@ -1368,9 +1368,9 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
         level_guest_z_extent_texels;
     host_buffer_size += level_host_layout.slice_size_bytes * array_size;
   }
-  // Textures over scaled resolve data not loaded scaled, such as packed-block
-  // ones and ones with another element size than the resolved pixels, are
-  // loaded at 1x from a copy of their memory placed after the host data in the
+  // Textures over scaled resolve data not loaded scaled, such as packed-block,
+  // 3D and ones with another element size than the resolved pixels, are loaded
+  // at 1x from a copy of their memory placed after the host data in the
   // scratch buffer, with one sample of each resolved pixel written over the
   // scaled pages.
   struct NativeSource {

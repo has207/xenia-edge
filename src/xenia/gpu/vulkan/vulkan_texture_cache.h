@@ -220,7 +220,7 @@ class VulkanTextureCache final : public TextureCache {
 
  protected:
   bool IsScaledResolveSupportedForFormat(TextureKey key) const override;
-  bool IsScaledResolvePixelSizeMatchRequired() const override { return true; }
+  bool CanLoadScaledResolvesAt1x() const override { return true; }
   bool IsSignedVersionSeparateForFormat(TextureKey key) const override;
   uint32_t GetHostFormatSwizzle(TextureKey key) const override;
 

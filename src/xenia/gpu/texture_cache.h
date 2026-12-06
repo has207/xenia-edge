@@ -586,10 +586,13 @@ class TextureCache {
   virtual bool IsScaledResolveSupportedForFormat(TextureKey key) const {
     return false;
   }
-  // Whether a texture over scaled resolve data is loaded scaled only if the
-  // resolved pixels have its element size, as the scaled layout is grouped by
-  // the resolved pixel size. The implementation loads the others at 1x.
-  virtual bool IsScaledResolvePixelSizeMatchRequired() const { return false; }
+  // Whether the implementation can load a texture over scaled resolve data at
+  // 1x from samples of it. Then only the textures the scaled data fits are
+  // loaded scaled: ones with the element size of the resolved pixels, as the
+  // scaled layout is grouped by the resolved pixel size, and not 3D ones, which
+  // hold data indexed by something else than screen position, like a color
+  // grading table.
+  virtual bool CanLoadScaledResolvesAt1x() const { return false; }
   // For formats with less than 4 components, implementations normally should
   // replicate the last component into the non-existent ones, similar to what is
   // done for unused components of operands in shaders by Microsoft's Xbox 360

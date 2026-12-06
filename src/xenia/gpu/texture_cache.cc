@@ -796,8 +796,9 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
         (mips_length &&
          IsRangeScaledResolved(key.mip_page << 12, mips_length))) {
       uint32_t bytes_per_block = FormatInfo::Get(key.format)->bytes_per_block();
-      if (!IsScaledResolvePixelSizeMatchRequired() ||
-          (AreScaledResolvePixelsOfSize(key.base_page << 12, base_length,
+      if (!CanLoadScaledResolvesAt1x() ||
+          (key.dimension != xenos::DataDimension::k3D &&
+           AreScaledResolvePixelsOfSize(key.base_page << 12, base_length,
                                         bytes_per_block) &&
            AreScaledResolvePixelsOfSize(key.mip_page << 12, mips_length,
                                         bytes_per_block))) {
