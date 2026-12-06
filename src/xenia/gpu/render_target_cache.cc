@@ -1407,8 +1407,8 @@ const char* RenderTargetCache::GetPipelineStandInWaitReason(
   if (vertex_memexport_used && !vertex_shader_drawn) {
     return "new memexport VS";
   }
-  if (!draw_target_recurring && !vertex_shader_drawn) {
-    return "new VS, not drawn recently";
+  if (!draw_target_recurring) {
+    return "not drawn recently";
   }
   return nullptr;
 }
