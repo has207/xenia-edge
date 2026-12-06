@@ -1368,9 +1368,11 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
         level_guest_z_extent_texels;
     host_buffer_size += level_host_layout.slice_size_bytes * array_size;
   }
-  // Packed-block textures over scaled resolve data are loaded at 1x from a copy
-  // of their memory placed after the host data in the scratch buffer, with one
-  // sample of each resolved pixel written over the scaled pages.
+  // Textures over scaled resolve data not loaded scaled, such as packed-block
+  // ones and ones with another element size than the resolved pixels, are
+  // loaded at 1x from a copy of their memory placed after the host data in the
+  // scratch buffer, with one sample of each resolved pixel written over the
+  // scaled pages.
   struct NativeSource {
     uint32_t guest_address = 0;
     uint32_t guest_size = 0;
@@ -1381,8 +1383,7 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
   NativeSource native_sources[2];
   bool native_from_scaled = false;
   VkDeviceSize scratch_buffer_size = host_buffer_size;
-  if (IsDrawResolutionScaled() && !texture_key.scaled_resolve &&
-      guest_format_info->type == FormatType::kCompressed) {
+  if (IsDrawResolutionScaled() && !texture_key.scaled_resolve) {
     for (uint32_t i = 0; i < 2; ++i) {
       bool is_base = !i;
       if (is_base ? level_first != 0 : level_last == 0) {

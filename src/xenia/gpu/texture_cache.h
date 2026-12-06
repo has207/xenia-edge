@@ -586,6 +586,10 @@ class TextureCache {
   virtual bool IsScaledResolveSupportedForFormat(TextureKey key) const {
     return false;
   }
+  // Whether a texture over scaled resolve data is loaded scaled only if the
+  // resolved pixels have its element size, as the scaled layout is grouped by
+  // the resolved pixel size. The implementation loads the others at 1x.
+  virtual bool IsScaledResolvePixelSizeMatchRequired() const { return false; }
   // For formats with less than 4 components, implementations normally should
   // replicate the last component into the non-existent ones, similar to what is
   // done for unused components of operands in shaders by Microsoft's Xbox 360
@@ -740,6 +744,11 @@ class TextureCache {
   // contain scaled resolve data, split where the resolved pixel size changes.
   void GetScaledResolveRuns(uint32_t start_unscaled, uint32_t length_unscaled,
                             std::vector<ScaledResolveRun>& runs_out);
+  // Checks if all scaled resolve data within the range has pixels of
+  // pixel_size bytes.
+  bool AreScaledResolvePixelsOfSize(uint32_t start_unscaled,
+                                    uint32_t length_unscaled,
+                                    uint32_t pixel_size);
 
   // Whether a scaled resolve texture's mips must be host-generated (the guest
   // did not resolve them into scaled memory itself).
@@ -751,6 +760,14 @@ class TextureCache {
   }
 
  private:
+  // Calls page_function with each page within the range that contains scaled
+  // resolve data, in ascending order, until it returns false. Returns whether
+  // it did.
+  template <typename PageFunction>
+  bool ForEachScaledResolvePage(uint32_t start_unscaled,
+                                uint32_t length_unscaled,
+                                PageFunction&& page_function);
+
   // Global shared memory invalidation callback for invalidating scaled resolved
   // texture data.
   static void ScaledResolveGlobalWatchCallbackThunk(
