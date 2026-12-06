@@ -176,12 +176,17 @@ bool AnyVertexFetchRange(const RegisterFile& regs, const Shader& shader,
   return false;
 }
 
+// Whether either shader fetches vertices from memexport output. Pixel shaders
+// fetch vertices too.
 bool VertexFetchInMemexportRange(const RegisterFile& regs,
-                                 const Shader& vertex_shader) const {
-  return AnyVertexFetchRange(regs, vertex_shader,
-                             [this](uint32_t address, uint32_t length) {
-                               return IsMemexportRange(address, length);
-                             });
+                                 const Shader& vertex_shader,
+                                 const Shader* pixel_shader) const {
+  auto in_memexport_range = [this](uint32_t address, uint32_t length) {
+    return IsMemexportRange(address, length);
+  };
+  return AnyVertexFetchRange(regs, vertex_shader, in_memexport_range) ||
+         (pixel_shader &&
+          AnyVertexFetchRange(regs, *pixel_shader, in_memexport_range));
 }
 
 // Fills memexport_copy_runs_ with the parts of a range on pages memexport

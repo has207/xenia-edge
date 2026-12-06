@@ -2465,7 +2465,7 @@ bool D3D12CommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
          ((guest_index_length &&
            IsMemexportRange(primitive_processing_result.guest_index_base,
                             guest_index_length)) ||
-          VertexFetchInMemexportRange(regs, *vertex_shader)));
+          VertexFetchInMemexportRange(regs, *vertex_shader, pixel_shader)));
     // Resolve output reaches guest RAM only once something needs it there. A
     // draw only reading export output reads the shared memory buffer instead
     // while its inputs hold resolve output not copied yet, with the export

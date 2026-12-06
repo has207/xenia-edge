@@ -4208,7 +4208,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
          ((guest_index_length &&
            IsMemexportRange(primitive_processing_result.guest_index_base,
                             guest_index_length)) ||
-          VertexFetchInMemexportRange(regs, *vertex_shader)));
+          VertexFetchInMemexportRange(regs, *vertex_shader, pixel_shader)));
     // Resolve output reaches guest RAM only once something needs it there. A
     // draw only reading export output reads the shared memory buffer instead
     // while its inputs hold resolve output not copied yet, with the export
@@ -4259,19 +4259,36 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   const Shader::ConstantRegisterMap& constant_map_vertex =
       vertex_shader->constant_register_map();
   {
+    // Pixel shaders fetch vertices too, at indices they compute, so the
+    // buffers they read are requested whole.
+    decltype(Shader::ConstantRegisterMap::vertex_fetch_bitmap)
+        vfetch_bitmap_pixel = {};
+    if (pixel_shader) {
+      std::memcpy(vfetch_bitmap_pixel,
+                  pixel_shader->constant_register_map().vertex_fetch_bitmap,
+                  sizeof(vfetch_bitmap_pixel));
+    }
     uint32_t vfetch_addresses[96];
     uint32_t vfetch_sizes[96];
     uint32_t vfetch_current_queued = 0;
     for (uint32_t i = 0;
          i < xe::countof(constant_map_vertex.vertex_fetch_bitmap); ++i) {
       uint32_t vfetch_bits_remaining =
-          constant_map_vertex.vertex_fetch_bitmap[i];
+          constant_map_vertex.vertex_fetch_bitmap[i] | vfetch_bitmap_pixel[i];
       uint32_t j;
       while (xe::bit_scan_forward(vfetch_bits_remaining, &j)) {
         vfetch_bits_remaining = xe::clear_lowest_bit(vfetch_bits_remaining);
         uint32_t vfetch_index = i * 32 + j;
         xenos::xe_gpu_vertex_fetch_t vfetch_constant =
             regs.GetVertexFetch(vfetch_index);
+        bool vfetch_pixel = ((vfetch_bitmap_pixel[i] >> j) & 1) != 0;
+        // A fetch constant only the pixel shader uses may be left stale for a
+        // fetch it never reaches, so it doesn't fail the draw.
+        if (vfetch_pixel &&
+            !((constant_map_vertex.vertex_fetch_bitmap[i] >> j) & 1) &&
+            vfetch_constant.type != xenos::FetchConstantType::kVertex) {
+          continue;
+        }
         switch (vfetch_constant.type) {
           case xenos::FetchConstantType::kVertex:
             break;
@@ -4314,10 +4331,15 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
         // Mask to physical like the shader - the guest may use a mirror window.
         uint32_t vfetch_start = xenos::CpuToGpu(vfetch_constant.address << 2);
         uint32_t vfetch_length = vfetch_constant.size << 2;
-        draw_util::GetVertexFetchReadRange(
-            regs, *vertex_shader,
-            primitive_processing_result.host_vertex_shader_type, vfetch_index,
-            vfetch_start, vfetch_length);
+        if (vfetch_pixel) {
+          vfetch_length =
+              std::min(vfetch_length, SharedMemory::kBufferSize - vfetch_start);
+        } else {
+          draw_util::GetVertexFetchReadRange(
+              regs, *vertex_shader,
+              primitive_processing_result.host_vertex_shader_type, vfetch_index,
+              vfetch_start, vfetch_length);
+        }
         vfetch_addresses[vfetch_current_queued] = vfetch_start >> 2;
         vfetch_sizes[vfetch_current_queued++] = vfetch_length >> 2;
       }
