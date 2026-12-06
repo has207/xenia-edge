@@ -3653,8 +3653,10 @@ bool MetalRenderTargetCache::Resolve(Memory& memory, uint32_t& written_address,
     // Marks the range GPU-written in shared memory too, which invalidates the
     // textures overlapping it so they reload the resolved data.
     if (auto* tex_cache = command_processor_.texture_cache()) {
-      tex_cache->MarkRangeAsResolved(written_address, written_length,
-                                     draw_resolution_scaled);
+      tex_cache->MarkRangeAsResolved(
+          written_address, written_length, draw_resolution_scaled,
+          draw_util::GetResolveDownscalePixelSizeLog2(
+              resolve_info.copy_dest_info));
     }
 
     bool clear_depth = resolve_info.IsClearingDepth();

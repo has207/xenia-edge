@@ -3387,10 +3387,12 @@ VulkanCommandProcessor::AcquireScratchGpuBuffer(
   VkDeviceMemory new_scratch_buffer_memory;
   VkBuffer new_scratch_buffer;
   // VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT for
-  // texture loading.
+  // texture loading, VK_BUFFER_USAGE_TRANSFER_DST_BIT for the 1x source of
+  // textures over scaled resolves it may hold.
   if (!ui::vulkan::util::CreateDedicatedAllocationBuffer(
           vulkan_device, size,
-          VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
+          VK_BUFFER_USAGE_TRANSFER_SRC_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT |
+              VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
           ui::vulkan::util::MemoryPurpose::kDeviceLocal, new_scratch_buffer,
           new_scratch_buffer_memory)) {
     XELOGE(
@@ -4675,15 +4677,84 @@ void VulkanCommandProcessor::ResolveReadCallbackThunk(
   }
 }
 
+bool VulkanCommandProcessor::RecordResolveDownscale(
+    VkBuffer scaled_buffer, uint64_t source_offset, uint32_t pixel_size_log2,
+    uint32_t chunk_count, bool sample_center, VkBuffer dest_buffer,
+    VkDeviceSize dest_offset) {
+  assert_true(submission_open_);
+  if (resolve_downscale_pipeline_ == VK_NULL_HANDLE) {
+    return false;
+  }
+  // Uses pool chain to avoid mid-frame GPU stalls on pool exhaustion.
+  VkDescriptorSet descriptor_set =
+      resolve_downscale_descriptor_pool_chain_->Allocate(
+          GetCurrentSubmission());
+  if (descriptor_set == VK_NULL_HANDLE) {
+    XELOGE(
+        "VulkanCommandProcessor: Failed to allocate resolve downscale "
+        "descriptor set from pool chain");
+    return false;
+  }
+
+  // The source is bound at offset 0 to avoid alignment issues, the offset is
+  // passed via push constants and applied in the shader.
+  std::array<VkDescriptorBufferInfo, 2> buffer_infos;
+  buffer_infos[0].buffer = scaled_buffer;
+  buffer_infos[0].offset = 0;
+  buffer_infos[0].range = VK_WHOLE_SIZE;
+  buffer_infos[1].buffer = dest_buffer;
+  buffer_infos[1].offset = dest_offset;
+  buffer_infos[1].range = VkDeviceSize(chunk_count) << 10;
+
+  std::array<VkWriteDescriptorSet, 2> descriptor_writes;
+  for (uint32_t i = 0; i < 2; ++i) {
+    VkWriteDescriptorSet& descriptor_write = descriptor_writes[i];
+    descriptor_write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+    descriptor_write.pNext = nullptr;
+    descriptor_write.dstSet = descriptor_set;
+    descriptor_write.dstBinding = i;
+    descriptor_write.dstArrayElement = 0;
+    descriptor_write.descriptorCount = 1;
+    descriptor_write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+    descriptor_write.pImageInfo = nullptr;
+    descriptor_write.pBufferInfo = &buffer_infos[i];
+    descriptor_write.pTexelBufferView = nullptr;
+  }
+  const ui::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
+  vulkan_device->functions().vkUpdateDescriptorSets(
+      vulkan_device->device(), uint32_t(descriptor_writes.size()),
+      descriptor_writes.data(), 0, nullptr);
+
+  BindExternalComputePipeline(resolve_downscale_pipeline_);
+
+  ResolveDownscaleConstants constants;
+  constants.scale_x = texture_cache_->draw_resolution_scale_x();
+  constants.scale_y = texture_cache_->draw_resolution_scale_y();
+  constants.pixel_size_log2 = pixel_size_log2;
+  constants.chunk_count = chunk_count;
+  constants.source_offset_bytes = uint32_t(source_offset);
+  constants.half_pixel_offset = uint32_t(sample_center);
+  deferred_command_buffer_.CmdVkPushConstants(
+      resolve_downscale_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
+      sizeof(constants), &constants);
+
+  deferred_command_buffer_.CmdVkBindDescriptorSets(
+      VK_PIPELINE_BIND_POINT_COMPUTE, resolve_downscale_pipeline_layout_, 0, 1,
+      &descriptor_set, 0, nullptr);
+
+  uint32_t group_count_x, group_count_y;
+  GetResolveDownscaleGroupCounts(chunk_count, group_count_x, group_count_y);
+  ++submission_in_progress_.dispatch_count;
+  deferred_command_buffer_.CmdVkDispatch(group_count_x, group_count_y, 1);
+  return true;
+}
+
 // Downscales a scaled resolve's output into resolve_downscale_buffer_, made
 // readable by transfers, inside a debug marker scope the caller closes.
 bool VulkanCommandProcessor::DownscaleScaledResolve(
     uint32_t written_address, const ScaledResolveReadbackInfo& scaled_info) {
   uint32_t pixel_size_log2 = scaled_info.pixel_size_log2;
-  uint32_t tile_count = scaled_info.tile_count;
   uint32_t readback_length = scaled_info.readback_length;
-  uint32_t scale_x = scaled_info.scale_x;
-  uint32_t scale_y = scaled_info.scale_y;
   uint64_t scaled_start = scaled_info.scaled_start;
   uint64_t scaled_readback_length = scaled_info.scaled_readback_length;
 
@@ -4790,18 +4861,6 @@ bool VulkanCommandProcessor::DownscaleScaledResolve(
     resolve_downscale_buffer_size_ = downscale_buffer_size;
   }
 
-  // Allocate descriptor set for source and destination buffers.
-  // Uses pool chain to avoid mid-frame GPU stalls on pool exhaustion.
-  VkDescriptorSet descriptor_set =
-      resolve_downscale_descriptor_pool_chain_->Allocate(
-          GetCurrentSubmission());
-  if (descriptor_set == VK_NULL_HANDLE) {
-    XELOGE(
-        "VulkanCommandProcessor: Failed to allocate resolve downscale "
-        "descriptor set from pool chain");
-    return false;
-  }
-
   // Ensure submission is open
   if (!BeginSubmission(true)) {
     XELOGE(
@@ -4809,44 +4868,6 @@ bool VulkanCommandProcessor::DownscaleScaledResolve(
         "resolve readback");
     return false;
   }
-
-  // Update descriptor set with buffer bindings
-  // Bind source buffer at offset 0 to avoid alignment issues - offset is
-  // passed via push constants and applied in the shader
-  std::array<VkDescriptorBufferInfo, 2> buffer_infos;
-  buffer_infos[0].buffer = scaled_buffer;
-  buffer_infos[0].offset = 0;
-  buffer_infos[0].range = VK_WHOLE_SIZE;
-  // Destination buffer (intermediate device-local buffer)
-  buffer_infos[1].buffer = resolve_downscale_buffer_;
-  buffer_infos[1].offset = 0;
-  buffer_infos[1].range = readback_length;
-
-  std::array<VkWriteDescriptorSet, 2> descriptor_writes;
-  descriptor_writes[0].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  descriptor_writes[0].pNext = nullptr;
-  descriptor_writes[0].dstSet = descriptor_set;
-  descriptor_writes[0].dstBinding = 0;
-  descriptor_writes[0].dstArrayElement = 0;
-  descriptor_writes[0].descriptorCount = 1;
-  descriptor_writes[0].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-  descriptor_writes[0].pImageInfo = nullptr;
-  descriptor_writes[0].pBufferInfo = &buffer_infos[0];
-  descriptor_writes[0].pTexelBufferView = nullptr;
-
-  descriptor_writes[1].sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-  descriptor_writes[1].pNext = nullptr;
-  descriptor_writes[1].dstSet = descriptor_set;
-  descriptor_writes[1].dstBinding = 1;
-  descriptor_writes[1].dstArrayElement = 0;
-  descriptor_writes[1].descriptorCount = 1;
-  descriptor_writes[1].descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-  descriptor_writes[1].pImageInfo = nullptr;
-  descriptor_writes[1].pBufferInfo = &buffer_infos[1];
-  descriptor_writes[1].pTexelBufferView = nullptr;
-
-  dfn.vkUpdateDescriptorSets(device, uint32_t(descriptor_writes.size()),
-                             descriptor_writes.data(), 0, nullptr);
 
   // End any active render pass and submit barriers
   SubmitBarriers(true);
@@ -4880,33 +4901,14 @@ bool VulkanCommandProcessor::DownscaleScaledResolve(
                   written_address, uint32_t(scaled_readback_length),
                   readback_length);
 
-  // Bind compute pipeline
-  BindExternalComputePipeline(resolve_downscale_pipeline_);
-
-  // Push constants
-  ResolveDownscaleConstants constants;
-  constants.scale_x = scale_x;
-  constants.scale_y = scale_y;
-  constants.pixel_size_log2 = pixel_size_log2;
-  constants.tile_count = tile_count;
-  constants.source_offset_bytes = static_cast<uint32_t>(source_offset);
   // Optionally sample from center of scaled block instead of top-left.
-  constants.half_pixel_offset = (cvars::readback_resolve_half_pixel_offset &&
-                                 (scale_x > 1 || scale_y > 1))
-                                    ? 1
-                                    : 0;
-  deferred_command_buffer_.CmdVkPushConstants(
-      resolve_downscale_pipeline_layout_, VK_SHADER_STAGE_COMPUTE_BIT, 0,
-      sizeof(constants), &constants);
-
-  // Bind descriptor set
-  deferred_command_buffer_.CmdVkBindDescriptorSets(
-      VK_PIPELINE_BIND_POINT_COMPUTE, resolve_downscale_pipeline_layout_, 0, 1,
-      &descriptor_set, 0, nullptr);
-
-  // Dispatch compute shader - one thread group per 32x32 tile
-  ++submission_in_progress_.dispatch_count;
-  deferred_command_buffer_.CmdVkDispatch(tile_count, 1, 1);
+  if (!RecordResolveDownscale(scaled_buffer, source_offset, pixel_size_log2,
+                              readback_length >> 10,
+                              cvars::readback_resolve_half_pixel_offset,
+                              resolve_downscale_buffer_, 0)) {
+    PopDebugMarker();
+    return false;
+  }
 
   // Downscale compute-write -> transfer-read.
   VkBufferMemoryBarrier downscale_barrier = {};

@@ -141,6 +141,8 @@ TextureCache::TextureCache(const RegisterFile& register_file,
     std::memset(scaled_resolve_pages_.get(), 0,
                 kScaledResolvePageDwordCount * sizeof(uint32_t));
     std::memset(scaled_resolve_pages_l2_, 0, sizeof(scaled_resolve_pages_l2_));
+    scaled_resolve_page_pixel_sizes_log2_ = std::unique_ptr<uint8_t[]>(
+        new uint8_t[SharedMemory::kBufferSize >> 12]());
     scaled_resolve_global_watch_handle_ = shared_memory.RegisterGlobalWatch(
         ScaledResolveGlobalWatchCallbackThunk, this);
   }
@@ -307,7 +309,8 @@ void TextureCache::BeginFrame() {
 
 void TextureCache::MarkRangeAsResolved(uint32_t start_unscaled,
                                        uint32_t length_unscaled,
-                                       bool resolution_scaled) {
+                                       bool resolution_scaled,
+                                       uint32_t pixel_size_log2) {
   if (length_unscaled == 0) {
     return;
   }
@@ -320,6 +323,10 @@ void TextureCache::MarkRangeAsResolved(uint32_t start_unscaled,
     uint32_t block_first = page_first >> 5;
     uint32_t block_last = page_last >> 5;
     auto global_lock = global_critical_region_.Acquire();
+    if (resolution_scaled) {
+      std::memset(scaled_resolve_page_pixel_sizes_log2_.get() + page_first,
+                  int(pixel_size_log2), page_last - page_first + 1);
+    }
     for (uint32_t i = block_first; i <= block_last; ++i) {
       uint32_t add_bits = UINT32_MAX;
       if (i == block_first) {
@@ -1313,6 +1320,66 @@ bool TextureCache::IsRangeScaledResolved(uint32_t start_unscaled,
     }
   }
   return false;
+}
+
+void TextureCache::GetScaledResolveRuns(
+    uint32_t start_unscaled, uint32_t length_unscaled,
+    std::vector<ScaledResolveRun>& runs_out) {
+  runs_out.clear();
+  if (!IsDrawResolutionScaled()) {
+    return;
+  }
+  start_unscaled = std::min(start_unscaled, SharedMemory::kBufferSize);
+  length_unscaled =
+      std::min(length_unscaled, SharedMemory::kBufferSize - start_unscaled);
+  if (!length_unscaled) {
+    return;
+  }
+  // Same two-level traversal as IsRangeScaledResolved, rejecting textures
+  // without scaled resolve data quickly.
+  uint32_t page_first = start_unscaled >> 12;
+  uint32_t page_last = (start_unscaled + length_unscaled - 1) >> 12;
+  uint32_t block_first = page_first >> 5;
+  uint32_t block_last = page_last >> 5;
+  uint32_t l2_block_first = block_first >> 6;
+  uint32_t l2_block_last = block_last >> 6;
+  auto global_lock = global_critical_region_.Acquire();
+  for (uint32_t i = l2_block_first; i <= l2_block_last; ++i) {
+    uint64_t l2_block = scaled_resolve_pages_l2_[i];
+    if (i == l2_block_first) {
+      l2_block &= ~((UINT64_C(1) << (block_first & 63)) - 1);
+    }
+    if (i == l2_block_last && (block_last & 63) != 63) {
+      l2_block &= (UINT64_C(1) << ((block_last & 63) + 1)) - 1;
+    }
+    uint32_t block_relative_index;
+    while (xe::bit_scan_forward(l2_block, &block_relative_index)) {
+      l2_block &= ~(UINT64_C(1) << block_relative_index);
+      uint32_t block_index = (i << 6) + block_relative_index;
+      uint32_t block = scaled_resolve_pages_[block_index];
+      if (block_index == block_first) {
+        block &= ~((UINT32_C(1) << (page_first & 31)) - 1);
+      }
+      if (block_index == block_last && (page_last & 31) != 31) {
+        block &= (UINT32_C(1) << ((page_last & 31) + 1)) - 1;
+      }
+      uint32_t page_relative_index;
+      while (xe::bit_scan_forward(block, &page_relative_index)) {
+        block &= ~(UINT32_C(1) << page_relative_index);
+        uint32_t page = (block_index << 5) + page_relative_index;
+        uint32_t pixel_size_log2 = scaled_resolve_page_pixel_sizes_log2_[page];
+        if (!runs_out.empty()) {
+          ScaledResolveRun& run = runs_out.back();
+          if (run.start_unscaled + run.length_unscaled == page << 12 &&
+              run.pixel_size_log2 == pixel_size_log2) {
+            run.length_unscaled += 4096;
+            continue;
+          }
+        }
+        runs_out.push_back({page << 12, 4096, pixel_size_log2});
+      }
+    }
+  }
 }
 
 void TextureCache::ScaledResolveGlobalWatchCallbackThunk(

@@ -10,6 +10,7 @@
 #ifndef XENIA_GPU_COMMAND_PROCESSOR_H_
 #define XENIA_GPU_COMMAND_PROCESSOR_H_
 
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -290,7 +291,7 @@ class CommandProcessor {
     uint32_t scale_x;          // 1 to kMaxDrawResolutionScaleAlongAxis
     uint32_t scale_y;          // 1 to kMaxDrawResolutionScaleAlongAxis
     uint32_t pixel_size_log2;  // 0=8bit, 1=16bit, 2=32bit, 3=64bit
-    uint32_t tile_count;       // Number of 32x32 tiles to process
+    uint32_t chunk_count;      // Number of 1 KB chunks of 1x data to write
     // Byte offset into the source buffer. On D3D12 this is 0 (the offset is
     // baked into the source SRV); on Vulkan it is the real byte offset.
     uint32_t source_offset_bytes;
@@ -298,6 +299,14 @@ class CommandProcessor {
     // (scale/2, scale/2) within each scaled block instead of (0, 0).
     uint32_t half_pixel_offset;
   };
+  // The resolve-downscale shader takes one 1 KB chunk per group, in rows of
+  // 2^15 groups.
+  static void GetResolveDownscaleGroupCounts(uint32_t chunk_count,
+                                             uint32_t& group_count_x_out,
+                                             uint32_t& group_count_y_out) {
+    group_count_x_out = std::min(chunk_count, UINT32_C(1) << 15);
+    group_count_y_out = (chunk_count + ((UINT32_C(1) << 15) - 1)) >> 15;
+  }
 
   void WorkerThreadMain();
   bool HasPendingFunctions() const;

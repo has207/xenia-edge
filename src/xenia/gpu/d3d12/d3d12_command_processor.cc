@@ -1163,7 +1163,7 @@ bool D3D12CommandProcessor::SetupContext() {
   }
 
   // Resolve downscale compute shader for scaled resolution readback.
-  // Root parameter 0: Constants (scale_x, scale_y, pixel_size_log2, tile_count)
+  // Root parameter 0: ResolveDownscaleConstants
   // Root parameter 1: Source SRV (ByteAddressBuffer)
   // Root parameter 2: Destination UAV (RWByteAddressBuffer)
   {
@@ -3302,7 +3302,6 @@ bool D3D12CommandProcessor::IssueCopy() {
 bool D3D12CommandProcessor::DownscaleScaledResolve(
     uint32_t written_address, const ScaledResolveReadbackInfo& scaled_info) {
   uint32_t pixel_size_log2 = scaled_info.pixel_size_log2;
-  uint32_t tile_count = scaled_info.tile_count;
   uint32_t readback_length = scaled_info.readback_length;
   uint32_t scale_x = scaled_info.scale_x;
   uint32_t scale_y = scaled_info.scale_y;
@@ -3406,7 +3405,7 @@ bool D3D12CommandProcessor::DownscaleScaledResolve(
   constants.scale_x = scale_x;
   constants.scale_y = scale_y;
   constants.pixel_size_log2 = pixel_size_log2;
-  constants.tile_count = tile_count;
+  constants.chunk_count = readback_length >> 10;
   // The source SRV is already created at source_offset, so the shader reads
   // from the start of the bound range.
   constants.source_offset_bytes = 0;
@@ -3427,8 +3426,10 @@ bool D3D12CommandProcessor::DownscaleScaledResolve(
       UINT(ResolveDownscaleRootParameter::kDestination),
       downscale_descriptors[1].second);
 
-  // Dispatch compute shader - one thread group per 32x32 tile
-  deferred_command_list_.D3DDispatch(tile_count, 1, 1);
+  uint32_t group_count_x, group_count_y;
+  GetResolveDownscaleGroupCounts(constants.chunk_count, group_count_x,
+                                 group_count_y);
+  deferred_command_list_.D3DDispatch(group_count_x, group_count_y, 1);
 
   PushUAVBarrier(resolve_downscale_buffer_.Get());
   PushTransitionBarrier(resolve_downscale_buffer_.Get(),

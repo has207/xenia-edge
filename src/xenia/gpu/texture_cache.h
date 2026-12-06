@@ -18,6 +18,7 @@
 #include <memory>
 #include <type_traits>
 #include <unordered_map>
+#include <vector>
 
 #include "xenia/base/assert.h"
 #include "xenia/base/hash.h"
@@ -103,9 +104,10 @@ class TextureCache {
   // overlapping it. resolution_scaled is whether the data went to the scaled
   // resolve address space, or to shared memory, such as resolves done at
   // native resolution when a scale threshold is set. The latter clears the
-  // scaled state of the range.
+  // scaled state of the range. Scaled data keeps pixel_size_log2, the size of
+  // the resolved pixels, for downscaling it.
   void MarkRangeAsResolved(uint32_t start_unscaled, uint32_t length_unscaled,
-                           bool resolution_scaled);
+                           bool resolution_scaled, uint32_t pixel_size_log2);
   // Records that the shared memory buffer also holds the downscaled output of a
   // scaled resolve, so a CPU write into it can unmark all of it: textures over
   // the rest of it load from the shared memory buffer correctly then.
@@ -729,6 +731,16 @@ class TextureCache {
   // range.
   bool IsRangeScaledResolved(uint32_t start_unscaled, uint32_t length_unscaled);
 
+  struct ScaledResolveRun {
+    uint32_t start_unscaled;
+    uint32_t length_unscaled;
+    uint32_t pixel_size_log2;
+  };
+  // Replaces runs_out with the runs of whole pages within the range that
+  // contain scaled resolve data, split where the resolved pixel size changes.
+  void GetScaledResolveRuns(uint32_t start_unscaled, uint32_t length_unscaled,
+                            std::vector<ScaledResolveRun>& runs_out);
+
   // Whether a scaled resolve texture's mips must be host-generated (the guest
   // did not resolve them into scaled memory itself).
   bool ScaledResolveMipsNeedGeneration(const Texture& texture) {
@@ -768,6 +780,8 @@ class TextureCache {
   // >> 12 for 4 KB pages, >> 5 for uint32_t level 1 bits, >> 6 for uint64_t
   // level 2 bits.
   uint64_t scaled_resolve_pages_l2_[SharedMemory::kBufferSize >> (12 + 5 + 6)];
+  // Pixel size log2 of the resolve whose scaled data each page contains.
+  std::unique_ptr<uint8_t[]> scaled_resolve_page_pixel_sizes_log2_;
   // First to last page of each scaled resolve also in the shared memory buffer,
   // by first page, so that a CPU write into one unmarks all of it. Under
   // global_critical_region_.

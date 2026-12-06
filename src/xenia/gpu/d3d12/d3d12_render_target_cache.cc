@@ -1313,9 +1313,11 @@ bool D3D12RenderTargetCache::Resolve(const Memory& memory,
 
     if (resolved_directly) {
       // Invalidate textures and mark the range as scaled if needed.
-      texture_cache.MarkRangeAsResolved(resolve_info.copy_dest_extent_start,
-                                        resolve_info.copy_dest_extent_length,
-                                        copy_dest_scaled);
+      texture_cache.MarkRangeAsResolved(
+          resolve_info.copy_dest_extent_start,
+          resolve_info.copy_dest_extent_length, copy_dest_scaled,
+          draw_util::GetResolveDownscalePixelSizeLog2(
+              resolve_info.copy_dest_info));
       written_address_out = resolve_info.copy_dest_extent_start;
       written_length_out = resolve_info.copy_dest_extent_length;
       if (copy_dest_info_out) {
@@ -1393,9 +1395,11 @@ bool D3D12RenderTargetCache::Resolve(const Memory& memory,
         }
 
         // Invalidate textures and mark the range as scaled if needed.
-        texture_cache.MarkRangeAsResolved(resolve_info.copy_dest_extent_start,
-                                          resolve_info.copy_dest_extent_length,
-                                          copy_dest_scaled);
+        texture_cache.MarkRangeAsResolved(
+            resolve_info.copy_dest_extent_start,
+            resolve_info.copy_dest_extent_length, copy_dest_scaled,
+            draw_util::GetResolveDownscalePixelSizeLog2(
+                resolve_info.copy_dest_info));
         written_address_out = resolve_info.copy_dest_extent_start;
         written_length_out = resolve_info.copy_dest_extent_length;
         if (copy_dest_info_out) {

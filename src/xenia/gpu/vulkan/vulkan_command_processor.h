@@ -249,6 +249,16 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // render pass will also be closed.
   bool SubmitBarriers(bool force_end_render_pass);
 
+  // Records a dispatch writing chunk_count KB of 1x data at dest_offset in
+  // dest_buffer, one sample of each pixel of 1 << pixel_size_log2 bytes picked
+  // from the scaled resolve data at source_offset in scaled_buffer: the
+  // (scale / 2, scale / 2) one if sample_center, else the top-left one. The
+  // caller inserts the barriers for both buffers.
+  bool RecordResolveDownscale(VkBuffer scaled_buffer, uint64_t source_offset,
+                              uint32_t pixel_size_log2, uint32_t chunk_count,
+                              bool sample_center, VkBuffer dest_buffer,
+                              VkDeviceSize dest_offset);
+
   // If [base_bytes, base_bytes + size_bytes) holds memexport output (which
   // under two-buffer routing lives in the host-imported buffer aliasing guest
   // RAM), copies the pages holding it into the device-local buffer so a

@@ -1387,9 +1387,11 @@ bool VulkanRenderTargetCache::Resolve(
     }
 
     if (resolved_directly) {
-      texture_cache.MarkRangeAsResolved(resolve_info.copy_dest_extent_start,
-                                        resolve_info.copy_dest_extent_length,
-                                        copy_dest_scaled);
+      texture_cache.MarkRangeAsResolved(
+          resolve_info.copy_dest_extent_start,
+          resolve_info.copy_dest_extent_length, copy_dest_scaled,
+          draw_util::GetResolveDownscalePixelSizeLog2(
+              resolve_info.copy_dest_info));
       written_address_out = resolve_info.copy_dest_extent_start;
       written_length_out = resolve_info.copy_dest_extent_length;
       if (copy_dest_info_out) {
@@ -1611,7 +1613,9 @@ bool VulkanRenderTargetCache::Resolve(
           // went.
           texture_cache.MarkRangeAsResolved(
               resolve_info.copy_dest_extent_start,
-              resolve_info.copy_dest_extent_length, scaled_buffer_ready);
+              resolve_info.copy_dest_extent_length, scaled_buffer_ready,
+              draw_util::GetResolveDownscalePixelSizeLog2(
+                  resolve_info.copy_dest_info));
           written_address_out = resolve_info.copy_dest_extent_start;
           written_length_out = resolve_info.copy_dest_extent_length;
           if (copy_dest_info_out) {

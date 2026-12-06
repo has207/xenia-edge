@@ -1033,6 +1033,13 @@ VkImageView VulkanTextureCache::RequestSwapTexture(
 
 bool VulkanTextureCache::IsScaledResolveSupportedForFormat(
     TextureKey key) const {
+  // Resolves can't write formats packing texels into blocks, so resolved data
+  // in them comes from a guest encoder, whose output rendered at a higher
+  // resolution doesn't form valid blocks. Such textures are loaded at 1x from
+  // samples of the scaled data instead.
+  if (FormatInfo::Get(key.format)->type == FormatType::kCompressed) {
+    return false;
+  }
   // Check if the format has a valid host format pair, meaning we can handle it
   const HostFormatPair& host_format_pair = GetHostFormatPair(key);
   return host_format_pair.format_unsigned.format != VK_FORMAT_UNDEFINED;
@@ -1361,10 +1368,55 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
         level_guest_z_extent_texels;
     host_buffer_size += level_host_layout.slice_size_bytes * array_size;
   }
+  // Packed-block textures over scaled resolve data are loaded at 1x from a copy
+  // of their memory placed after the host data in the scratch buffer, with one
+  // sample of each resolved pixel written over the scaled pages.
+  struct NativeSource {
+    uint32_t guest_address = 0;
+    uint32_t guest_size = 0;
+    VkDeviceSize offset = 0;
+    std::vector<ScaledResolveRun> runs;
+  };
+  // Base and mips.
+  NativeSource native_sources[2];
+  bool native_from_scaled = false;
+  VkDeviceSize scratch_buffer_size = host_buffer_size;
+  if (IsDrawResolutionScaled() && !texture_key.scaled_resolve &&
+      guest_format_info->type == FormatType::kCompressed) {
+    for (uint32_t i = 0; i < 2; ++i) {
+      bool is_base = !i;
+      if (is_base ? level_first != 0 : level_last == 0) {
+        continue;
+      }
+      NativeSource& native_source = native_sources[i];
+      native_source.guest_address =
+          (is_base ? texture_key.base_page : texture_key.mip_page) << 12;
+      native_source.guest_size = is_base ? vulkan_texture.GetGuestBaseSize()
+                                         : vulkan_texture.GetGuestMipsSize();
+      GetScaledResolveRuns(native_source.guest_address,
+                           native_source.guest_size, native_source.runs);
+      native_from_scaled |= !native_source.runs.empty();
+    }
+    if (native_from_scaled) {
+      // Whole pages, as the downscaling writes them.
+      for (NativeSource& native_source : native_sources) {
+        if (native_source.guest_size) {
+          native_source.offset =
+              xe::align(scratch_buffer_size, VkDeviceSize(4096));
+          scratch_buffer_size =
+              native_source.offset +
+              xe::align(native_source.guest_size, UINT32_C(4096));
+        }
+      }
+    }
+  }
   VulkanCommandProcessor::ScratchBufferAcquisition scratch_buffer_acquisition(
       command_processor_.AcquireScratchGpuBuffer(
-          host_buffer_size, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
-          VK_ACCESS_SHADER_WRITE_BIT));
+          scratch_buffer_size,
+          native_from_scaled ? VK_PIPELINE_STAGE_TRANSFER_BIT
+                             : VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+          native_from_scaled ? VK_ACCESS_TRANSFER_WRITE_BIT
+                             : VK_ACCESS_SHADER_WRITE_BIT));
   VkBuffer scratch_buffer = scratch_buffer_acquisition.buffer();
   if (scratch_buffer == VK_NULL_HANDLE) {
     return false;
@@ -1385,7 +1437,7 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
   // scaled buffers, so they always use transient descriptors.
   const bool use_persistent_source =
       shared_memory_persistent_descriptor_set_ != VK_NULL_HANDLE &&
-      !texture_key.scaled_resolve;
+      !texture_key.scaled_resolve && !native_from_scaled;
   std::array<VkWriteDescriptorSet, 3> write_descriptor_sets;
   uint32_t write_descriptor_set_count = 0;
   VkDescriptorSet descriptor_set_dest =
@@ -1432,7 +1484,13 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
         return false;
       }
     }
-    if (texture_key.scaled_resolve) {
+    if (native_from_scaled) {
+      write_descriptor_set_source_base_buffer_info.buffer = scratch_buffer;
+      write_descriptor_set_source_base_buffer_info.offset =
+          native_sources[0].offset;
+      write_descriptor_set_source_base_buffer_info.range =
+          xe::align(native_sources[0].guest_size, uint32_t(16));
+    } else if (texture_key.scaled_resolve) {
       // For scaled textures, read from scaled resolve buffers
       uint32_t guest_address = texture_key.base_page << 12;
       uint32_t guest_size = vulkan_texture.GetGuestBaseSize();
@@ -1520,7 +1578,13 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
       if (!descriptor_set_source_mips) {
         return false;
       }
-      if (texture_key.scaled_resolve) {
+      if (native_from_scaled) {
+        write_descriptor_set_source_mips_buffer_info.buffer = scratch_buffer;
+        write_descriptor_set_source_mips_buffer_info.offset =
+            native_sources[1].offset;
+        write_descriptor_set_source_mips_buffer_info.range =
+            xe::align(native_sources[1].guest_size, uint32_t(16));
+      } else if (texture_key.scaled_resolve) {
         // Scaled resolved mips live in the scaled buffer, like the base.
         uint32_t guest_address = texture_key.mip_page << 12;
         uint32_t guest_size = vulkan_texture.GetGuestMipsSize();
@@ -1591,6 +1655,64 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
 
   DeferredCommandBuffer& command_buffer =
       command_processor_.deferred_command_buffer();
+
+  if (native_from_scaled) {
+    std::array<VkBufferCopy, 2> copy_regions;
+    uint32_t copy_region_count = 0;
+    for (const NativeSource& native_source : native_sources) {
+      if (native_source.guest_size) {
+        VkBufferCopy& copy_region = copy_regions[copy_region_count++];
+        copy_region.srcOffset = native_source.guest_address;
+        copy_region.dstOffset = native_source.offset;
+        copy_region.size = xe::align(native_source.guest_size, uint32_t(16));
+      }
+    }
+    command_processor_.SubmitBarriers(true);
+    command_buffer.CmdVkCopyBuffer(vulkan_shared_memory.buffer(),
+                                   scratch_buffer, copy_region_count,
+                                   copy_regions.data());
+    command_processor_.PushBufferMemoryBarrier(
+        scratch_buffer, 0, VK_WHOLE_SIZE,
+        scratch_buffer_acquisition.SetStageMask(
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT),
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        scratch_buffer_acquisition.SetAccessMask(VK_ACCESS_SHADER_WRITE_BIT),
+        VK_ACCESS_SHADER_WRITE_BIT);
+    command_processor_.SubmitBarriers(true);
+    // Guest math rounding positions down can take a pixel's top-left sample,
+    // which is before the 1x pixel center, into the previous pixel. The center
+    // sample is the closest to 1x.
+    uint32_t scale_area = draw_resolution_scale_x() * draw_resolution_scale_y();
+    for (const NativeSource& native_source : native_sources) {
+      for (const ScaledResolveRun& run : native_source.runs) {
+        if (!EnsureScaledResolveMemoryCommitted(run.start_unscaled,
+                                                run.length_unscaled) ||
+            !MakeScaledResolveRangeCurrent(run.start_unscaled,
+                                           run.length_unscaled)) {
+          return false;
+        }
+        VkBuffer scaled_buffer = GetCurrentScaledResolveBuffer();
+        if (scaled_buffer == VK_NULL_HANDLE ||
+            !command_processor_.RecordResolveDownscale(
+                scaled_buffer,
+                uint64_t(run.start_unscaled) * scale_area -
+                    GetCurrentScaledResolveBufferBaseOffset(),
+                run.pixel_size_log2, run.length_unscaled >> 10, true,
+                scratch_buffer,
+                native_source.offset +
+                    (run.start_unscaled - native_source.guest_address))) {
+          return false;
+        }
+      }
+    }
+    command_processor_.PushBufferMemoryBarrier(
+        scratch_buffer, 0, VK_WHOLE_SIZE,
+        scratch_buffer_acquisition.SetStageMask(
+            VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT),
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        scratch_buffer_acquisition.SetAccessMask(VK_ACCESS_SHADER_WRITE_BIT),
+        VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT);
+  }
 
   // Debug annotation for texture load operation
   command_processor_.PushDebugMarker(
