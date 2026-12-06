@@ -635,11 +635,11 @@ Presenter::PaintResult MetalPresenter::PaintAndPresentImpl(bool execute_ui_drawe
     }
   }
 
-  // The frame rate overlay goes over the guest output, under the UI.
+  // The overlay goes over the guest output, under the UI.
   if (draw_guest_output && paint_texture) {
     size_t shadow_count;
     const std::vector<GuestOutputPaintFlow::ClearRectangle>& overlay =
-        LayOutFrameRateOverlay(drawable_width, drawable_height, shadow_count);
+        LayOutOverlay(drawable_width, drawable_height, shadow_count);
     if (!overlay.empty() &&
         EnsureFrameRateOverlayPipeline(uint32_t(drawable_texture.pixelFormat))) {
       MTLViewport viewport = {0.0, 0.0, double(drawable_width), double(drawable_height), 0.0, 1.0};

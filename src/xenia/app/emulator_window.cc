@@ -192,6 +192,7 @@
 DECLARE_path(target);
 DECLARE_bool(discord);
 DECLARE_bool(fps_overlay);
+DECLARE_bool(shader_status_overlay);
 
 DECLARE_string(hid);
 DECLARE_string(gpu);
@@ -1967,6 +1968,13 @@ void EmulatorWindow::ToggleContextMenu(bool use_cursor_position) {
         ui::Presenter::ToggleFrameRateOverlay();
         config::SaveConfig();
       });
+
+  context_menu->AddAction(std::string("Shader Status: ") +
+                              (cvars::shader_status_overlay ? "On" : "Off"),
+                          []() {
+                            ui::Presenter::ToggleShaderStatusOverlay();
+                            config::SaveConfig();
+                          });
 
   context_menu->AddAction(
       "Take Screenshot", [this]() { TakeScreenshot(); }, "F12");
@@ -3871,10 +3879,16 @@ void EmulatorWindow::UpdateTitle() {
     sb.AppendFormat(" (@{:.2f}x)", Clock::guest_time_scalar());
   }
 
+  const char* shader_status = nullptr;
   if (initializing_shader_storage_) {
     sb.Append(" (Preloading shaders\u2026)");
+    shader_status = "Preloading shaders...";
   } else if (compiling_shaders_) {
     sb.Append(" (Compiling shaders\u2026)");
+    shader_status = "Compiling shaders...";
+  }
+  if (presenter_painting_) {
+    presenter_painting_->SetShaderStatusFromUIThread(shader_status);
   }
 
   patcher::Patcher* patcher = emulator()->patcher();
@@ -3901,8 +3915,12 @@ void EmulatorWindow::SetInitializingShaderStorage(bool initializing) {
 void EmulatorWindow::StartFrameRateTimer() {
   if (!frame_rate_timer_) {
     frame_rate_timer_ = std::make_unique<wxTimer>();
-    frame_rate_timer_->Bind(wxEVT_TIMER,
-                            [this](wxTimerEvent&) { UpdateTitle(); });
+    frame_rate_timer_->Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+      UpdateTitle();
+      if (presenter_painting_) {
+        presenter_painting_->RefreshFrameRateOverlayFromUIThread();
+      }
+    });
   }
   // The frame rate is measured over half a second.
   constexpr int kFrameRateUpdateMs = 500;

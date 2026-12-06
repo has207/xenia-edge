@@ -337,8 +337,8 @@ class D3D12Presenter final : public Presenter {
   // well as by presenter initialization and shutdown.
   PaintContext paint_context_;
 
-  // The frame rate overlay's rectangles, for painting.
-  std::vector<D3D12_RECT> frame_rate_overlay_rects_;
+  // The overlay's rectangles, for painting.
+  std::vector<D3D12_RECT> overlay_rects_;
 };
 
 }  // namespace d3d12

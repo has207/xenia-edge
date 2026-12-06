@@ -502,8 +502,8 @@ class VulkanPresenter final : public Presenter {
   // well as by presenter initialization and shutdown.
   PaintContext paint_context_;
 
-  // The frame rate overlay's rectangles, for painting.
-  std::vector<VkClearRect> frame_rate_overlay_rects_;
+  // The overlay's rectangles, for painting.
+  std::vector<VkClearRect> overlay_rects_;
 };
 
 }  // namespace vulkan

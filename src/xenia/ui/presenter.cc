@@ -9,6 +9,8 @@
 
 #include "xenia/ui/presenter.h"
 
+#include <string_view>
+
 #include "xenia/base/assert.h"
 #include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
@@ -71,6 +73,10 @@ DEFINE_int32(
 DEFINE_bool(fps_overlay, false,
             "Show the frame rate in the top left corner of the window.",
             "Display");
+DEFINE_bool(shader_status_overlay, true,
+            "Show when shaders are compiling or preloading in the bottom left "
+            "corner of the window.",
+            "Display");
 
 namespace xe {
 namespace ui {
@@ -78,11 +84,11 @@ namespace ui {
 namespace {
 
 // The overlay's 5x7 font, a byte per row with the leftmost column in bit 4.
-struct FrameRateOverlayGlyph {
+struct OverlayGlyph {
   char character;
   uint8_t rows[7];
 };
-constexpr FrameRateOverlayGlyph kFrameRateOverlayGlyphs[] = {
+constexpr OverlayGlyph kOverlayGlyphs[] = {
     {'0', {0x0E, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0E}},
     {'1', {0x04, 0x0C, 0x04, 0x04, 0x04, 0x04, 0x0E}},
     {'2', {0x0E, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1F}},
@@ -94,9 +100,23 @@ constexpr FrameRateOverlayGlyph kFrameRateOverlayGlyphs[] = {
     {'8', {0x0E, 0x11, 0x11, 0x0E, 0x11, 0x11, 0x0E}},
     {'9', {0x0E, 0x11, 0x11, 0x0F, 0x01, 0x02, 0x0C}},
     {'.', {0x00, 0x00, 0x00, 0x00, 0x00, 0x0C, 0x0C}},
+    {'C', {0x0E, 0x11, 0x10, 0x10, 0x10, 0x11, 0x0E}},
     {'F', {0x1F, 0x10, 0x10, 0x1E, 0x10, 0x10, 0x10}},
     {'P', {0x1E, 0x11, 0x11, 0x1E, 0x10, 0x10, 0x10}},
     {'S', {0x0F, 0x10, 0x10, 0x0E, 0x01, 0x01, 0x1E}},
+    {'a', {0x00, 0x00, 0x0E, 0x01, 0x0F, 0x11, 0x0F}},
+    {'d', {0x01, 0x01, 0x0D, 0x13, 0x11, 0x11, 0x0F}},
+    {'e', {0x00, 0x00, 0x0E, 0x11, 0x1F, 0x10, 0x0E}},
+    {'g', {0x00, 0x0F, 0x11, 0x11, 0x0F, 0x01, 0x0E}},
+    {'h', {0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x11}},
+    {'i', {0x04, 0x00, 0x0C, 0x04, 0x04, 0x04, 0x0E}},
+    {'l', {0x0C, 0x04, 0x04, 0x04, 0x04, 0x04, 0x0E}},
+    {'m', {0x00, 0x00, 0x1A, 0x15, 0x15, 0x11, 0x11}},
+    {'n', {0x00, 0x00, 0x16, 0x19, 0x11, 0x11, 0x11}},
+    {'o', {0x00, 0x00, 0x0E, 0x11, 0x11, 0x11, 0x0E}},
+    {'p', {0x00, 0x00, 0x1E, 0x11, 0x1E, 0x10, 0x10}},
+    {'r', {0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10}},
+    {'s', {0x00, 0x00, 0x0E, 0x10, 0x0E, 0x01, 0x1E}},
 };
 
 }  // namespace
@@ -1139,60 +1159,101 @@ void Presenter::ToggleFrameRateOverlay() {
   OVERRIDE_PERSIST_bool(fps_overlay, !cvars::fps_overlay);
 }
 
-const std::vector<Presenter::GuestOutputPaintFlow::ClearRectangle>&
-Presenter::LayOutFrameRateOverlay(uint32_t surface_width,
-                                  uint32_t surface_height,
-                                  size_t& shadow_count_out) {
-  frame_rate_overlay_rectangles_.clear();
-  shadow_count_out = 0;
-  if (!cvars::fps_overlay || !frame_rate_source_) {
-    return frame_rate_overlay_rectangles_;
+void Presenter::RefreshFrameRateOverlayFromUIThread() {
+  if (!cvars::fps_overlay || IsGuestOutputDrivingPaints()) {
+    return;
   }
-  char text[32];
-  const char* const text_end =
-      fmt::format_to_n(text, sizeof(text), "{:.2f} FPS", frame_rate_source_())
-          .out;
+  if (window_ && surface_ && paint_mode_ != PaintMode::kNone) {
+    RequestPaintOrConnectionRecoveryViaWindow(true);
+  }
+}
+
+void Presenter::SetShaderStatusFromUIThread(const char* status) {
+  if (shader_status_.exchange(status, std::memory_order_relaxed) == status ||
+      !cvars::shader_status_overlay) {
+    return;
+  }
+  if (window_ && surface_ && paint_mode_ != PaintMode::kNone) {
+    RequestPaintOrConnectionRecoveryViaWindow(true);
+  }
+}
+
+void Presenter::ToggleShaderStatusOverlay() {
+  OVERRIDE_PERSIST_bool(shader_status_overlay, !cvars::shader_status_overlay);
+}
+
+const std::vector<Presenter::GuestOutputPaintFlow::ClearRectangle>&
+Presenter::LayOutOverlay(uint32_t surface_width, uint32_t surface_height,
+                         size_t& shadow_count_out) {
+  overlay_rectangles_.clear();
+  shadow_count_out = 0;
+  char frame_rate_text[32];
+  std::string_view frame_rate;
+  if (cvars::fps_overlay && frame_rate_source_) {
+    frame_rate = std::string_view(
+        frame_rate_text,
+        fmt::format_to_n(frame_rate_text, sizeof(frame_rate_text), "{:.2f} FPS",
+                         frame_rate_source_())
+            .out);
+  }
+  const char* shader_status =
+      cvars::shader_status_overlay
+          ? shader_status_.load(std::memory_order_relaxed)
+          : nullptr;
+  if (frame_rate.empty() && !shader_status) {
+    return overlay_rectangles_;
+  }
   // A font pixel is 3 surface pixels at 1080p.
   const uint32_t scale = std::max(uint32_t(1), (surface_height + 180) / 360);
   const uint32_t margin = 4 * scale;
+  // The frame rate in the top left corner, the shader status in the bottom
+  // left, with its shadow too above the margin.
+  const std::pair<std::string_view, uint32_t> texts[] = {
+      {frame_rate, margin},
+      {shader_status ? std::string_view(shader_status) : std::string_view(),
+       surface_height - std::min(surface_height, margin + 8 * scale)},
+  };
   // The shadow is the text a font pixel down and to the right.
   for (const uint32_t offset : {scale, uint32_t(0)}) {
-    uint32_t glyph_x = margin + offset;
-    for (const char* c = text; c != text_end; ++c, glyph_x += 6 * scale) {
-      const auto glyph = std::ranges::find(kFrameRateOverlayGlyphs, *c,
-                                           &FrameRateOverlayGlyph::character);
-      if (glyph == std::end(kFrameRateOverlayGlyphs)) {
-        continue;
-      }
-      for (uint32_t row = 0; row < 7; ++row) {
-        const uint32_t y = margin + offset + row * scale;
-        const uint32_t bits = glyph->rows[row];
-        // A rectangle per run of lit columns.
-        uint32_t column = 0;
-        while (column < 5) {
-          if (!(bits & (0x10 >> column))) {
-            ++column;
-            continue;
+    for (const auto& [text, text_y] : texts) {
+      uint32_t glyph_x = margin + offset;
+      for (const char c : text) {
+        const auto glyph =
+            std::ranges::find(kOverlayGlyphs, c, &OverlayGlyph::character);
+        if (glyph != std::end(kOverlayGlyphs)) {
+          for (uint32_t row = 0; row < 7; ++row) {
+            const uint32_t y = text_y + offset + row * scale;
+            const uint32_t bits = glyph->rows[row];
+            // A rectangle per run of lit columns.
+            uint32_t column = 0;
+            while (column < 5) {
+              if (!(bits & (0x10 >> column))) {
+                ++column;
+                continue;
+              }
+              uint32_t run_end = column + 1;
+              while (run_end < 5 && (bits & (0x10 >> run_end))) {
+                ++run_end;
+              }
+              const uint32_t x = glyph_x + column * scale;
+              if (x < surface_width && y < surface_height) {
+                overlay_rectangles_.push_back(
+                    {x, y,
+                     std::min((run_end - column) * scale, surface_width - x),
+                     std::min(scale, surface_height - y)});
+              }
+              column = run_end;
+            }
           }
-          uint32_t run_end = column + 1;
-          while (run_end < 5 && (bits & (0x10 >> run_end))) {
-            ++run_end;
-          }
-          const uint32_t x = glyph_x + column * scale;
-          if (x < surface_width && y < surface_height) {
-            frame_rate_overlay_rectangles_.push_back(
-                {x, y, std::min((run_end - column) * scale, surface_width - x),
-                 std::min(scale, surface_height - y)});
-          }
-          column = run_end;
         }
+        glyph_x += 6 * scale;
       }
     }
     if (offset) {
-      shadow_count_out = frame_rate_overlay_rectangles_.size();
+      shadow_count_out = overlay_rectangles_.size();
     }
   }
-  return frame_rate_overlay_rectangles_;
+  return overlay_rectangles_;
 }
 
 void Presenter::SetPaintModeFromUIThread(PaintMode new_mode) {

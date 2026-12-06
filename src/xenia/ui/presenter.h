@@ -356,6 +356,15 @@ class Presenter {
   }
   // Turns the frame rate overlay on or off in the global config.
   static void ToggleFrameRateOverlay();
+  // Paints the frame rate overlay again if the guest output isn't being
+  // refreshed, so it doesn't keep the frame rate from before a stall.
+  void RefreshFrameRateOverlayFromUIThread();
+  // The shader status the overlay shows in the bottom left corner, nullptr for
+  // none. A literal, the painting thread reads it at any time. Paints right
+  // away, the guest may be stalled on what it reports.
+  void SetShaderStatusFromUIThread(const char* status);
+  // Turns the shader status overlay on or off in the global config.
+  static void ToggleShaderStatusOverlay();
 
  protected:
   enum class PaintResult {
@@ -718,12 +727,12 @@ class Presenter {
   // For calling from the painting implementations if requested.
   void ExecuteUIDrawersFromUIThread(UIDrawContext& ui_draw_context);
 
-  // The frame rate overlay's rectangles in surface pixels for the painting
-  // thread, none while it's off. The first shadow_count_out are the shadow,
-  // filled before the text.
-  const std::vector<GuestOutputPaintFlow::ClearRectangle>&
-  LayOutFrameRateOverlay(uint32_t surface_width, uint32_t surface_height,
-                         size_t& shadow_count_out);
+  // The overlay's rectangles in surface pixels for the painting thread, none
+  // while it's off. The first shadow_count_out are the shadow, filled before
+  // the text.
+  const std::vector<GuestOutputPaintFlow::ClearRectangle>& LayOutOverlay(
+      uint32_t surface_width, uint32_t surface_height,
+      size_t& shadow_count_out);
 
  private:
   enum class PaintMode {
@@ -1011,8 +1020,8 @@ class Presenter {
   bool guest_output_drove_current_ui_paint_ = false;
 
   std::function<float()> frame_rate_source_;
-  std::vector<GuestOutputPaintFlow::ClearRectangle>
-      frame_rate_overlay_rectangles_;
+  std::atomic<const char*> shader_status_{nullptr};
+  std::vector<GuestOutputPaintFlow::ClearRectangle> overlay_rectangles_;
 
   // Ordered by the Z order, and then by the time of addition.
   // Note: All the iteration logic involving this Z ordering must be the same as
