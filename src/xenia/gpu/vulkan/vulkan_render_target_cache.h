@@ -603,6 +603,8 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
     uint32_t color_2_base_tiles : xenos::kEdramBaseTilesBits;  // 54
 
     uint32_t color_3_base_tiles : xenos::kEdramBaseTilesBits;  // 75
+    // IsScaleNativeForPitch, which a learned class changes for a pitch.
+    uint32_t scale_native : 1;  // 76
 
     // Including all the padding, for a stable hash.
     FramebufferKey() { Reset(); }

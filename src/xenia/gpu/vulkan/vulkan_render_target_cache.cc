@@ -1630,6 +1630,22 @@ bool VulkanRenderTargetCache::Resolve(
         }
       }
     }
+    // A table built in slices of a 3D or stacked texture only has the
+    // console's values if rendered at 1x, so its pitch class renders natively
+    // from now on.
+    if (copied && copy_dest_scaled &&
+        texture_cache.IsResolveFillingVolumeSlices(
+            resolve_info.copy_dest_extent_start,
+            resolve_info.coordinate_info.width_div_8 * 8,
+            resolve_info.height_div_8 * 8)) {
+      const draw_util::ResolveEdramInfo& edram_info =
+          resolve_info.IsCopyingDepth() ? resolve_info.depth_edram_info
+                                        : resolve_info.color_edram_info;
+      LearnNativePitchClass(edram_info.format_is_64bpp
+                                ? edram_info.pitch_tiles >> 1
+                                : edram_info.pitch_tiles,
+                            edram_info.msaa_samples);
+    }
     command_processor_.PopDebugMarker();
   } else {
     copied = true;
@@ -3384,6 +3400,8 @@ VulkanRenderTargetCache::GetHostRenderTargetsFramebuffer(
   FramebufferKey key;
   key.render_pass_key = render_pass_key;
   key.pitch_tiles_at_32bpp = pitch_tiles_at_32bpp;
+  key.scale_native = uint32_t(IsScaleNativeForPitch(
+      pitch_tiles_at_32bpp, render_pass_key.msaa_samples));
   if (render_pass_key.depth_and_color_used & (1 << 0)) {
     key.depth_base_tiles = depth_and_color_render_targets[0]->key().base_tiles;
   }
@@ -3470,7 +3488,8 @@ VulkanRenderTargetCache::GetHostRenderTargetsFramebuffer(
   framebuffer_create_info.pAttachments = attachments;
   VkExtent2D host_extent;
   // The scale class is a function of the pitch and MSAA mode, so a
-  // framebuffer can never mix classes and the key needs no scale bit.
+  // framebuffer can never mix classes. A learned class changes it for a pitch,
+  // so the key has it.
   uint32_t framebuffer_scale_x = draw_resolution_scale_x();
   uint32_t framebuffer_scale_y = draw_resolution_scale_y();
   if (pitch_tiles_at_32bpp) {
@@ -3478,8 +3497,7 @@ VulkanRenderTargetCache::GetHostRenderTargetsFramebuffer(
                                                   render_pass_key.msaa_samples);
     host_extent.height = GetRenderTargetHeight(pitch_tiles_at_32bpp,
                                                render_pass_key.msaa_samples);
-    if (IsScaleNativeForPitch(pitch_tiles_at_32bpp,
-                              render_pass_key.msaa_samples)) {
+    if (key.scale_native) {
       framebuffer_scale_x = 1;
       framebuffer_scale_y = 1;
     }

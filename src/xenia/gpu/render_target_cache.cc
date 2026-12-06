@@ -678,9 +678,18 @@ int32_t RenderTargetCache::GetWindowOffsetTiles(
 
 bool RenderTargetCache::IsScaleNativeForPitch(
     uint32_t pitch_tiles_at_32bpp, xenos::MsaaSamples msaa_samples) const {
+  if (!IsDrawResolutionScaled() || GetPath() != Path::kHostRenderTargets) {
+    return false;
+  }
+  uint32_t learned_index = pitch_tiles_at_32bpp * 3 + uint32_t(msaa_samples);
+  if (pitch_tiles_at_32bpp < 256 && msaa_samples <= xenos::MsaaSamples::k4X &&
+      (native_pitch_classes_learned_[learned_index >> 6] >>
+       (learned_index & 63)) &
+          1) {
+    return true;
+  }
   uint32_t threshold = cvars::draw_resolution_scale_threshold;
-  if (!threshold || !IsDrawResolutionScaled() ||
-      GetPath() != Path::kHostRenderTargets) {
+  if (!threshold) {
     return false;
   }
   // Pitch is the only guest surface dimension that's reliably known since host
@@ -692,6 +701,26 @@ bool RenderTargetCache::IsScaleNativeForPitch(
       RenderTargetKey::GetWidth(pitch_tiles_at_32bpp, msaa_samples);
   return pitch_pixels_tile_aligned != 0 &&
          pitch_pixels_tile_aligned <= threshold;
+}
+
+void RenderTargetCache::LearnNativePitchClass(uint32_t pitch_tiles_at_32bpp,
+                                              xenos::MsaaSamples msaa_samples) {
+  if (!IsDrawResolutionScaled() || GetPath() != Path::kHostRenderTargets ||
+      !pitch_tiles_at_32bpp || pitch_tiles_at_32bpp >= 256 ||
+      msaa_samples > xenos::MsaaSamples::k4X ||
+      IsScaleNativeForPitch(pitch_tiles_at_32bpp, msaa_samples)) {
+    return;
+  }
+  uint32_t learned_index = pitch_tiles_at_32bpp * 3 + uint32_t(msaa_samples);
+  native_pitch_classes_learned_[learned_index >> 6] |= UINT64_C(1)
+                                                       << (learned_index & 63);
+  // Render targets accumulated from earlier draws may be of the old class.
+  ResetAccumulatedRenderTargets();
+  XELOGI(
+      "Rendering surfaces {} pixels wide at {}x MSAA at native resolution from "
+      "now on, upscaling them breaks a texture made from their resolve",
+      RenderTargetKey::GetWidth(pitch_tiles_at_32bpp, msaa_samples),
+      uint32_t(1) << uint32_t(msaa_samples));
 }
 
 bool RenderTargetCache::IsDrawScaleNative() const {

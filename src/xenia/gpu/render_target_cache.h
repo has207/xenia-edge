@@ -193,10 +193,15 @@ class RenderTargetCache {
     return draw_resolution_scale_x() > 1 || draw_resolution_scale_y() > 1;
   }
 
-  // Whether surfaces with this pitch render native per the scale threshold.
-  // Compares the tile-aligned width, so it's a pure function of key fields.
+  // Whether surfaces with this pitch render native, per the scale threshold or
+  // because LearnNativePitchClass was called for it. A function of key fields
+  // that only changes when a class is learned.
   bool IsScaleNativeForPitch(uint32_t pitch_tiles_at_32bpp,
                              xenos::MsaaSamples msaa_samples) const;
+  // Renders surfaces with this pitch and MSAA mode at native resolution from
+  // now on, for passes whose output upscaling doesn't reproduce.
+  void LearnNativePitchClass(uint32_t pitch_tiles_at_32bpp,
+                             xenos::MsaaSamples msaa_samples);
   // Same for RB_SURFACE_INFO
   bool IsDrawScaleNative() const;
   // Scale of the current draw, the global scale or 1x1 under the threshold.
@@ -329,7 +334,8 @@ class RenderTargetCache {
       // Ignoring the blending precision.
       uint32_t resource_format : xenos::kRenderTargetFormatBits;  // 26
       // 1 if this render target is kept at native guest resolution because of
-      // draw_resolution_scale_threshold. Native and scaled targets at the same
+      // draw_resolution_scale_threshold or a learned pitch class (see
+      // LearnNativePitchClass). Native and scaled targets at the same
       // base are distinct objects and ownership can be transferred. One bit is
       // enough. The only classes are the global scale and 1x1. Keys never
       // carry arbitrary scales.
@@ -992,6 +998,9 @@ class RenderTargetCache {
   // transfers gathered outside a draw, like before a resolve clear.
   RenderTargetKey
       last_update_blend_reading_color_rts_[xenos::kMaxColorRenderTargets];
+  // Bit (pitch_tiles_at_32bpp * 3 + MSAA samples log2) of the pitch classes
+  // LearnNativePitchClass keeps native.
+  uint64_t native_pitch_classes_learned_[(256 * 3 + 63) / 64] = {};
   // Records the render target the last update draws into (the first bound
   // color one, else depth) as drawn in `frame` and returns whether it was also
   // drawn in one of the kDrawTargetRecurringFrames frames before. That tells a

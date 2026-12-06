@@ -4095,7 +4095,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   // directly to pixel address and to things like ps_param_gen.
 
   // Resolution scale of this draw, which may be 1x1 because of
-  // draw_resolution_scale_threshold, which the divisors have to match too.
+  // draw_resolution_scale_threshold or a learned native pitch class, which the
+  // divisors have to match too.
   uint32_t draw_resolution_scale_x = render_target_cache_->GetDrawScaleX();
   uint32_t draw_resolution_scale_y = render_target_cache_->GetDrawScaleY();
   // Consumer VIZ draws run under conditional rendering instead of blocking.

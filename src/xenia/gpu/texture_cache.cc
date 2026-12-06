@@ -796,13 +796,27 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
         (mips_length &&
          IsRangeScaledResolved(key.mip_page << 12, mips_length))) {
       uint32_t bytes_per_block = FormatInfo::Get(key.format)->bytes_per_block();
-      if (!CanLoadScaledResolvesAt1x() ||
-          (key.dimension != xenos::DataDimension::k3D &&
-           AreScaledResolvePixelsOfSize(key.base_page << 12, base_length,
-                                        bytes_per_block) &&
-           AreScaledResolvePixelsOfSize(key.mip_page << 12, mips_length,
-                                        bytes_per_block))) {
+      if (!CanLoadScaledResolvesAt1x()) {
         key.scaled_resolve = 1;
+      } else {
+        if (key.dimension == xenos::DataDimension::k3D ||
+            (key.dimension == xenos::DataDimension::k2DOrStacked &&
+             key.GetDepthOrArraySize() > 1)) {
+          ScaledResolveVolume& volume =
+              scaled_resolve_volumes_[key.base_page << 12];
+          volume.width = std::max(volume.width, key.GetWidth());
+          volume.height = std::max(volume.height, key.GetHeight());
+          if (scaled_resolve_volumes_.size() > kMaxScaledResolveVolumes) {
+            scaled_resolve_volumes_.clear();
+          }
+        }
+        if (key.dimension != xenos::DataDimension::k3D &&
+            AreScaledResolvePixelsOfSize(key.base_page << 12, base_length,
+                                         bytes_per_block) &&
+            AreScaledResolvePixelsOfSize(key.mip_page << 12, mips_length,
+                                         bytes_per_block)) {
+          key.scaled_resolve = 1;
+        }
       }
     }
   }

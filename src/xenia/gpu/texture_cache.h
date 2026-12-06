@@ -108,6 +108,16 @@ class TextureCache {
   // the resolved pixels, for downscaling it.
   void MarkRangeAsResolved(uint32_t start_unscaled, uint32_t length_unscaled,
                            bool resolution_scaled, uint32_t pixel_size_log2);
+  // Whether a resolve of the size at `start` fills two or more slices of a 3D
+  // or stacked texture made from scaled resolve data there. That builds a
+  // table, like a color grading one, which only has the console's values if
+  // rendered at 1x. A resolve into one slice is a screen image.
+  bool IsResolveFillingVolumeSlices(uint32_t start_unscaled, uint32_t width,
+                                    uint32_t height) const {
+    auto it = scaled_resolve_volumes_.find(start_unscaled);
+    return it != scaled_resolve_volumes_.end() && width <= it->second.width &&
+           height >= it->second.height * 2;
+  }
   // Records that the shared memory buffer also holds the downscaled output of a
   // scaled resolve, so a CPU write into it can unmark all of it: textures over
   // the rest of it load from the shared memory buffer correctly then.
@@ -802,6 +812,14 @@ class TextureCache {
   uint64_t scaled_resolve_pages_l2_[SharedMemory::kBufferSize >> (12 + 5 + 6)];
   // Pixel size log2 of the resolve whose scaled data each page contains.
   std::unique_ptr<uint8_t[]> scaled_resolve_page_pixel_sizes_log2_;
+  // Largest slice size of the 3D and stacked textures made from scaled resolve
+  // data by base address, for IsResolveFillingVolumeSlices.
+  struct ScaledResolveVolume {
+    uint32_t width = 0;
+    uint32_t height = 0;
+  };
+  std::map<uint32_t, ScaledResolveVolume> scaled_resolve_volumes_;
+  static constexpr size_t kMaxScaledResolveVolumes = 256;
   // First to last page of each scaled resolve also in the shared memory buffer,
   // by first page, so that a CPU write into one unmarks all of it. Under
   // global_critical_region_.
