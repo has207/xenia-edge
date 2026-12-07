@@ -29,6 +29,11 @@ DEFINE_bool(log_texture_loads, false,
             "shader the backend picked for it.",
             "GPU.Debug");
 
+DEFINE_bool(log_texture_scaling_skips, false,
+            "Log each texture over resolution-scaled resolve data that is "
+            "loaded at 1x, with the reason.",
+            "GPU.Debug");
+
 DEFINE_int32(
     draw_resolution_scale_x, 1,
     "Integer pixel width scale used for scaling the rendering resolution "
@@ -790,8 +795,12 @@ void TextureCache::DestroyAllTextures(bool from_destructor) {
 TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
   SCOPE_profile_cpu_f("gpu");
   // Check if the texture is a scaled resolve texture.
+  enum class ScalingSkip { kNone, kFormat, k3D, kPixelSize };
+  ScalingSkip scaling_skip = ScalingSkip::kNone;
+  uint32_t newest_pixel_size_log2 = UINT32_MAX;
+  bool scaled_resolve_supported = IsScaledResolveSupportedForFormat(key);
   if (IsDrawResolutionScaled() && key.tiled &&
-      IsScaledResolveSupportedForFormat(key)) {
+      (scaled_resolve_supported || cvars::log_texture_scaling_skips)) {
     texture_util::TextureGuestLayout scaled_resolve_guest_layout =
         key.GetGuestLayout();
     uint32_t base_length =
@@ -802,7 +811,16 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
         (mips_length &&
          IsRangeScaledResolved(key.mip_page << 12, mips_length))) {
       uint32_t bytes_per_block = FormatInfo::Get(key.format)->bytes_per_block();
-      if (!CanLoadScaledResolvesAt1x()) {
+      // Pages left from older resolves, such as past the end of a narrower
+      // one, hold stale data, so the newest resolve decides.
+      uint32_t newest_sequence = 0;
+      FindNewestScaledResolve(key.base_page << 12, base_length, newest_sequence,
+                              newest_pixel_size_log2);
+      FindNewestScaledResolve(key.mip_page << 12, mips_length, newest_sequence,
+                              newest_pixel_size_log2);
+      if (!scaled_resolve_supported) {
+        scaling_skip = ScalingSkip::kFormat;
+      } else if (!CanLoadScaledResolvesAt1x()) {
         key.scaled_resolve = 1;
       } else {
         if (key.dimension == xenos::DataDimension::k3D ||
@@ -816,21 +834,32 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
             scaled_resolve_volumes_.clear();
           }
         }
-        // Pages left from older resolves, such as past the end of a narrower
-        // one, hold stale data, so the newest resolve decides.
-        uint32_t newest_sequence = 0;
-        uint32_t newest_pixel_size_log2 = UINT32_MAX;
-        FindNewestScaledResolve(key.base_page << 12, base_length,
-                                newest_sequence, newest_pixel_size_log2);
-        FindNewestScaledResolve(key.mip_page << 12, mips_length,
-                                newest_sequence, newest_pixel_size_log2);
-        if (key.dimension != xenos::DataDimension::k3D &&
-            newest_pixel_size_log2 != UINT32_MAX &&
-            (UINT32_C(1) << newest_pixel_size_log2) == bytes_per_block) {
+        if (key.dimension == xenos::DataDimension::k3D) {
+          scaling_skip = ScalingSkip::k3D;
+        } else if ((UINT32_C(1) << newest_pixel_size_log2) != bytes_per_block) {
+          scaling_skip = ScalingSkip::kPixelSize;
+        } else {
           key.scaled_resolve = 1;
         }
       }
     }
+  }
+  if (scaling_skip != ScalingSkip::kNone && cvars::log_texture_scaling_skips &&
+      logged_scaling_skips_.insert(key).second) {
+    const char* reason = "the newest resolve under it has another pixel size";
+    if (scaling_skip == ScalingSkip::kFormat) {
+      reason = "its format can't be loaded scaled";
+    } else if (scaling_skip == ScalingSkip::k3D) {
+      reason = "it's 3D";
+    }
+    XELOGI(
+        "log_texture_scaling_skips: {}x{}x{} {} {} texture at 0x{:08X} with "
+        "{}-byte elements loaded at 1x over scaled resolve data with {}-byte "
+        "newest pixels, as {}",
+        key.GetWidth(), key.GetHeight(), key.GetDepthOrArraySize(),
+        key.GetLogDimensionName(), FormatInfo::GetName(key.format),
+        key.base_page << 12, FormatInfo::Get(key.format)->bytes_per_block(),
+        UINT32_C(1) << newest_pixel_size_log2, reason);
   }
 
   uint32_t host_width = key.GetWidth();

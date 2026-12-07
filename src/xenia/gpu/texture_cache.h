@@ -18,6 +18,7 @@
 #include <memory>
 #include <type_traits>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #include "xenia/base/assert.h"
@@ -838,6 +839,8 @@ class TextureCache {
 
   std::unordered_map<TextureKey, std::unique_ptr<Texture>, TextureKey::Hasher>
       textures_;
+  // Keys of the textures log_texture_scaling_skips reported.
+  std::unordered_set<TextureKey, TextureKey::Hasher> logged_scaling_skips_;
 
   uint64_t textures_total_host_memory_usage_ = 0;
 
