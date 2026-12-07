@@ -172,9 +172,15 @@ TEST_CASE("A room whose port is taken moves to another", "[live_room]") {
   REQUIRE(
       WaitFor([&] { return a.connected() == 1 && b.connected() == 1; }, 20s));
   CHECK(a.room->port() != port);
-  REQUIRE_FALSE(a.Moves().empty());
-  CHECK(a.Moves()[0].first == port);
-  CHECK(a.Moves()[0].second == a.room->port());
+  // It moves on again while the next port is unusable too, such as one the
+  // system reserved.
+  const auto moves = a.Moves();
+  REQUIRE_FALSE(moves.empty());
+  CHECK(moves.front().first == port);
+  for (size_t i = 1; i < moves.size(); ++i) {
+    CHECK(moves[i].first == moves[i - 1].second);
+  }
+  CHECK(moves.back().second == a.room->port());
 }
 
 TEST_CASE("Rooms offer what a router forwards to them and their NAT",
