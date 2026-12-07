@@ -136,7 +136,8 @@ class Test:
     def __init__(self, name, shader, constants, elements, export,
                  fetch_constants, stream=None, pixel_shader=None,
                  program_cntl=None, registers=(), draw=None, resolve=None,
-                 passes=(), after_passes=(), resolve_to=None):
+                 passes=(), after_passes=(), resolve_to=None, clear=None,
+                 set_constants=()):
         self.name = name
         self.shader = shader
         self.constants = constants  # first vec4 index -> words
@@ -168,6 +169,13 @@ class Test:
         # The suite texture the Resolve writes instead of the test's output,
         # so later tests sample what it wrote there.
         self.resolve_to = resolve_to
+        # A clearing Resolve (resolve_registers with `clear`) before
+        # everything else, under `registers`, to where the test's own
+        # Resolve then writes.
+        self.clear = clear
+        # (pm4.CONSTANT_* bank, offset, words) SET_CONSTANTs after
+        # `registers`: bool and loop constants.
+        self.set_constants = set_constants
 
     @property
     def element_bytes(self):
@@ -224,17 +232,21 @@ class Suite:
     def test(self, name, shader, constants=None, elements=1,
              export=EXPORT_FLOAT4, fetch_constants=None, stream=None,
              pixel_shader=None, program_cntl=None, registers=(), draw=None,
-             resolve=None, passes=(), after_passes=(), resolve_to=None):
+             resolve=None, passes=(), after_passes=(), resolve_to=None,
+             clear=None, set_constants=()):
         if any(test.name == name for test in self.tests):
             raise ValueError(f'two tests named {name!r}')
         if resolve_to is not None and (resolve is None or
                                        resolve_to not in self.textures):
             raise ValueError(f'{name}: resolve_to needs a resolve and an '
                              'added texture')
+        if clear and (not resolve or clear['bytes'] > resolve['bytes']):
+            raise ValueError(
+                f'{name}: a clear needs a Resolve at least as big')
         self.tests.append(Test(name, shader, constants or {}, elements, export,
                                fetch_constants or {}, stream, pixel_shader,
                                program_cntl, registers, draw, resolve, passes,
-                               after_passes, resolve_to))
+                               after_passes, resolve_to, clear, set_constants))
 
     def add_texture(self, name, words):
         self.textures[name] = [w & 0xFFFFFFFF for w in words]
@@ -275,12 +287,13 @@ def fetch_inputs(vertex_dwords):
 
 
 def memexport_shader(vertex_dwords, body, exports, fetches=None,
-                     prologue=()):
+                     prologue=(), flow=None):
     """A vertex shader: fetch, `body` ALU instructions, then one export per
     entry of `exports`, a list of ALU instructions writing eM0 (each export
     gets its own eA at element vertex * len(exports) + i), and a culled
     position. `fetches` replaces the default fetch of the vertex, `prologue`
-    ALU instructions run before it. The tail is the one of Direct3D titles'
+    ALU instructions run before it, `flow` is called with the shader to add
+    control flow after `body`. The tail is the one of Direct3D titles'
     memexport shaders: two more exports that only write eA from constants,
     which keep the data exports from being overwritten by what follows, then
     the position, an unwritten interpolator allocation and an empty exece."""
@@ -295,6 +308,8 @@ def memexport_shader(vertex_dwords, body, exports, fetches=None,
     if first:
         first[0] = first[0].serialized()
         s.exec_(first)
+    if flow:
+        flow(s)
     emit_exports(s, exports, xenos.r(0, 'x'), not first)
     s.alloc(xenos.ALLOC_POSITION, 0)
     s.exec_([xenos.alu(vector_op=xenos.V_MAX,
@@ -657,17 +672,25 @@ def emit_draw(s, count, primitive=pm4.PRIM_POINT_LIST, first=0):
 
 
 def resolve_registers(width, height, dest_format, bpp, number=0, endian=2,
-                      command=1, sample_select=0, exp_bias=0, source=0):
+                      command=1, sample_select=0, exp_bias=0, source=0,
+                      clear=None, clear_enable=3):
     """A Resolve of the `width` x `height` rectangle at the origin to a tiled
     texture of the same size at the test's output, as Direct3D computes the
     registers: RB_COPY_CONTROL (command 1 convert, 0 raw), RB_COPY_DEST_PITCH,
-    RB_COPY_DEST_INFO and COHER_SIZE_HOST."""
-    return {'control': (command << 20) | (sample_select << 4) | source,
-            'pitch': width | (height << 16),
-            'info': (endian | (dest_format << 7) | (number << 13) |
-                     ((exp_bias & 0x3F) << 16)),
-            'coherency': (height * width * bpp + 0x1FFF) & ~0xFFF,
-            'bytes': width * height * bpp}
+    RB_COPY_DEST_INFO and COHER_SIZE_HOST. With `clear`, (depth and stencil
+    word, color word), it also clears what `clear_enable` says (1 color, 2
+    depth), and RB_HIZ_CLEAR with the depth's top 11 bits."""
+    resolve = {'control': ((command << 20) | (sample_select << 4) | source |
+                           (clear_enable << 8 if clear is not None else 0)),
+               'pitch': width | (height << 16),
+               'info': (endian | (dest_format << 7) | (number << 13) |
+                        ((exp_bias & 0x3F) << 16)),
+               'coherency': (height * width * bpp + 0x1FFF) & ~0xFFF,
+               'bytes': width * height * bpp}
+    if clear is not None:
+        depth, color = clear
+        resolve['clear'] = [depth >> 21, depth, color, 0]
+    return resolve
 
 
 def emit_resolve(s, resolve, dest, vertices):
@@ -675,16 +698,20 @@ def emit_resolve(s, resolve, dest, vertices):
     vertex shader drawing the rectangle list at block offset `vertices` (3 x 2
     floats) in copy mode, then the coherency wait for the destination at block
     offset `dest` (4 KiB aligned). The draw isn't predicated: Direct3D's is,
-    on bin select state gpugen never sets."""
-    s.words.append(pm4.type0(pm4.register('RB_COPY_CONTROL'), 4))
+    on bin select state gpugen never sets. A clearing one writes the clear
+    registers after the copy registers and tests depth and stencil ALWAYS
+    with writes."""
+    clears = resolve.get('clear', [])
+    s.words.append(pm4.type0(pm4.register('RB_COPY_CONTROL'),
+                             4 + len(clears)))
     s.words.append(resolve['control'])
     s.relocations.append((len(s.words), 0))
-    s.words += [dest, resolve['pitch'], resolve['info']]
+    s.words += [dest, resolve['pitch'], resolve['info']] + clears
     s.packet3(pm4.INVALIDATE_STATE, [0x100])
     s.im_load_immediate(pm4.VERTEX, resolve_vertex_shader().words())
     s.reg('SQ_PROGRAM_CNTL', 0x00010002, 0)
     s.reg('RB_MODECONTROL', 6)
-    s.reg('RB_DEPTHCONTROL', 0)
+    s.reg('RB_DEPTHCONTROL', 0x8777 if clears else 0)
     s.reg('WAIT_UNTIL', 0x00020000)
     s.reg('RB_HIZCONTROL', 0)
     s.reg('VGT_MAX_VTX_INDX', 0xFFFF, 0, 0)
@@ -731,6 +758,13 @@ def build_stream(suite, layout):
     for test in suite.tests:
         # Don't load over a shader a draw may still run.
         s.reg('WAIT_UNTIL', 0x00020000)
+        output = layout['outputs'][test.name]
+        dest = (layout['textures'][test.resolve_to] if test.resolve_to
+                else output)
+        if test.clear:
+            for register, values in test.registers:
+                s.reg(register, *values)
+            emit_resolve(s, test.clear, dest, layout['input'])
         s.packet3(pm4.INVALIDATE_STATE, [0x300])
         s.im_load_immediate(pm4.VERTEX, test.shader.words())
         s.im_load_immediate(pm4.PIXEL, test.pixel_shader.words()
@@ -738,7 +772,8 @@ def build_stream(suite, layout):
         emit_draw_state(s, test.program_cntl or suite.program_cntl)
         for register, values in test.registers:
             s.reg(register, *values)
-        output = layout['outputs'][test.name]
+        for kind, offset, values in test.set_constants:
+            s.set_constant(kind, offset, values)
         count = suite.slots * test.elements
         bank = 256 if test.pixel_shader else 0
         constants = {bank + C_EA: [0, f2w(float(test.elements)), 0, 0],
@@ -778,8 +813,6 @@ def build_stream(suite, layout):
         emit_texture_fetch_constants(s, test.fetch_constants, layout)
         emit_draw(s, vertices, primitive, first)
         if test.resolve:
-            dest = (layout['textures'][test.resolve_to] if test.resolve_to
-                    else output)
             emit_resolve(s, test.resolve, dest, layout['input'])
         emit_fence(s)
     return s

@@ -69,6 +69,12 @@ Suites:
   a tfetch of the border at the same coordinates.
 - `pixel`, `pixel_probes`, `snap`, `msaa`: pixel shader inputs (interpolation,
   PsParamGen), vertex snapping and multisample coverage.
+- `flow`, `psflow1`, `psflow2`: control flow and predication in vertex and
+  pixel shaders: setp ops, predicated ALU instructions and fetches, execs on
+  the predicate and bool constants, jumps, calls, loops and their breaks,
+  kills, and when control flow takes its copy of the predicate.
+- `psgrad`: pixel shader texture fetches with the computed LOD under
+  divergent control flow.
 - `rb`, `blend`, `depth`, `zdepth`, `alpha`, `msaarb`: render target formats,
   blending, depth formats and polygon offset, alpha test and alpha to mask,
   MSAA samples and resolves.

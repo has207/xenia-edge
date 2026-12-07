@@ -27,9 +27,14 @@ IM_LOAD_IMMEDIATE = 0x2B
 INVALIDATE_STATE = 0x3B
 REG_RMW = 0x21
 SET_BIN_MASK_LO = 0x60
+SET_CONSTANT = 0x2D
 
 VERTEX = 0
 PIXEL = 1
+
+# SET_CONSTANT banks.
+CONSTANT_BOOL = 2
+CONSTANT_LOOP = 3
 
 # VGT_DRAW_INITIATOR.
 PRIM_POINT_LIST = 1
@@ -91,6 +96,11 @@ class Stream:
 
     def im_load_immediate(self, shader_type, words):
         self.packet3(IM_LOAD_IMMEDIATE, [shader_type, len(words), *words])
+
+    def set_constant(self, kind, offset, values):
+        """SET_CONSTANT of `values` from `offset` into the CONSTANT_* bank
+        `kind`, as Direct3D writes bool and loop constants."""
+        self.packet3(SET_CONSTANT, [(kind << 16) | offset, *values])
 
     def draw_auto(self, primitive, count):
         initiator = primitive | (SOURCE_AUTO_INDEX << 6) | (count << 16)
