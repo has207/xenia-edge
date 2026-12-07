@@ -654,6 +654,10 @@ using xe::cpu::ExportTag;
 #define DECLARE_XAM_EXPORT2(name, category, tag1, tag2) \
   DECLARE_EXPORT(xam, name, category,                   \
                  xe::cpu::ExportTag::tag1 | xe::cpu::ExportTag::tag2)
+#define DECLARE_XAM_EXPORT3(name, category, tag1, tag2, tag3)          \
+  DECLARE_EXPORT(xam, name, category,                                  \
+                 xe::cpu::ExportTag::tag1 | xe::cpu::ExportTag::tag2 | \
+                     xe::cpu::ExportTag::tag3)
 
 #define DECLARE_XAM_EMPTY_REGISTER_EXPORTS(group_name) \
   DECLARE_EMPTY_REGISTER_EXPORTS(xam, group_name)

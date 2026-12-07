@@ -373,7 +373,8 @@ DECLARE_XAM_EXPORT1(NetDll_WSACleanup, kNetworking, kImplemented);
 dword_result_t NetDll_WSAGetLastError_entry() {
   return XThread::GetLastError();
 }
-DECLARE_XAM_EXPORT1(NetDll_WSAGetLastError, kNetworking, kImplemented);
+DECLARE_XAM_EXPORT2(NetDll_WSAGetLastError, kNetworking, kImplemented,
+                    kHighFrequency);
 
 dword_result_t NetDll_WSARecvFrom_entry(
     dword_t caller, dword_t socket_handle, pointer_t<XWSABUF> buffers_ptr,
@@ -549,8 +550,8 @@ dword_result_t NetDll_WSAWaitForMultipleEvents_entry(dword_t num_events,
   // The signaled event's index, WSA_WAIT_TIMEOUT or WSA_WAIT_IO_COMPLETION.
   return result;
 }
-DECLARE_XAM_EXPORT2(NetDll_WSAWaitForMultipleEvents, kNetworking, kImplemented,
-                    kBlocking);
+DECLARE_XAM_EXPORT3(NetDll_WSAWaitForMultipleEvents, kNetworking, kImplemented,
+                    kBlocking, kHighFrequency);
 
 dword_result_t NetDll_WSACreateEvent_entry() {
   auto ev = object_ref<XEvent>(new XEvent(kernel_state()));
@@ -1770,7 +1771,7 @@ dword_result_t NetDll_recvfrom_entry(dword_t caller, dword_t socket_handle,
 
   return ret;
 }
-DECLARE_XAM_EXPORT1(NetDll_recvfrom, kNetworking, kImplemented);
+DECLARE_XAM_EXPORT2(NetDll_recvfrom, kNetworking, kImplemented, kHighFrequency);
 
 dword_result_t NetDll_send_entry(dword_t caller, dword_t socket_handle,
                                  lpvoid_t buf_ptr, dword_t buf_len,

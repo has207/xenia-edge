@@ -904,7 +904,8 @@ dword_result_t NtReleaseMutant_entry(dword_t mutant_handle,
 
   return result;
 }
-DECLARE_XBOXKRNL_EXPORT1(NtReleaseMutant, kThreading, kImplemented);
+DECLARE_XBOXKRNL_EXPORT2(NtReleaseMutant, kThreading, kImplemented,
+                         kHighFrequency);
 
 dword_result_t NtCreateTimer_entry(
     lpdword_t handle_ptr, pointer_t<X_OBJECT_ATTRIBUTES> obj_attributes_ptr,
