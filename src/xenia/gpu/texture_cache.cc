@@ -9,6 +9,8 @@
 
 #include "xenia/gpu/texture_cache.h"
 
+#include <algorithm>
+
 #include "xenia/base/clock.h"
 #include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
@@ -143,6 +145,8 @@ TextureCache::TextureCache(const RegisterFile& register_file,
     std::memset(scaled_resolve_pages_l2_, 0, sizeof(scaled_resolve_pages_l2_));
     scaled_resolve_page_pixel_sizes_log2_ = std::unique_ptr<uint8_t[]>(
         new uint8_t[SharedMemory::kBufferSize >> 12]());
+    scaled_resolve_page_sequences_ = std::unique_ptr<uint32_t[]>(
+        new uint32_t[SharedMemory::kBufferSize >> 12]());
     scaled_resolve_global_watch_handle_ = shared_memory.RegisterGlobalWatch(
         ScaledResolveGlobalWatchCallbackThunk, this);
   }
@@ -326,6 +330,8 @@ void TextureCache::MarkRangeAsResolved(uint32_t start_unscaled,
     if (resolution_scaled) {
       std::memset(scaled_resolve_page_pixel_sizes_log2_.get() + page_first,
                   int(pixel_size_log2), page_last - page_first + 1);
+      std::fill_n(scaled_resolve_page_sequences_.get() + page_first,
+                  page_last - page_first + 1, ++scaled_resolve_sequence_);
     }
     for (uint32_t i = block_first; i <= block_last; ++i) {
       uint32_t add_bits = UINT32_MAX;
@@ -810,11 +816,17 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
             scaled_resolve_volumes_.clear();
           }
         }
+        // Pages left from older resolves, such as past the end of a narrower
+        // one, hold stale data, so the newest resolve decides.
+        uint32_t newest_sequence = 0;
+        uint32_t newest_pixel_size_log2 = UINT32_MAX;
+        FindNewestScaledResolve(key.base_page << 12, base_length,
+                                newest_sequence, newest_pixel_size_log2);
+        FindNewestScaledResolve(key.mip_page << 12, mips_length,
+                                newest_sequence, newest_pixel_size_log2);
         if (key.dimension != xenos::DataDimension::k3D &&
-            AreScaledResolvePixelsOfSize(key.base_page << 12, base_length,
-                                         bytes_per_block) &&
-            AreScaledResolvePixelsOfSize(key.mip_page << 12, mips_length,
-                                         bytes_per_block)) {
+            newest_pixel_size_log2 != UINT32_MAX &&
+            (UINT32_C(1) << newest_pixel_size_log2) == bytes_per_block) {
           key.scaled_resolve = 1;
         }
       }
@@ -1374,14 +1386,20 @@ void TextureCache::GetScaledResolveRuns(
   });
 }
 
-bool TextureCache::AreScaledResolvePixelsOfSize(uint32_t start_unscaled,
-                                                uint32_t length_unscaled,
-                                                uint32_t pixel_size) {
-  return !ForEachScaledResolvePage(
-      start_unscaled, length_unscaled, [&](uint32_t page) {
-        return (UINT32_C(1) << scaled_resolve_page_pixel_sizes_log2_[page]) ==
-               pixel_size;
-      });
+void TextureCache::FindNewestScaledResolve(uint32_t start_unscaled,
+                                           uint32_t length_unscaled,
+                                           uint32_t& sequence,
+                                           uint32_t& pixel_size_log2) {
+  ForEachScaledResolvePage(start_unscaled, length_unscaled, [&](uint32_t page) {
+    // Compared as a difference to survive the sequence number wrapping.
+    uint32_t page_sequence = scaled_resolve_page_sequences_[page];
+    if (pixel_size_log2 == UINT32_MAX ||
+        int32_t(page_sequence - sequence) > 0) {
+      sequence = page_sequence;
+      pixel_size_log2 = scaled_resolve_page_pixel_sizes_log2_[page];
+    }
+    return true;
+  });
 }
 
 void TextureCache::ScaledResolveGlobalWatchCallbackThunk(

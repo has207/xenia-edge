@@ -598,10 +598,10 @@ class TextureCache {
   }
   // Whether the implementation can load a texture over scaled resolve data at
   // 1x from samples of it. Then only the textures the scaled data fits are
-  // loaded scaled: ones with the element size of the resolved pixels, as the
-  // scaled layout is grouped by the resolved pixel size, and not 3D ones, which
-  // hold data indexed by something else than screen position, like a color
-  // grading table.
+  // loaded scaled: ones with the element size of the pixels of the newest
+  // resolve over them, as the scaled layout is grouped by the resolved pixel
+  // size, and not 3D ones, which hold data indexed by something else than
+  // screen position, like a color grading table.
   virtual bool CanLoadScaledResolvesAt1x() const { return false; }
   // For formats with less than 4 components, implementations normally should
   // replicate the last component into the non-existent ones, similar to what is
@@ -757,11 +757,12 @@ class TextureCache {
   // contain scaled resolve data, split where the resolved pixel size changes.
   void GetScaledResolveRuns(uint32_t start_unscaled, uint32_t length_unscaled,
                             std::vector<ScaledResolveRun>& runs_out);
-  // Checks if all scaled resolve data within the range has pixels of
-  // pixel_size bytes.
-  bool AreScaledResolvePixelsOfSize(uint32_t start_unscaled,
-                                    uint32_t length_unscaled,
-                                    uint32_t pixel_size);
+  // If the newest resolve with scaled data within the range is newer than the
+  // one numbered sequence, or pixel_size_log2 is UINT32_MAX, replaces them with
+  // its sequence number and pixel size log2.
+  void FindNewestScaledResolve(uint32_t start_unscaled,
+                               uint32_t length_unscaled, uint32_t& sequence,
+                               uint32_t& pixel_size_log2);
 
   // Whether a scaled resolve texture's mips must be host-generated (the guest
   // did not resolve them into scaled memory itself).
@@ -810,8 +811,11 @@ class TextureCache {
   // >> 12 for 4 KB pages, >> 5 for uint32_t level 1 bits, >> 6 for uint64_t
   // level 2 bits.
   uint64_t scaled_resolve_pages_l2_[SharedMemory::kBufferSize >> (12 + 5 + 6)];
-  // Pixel size log2 of the resolve whose scaled data each page contains.
+  // Pixel size log2 and sequence number of the resolve whose scaled data each
+  // page contains.
   std::unique_ptr<uint8_t[]> scaled_resolve_page_pixel_sizes_log2_;
+  std::unique_ptr<uint32_t[]> scaled_resolve_page_sequences_;
+  uint32_t scaled_resolve_sequence_ = 0;
   // Largest slice size of the 3D and stacked textures made from scaled resolve
   // data by base address, for IsResolveFillingVolumeSlices.
   struct ScaledResolveVolume {
