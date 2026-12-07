@@ -1680,9 +1680,9 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
         scratch_buffer_acquisition.SetAccessMask(VK_ACCESS_SHADER_WRITE_BIT),
         VK_ACCESS_SHADER_WRITE_BIT);
     command_processor_.SubmitBarriers(true);
-    // Guest math rounding positions down can take a pixel's top-left sample,
-    // which is before the 1x pixel center, into the previous pixel. The center
-    // sample is the closest to 1x.
+    // Guest math rounding positions down can take a sample at or before the 1x
+    // pixel center into the previous pixel, so the first one past the center
+    // is kept.
     uint32_t scale_area = draw_resolution_scale_x() * draw_resolution_scale_y();
     for (const NativeSource& native_source : native_sources) {
       for (const ScaledResolveRun& run : native_source.runs) {

@@ -240,10 +240,10 @@ DEFINE_bool(
 
 DEFINE_bool(
     readback_resolve_half_pixel_offset, true,
-    "When resolution scaling is active, read back the sample at the center of "
-    "each scaled pixel block instead of the top-left one. The center one is "
-    "the closest to the 1x pixel, which guest code deriving data from pixel "
-    "positions relies on.",
+    "When resolution scaling is active, read back the first sample past the "
+    "center of each scaled pixel block instead of the top-left one. It is the "
+    "closest to the 1x pixel center that guest code rounding pixel positions "
+    "down still places in that pixel.",
     "GPU");
 UPDATE_from_bool(readback_resolve_half_pixel_offset, 2026, 12, 6, 14, false);
 

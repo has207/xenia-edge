@@ -11,8 +11,11 @@
 // Downscales scaled resolve buffer data back to 1x resolution, for CPU readback
 // and for textures that can't be loaded scaled. One thread group writes one
 // 1 KB chunk; each thread produces output dwords.
-// Keeps the top-left texel of each scale_x * scale_y block, or its (scale/2,
-// scale/2) center when xe_downscale_half_pixel_offset is set.
+// Keeps the top-left texel of each scale_x * scale_y block, or the first one
+// past its center when xe_downscale_half_pixel_offset is set. Along an odd
+// scale the middle texel is exactly at the 1x pixel center, where a host
+// rounding error can take guest math flooring the position into the previous
+// pixel.
 //
 // The source is group-packed (XeniaTextureGetResolutionScaledAddressing in
 // texture_address.xesli), not a flat scale_x*scale_y expansion, so this shader
@@ -86,7 +89,7 @@ push_const_begin_xe(b0, space0)
                                       // 4=128bit
   uint xe_downscale_chunk_count;      // Number of 1 KB chunks to write.
   uint xe_downscale_source_offset_bytes;  // Byte offset into the source buffer.
-  // When non-zero, sample from (scale/2, scale/2) within each scaled block
+  // When non-zero, sample the first texel past the center of each scaled block
   // instead of (0, 0).
   uint xe_downscale_half_pixel_offset;
 push_const_end_xe
@@ -127,12 +130,13 @@ entry_inputs_end_code_begin_compute_xe
   uint chunk_size_scaled = chunk_size_1x * scale_xy;
   uint chunk_dwords = chunk_size_1x >> 2u;
 
-  // Supersample to keep within each block: top-left, or center when requested.
+  // Supersample to keep within each block: top-left, or the first one past the
+  // center when requested.
   uint sample_x = 0u;
   uint sample_y = 0u;
   if (push_const_xe(xe_downscale_half_pixel_offset) != 0u && scale_xy > 1u) {
-    sample_x = scale_x >> 1u;
-    sample_y = scale_y >> 1u;
+    sample_x = min((scale_x + 1u) >> 1u, scale_x - 1u);
+    sample_y = min((scale_y + 1u) >> 1u, scale_y - 1u);
   }
 
   uint chunk_src_base = push_const_xe(xe_downscale_source_offset_bytes) +
