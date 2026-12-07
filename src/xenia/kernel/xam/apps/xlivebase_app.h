@@ -30,6 +30,9 @@ class XLiveBaseApp : public App {
 
   X_HRESULT DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
                                 uint32_t buffer_length) override;
+  std::optional<X_HRESULT> StartRequest(uint32_t message, uint32_t buffer_ptr,
+                                        uint32_t buffer_length,
+                                        uint32_t overlapped_ptr) override;
   void FinishRequest(uint32_t message, uint32_t buffer_ptr,
                      uint32_t buffer_length) override;
 
@@ -43,6 +46,8 @@ class XLiveBaseApp : public App {
   X_HRESULT XStringVerify(uint32_t task_ptr);
   X_HRESULT XStorageEnumerate(uint32_t task_ptr);
   X_HRESULT XInviteSend(uint32_t task_ptr);
+  // Frees the task once done, since it finishes by itself.
+  X_HRESULT XUserFindUsers(uint32_t task_ptr, uint32_t overlapped_ptr);
 
   X_HRESULT XInviteGetAcceptedInfo(uint32_t args_ptr);
   X_HRESULT XFriendsCreateEnumerator(uint32_t args_ptr);

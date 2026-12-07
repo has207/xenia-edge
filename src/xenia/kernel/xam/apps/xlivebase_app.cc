@@ -11,16 +11,25 @@
 
 #include <algorithm>
 #include <cstring>
+#include <future>
+#include <memory>
+#include <span>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "xenia/base/logging.h"
+#include "xenia/base/string.h"
+#include "xenia/base/utf8.h"
 #include "xenia/emulator.h"
 #include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/user_profile.h"
 #include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xenumerator.h"
+#include "xenia/kernel/xthread.h"
+#include "xenia/net/live_directory.h"
 
 #include <asio.hpp>
 
@@ -55,6 +64,12 @@ constexpr uint32_t kStorageEnumerateRequest = 0x0E14;
 // Titles of different XDKs send XInviteSend as either.
 constexpr uint32_t kInviteSendRequest = 0x0587;
 constexpr uint32_t kInviteSendRequestOld = 0x0583;
+constexpr uint32_t kFindUsersRequest = 0x0A03;
+// XUserFindUsers looks up at most this many FIND_USER_INFO: an XUID, then a
+// gamertag.
+constexpr uint32_t kFindUsersLimit = 100;
+constexpr uint32_t kFindUserInfoSize = 0x18;
+constexpr uint32_t kGamertagSize = 16;
 // When no invite waits to be read.
 constexpr X_HRESULT kNoAcceptedInvite = 0x80155A03;
 // The most peers a title may subscribe to.
@@ -82,6 +97,105 @@ static uint32_t RequestTask(Memory* memory, uint32_t message,
     return 0;
   }
   return xe::load_and_swap<uint32_t>(memory->TranslateVirtual(buffer_ptr));
+}
+
+// A user known on Live: the XUID, then the gamertag.
+using LiveUser = std::pair<uint64_t, std::string>;
+
+// A user XUserFindUsers looks up by XUID, or without one by gamertag.
+struct FindUser {
+  uint64_t xuid = 0;
+  std::string gamertag;
+  bool found = false;
+};
+
+// Fills in each user not found yet whom |known| has.
+static void ResolveUsers(std::vector<FindUser>& users,
+                         std::span<const LiveUser> known) {
+  for (auto& user : users) {
+    if (user.found || (!user.xuid && user.gamertag.empty())) {
+      continue;
+    }
+    const auto match = std::ranges::find_if(known, [&user](const LiveUser& k) {
+      return user.xuid ? k.first == user.xuid
+                       : xe::utf8::equal_case(k.second, user.gamertag);
+    });
+    if (match != known.end()) {
+      std::tie(user.xuid, user.gamertag) = *match;
+      user.found = true;
+    }
+  }
+}
+
+// The users of this console signed in to Live and everyone seen on the LAN.
+static std::vector<LiveUser> LocalUsers(KernelState* kernel_state) {
+  std::vector<LiveUser> users;
+  auto* xam = kernel_state->xam_state();
+  for (uint32_t i = 0; i < XUserMaxUserCount; ++i) {
+    if (const uint64_t xuid = LiveXuid(kernel_state, i)) {
+      users.emplace_back(xuid, xam->GetUserProfile(i)->name());
+    }
+  }
+  for (const auto& entry : kernel_state->emulator()->live_friends()->List(
+           kernel_state->title_id())) {
+    users.emplace_back(entry.xuid, entry.gamertag);
+  }
+  return users;
+}
+
+// The hosts of the sessions in |descriptions|.
+static std::vector<LiveUser> SessionHosts(
+    std::span<const std::vector<uint8_t>> descriptions) {
+  // X_PROPERTY_GAMER_PUID and X_PROPERTY_GAMER_HOSTNAME.
+  constexpr uint32_t kPuid = 0x20008107, kHostname = 0x40008109;
+  std::vector<LiveUser> hosts;
+  for (const auto& description : descriptions) {
+    const auto session = ParseSession(description);
+    if (!session) {
+      continue;
+    }
+    uint64_t xuid = 0;
+    std::u16string gamertag;
+    for (const auto& attribute : session->attributes) {
+      if (attribute.id == kPuid) {
+        xuid = attribute.value;
+      } else if (attribute.id == kHostname) {
+        // A terminated big-endian UTF-16 string.
+        for (size_t i = 0; i + 1 < attribute.data.size(); i += 2) {
+          const char16_t unit =
+              char16_t(attribute.data[i] << 8 | attribute.data[i + 1]);
+          if (!unit) {
+            break;
+          }
+          gamertag.push_back(unit);
+        }
+      }
+    }
+    if (xuid && !gamertag.empty()) {
+      hosts.emplace_back(xuid, xe::to_utf8(gamertag));
+    }
+  }
+  return hosts;
+}
+
+// FIND_USERS_RESPONSE, then a FIND_USER_INFO for each user asked about, in
+// order, since titles read each user's by its place.
+static void WriteFoundUsers(Memory* memory, uint32_t results_ptr,
+                            std::span<const FindUser> users) {
+  auto results = memory->TranslateVirtual(results_ptr);
+  std::memset(results, 0, 8 + users.size() * kFindUserInfoSize);
+  xe::store_and_swap<uint32_t>(results, uint32_t(users.size()));
+  xe::store_and_swap<uint32_t>(results + 4, results_ptr + 8);
+  for (size_t i = 0; i < users.size(); ++i) {
+    // Anyone not found stays zeros.
+    if (!users[i].found) {
+      continue;
+    }
+    auto info = results + 8 + i * kFindUserInfoSize;
+    xe::store_and_swap<uint64_t>(info, users[i].xuid);
+    std::memcpy(info + 8, users[i].gamertag.data(),
+                std::min<size_t>(users[i].gamertag.size(), kGamertagSize - 1));
+  }
 }
 
 XLiveBaseApp::XLiveBaseApp(KernelState* kernel_state)
@@ -256,6 +370,20 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
   return X_E_FAIL;
 }
 
+std::optional<X_HRESULT> XLiveBaseApp::StartRequest(uint32_t message,
+                                                    uint32_t buffer_ptr,
+                                                    uint32_t buffer_length,
+                                                    uint32_t overlapped_ptr) {
+  const uint32_t task_ptr =
+      RequestTask(memory_, message, buffer_ptr, buffer_length);
+  if (!task_ptr || xe::load_and_swap<uint32_t>(memory_->TranslateVirtual(
+                       task_ptr)) != kFindUsersRequest) {
+    return std::nullopt;
+  }
+  XELOGD("XUserFindUsers({:08X})", task_ptr);
+  return XUserFindUsers(task_ptr, overlapped_ptr);
+}
+
 // Titles allocate a started request's task with XamAlloc and leave it to be
 // freed once the request has run.
 void XLiveBaseApp::FinishRequest(uint32_t message, uint32_t buffer_ptr,
@@ -371,6 +499,109 @@ X_HRESULT XLiveBaseApp::XInviteSend(uint32_t task_ptr) {
   text.resize(std::min(text.find(u'\0'), text.size()));
   SendInvites(kernel_state_, user_index, xuids, text);
   return X_E_SUCCESS;
+}
+
+// Live finds users among everyone it knows, which here is this console's
+// users, the LAN's and the hosts of the Live sessions a search finds.
+X_HRESULT XLiveBaseApp::XUserFindUsers(uint32_t task_ptr,
+                                       uint32_t overlapped_ptr) {
+  auto task = memory_->TranslateVirtual(task_ptr);
+  const uint32_t request_ptr =
+      xe::load_and_swap<uint32_t>(task + kTaskRequestOffset);
+  const uint32_t request_size =
+      xe::load_and_swap<uint32_t>(task + kTaskRequestOffset + 4);
+  const uint32_t results_ptr =
+      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset);
+  const uint32_t results_size =
+      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset + 4);
+  // The presence message header, the issuer's XUID and how many users follow.
+  // The request is little-endian, the results native.
+  constexpr uint32_t kUsersOffset = 0x2C;
+  auto users = std::make_shared<std::vector<FindUser>>();
+  X_HRESULT error = X_E_SUCCESS;
+  if (!request_ptr || request_size < kUsersOffset || !results_ptr) {
+    error = X_E_INVALIDARG;
+  } else {
+    const uint8_t* request = memory_->TranslateVirtual(request_ptr);
+    const uint32_t count = xe::load<uint32_t>(request + kUsersOffset - 4);
+    if (count > kFindUsersLimit ||
+        request_size < kUsersOffset + count * kFindUserInfoSize) {
+      error = X_E_INVALIDARG;
+    } else if (results_size < 8 + count * kFindUserInfoSize) {
+      error = X_E_INSUFFICIENT_BUFFER;
+    } else if (!LiveConnected(kernel_state_)) {
+      // Live isn't connected.
+      error = 0x80150005;
+    } else {
+      for (uint32_t i = 0; i < count; ++i) {
+        const uint8_t* info = request + kUsersOffset + i * kFindUserInfoSize;
+        const auto* gamertag = reinterpret_cast<const char*>(info + 8);
+        users->push_back(
+            {xe::load<uint64_t>(info),
+             std::string(gamertag, strnlen(gamertag, kGamertagSize))});
+      }
+      ResolveUsers(*users, LocalUsers(kernel_state_));
+    }
+  }
+  auto finish = [memory = memory_, task_ptr, results_ptr, users,
+                 error](std::span<const std::vector<uint8_t>> descriptions) {
+    if (!error) {
+      ResolveUsers(*users, SessionHosts(descriptions));
+      for (const auto& user : *users) {
+        XELOGD("XUserFindUsers: {} {:016X}{}", user.gamertag, user.xuid,
+               user.found ? "" : " not found");
+      }
+      WriteFoundUsers(memory, results_ptr, *users);
+    } else {
+      XELOGD("XUserFindUsers failed with {:08X}", error);
+    }
+    memory->SystemHeapFree(task_ptr);
+    return error;
+  };
+
+  std::shared_ptr<net::LiveDirectory> directory;
+  if (!error && !std::ranges::all_of(*users, &FindUser::found)) {
+    directory = GetLiveDirectory(kernel_state_);
+  }
+  if (!directory) {
+    const X_HRESULT result = finish({});
+    if (!overlapped_ptr) {
+      return result;
+    }
+    const auto completion = CompleteRequest(result);
+    kernel_state_->CompleteOverlappedImmediateEx(
+        overlapped_ptr, completion.result, completion.extended_error,
+        completion.length);
+    return X_ERROR_IO_PENDING;
+  }
+  if (overlapped_ptr) {
+    kernel_state_->PendOverlapped(overlapped_ptr);
+    const X_HANDLE thread = XThread::GetCurrentThreadHandle();
+    directory->Search([this, finish, overlapped_ptr,
+                       thread](std::vector<std::vector<uint8_t>> descriptions) {
+      const auto completion = CompleteRequest(finish(descriptions));
+      kernel_state_->CompleteOverlappedEx(overlapped_ptr, completion.result,
+                                          completion.extended_error,
+                                          completion.length, thread);
+    });
+    return X_ERROR_IO_PENDING;
+  }
+  auto done = std::make_shared<std::promise<X_HRESULT>>();
+  auto result = done->get_future();
+  directory->Search(
+      [finish, done](std::vector<std::vector<uint8_t>> descriptions) {
+        done->set_value(finish(descriptions));
+      });
+  // A directory going away while this waits drops the search.
+  directory.reset();
+  kernel_state_->RunBlockingIo([&result] { result.wait(); },
+                               GuestScheduler::BlockingCallClass::kConcurrent);
+  try {
+    return result.get();
+  } catch (const std::future_error&) {
+    memory_->SystemHeapFree(task_ptr);
+    return X_E_FAIL;
+  }
 }
 
 X_HRESULT XLiveBaseApp::XInviteGetAcceptedInfo(uint32_t args_ptr) {
