@@ -44,7 +44,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // version number! Backends add it to their dated
     // PipelineDescription::kVersion, so bumping either one is enough. Only
     // ever raise it, a reverted layout change needs another bump.
-    static constexpr uint32_t kVersion = 27;
+    static constexpr uint32_t kVersion = 28;
 
     enum class DepthStencilMode : uint32_t {
       kNoModifiers,
@@ -643,6 +643,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
 
     bool demote_to_helper_invocation;
 
+    // VK_EXT_shader_subgroup_vote, to decide predicated control flow for the
+    // whole subgroup like the Xenos does for its vector.
+    bool subgroup_vote = false;
+
     bool fragment_shader_barycentric;
     // The most interpolators the backend's geometry shader passes for precise
     // interpolation without barycentrics, 0 if it has no geometry shaders.
@@ -858,6 +862,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
                Shader::HostVertexShaderType::kRectangleListAsTriangleStrip;
   }
 
+  // Whether predicated control flow is decided for the whole subgroup.
+  bool UsesSubgroupVotes() const { return features_.subgroup_vote; }
+
   // The host render target path's fields of the pixel modification. The FSI
   // path keeps the EDRAM ROP's specialization in those same bits, so reading
   // them there is a bug - assert rather than leave it to review.
@@ -968,16 +975,34 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // float24 conversion, or the host RT decal bias path.
   void CompleteFragmentShader_DSV_DepthTo24Bit();
 
+  // Which lanes pass a predicate check.
+  enum class PredicateVote {
+    // Each lane where the predicate matches.
+    kPerLane,
+    // The whole subgroup if the predicate matches in any lane.
+    kAny,
+    // The whole subgroup only if the predicate matches in all lanes.
+    kAll,
+  };
+  // Whether the predicate equals the condition in any or in all lanes of the
+  // subgroup.
+  spv::Id SubgroupVotePredicate(bool condition, bool all);
+
   // Updates the current flow control condition (to be called in the beginning
   // of exec and in jumps), closing the previous conditionals if needed.
   // However, if the condition is not different, the instruction-level predicate
   // conditional also won't be closed - this must be checked separately if
   // needed (for example, in jumps).
+  // With subgroup votes, a predicated exec runs if any lane passes, and a
+  // predicated jump is taken only if all lanes pass.
   void UpdateExecConditionals(ParsedExecInstruction::Type type,
-                              uint32_t bool_constant_index, bool condition);
+                              uint32_t bool_constant_index, bool condition,
+                              bool is_jump = false);
   // Opens or reopens the predicate check conditional for the instruction.
   // Should be called before processing a non-control-flow instruction.
-  void UpdateInstructionPredication(bool predicated, bool condition);
+  void UpdateInstructionPredication(
+      bool predicated, bool condition,
+      PredicateVote vote = PredicateVote::kPerLane);
   // Closes the instruction-level predicate conditional if it's open, useful if
   // a control flow instruction needs to do some code which needs to respect the
   // current exec conditional, but can't itself be predicated.
@@ -1717,9 +1742,13 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // When cf_exec_conditional_merge_ is not null, the expected bool constant or
   // predicate value for the current exec conditional.
   bool cf_exec_condition_;
+  // Which lanes pass the exec conditional when it's based on the predicate.
+  PredicateVote cf_exec_predicate_vote_ = PredicateVote::kPerLane;
   // When cf_instruction_predicate_merge_ is not null, the expected predicate
   // value for the current or the last instruction.
   bool cf_instruction_predicate_condition_;
+  // Which lanes pass the instruction-level conditional when it's open.
+  PredicateVote cf_instruction_predicate_vote_ = PredicateVote::kPerLane;
   // Whether there was a `setp` in the current exec before the current
   // instruction, thus instruction-level predicate value can be different than
   // the exec-level predicate value, and can't merge two execs with the same

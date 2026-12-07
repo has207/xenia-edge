@@ -238,6 +238,10 @@ SpirvShaderTranslator::Features::Features(
         locations > 2 ? std::min((locations - 2) / 2, xenos::kMaxInterpolators)
                       : 0;
   }
+  // SPV_KHR_subgroup_vote works with SPIR-V 1.0. The core subgroup vote
+  // operations of Vulkan 1.1 need SPIR-V 1.3, which may be worth moving to
+  // with a Vulkan 1.3 or newer baseline.
+  subgroup_vote = vulkan_device->extensions().ext_EXT_shader_subgroup_vote;
 
   // Check for SPIR-V version override from CVAR.
   const std::string& override_version = cvars::spirv_version_override;
@@ -1650,10 +1654,14 @@ void SpirvShaderTranslator::ProcessLoopEndInstruction(
       builder_->createBinOp(break_is_true ? spv::OpIEqual : spv::OpINotEqual,
                             type_bool_, loop_count, const_uint_0_);
   if (instr.is_predicated_break) {
+    // With subgroup votes, the break needs all lanes to match, so breaking on
+    // !p0 continues if p0 is set in any lane.
     condition = builder_->createBinOp(
         instr.predicate_condition ? spv::OpLogicalOr : spv::OpLogicalAnd,
         type_bool_, condition,
-        builder_->createLoad(var_main_predicate_, spv::NoPrecision));
+        UsesSubgroupVotes()
+            ? SubgroupVotePredicate(true, instr.predicate_condition)
+            : builder_->createLoad(var_main_predicate_, spv::NoPrecision));
   }
 
   spv::Block& body_block = *builder_->getBuildPoint();
@@ -1759,7 +1767,8 @@ void SpirvShaderTranslator::ProcessJumpInstruction(
   } else {
     type = ParsedExecInstruction::Type::kUnconditional;
   }
-  UpdateExecConditionals(type, instr.bool_constant_index, instr.condition);
+  UpdateExecConditionals(type, instr.bool_constant_index, instr.condition,
+                         /*is_jump=*/true);
 
   // UpdateExecConditionals may not necessarily close the instruction-level
   // predicate check (it's not necessary if the execs are merged), but here the
@@ -4388,9 +4397,28 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
   }
 }
 
+spv::Id SpirvShaderTranslator::SubgroupVotePredicate(bool condition, bool all) {
+  builder_->addExtension("SPV_KHR_subgroup_vote");
+  builder_->addCapability(spv::Capability::SubgroupVoteKHR);
+  spv::Id predicate =
+      builder_->createLoad(var_main_predicate_, spv::NoPrecision);
+  if (!condition) {
+    predicate =
+        builder_->createUnaryOp(spv::OpLogicalNot, type_bool_, predicate);
+  }
+  return builder_->createUnaryOp(
+      all ? spv::Op::OpSubgroupAllKHR : spv::Op::OpSubgroupAnyKHR, type_bool_,
+      predicate);
+}
+
 void SpirvShaderTranslator::UpdateExecConditionals(
     ParsedExecInstruction::Type type, uint32_t bool_constant_index,
-    bool condition) {
+    bool condition, bool is_jump) {
+  PredicateVote predicate_vote = PredicateVote::kPerLane;
+  if (type == ParsedExecInstruction::Type::kPredicated && UsesSubgroupVotes()) {
+    predicate_vote = is_jump ? PredicateVote::kAll : PredicateVote::kAny;
+  }
+
   // Check if we can merge the new exec with the previous one, or the jump with
   // the previous exec. The instruction-level predicate check is also merged in
   // this case.
@@ -4403,11 +4431,12 @@ void SpirvShaderTranslator::UpdateExecConditionals(
       return;
     }
   } else if (type == ParsedExecInstruction::Type::kPredicated) {
-    // Can merge predicated with predicated if the conditions are the same and
-    // the previous exec hasn't modified the predicate register.
+    // Can merge predicated with predicated if the conditions and the votes are
+    // the same and the previous exec hasn't modified the predicate register.
     if (!cf_exec_predicate_written_ && cf_exec_conditional_merge_ &&
         cf_exec_bool_constant_or_predicate_ == kCfExecBoolConstantPredicate &&
-        cf_exec_condition_ == condition) {
+        cf_exec_condition_ == condition &&
+        cf_exec_predicate_vote_ == predicate_vote) {
       return;
     }
   } else {
@@ -4426,6 +4455,7 @@ void SpirvShaderTranslator::UpdateExecConditionals(
 
   EnsureBuildPointAvailable();
   spv::Id condition_id;
+  bool branch_condition = condition;
   if (type == ParsedExecInstruction::Type::kConditional) {
     id_vector_temp_.clear();
     // Bool constants (member 0).
@@ -4450,8 +4480,16 @@ void SpirvShaderTranslator::UpdateExecConditionals(
         const_uint_0_);
     cf_exec_bool_constant_or_predicate_ = bool_constant_index;
   } else if (type == ParsedExecInstruction::Type::kPredicated) {
-    condition_id = builder_->createLoad(var_main_predicate_, spv::NoPrecision);
+    if (predicate_vote == PredicateVote::kPerLane) {
+      condition_id =
+          builder_->createLoad(var_main_predicate_, spv::NoPrecision);
+    } else {
+      condition_id = SubgroupVotePredicate(
+          condition, predicate_vote == PredicateVote::kAll);
+      branch_condition = true;
+    }
     cf_exec_bool_constant_or_predicate_ = kCfExecBoolConstantPredicate;
+    cf_exec_predicate_vote_ = predicate_vote;
   } else {
     assert_unhandled_case(type);
     return;
@@ -4463,20 +4501,23 @@ void SpirvShaderTranslator::UpdateExecConditionals(
                                  spv::SelectionControlDontFlattenMask);
   spv::Block& inner_block = builder_->makeNewBlock();
   builder_->createConditionalBranch(
-      condition_id, condition ? &inner_block : cf_exec_conditional_merge_,
-      condition ? cf_exec_conditional_merge_ : &inner_block);
+      condition_id,
+      branch_condition ? &inner_block : cf_exec_conditional_merge_,
+      branch_condition ? cf_exec_conditional_merge_ : &inner_block);
   builder_->setBuildPoint(&inner_block);
 }
 
 void SpirvShaderTranslator::UpdateInstructionPredication(bool predicated,
-                                                         bool condition) {
+                                                         bool condition,
+                                                         PredicateVote vote) {
   if (!predicated) {
     CloseInstructionPredication();
     return;
   }
 
   if (cf_instruction_predicate_merge_) {
-    if (cf_instruction_predicate_condition_ == condition) {
+    if (cf_instruction_predicate_condition_ == condition &&
+        cf_instruction_predicate_vote_ == vote) {
       // Already in the needed instruction-level conditional.
       return;
     }
@@ -4486,17 +4527,28 @@ void SpirvShaderTranslator::UpdateInstructionPredication(bool predicated,
   // If the instruction predicate condition is the same as the exec predicate
   // condition, no need to open a check. However, if there was a `setp` prior
   // to this instruction, the predicate value now may be different than it was
-  // in the beginning of the exec.
+  // in the beginning of the exec. An exec run by the whole subgroup if any lane
+  // passes still needs the check per lane.
   if (!cf_exec_predicate_written_ && cf_exec_conditional_merge_ &&
       cf_exec_bool_constant_or_predicate_ == kCfExecBoolConstantPredicate &&
-      cf_exec_condition_ == condition) {
+      cf_exec_condition_ == condition &&
+      (cf_exec_predicate_vote_ != PredicateVote::kAny ||
+       vote == PredicateVote::kAny)) {
     return;
   }
 
   cf_instruction_predicate_condition_ = condition;
+  cf_instruction_predicate_vote_ = vote;
   EnsureBuildPointAvailable();
-  spv::Id predicate_id =
-      builder_->createLoad(var_main_predicate_, spv::NoPrecision);
+  spv::Id predicate_id;
+  bool branch_condition = condition;
+  if (vote == PredicateVote::kPerLane) {
+    predicate_id = builder_->createLoad(var_main_predicate_, spv::NoPrecision);
+  } else {
+    predicate_id =
+        SubgroupVotePredicate(condition, vote == PredicateVote::kAll);
+    branch_condition = true;
+  }
   spv::Block& predicated_block = builder_->makeNewBlock();
   cf_instruction_predicate_merge_ = new spv::Block(
       builder_->getUniqueId(), builder_->getBuildPoint()->getParent());
@@ -4504,8 +4556,8 @@ void SpirvShaderTranslator::UpdateInstructionPredication(bool predicated,
                                  spv::SelectionControlMaskNone);
   builder_->createConditionalBranch(
       predicate_id,
-      condition ? &predicated_block : cf_instruction_predicate_merge_,
-      condition ? cf_instruction_predicate_merge_ : &predicated_block);
+      branch_condition ? &predicated_block : cf_instruction_predicate_merge_,
+      branch_condition ? cf_instruction_predicate_merge_ : &predicated_block);
   builder_->setBuildPoint(&predicated_block);
 }
 
