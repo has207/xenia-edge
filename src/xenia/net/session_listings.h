@@ -60,8 +60,8 @@ class SessionListings {
     std::chrono::seconds freshness{90};
     // A changed listing waits this long after it was last published.
     std::chrono::milliseconds republish_delay{5000};
-    // A search ends once every connected relay has sent what it stored but
-    // not before |min_search|, or at |max_search|.
+    // The first search ends once every connected relay has sent what it
+    // stored but not before |min_search|, or at |max_search|.
     std::chrono::milliseconds min_search{1000};
     std::chrono::milliseconds max_search{3000};
   };
@@ -69,14 +69,16 @@ class SessionListings {
   using Details = std::vector<std::vector<uint8_t>>;
 
   SessionListings(nostr::RelayPool& relays, Config config);
-  // Closes the listings it published and ends the searches under way with
-  // nothing found.
+  // Closes the listings it published and its subscription, and ends the
+  // searches under way with nothing found.
   ~SessionListings();
 
   void List(const KeyId& id, const secure::SessionListing& listing);
   void Unlist(const KeyId& id);
   // |done| runs once with the details of the title's current listings, on the
-  // thread calling Tick or the destructor.
+  // thread calling Tick or the destructor. The first search subscribes to the
+  // title's listings, which relays then keep sending so later ones end on the
+  // next Tick.
   void Search(std::function<void(Details details)> done);
   // Publishes the listings that are due and ends the searches that are done.
   void Tick();

@@ -115,14 +115,17 @@ struct SessionListings::State {
     // Empty once the session closed, which doesn't open.
     std::string content;
   };
-  struct Search {
+  // Follows the title's listings from the first search on, on one
+  // subscription that the relays keep sending new listings to.
+  struct Watch {
     nostr::RelayPool::SubscriptionId subscription = 0;
     Clock::time_point started;
     // The relays that sent everything they stored.
     std::set<std::string, std::less<>> ended;
+    // Once the relays sent what they stored, or at |max_search|.
+    bool current = false;
     // The newest listing of each session, by its publisher and d tag.
     std::map<std::pair<nostr::PublicKey, std::string>, Found> found;
-    std::function<void(Details)> done;
   };
 
   State(nostr::RelayPool& relays, Config config)
@@ -165,18 +168,17 @@ struct SessionListings::State {
     relays.Publish(event);
   }
 
-  // |event| matched the search's filter.
-  void Received(uint64_t number, const nostr::Event& event) {
+  // |event| matched the watch's filter.
+  void Received(const nostr::Event& event) {
     const std::string* d = FindTag(event, "d");
     if (!d || event.created_at > Now() + kAheadSeconds) {
       return;
     }
     std::lock_guard lock(mutex);
-    auto search = searches.find(number);
-    if (search == searches.end()) {
+    if (!watch) {
       return;
     }
-    auto [found, added] = search->second.found.try_emplace({event.pubkey, *d});
+    auto [found, added] = watch->found.try_emplace({event.pubkey, *d});
     // NIP-01 keeps the newest, then the lowest id.
     auto& kept = found->second;
     if (!added &&
@@ -197,15 +199,17 @@ struct SessionListings::State {
 
   std::mutex mutex;
   std::map<KeyId, Listing> listings;
-  uint64_t next_search = 0;
-  std::map<uint64_t, Search> searches;
+  std::optional<Watch> watch;
+  // Waiting for the watch to be current.
+  std::vector<std::function<void(Details)>> searches;
 };
 
 SessionListings::SessionListings(nostr::RelayPool& relays, Config config)
     : state_(std::make_unique<State>(relays, std::move(config))) {}
 
 SessionListings::~SessionListings() {
-  std::map<uint64_t, State::Search> searches;
+  std::vector<std::function<void(Details)>> searches;
+  std::optional<nostr::RelayPool::SubscriptionId> subscription;
   {
     std::lock_guard lock(state_->mutex);
     for (auto& [id, listing] : state_->listings) {
@@ -214,10 +218,16 @@ SessionListings::~SessionListings() {
       }
     }
     searches.swap(state_->searches);
+    if (state_->watch) {
+      subscription = state_->watch->subscription;
+    }
   }
-  for (auto& [number, search] : searches) {
-    state_->relays.Unsubscribe(search.subscription);
-    search.done({});
+  // Outside the lock, which the handlers take.
+  if (subscription) {
+    state_->relays.Unsubscribe(*subscription);
+  }
+  for (auto& done : searches) {
+    done({});
   }
 }
 
@@ -246,37 +256,32 @@ void SessionListings::Unlist(const KeyId& id) {
 
 void SessionListings::Search(std::function<void(Details details)> done) {
   State* state = state_.get();
+  std::lock_guard lock(state->mutex);
+  state->searches.push_back(std::move(done));
+  if (state->watch) {
+    return;
+  }
   nostr::Filter filter;
   filter.kinds = {kSessionListingKind};
   filter.tags = {{'t', {state->title}}};
   filter.since = Now() - state->config.freshness.count();
-  std::lock_guard lock(state->mutex);
-  const uint64_t number = state->next_search++;
-  auto& search = state->searches[number];
-  search.started = Clock::now();
-  search.done = std::move(done);
-  // The handlers wait for the lock so they find the search.
-  search.subscription = state->relays.Subscribe(
-      {filter}, {[state, number](const nostr::Event& event) {
-                   state->Received(number, event);
-                 },
-                 [state, number](std::string_view relay) {
+  auto& watch = state->watch.emplace();
+  watch.started = Clock::now();
+  // The handlers wait for the lock so they find the watch.
+  watch.subscription = state->relays.Subscribe(
+      {filter}, {[state](const nostr::Event& event) { state->Received(event); },
+                 [state](std::string_view relay) {
                    std::lock_guard lock(state->mutex);
-                   auto search = state->searches.find(number);
-                   if (search != state->searches.end()) {
-                     search->second.ended.emplace(relay);
+                   if (state->watch) {
+                     state->watch->ended.emplace(relay);
                    }
                  }});
 }
 
 void SessionListings::Tick() {
   State& state = *state_;
-  struct Finished {
-    nostr::RelayPool::SubscriptionId subscription;
-    std::function<void(Details)> done;
-    Details details;
-  };
-  std::vector<Finished> finished;
+  std::vector<std::function<void(Details)>> finished;
+  Details details;
   {
     std::lock_guard lock(state.mutex);
     const auto now = Clock::now();
@@ -295,34 +300,35 @@ void SessionListings::Tick() {
       listing.published = listing.current;
       listing.published_at = now;
     }
-    const size_t connected = state.relays.connected();
-    for (auto entry = state.searches.begin(); entry != state.searches.end();) {
-      auto& search = entry->second;
-      const auto elapsed = now - search.started;
-      const bool heard =
-          !search.ended.empty() && search.ended.size() >= connected;
-      if (elapsed < state.config.max_search &&
-          (elapsed < state.config.min_search || !heard)) {
-        ++entry;
-        continue;
-      }
-      Details details;
-      for (const auto& [owner, found] : search.found) {
-        if (auto opened =
-                nostr::Open(state.key, found.content, AsBytes(state.context))) {
-          details.push_back(std::move(*opened));
+    auto& watch = state.watch;
+    if (watch && !watch->current) {
+      const auto elapsed = now - watch->started;
+      const bool heard = !watch->ended.empty() &&
+                         watch->ended.size() >= state.relays.connected();
+      watch->current = elapsed >= state.config.max_search ||
+                       (elapsed >= state.config.min_search && heard);
+    }
+    if (watch && watch->current) {
+      // Listings not refreshed for this long are of sessions gone silently.
+      const int64_t oldest = Now() - state.config.freshness.count();
+      std::erase_if(watch->found, [&](const auto& entry) {
+        return entry.second.created_at < oldest;
+      });
+      if (!state.searches.empty()) {
+        for (const auto& [owner, found] : watch->found) {
+          if (auto opened = nostr::Open(state.key, found.content,
+                                        AsBytes(state.context))) {
+            details.push_back(std::move(*opened));
+          }
         }
+        finished.swap(state.searches);
       }
-      finished.push_back(
-          {search.subscription, std::move(search.done), std::move(details)});
-      entry = state.searches.erase(entry);
     }
   }
   // Outside the lock, which the handlers take.
-  for (auto& search : finished) {
-    state.relays.Unsubscribe(search.subscription);
-    XELOGD("Nostr: found {} listed Live sessions", search.details.size());
-    search.done(std::move(search.details));
+  for (auto& done : finished) {
+    XELOGD("Nostr: found {} listed Live sessions", details.size());
+    done(details);
   }
 }
 

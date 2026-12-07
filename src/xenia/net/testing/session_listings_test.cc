@@ -230,7 +230,8 @@ TEST_CASE("Unlisted sessions close for searches", "[net][live][listings]") {
   CHECK(closed.content.empty());
   CHECK(Tag(closed, "d")->at(1) == nostr::ToHex(kId));
   CHECK_FALSE(Tag(closed, "slots"));
-  CHECK(searcher.Search().empty());
+  // The relay sends the close to the searcher's subscription.
+  CHECK(WaitFor([&] { return searcher.Search().empty(); }));
 
   // A session never published leaves nothing to close.
   host.listings.List({0x80, 9}, Listing({2}));
@@ -328,6 +329,40 @@ TEST_CASE("Searches under way end with nothing when the listings go",
   }
   REQUIRE(found);
   CHECK(found->empty());
+}
+
+TEST_CASE("Searches share one subscription that the relays keep current",
+          "[net][live][listings]") {
+  FakeRelay relay;
+  relay.Store();
+  Instance host(relay);
+  auto config = Fast();
+  config.min_search = 1s;
+  Instance searcher(relay, config);
+  CHECK(searcher.Search().empty());
+
+  // Listed after the subscription began, so only sent to it.
+  host.listings.List(kId, Listing({1}));
+  host.Publish(relay, 1);
+  CHECK(WaitFor([&] { return searcher.Search() == Details{{1}}; }));
+  const auto started = std::chrono::steady_clock::now();
+  CHECK(searcher.Search() == Details{{1}});
+  CHECK(std::chrono::steady_clock::now() - started < 700ms);
+  CHECK(relay.requests().size() == 1);
+  CHECK(relay.closes().empty());
+}
+
+TEST_CASE("Listings no longer refreshed drop out of searches",
+          "[net][live][listings]") {
+  FakeRelay relay;
+  const std::vector<uint8_t> details{1};
+  relay.AddStored(ListingJson(nostr::Keys::Generate(), kId, Now(), details));
+  auto config = Fast();
+  config.freshness = 1s;
+  Instance searcher(relay, config);
+  CHECK(searcher.Search() == Details{details});
+  std::this_thread::sleep_for(2100ms);
+  CHECK(searcher.Search().empty());
 }
 
 TEST_CASE("Listings close when they go", "[net][live][listings]") {
