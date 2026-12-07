@@ -795,7 +795,7 @@ void TextureCache::DestroyAllTextures(bool from_destructor) {
 TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
   SCOPE_profile_cpu_f("gpu");
   // Check if the texture is a scaled resolve texture.
-  enum class ScalingSkip { kNone, kFormat, k3D, kPixelSize };
+  enum class ScalingSkip { kNone, kFormat, k3D, kStackedTable, kPixelSize };
   ScalingSkip scaling_skip = ScalingSkip::kNone;
   uint32_t newest_pixel_size_log2 = UINT32_MAX;
   bool scaled_resolve_supported = IsScaledResolveSupportedForFormat(key);
@@ -836,6 +836,14 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
         }
         if (key.dimension == xenos::DataDimension::k3D) {
           scaling_skip = ScalingSkip::k3D;
+        } else if (key.dimension == xenos::DataDimension::k2DOrStacked &&
+                   key.GetDepthOrArraySize() > 1 &&
+                   AreScaledResolvePagesFromOneResolve(
+                       key.base_page << 12,
+                       (key.base_page << 12) + scaled_resolve_guest_layout.base
+                                                   .array_slice_stride_bytes)) {
+          // Slices written by one resolve are a table built in slices.
+          scaling_skip = ScalingSkip::kStackedTable;
         } else if ((UINT32_C(1) << newest_pixel_size_log2) != bytes_per_block) {
           scaling_skip = ScalingSkip::kPixelSize;
         } else {
@@ -851,6 +859,8 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
       reason = "its format can't be loaded scaled";
     } else if (scaling_skip == ScalingSkip::k3D) {
       reason = "it's 3D";
+    } else if (scaling_skip == ScalingSkip::kStackedTable) {
+      reason = "one resolve wrote its first two slices";
     }
     XELOGI(
         "log_texture_scaling_skips: {}x{}x{} {} {} texture at 0x{:08X} with "
@@ -1413,6 +1423,21 @@ void TextureCache::GetScaledResolveRuns(
     runs_out.push_back({page << 12, 4096, pixel_size_log2});
     return true;
   });
+}
+
+bool TextureCache::AreScaledResolvePagesFromOneResolve(uint32_t address_a,
+                                                       uint32_t address_b) {
+  if (!IsDrawResolutionScaled() || address_a >= SharedMemory::kBufferSize ||
+      address_b >= SharedMemory::kBufferSize) {
+    return false;
+  }
+  uint32_t page_a = address_a >> 12;
+  uint32_t page_b = address_b >> 12;
+  auto global_lock = global_critical_region_.Acquire();
+  return ((scaled_resolve_pages_[page_a >> 5] >> (page_a & 31)) & 1) &&
+         ((scaled_resolve_pages_[page_b >> 5] >> (page_b & 31)) & 1) &&
+         scaled_resolve_page_sequences_[page_a] ==
+             scaled_resolve_page_sequences_[page_b];
 }
 
 void TextureCache::FindNewestScaledResolve(uint32_t start_unscaled,

@@ -601,8 +601,9 @@ class TextureCache {
   // 1x from samples of it. Then only the textures the scaled data fits are
   // loaded scaled: ones with the element size of the pixels of the newest
   // resolve over them, as the scaled layout is grouped by the resolved pixel
-  // size, and not 3D ones, which hold data indexed by something else than
-  // screen position, like a color grading table.
+  // size, and not 3D ones or stacked ones with slices from one resolve, which
+  // hold data indexed by something else than screen position, like a color
+  // grading table.
   virtual bool CanLoadScaledResolvesAt1x() const { return false; }
   // For formats with less than 4 components, implementations normally should
   // replicate the last component into the non-existent ones, similar to what is
@@ -764,6 +765,9 @@ class TextureCache {
   void FindNewestScaledResolve(uint32_t start_unscaled,
                                uint32_t length_unscaled, uint32_t& sequence,
                                uint32_t& pixel_size_log2);
+  // Whether the pages at both addresses contain scaled data of one resolve.
+  bool AreScaledResolvePagesFromOneResolve(uint32_t address_a,
+                                           uint32_t address_b);
 
   // Whether a scaled resolve texture's mips must be host-generated (the guest
   // did not resolve them into scaled memory itself).
