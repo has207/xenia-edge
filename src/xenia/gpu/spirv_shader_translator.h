@@ -514,6 +514,18 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // Host render targets: GetColorUnormMax of each color render target's
     // format, or kColorUnormMaxFloat16.
     uint32_t color_unorm_max[4];
+
+    // For snapping rectangles to whole guest pixels in the geometry shader
+    // with resolution scaling. The position in guest pixels of the render
+    // target, with the half-pixel offset, is NDC * scale + offset. All zero
+    // when not snapping.
+    float rect_snap_ndc_to_guest_scale[2];
+    float rect_snap_ndc_to_guest_offset[2];
+    // Vertex position quantization steps per pixel and the half-pixel offset
+    // added to the guest positions.
+    float rect_snap_quantization;
+    float rect_snap_center_offset;
+    float rect_snap_padding[2];
   };
 
   // For host render targets, the maximum of the RGB in the lower 16 bits and of

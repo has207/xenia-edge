@@ -6924,6 +6924,48 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
         point_screen_diameter_to_ndc_radius_y;
   }
 
+  // Mapping to guest pixels for the rectangle list geometry shader to cover
+  // whole guest pixels with resolution scaling. With multisampling, only some
+  // samples of a pixel on an edge may be covered, which a guest pixel spanning
+  // multiple host pixels can't reproduce - covering all of them is closer than
+  // leaving the host pixels before the edge unwritten.
+  float rect_snap_ndc_to_guest_scale[2] = {};
+  float rect_snap_ndc_to_guest_offset[2] = {};
+  float rect_snap_quantization = 0.0f;
+  float rect_snap_center_offset = 0.0f;
+  if (vgt_draw_initiator.prim_type == xenos::PrimitiveType::kRectangleList &&
+      (draw_resolution_scale_x > 1 || draw_resolution_scale_y > 1)) {
+    for (uint32_t i = 0; i < 2; ++i) {
+      float axis_scale =
+          float(i ? draw_resolution_scale_y : draw_resolution_scale_x);
+      float half_extent = float(viewport_info.xy_extent[i]) * 0.5f;
+      rect_snap_ndc_to_guest_scale[i] = half_extent / axis_scale;
+      rect_snap_ndc_to_guest_offset[i] =
+          (float(viewport_info.xy_offset[i]) + half_extent) / axis_scale;
+    }
+    auto pa_su_vtx_cntl = regs.Get<reg::PA_SU_VTX_CNTL>();
+    rect_snap_quantization =
+        float(UINT32_C(16) >> uint32_t(pa_su_vtx_cntl.quant_mode));
+    if (cvars::half_pixel_offset &&
+        pa_su_vtx_cntl.pix_center == xenos::PixelCenter::kD3DZero) {
+      rect_snap_center_offset = 0.5f;
+    }
+  }
+  for (uint32_t i = 0; i < 2; ++i) {
+    dirty |= system_constants_.rect_snap_ndc_to_guest_scale[i] !=
+             rect_snap_ndc_to_guest_scale[i];
+    dirty |= system_constants_.rect_snap_ndc_to_guest_offset[i] !=
+             rect_snap_ndc_to_guest_offset[i];
+    system_constants_.rect_snap_ndc_to_guest_scale[i] =
+        rect_snap_ndc_to_guest_scale[i];
+    system_constants_.rect_snap_ndc_to_guest_offset[i] =
+        rect_snap_ndc_to_guest_offset[i];
+  }
+  dirty |= system_constants_.rect_snap_quantization != rect_snap_quantization;
+  dirty |= system_constants_.rect_snap_center_offset != rect_snap_center_offset;
+  system_constants_.rect_snap_quantization = rect_snap_quantization;
+  system_constants_.rect_snap_center_offset = rect_snap_center_offset;
+
   // Texture signedness / gamma.
   {
     uint32_t textures_remaining = used_texture_mask;

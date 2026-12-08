@@ -195,6 +195,49 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
         int(offsetof(SpirvShaderTranslator::SystemConstants,
                      point_screen_diameter_to_ndc_radius)));
   }
+  // For rectangles, the guest pixel mapping for snapping (see
+  // snap_to_guest_pixels).
+  enum RectSnapConstant : uint32_t {
+    kRectSnapConstantNdcToGuestScale,
+    kRectSnapConstantNdcToGuestOffset,
+    kRectSnapConstantQuantization,
+    kRectSnapConstantCenterOffset,
+    kRectSnapConstantCount,
+  };
+  if (type == BuiltinGeometryShaderType::kRectangleList) {
+    struct RectSnapMember {
+      spv::Id type;
+      const char* name;
+      size_t offset;
+    };
+    const RectSnapMember rect_snap_members[kRectSnapConstantCount] = {
+        {type_float2, "rect_snap_ndc_to_guest_scale",
+         offsetof(SpirvShaderTranslator::SystemConstants,
+                  rect_snap_ndc_to_guest_scale)},
+        {type_float2, "rect_snap_ndc_to_guest_offset",
+         offsetof(SpirvShaderTranslator::SystemConstants,
+                  rect_snap_ndc_to_guest_offset)},
+        {type_float, "rect_snap_quantization",
+         offsetof(SpirvShaderTranslator::SystemConstants,
+                  rect_snap_quantization)},
+        {type_float, "rect_snap_center_offset",
+         offsetof(SpirvShaderTranslator::SystemConstants,
+                  rect_snap_center_offset)},
+    };
+    id_vector_temp.clear();
+    for (const RectSnapMember& member : rect_snap_members) {
+      id_vector_temp.push_back(member.type);
+    }
+    type_system_constants =
+        builder.makeStructType(id_vector_temp, "XeSystemConstants");
+    for (uint32_t i = 0; i < kRectSnapConstantCount; ++i) {
+      builder.addMemberName(type_system_constants, i,
+                            rect_snap_members[i].name);
+      builder.addMemberDecoration(type_system_constants, i,
+                                  spv::DecorationOffset,
+                                  int(rect_snap_members[i].offset));
+    }
+  }
   spv::Id uniform_system_constants = spv::NoResult;
   if (type_system_constants != spv::NoType) {
     builder.addDecoration(type_system_constants, spv::DecorationBlock);
@@ -521,10 +564,10 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     builder.createStore(precise.equal, out_interpolators_equal);
   };
 
-  // Emits an input vertex as it is, with its interpolators already loaded.
-  auto emit_input_vertex = [&](spv::Id vertex_index,
-                               const VertexInterpolators& interpolators,
-                               const PreciseInterpolation* precise) {
+  // The clip distances are an array value, or spv::NoResult without them.
+  auto emit_vertex = [&](const VertexInterpolators& interpolators,
+                         spv::Id position, spv::Id clip_distances,
+                         const PreciseInterpolation* precise) {
     for (uint32_t i = 0; i < interpolator_count; ++i) {
       builder.createStore(interpolators[i], out_interpolators[i]);
     }
@@ -539,29 +582,36 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
                               type_float2, {const_float_0, const_float_0}),
                           out_point_coordinates);
     }
-    // Position.
-    spv::Id vertex_position = builder.createLoad(
-        builder.createAccessChain(
-            spv::StorageClassInput, in_gl_per_vertex,
-            {vertex_index, const_member_in_gl_per_vertex_position}),
-        spv::NoPrecision);
     builder.createStore(
-        vertex_position,
+        position,
         builder.createAccessChain(spv::StorageClassOutput, out_gl_per_vertex,
                                   {const_member_out_gl_per_vertex_position}));
-    // Clip distances.
     if (clip_distance_count) {
-      spv::Id vertex_clip_distances = builder.createLoad(
-          builder.createAccessChain(
-              spv::StorageClassInput, in_gl_per_vertex,
-              {vertex_index, const_member_in_gl_per_vertex_clip_distance}),
-          spv::NoPrecision);
-      builder.createStore(vertex_clip_distances,
+      builder.createStore(clip_distances,
                           builder.createAccessChain(
                               spv::StorageClassOutput, out_gl_per_vertex,
                               {const_member_out_gl_per_vertex_clip_distance}));
     }
     builder.createNoResultOp(spv::OpEmitVertex);
+  };
+  // Emits an input vertex as it is, with its interpolators already loaded.
+  auto emit_input_vertex = [&](spv::Id vertex_index,
+                               const VertexInterpolators& interpolators,
+                               const PreciseInterpolation* precise) {
+    spv::Id vertex_position = builder.createLoad(
+        builder.createAccessChain(
+            spv::StorageClassInput, in_gl_per_vertex,
+            {vertex_index, const_member_in_gl_per_vertex_position}),
+        spv::NoPrecision);
+    spv::Id vertex_clip_distances = spv::NoResult;
+    if (clip_distance_count) {
+      vertex_clip_distances = builder.createLoad(
+          builder.createAccessChain(
+              spv::StorageClassInput, in_gl_per_vertex,
+              {vertex_index, const_member_in_gl_per_vertex_clip_distance}),
+          spv::NoPrecision);
+    }
+    emit_vertex(interpolators, vertex_position, vertex_clip_distances, precise);
   };
 
   // Note that after every OpEmitVertex, all output variables are undefined.
@@ -665,6 +715,288 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     builder.createNoResultOp(spv::OpReturn);
     builder.setBuildPoint(&discard_merge_block);
   }
+
+  // Values of one primitive's vertices, for the snapping below.
+  auto load_vertex_position = [&](spv::Id vertex_index) {
+    return builder.createLoad(
+        builder.createAccessChain(
+            spv::StorageClassInput, in_gl_per_vertex,
+            {vertex_index, const_member_in_gl_per_vertex_position}),
+        spv::NoPrecision);
+  };
+  auto load_vertex_clip_distances = [&](spv::Id vertex_index) {
+    std::vector<spv::Id> clip_distances;
+    for (uint32_t i = 0; i < clip_distance_count; ++i) {
+      clip_distances.push_back(builder.createLoad(
+          builder.createAccessChain(
+              spv::StorageClassInput, in_gl_per_vertex,
+              {vertex_index, const_member_in_gl_per_vertex_clip_distance,
+               builder.makeIntConstant(int32_t(i))}),
+          spv::NoPrecision));
+    }
+    return clip_distances;
+  };
+  auto make_clip_distances = [&](const std::vector<spv::Id>& clip_distances) {
+    return clip_distance_count ? builder.createCompositeConstruct(
+                                     type_clip_distances, clip_distances)
+                               : spv::NoResult;
+  };
+
+  // With resolution scaling, cover the guest pixels whose centers are in a
+  // screen-aligned rectangle or right triangle instead of the host pixels.
+  // Full-screen passes at whole guest pixel coordinates have their edges on
+  // guest pixel centers with the half-pixel offset - unsnapped, they skip the
+  // first host pixel row and column of the first guest pixel and cover the
+  // first ones of the guest pixel past the end. Moves the vertices to the
+  // guest pixel boundaries if vertices 0, 1 and 2 have a horizontal and a
+  // vertical edge and a vertex 3 completes the rectangle, extrapolating all
+  // values from them so they stay the same at every point.
+  auto snap_to_guest_pixels = [&](uint32_t vertex_count,
+                                  std::array<spv::Id, 4>& positions,
+                                  std::array<VertexInterpolators, 4>&
+                                      interpolators,
+                                  std::array<std::vector<spv::Id>, 4>&
+                                      clip_distances) {
+    auto load_rect_snap_constant = [&](RectSnapConstant member) {
+      id_vector_temp.clear();
+      id_vector_temp.push_back(builder.makeIntConstant(int32_t(member)));
+      return builder.createLoad(
+          builder.createAccessChain(spv::StorageClassUniform,
+                                    uniform_system_constants, id_vector_temp),
+          spv::NoPrecision);
+    };
+    spv::Id snap_ndc_to_guest_scale =
+        load_rect_snap_constant(kRectSnapConstantNdcToGuestScale);
+    spv::Id snap_ndc_to_guest_offset =
+        load_rect_snap_constant(kRectSnapConstantNdcToGuestOffset);
+    spv::Id snap_quantization = builder.smearScalar(
+        spv::NoPrecision,
+        load_rect_snap_constant(kRectSnapConstantQuantization), type_float2);
+    spv::Id snap_center_offset_scalar =
+        load_rect_snap_constant(kRectSnapConstantCenterOffset);
+    spv::Id snap_center_offset = builder.smearScalar(
+        spv::NoPrecision, snap_center_offset_scalar, type_float2);
+    // The first pixel covered from an edge is the first with the center,
+    // with the half-pixel offset at 0.5, at or past the edge.
+    spv::Id snap_first_pixel_bias = builder.smearScalar(
+        spv::NoPrecision,
+        builder.createNoContractionBinOp(spv::OpFSub, type_float,
+                                         snap_center_offset_scalar,
+                                         builder.makeFloatConstant(0.5f)),
+        type_float2);
+    std::array<spv::Id, 4> w;
+    std::array<spv::Id, 4> ndc;
+    std::array<spv::Id, 4> quantized;
+    std::array<spv::Id, 4> snapped_ndc;
+    std::array<spv::Id, 4> ndc_delta;
+    uint_vector_temp.clear();
+    uint_vector_temp.push_back(0);
+    uint_vector_temp.push_back(1);
+    for (uint32_t i = 0; i < vertex_count; ++i) {
+      w[i] = builder.createCompositeExtract(positions[i], type_float, 3);
+      ndc[i] = builder.createNoContractionBinOp(
+          spv::OpFDiv, type_float2,
+          builder.createRvalueSwizzle(spv::NoPrecision, type_float2,
+                                      positions[i], uint_vector_temp),
+          builder.smearScalar(spv::NoPrecision, w[i], type_float2));
+      spv::Id guest_position = builder.createNoContractionBinOp(
+          spv::OpFAdd, type_float2,
+          builder.createNoContractionBinOp(spv::OpFMul, type_float2, ndc[i],
+                                           snap_ndc_to_guest_scale),
+          snap_ndc_to_guest_offset);
+      // Positions are quantized without the half-pixel offset.
+      quantized[i] = builder.createNoContractionBinOp(
+          spv::OpFDiv, type_float2,
+          builder.createUnaryBuiltinCall(
+              type_float2, ext_inst_glsl_std_450, GLSLstd450RoundEven,
+              builder.createNoContractionBinOp(
+                  spv::OpFMul, type_float2,
+                  builder.createNoContractionBinOp(spv::OpFSub, type_float2,
+                                                   guest_position,
+                                                   snap_center_offset),
+                  snap_quantization)),
+          snap_quantization);
+      spv::Id first_pixel = builder.createUnaryBuiltinCall(
+          type_float2, ext_inst_glsl_std_450, GLSLstd450Ceil,
+          builder.createNoContractionBinOp(
+              spv::OpFAdd, type_float2, quantized[i], snap_first_pixel_bias));
+      snapped_ndc[i] = builder.createNoContractionBinOp(
+          spv::OpFDiv, type_float2,
+          builder.createNoContractionBinOp(
+              spv::OpFSub, type_float2, first_pixel, snap_ndc_to_guest_offset),
+          snap_ndc_to_guest_scale);
+      ndc_delta[i] = builder.createNoContractionBinOp(spv::OpFSub, type_float2,
+                                                      snapped_ndc[i], ndc[i]);
+    }
+    auto get_component = [&](spv::Id vector, uint32_t component) {
+      return builder.createCompositeExtract(vector, type_float, component);
+    };
+    // An edge between two vertices along one axis.
+    spv::Id edge_along_x = spv::NoResult;
+    spv::Id edge_along_y = spv::NoResult;
+    for (uint32_t i = 0; i < 3; ++i) {
+      uint32_t vertex_a = i ? i - 1 : 0;
+      uint32_t vertex_b = i ? 2 : 1;
+      std::array<spv::Id, 2> axis_equal;
+      for (uint32_t j = 0; j < 2; ++j) {
+        axis_equal[j] = builder.createBinOp(
+            spv::OpFOrdEqual, type_bool, get_component(quantized[vertex_a], j),
+            get_component(quantized[vertex_b], j));
+      }
+      spv::Id along_x = builder.createBinOp(
+          spv::OpLogicalAnd, type_bool, axis_equal[1],
+          builder.createUnaryOp(spv::OpLogicalNot, type_bool, axis_equal[0]));
+      spv::Id along_y = builder.createBinOp(
+          spv::OpLogicalAnd, type_bool, axis_equal[0],
+          builder.createUnaryOp(spv::OpLogicalNot, type_bool, axis_equal[1]));
+      edge_along_x = edge_along_x != spv::NoResult
+                         ? builder.createBinOp(spv::OpLogicalOr, type_bool,
+                                               edge_along_x, along_x)
+                         : along_x;
+      edge_along_y = edge_along_y != spv::NoResult
+                         ? builder.createBinOp(spv::OpLogicalOr, type_bool,
+                                               edge_along_y, along_y)
+                         : along_y;
+    }
+    // The values change linearly in the NDC with an equal W, at the
+    // gradient from the edges 01 and 02.
+    spv::Id edge_01 = builder.createNoContractionBinOp(spv::OpFSub, type_float2,
+                                                       ndc[1], ndc[0]);
+    spv::Id edge_02 = builder.createNoContractionBinOp(spv::OpFSub, type_float2,
+                                                       ndc[2], ndc[0]);
+    std::array<spv::Id, 2> edge_01_xy, edge_02_xy;
+    for (uint32_t i = 0; i < 2; ++i) {
+      edge_01_xy[i] = get_component(edge_01, i);
+      edge_02_xy[i] = get_component(edge_02, i);
+    }
+    spv::Id determinant = builder.createNoContractionBinOp(
+        spv::OpFSub, type_float,
+        builder.createNoContractionBinOp(spv::OpFMul, type_float, edge_01_xy[0],
+                                         edge_02_xy[1]),
+        builder.createNoContractionBinOp(spv::OpFMul, type_float, edge_02_xy[0],
+                                         edge_01_xy[1]));
+    spv::Id const_float_0 = builder.makeFloatConstant(0.0f);
+    spv::Id snap_conditions[] = {
+        builder.createBinOp(spv::OpFOrdNotEqual, type_bool,
+                            get_component(snap_ndc_to_guest_scale, 0),
+                            const_float_0),
+        edge_along_x,
+        edge_along_y,
+        builder.createBinOp(spv::OpFOrdNotEqual, type_bool, determinant,
+                            const_float_0),
+        builder.createBinOp(spv::OpFOrdEqual, type_bool, w[1], w[0]),
+        builder.createBinOp(spv::OpFOrdEqual, type_bool, w[2], w[0]),
+        builder.createBinOp(spv::OpFOrdGreaterThan, type_bool, w[0],
+                            const_float_0),
+    };
+    spv::Id snap = snap_conditions[0];
+    for (size_t i = 1; i < std::size(snap_conditions); ++i) {
+      snap = builder.createBinOp(spv::OpLogicalAnd, type_bool, snap,
+                                 snap_conditions[i]);
+    }
+    if (vertex_count > 3) {
+      auto same = [&](uint32_t vertex_a, uint32_t vertex_b,
+                      uint32_t component) {
+        return builder.createBinOp(
+            spv::OpFOrdEqual, type_bool,
+            get_component(quantized[vertex_a], component),
+            get_component(quantized[vertex_b], component));
+      };
+      spv::Id completes_rectangle = builder.createBinOp(
+          spv::OpLogicalOr, type_bool,
+          builder.createBinOp(spv::OpLogicalAnd, type_bool, same(3, 1, 0),
+                              same(3, 2, 1)),
+          builder.createBinOp(spv::OpLogicalAnd, type_bool, same(3, 2, 0),
+                              same(3, 1, 1)));
+      snap = builder.createBinOp(
+          spv::OpLogicalAnd, type_bool, snap,
+          builder.createBinOp(
+              spv::OpLogicalAnd, type_bool, completes_rectangle,
+              builder.createBinOp(spv::OpFOrdEqual, type_bool, w[3], w[0])));
+    }
+    auto snap_values = [&](spv::Id value_type, std::array<spv::Id, 4>& values) {
+      auto smear = [&](spv::Id scalar) {
+        return builder.smearScalar(spv::NoPrecision, scalar, value_type);
+      };
+      spv::Id value_edge_01 = builder.createNoContractionBinOp(
+          spv::OpFSub, value_type, values[1], values[0]);
+      spv::Id value_edge_02 = builder.createNoContractionBinOp(
+          spv::OpFSub, value_type, values[2], values[0]);
+      auto cross = [&](spv::Id value_a, spv::Id ndc_b, spv::Id value_b,
+                       spv::Id ndc_a) {
+        return builder.createNoContractionBinOp(
+            spv::OpFDiv, value_type,
+            builder.createNoContractionBinOp(
+                spv::OpFSub, value_type,
+                builder.createNoContractionBinOp(spv::OpFMul, value_type,
+                                                 value_a, smear(ndc_b)),
+                builder.createNoContractionBinOp(spv::OpFMul, value_type,
+                                                 value_b, smear(ndc_a))),
+            smear(determinant));
+      };
+      spv::Id gradient_x =
+          cross(value_edge_01, edge_02_xy[1], value_edge_02, edge_01_xy[1]);
+      spv::Id gradient_y =
+          cross(value_edge_02, edge_01_xy[0], value_edge_01, edge_02_xy[0]);
+      spv::Id value_snap = builder.smearScalar(
+          spv::NoPrecision, snap,
+          value_type == type_float4 ? type_bool4 : type_bool);
+      for (uint32_t i = 0; i < vertex_count; ++i) {
+        spv::Id snapped_value = builder.createNoContractionBinOp(
+            spv::OpFAdd, value_type,
+            builder.createNoContractionBinOp(
+                spv::OpFAdd, value_type, values[i],
+                builder.createNoContractionBinOp(
+                    spv::OpFMul, value_type, gradient_x,
+                    smear(get_component(ndc_delta[i], 0)))),
+            builder.createNoContractionBinOp(
+                spv::OpFMul, value_type, gradient_y,
+                smear(get_component(ndc_delta[i], 1))));
+        values[i] = builder.createTriOp(spv::OpSelect, value_type, value_snap,
+                                        snapped_value, values[i]);
+      }
+    };
+    for (uint32_t i = 0; i < interpolator_count; ++i) {
+      std::array<spv::Id, 4> interpolator_values;
+      for (uint32_t j = 0; j < vertex_count; ++j) {
+        interpolator_values[j] = interpolators[j][i];
+      }
+      snap_values(type_float4, interpolator_values);
+      for (uint32_t j = 0; j < vertex_count; ++j) {
+        interpolators[j][i] = interpolator_values[j];
+      }
+    }
+    for (uint32_t i = 0; i < clip_distance_count; ++i) {
+      std::array<spv::Id, 4> clip_distance_values;
+      for (uint32_t j = 0; j < vertex_count; ++j) {
+        clip_distance_values[j] = clip_distances[j][i];
+      }
+      snap_values(type_float, clip_distance_values);
+      for (uint32_t j = 0; j < vertex_count; ++j) {
+        clip_distances[j][i] = clip_distance_values[j];
+      }
+    }
+    std::array<spv::Id, 4> z;
+    for (uint32_t i = 0; i < vertex_count; ++i) {
+      z[i] = get_component(positions[i], 2);
+    }
+    snap_values(type_float, z);
+    spv::Id position_snap =
+        builder.smearScalar(spv::NoPrecision, snap, type_bool4);
+    for (uint32_t i = 0; i < vertex_count; ++i) {
+      id_vector_temp.clear();
+      for (uint32_t j = 0; j < 2; ++j) {
+        id_vector_temp.push_back(builder.createNoContractionBinOp(
+            spv::OpFMul, type_float, get_component(snapped_ndc[i], j), w[i]));
+      }
+      id_vector_temp.push_back(z[i]);
+      id_vector_temp.push_back(w[i]);
+      positions[i] = builder.createTriOp(
+          spv::OpSelect, type_float4, position_snap,
+          builder.createCompositeConstruct(type_float4, id_vector_temp),
+          positions[i]);
+    }
+  };
 
   switch (type) {
     case BuiltinGeometryShaderType::kPointList: {
@@ -975,31 +1307,41 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
                                 vertex_index_without_wrapping, const_int_3));
       }
 
-      // Initialize the point coordinates output for safety if this shader type
-      // is used with has_point_coordinates for some reason.
-      spv::Id const_point_coordinates_zero = spv::NoResult;
-      if (has_point_coordinates) {
-        spv::Id const_float_0 = builder.makeFloatConstant(0.0f);
-        id_vector_temp.clear();
-        id_vector_temp.push_back(const_float_0);
-        id_vector_temp.push_back(const_float_0);
-        const_point_coordinates_zero =
-            builder.makeCompositeConstant(type_float2, id_vector_temp);
-      }
-
-      // Interpolators of the strip's vertices, the fourth one constructed.
+      // Values of the strip's vertices, the fourth one constructed as
+      // v3 = v1 - v0 + v2.
       std::array<VertexInterpolators, 4> strip_interpolators = {};
+      std::array<spv::Id, 4> strip_positions = {};
+      std::array<std::vector<spv::Id>, 4> strip_clip_distances;
       for (uint32_t i = 0; i < 3; ++i) {
         strip_interpolators[i] = load_vertex_interpolators(vertex_indices[i]);
+        strip_positions[i] = load_vertex_position(vertex_indices[i]);
+        strip_clip_distances[i] = load_vertex_clip_distances(vertex_indices[i]);
       }
+      auto construct_fourth_value = [&](spv::Id value_type, spv::Id value_0,
+                                        spv::Id value_1, spv::Id value_2) {
+        return builder.createNoContractionBinOp(
+            spv::OpFAdd, value_type,
+            builder.createNoContractionBinOp(spv::OpFSub, value_type, value_1,
+                                             value_0),
+            value_2);
+      };
       for (uint32_t i = 0; i < interpolator_count; ++i) {
-        strip_interpolators[3][i] = builder.createNoContractionBinOp(
-            spv::OpFAdd, type_float4,
-            builder.createNoContractionBinOp(spv::OpFSub, type_float4,
-                                             strip_interpolators[1][i],
-                                             strip_interpolators[0][i]),
+        strip_interpolators[3][i] = construct_fourth_value(
+            type_float4, strip_interpolators[0][i], strip_interpolators[1][i],
             strip_interpolators[2][i]);
       }
+      strip_positions[3] =
+          construct_fourth_value(type_float4, strip_positions[0],
+                                 strip_positions[1], strip_positions[2]);
+      for (uint32_t j = 0; j < clip_distance_count; ++j) {
+        strip_clip_distances[3].push_back(construct_fourth_value(
+            type_float, strip_clip_distances[0][j], strip_clip_distances[1][j],
+            strip_clip_distances[2][j]));
+      }
+
+      snap_to_guest_pixels(4, strip_positions, strip_interpolators,
+                           strip_clip_distances);
+
       // Each triangle's own, at both its first and its last vertex, so either
       // can be the provoking vertex.
       std::array<PreciseInterpolation, 2> strip_precise_interpolation = {};
@@ -1011,92 +1353,12 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
         }
       }
 
-      // Emit the triangle in the strip that consists of the original vertices.
-      for (uint32_t i = 0; i < 3; ++i) {
-        emit_input_vertex(vertex_indices[i], strip_interpolators[i],
-                          precise_interpolation
-                              ? &strip_precise_interpolation[i & 1]
-                              : nullptr);
+      for (uint32_t i = 0; i < 4; ++i) {
+        emit_vertex(strip_interpolators[i], strip_positions[i],
+                    make_clip_distances(strip_clip_distances[i]),
+                    precise_interpolation ? &strip_precise_interpolation[i & 1]
+                                          : nullptr);
       }
-
-      // Construct the fourth vertex.
-      // Interpolators.
-      for (uint32_t i = 0; i < interpolator_count; ++i) {
-        builder.createStore(strip_interpolators[3][i], out_interpolators[i]);
-      }
-      if (precise_interpolation) {
-        store_precise_interpolation(strip_precise_interpolation[1]);
-      }
-      // Point coordinates.
-      if (has_point_coordinates) {
-        builder.createStore(const_point_coordinates_zero,
-                            out_point_coordinates);
-      }
-      // Position.
-      id_vector_temp.clear();
-      id_vector_temp.push_back(vertex_indices[0]);
-      id_vector_temp.push_back(const_member_in_gl_per_vertex_position);
-      spv::Id vertex_position_v0 = builder.createLoad(
-          builder.createAccessChain(spv::StorageClassInput, in_gl_per_vertex,
-                                    id_vector_temp),
-          spv::NoPrecision);
-      id_vector_temp[0] = vertex_indices[1];
-      spv::Id vertex_position_v01 = builder.createNoContractionBinOp(
-          spv::OpFSub, type_float4,
-          builder.createLoad(
-              builder.createAccessChain(spv::StorageClassInput,
-                                        in_gl_per_vertex, id_vector_temp),
-              spv::NoPrecision),
-          vertex_position_v0);
-      id_vector_temp[0] = vertex_indices[2];
-      spv::Id vertex_position_v3 = builder.createNoContractionBinOp(
-          spv::OpFAdd, type_float4, vertex_position_v01,
-          builder.createLoad(
-              builder.createAccessChain(spv::StorageClassInput,
-                                        in_gl_per_vertex, id_vector_temp),
-              spv::NoPrecision));
-      id_vector_temp.clear();
-      id_vector_temp.push_back(const_member_out_gl_per_vertex_position);
-      builder.createStore(
-          vertex_position_v3,
-          builder.createAccessChain(spv::StorageClassOutput, out_gl_per_vertex,
-                                    id_vector_temp));
-      // Clip distances.
-      for (uint32_t i = 0; i < clip_distance_count; ++i) {
-        spv::Id const_int_i = builder.makeIntConstant(int32_t(i));
-        id_vector_temp.clear();
-        id_vector_temp.push_back(vertex_indices[0]);
-        id_vector_temp.push_back(const_member_in_gl_per_vertex_clip_distance);
-        id_vector_temp.push_back(const_int_i);
-        spv::Id vertex_clip_distance_v0 = builder.createLoad(
-            builder.createAccessChain(spv::StorageClassInput, in_gl_per_vertex,
-                                      id_vector_temp),
-            spv::NoPrecision);
-        id_vector_temp[0] = vertex_indices[1];
-        spv::Id vertex_clip_distance_v01 = builder.createNoContractionBinOp(
-            spv::OpFSub, type_float,
-            builder.createLoad(
-                builder.createAccessChain(spv::StorageClassInput,
-                                          in_gl_per_vertex, id_vector_temp),
-                spv::NoPrecision),
-            vertex_clip_distance_v0);
-        id_vector_temp[0] = vertex_indices[2];
-        spv::Id vertex_clip_distance_v3 = builder.createNoContractionBinOp(
-            spv::OpFAdd, type_float, vertex_clip_distance_v01,
-            builder.createLoad(
-                builder.createAccessChain(spv::StorageClassInput,
-                                          in_gl_per_vertex, id_vector_temp),
-                spv::NoPrecision));
-        id_vector_temp.clear();
-        id_vector_temp.push_back(const_member_in_gl_per_vertex_clip_distance);
-        id_vector_temp.push_back(const_int_i);
-        builder.createStore(
-            vertex_clip_distance_v3,
-            builder.createAccessChain(spv::StorageClassOutput,
-                                      out_gl_per_vertex, id_vector_temp));
-      }
-      // Emit the vertex.
-      builder.createNoResultOp(spv::OpEmitVertex);
       builder.createNoResultOp(spv::OpEndPrimitive);
     } break;
 
