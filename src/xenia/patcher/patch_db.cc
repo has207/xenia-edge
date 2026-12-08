@@ -419,10 +419,6 @@ const BundledIndex& GetBundledIndex() {
         idx.all.push_back(std::move(file));
       });
     }
-    std::sort(idx.all.begin(), idx.all.end(),
-              [](const PatchSourceFile& a, const PatchSourceFile& b) {
-                return a.filename < b.filename;
-              });
     for (size_t i = 0; i < idx.all.size(); ++i) {
       idx.by_title[idx.all[i].entry.title_id].push_back(i);
     }
@@ -463,10 +459,6 @@ std::vector<PatchSourceFile> EnumerateLocalPatchesForTitle(
         file.entry = std::move(entry);
         out.push_back(std::move(file));
       });
-  std::sort(out.begin(), out.end(),
-            [](const PatchSourceFile& a, const PatchSourceFile& b) {
-              return a.filename < b.filename;
-            });
   return out;
 }
 
@@ -500,6 +492,12 @@ std::vector<PatchSourceFile> EnumeratePatchesForTitle(
     bundled->entry =
         scratch.ReadPatchFromString(bundled->filename, bundled->toml_content);
   }
+  // By the name shown, so "Title" lists before "Title (TU1)".
+  std::sort(files.begin(), files.end(),
+            [](const PatchSourceFile& a, const PatchSourceFile& b) {
+              return std::pair(PatchDisplayName(a), a.filename) <
+                     std::pair(PatchDisplayName(b), b.filename);
+            });
   return files;
 }
 
