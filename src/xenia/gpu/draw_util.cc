@@ -33,12 +33,16 @@ DEFINE_bool(log_resolves, false,
             "GPU.Debug");
 
 DEFINE_bool(
-    resolve_resolution_scale_fill_half_pixel_offset, true,
+    resolve_resolution_scale_fill_half_pixel_offset, false,
     "When using resolution scaling, apply the hack that stretches the first "
     "surely covered host pixel in the left and top sides of render target "
-    "resolve areas to eliminate the gap caused by the half-pixel offset (this "
-    "is necessary for certain games to display the scene graphics).",
+    "resolve areas to eliminate the gap caused by the half-pixel offset. "
+    "Full-screen passes drawn as rectangles or single quads cover whole guest "
+    "pixels without it. It overwrites the resolved contents there, such as "
+    "saved depth.",
     "GPU");
+UPDATE_from_bool(resolve_resolution_scale_fill_half_pixel_offset, 2026, 12, 8,
+                 5, true);
 
 DEFINE_bool(
     depth_bias_shader_offset, false,
