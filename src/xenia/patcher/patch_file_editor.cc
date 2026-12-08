@@ -39,6 +39,7 @@ PatchFileEditor::PatchFileEditor(std::string_view source_text,
     while (std::getline(ss, line)) {
       lines_.push_back(std::move(line));
     }
+    ends_with_newline_ = source_text.ends_with('\n');
   }
 
   toml::table root;
@@ -129,7 +130,7 @@ bool PatchFileEditor::Save() const {
   }
   for (size_t i = 0; i < lines_.size(); ++i) {
     out << lines_[i];
-    if (i + 1 < lines_.size()) {
+    if (i + 1 < lines_.size() || ends_with_newline_) {
       out << "\n";
     }
   }

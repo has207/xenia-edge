@@ -51,6 +51,10 @@ void ForEachPatchFileInDir(const std::filesystem::path& dir, Fn&& visit) {
     if (contents.empty()) {
       continue;
     }
+    // A CRLF file without its last newline ends in a bare CR, which isn't TOML.
+    if (contents.ends_with('\r')) {
+      contents += '\n';
+    }
     visit(std::move(filename), std::move(contents));
   }
 }

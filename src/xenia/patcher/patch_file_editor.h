@@ -47,6 +47,8 @@ class PatchFileEditor {
 
   std::filesystem::path storage_path_;
   std::vector<std::string> lines_;
+  // Whether the file ends with a newline, which reading it by line drops.
+  bool ends_with_newline_ = false;
   std::vector<PatchEntry> patches_;
 };
 
