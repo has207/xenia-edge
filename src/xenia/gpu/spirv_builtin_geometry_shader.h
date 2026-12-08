@@ -30,6 +30,9 @@ enum class BuiltinGeometryShaderType : uint32_t {
   // Primitives drawn as they are, only for precise interpolation.
   kTrianglePassThrough,
   kLinePassThrough,
+  // Triangles of resolution-scaled draws with the vertices of one quad, with
+  // screen-aligned edges moved to guest pixel boundaries like rectangles.
+  kSnappedTriangles,
 };
 
 // Builds the SPIR-V for a built-in primitive-expansion geometry shader, shared

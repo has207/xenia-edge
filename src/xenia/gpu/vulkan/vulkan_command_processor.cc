@@ -6924,16 +6924,18 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
         point_screen_diameter_to_ndc_radius_y;
   }
 
-  // Mapping to guest pixels for the rectangle list geometry shader to cover
-  // whole guest pixels with resolution scaling. With multisampling, only some
-  // samples of a pixel on an edge may be covered, which a guest pixel spanning
-  // multiple host pixels can't reproduce - covering all of them is closer than
-  // leaving the host pixels before the edge unwritten.
+  // Mapping to guest pixels for the geometry shaders of rectangles and single
+  // quads to cover whole guest pixels with resolution scaling. With
+  // multisampling, only some samples of a pixel on an edge may be covered,
+  // which a guest pixel spanning multiple host pixels can't reproduce -
+  // covering all of them is closer than leaving the host pixels before the
+  // edge unwritten.
   float rect_snap_ndc_to_guest_scale[2] = {};
   float rect_snap_ndc_to_guest_offset[2] = {};
   float rect_snap_quantization = 0.0f;
   float rect_snap_center_offset = 0.0f;
-  if (vgt_draw_initiator.prim_type == xenos::PrimitiveType::kRectangleList &&
+  if ((vgt_draw_initiator.prim_type == xenos::PrimitiveType::kRectangleList ||
+       primitive_processing_result.IsQuadSized()) &&
       (draw_resolution_scale_x > 1 || draw_resolution_scale_y > 1)) {
     for (uint32_t i = 0; i < 2; ++i) {
       float axis_scale =

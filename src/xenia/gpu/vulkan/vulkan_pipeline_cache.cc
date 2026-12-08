@@ -1405,15 +1405,29 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
                                  : PipelinePrimitiveTopology::kLineStrip;
         break;
       case xenos::PrimitiveType::kTriangleList:
-        primitive_topology = PipelinePrimitiveTopology::kTriangleList;
-        break;
       case xenos::PrimitiveType::kTriangleFan:
-        // The check should be performed at primitive processing time.
-        assert_true(device_properties.triangleFans);
-        primitive_topology = PipelinePrimitiveTopology::kTriangleFan;
-        break;
       case xenos::PrimitiveType::kTriangleStrip:
-        primitive_topology = PipelinePrimitiveTopology::kTriangleStrip;
+        switch (primitive_processing_result.host_primitive_type) {
+          case xenos::PrimitiveType::kTriangleList:
+            primitive_topology = PipelinePrimitiveTopology::kTriangleList;
+            break;
+          case xenos::PrimitiveType::kTriangleFan:
+            // The check should be performed at primitive processing time.
+            assert_true(device_properties.triangleFans);
+            primitive_topology = PipelinePrimitiveTopology::kTriangleFan;
+            break;
+          default:
+            primitive_topology = PipelinePrimitiveTopology::kTriangleStrip;
+            break;
+        }
+        // Full-screen passes cover whole guest pixels with resolution
+        // scaling, like rectangle lists.
+        if (device_properties.geometryShader &&
+            primitive_processing_result.IsQuadSized() &&
+            (render_target_cache_.GetDrawScaleX() > 1 ||
+             render_target_cache_.GetDrawScaleY() > 1)) {
+          geometry_shader = PipelineGeometryShader::kSnappedTriangles;
+        }
         break;
       case xenos::PrimitiveType::kRectangleList:
         // Only use geometry shader if not using the fallback AsTriangleStrip

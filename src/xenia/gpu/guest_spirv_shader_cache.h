@@ -43,6 +43,8 @@ enum class PipelineGeometryShader : uint32_t {
   // Only in geometry shader keys, chosen when the pipeline is created.
   kTrianglePassThrough,
   kLinePassThrough,
+  // Triangles of resolution-scaled draws with the vertices of one quad.
+  kSnappedTriangles,
 };
 
 // Guest shader logic shared by the D3D12 (spirv_to_dxil) and Vulkan backends:

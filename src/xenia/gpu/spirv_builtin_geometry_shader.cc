@@ -71,6 +71,7 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       output_max_vertices = 4;
       break;
     case BuiltinGeometryShaderType::kTrianglePassThrough:
+    case BuiltinGeometryShaderType::kSnappedTriangles:
       input_primitive_execution_mode = spv::ExecutionModeTriangles;
       input_primitive_vertex_count = 3;
       output_primitive_execution_mode = spv::ExecutionModeOutputTriangleStrip;
@@ -195,8 +196,8 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
         int(offsetof(SpirvShaderTranslator::SystemConstants,
                      point_screen_diameter_to_ndc_radius)));
   }
-  // For rectangles, the guest pixel mapping for snapping (see
-  // snap_to_guest_pixels).
+  // For rectangles, quads and snapped triangles, the guest pixel mapping for
+  // snapping (see snap_to_guest_pixels).
   enum RectSnapConstant : uint32_t {
     kRectSnapConstantNdcToGuestScale,
     kRectSnapConstantNdcToGuestOffset,
@@ -204,7 +205,9 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     kRectSnapConstantCenterOffset,
     kRectSnapConstantCount,
   };
-  if (type == BuiltinGeometryShaderType::kRectangleList) {
+  if (type == BuiltinGeometryShaderType::kRectangleList ||
+      type == BuiltinGeometryShaderType::kQuadList ||
+      type == BuiltinGeometryShaderType::kSnappedTriangles) {
     struct RectSnapMember {
       spv::Id type;
       const char* name;
@@ -1362,16 +1365,50 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       builder.createNoResultOp(spv::OpEndPrimitive);
     } break;
 
+    case BuiltinGeometryShaderType::kSnappedTriangles: {
+      std::array<VertexInterpolators, 4> vertex_interpolators = {};
+      std::array<spv::Id, 4> vertex_positions = {};
+      std::array<std::vector<spv::Id>, 4> vertex_clip_distances;
+      for (uint32_t i = 0; i < 3; ++i) {
+        spv::Id vertex_index = builder.makeIntConstant(int32_t(i));
+        vertex_interpolators[i] = load_vertex_interpolators(vertex_index);
+        vertex_positions[i] = load_vertex_position(vertex_index);
+        vertex_clip_distances[i] = load_vertex_clip_distances(vertex_index);
+      }
+      snap_to_guest_pixels(3, vertex_positions, vertex_interpolators,
+                           vertex_clip_distances);
+      PreciseInterpolation primitive_precise_interpolation = {};
+      if (precise_interpolation) {
+        primitive_precise_interpolation = make_precise_interpolation(
+            {&vertex_interpolators[0], &vertex_interpolators[1],
+             &vertex_interpolators[2]});
+      }
+      // In the input order, keeping the winding and the provoking vertex.
+      for (uint32_t i = 0; i < 3; ++i) {
+        emit_vertex(
+            vertex_interpolators[i], vertex_positions[i],
+            make_clip_distances(vertex_clip_distances[i]),
+            precise_interpolation ? &primitive_precise_interpolation : nullptr);
+      }
+      builder.createNoResultOp(spv::OpEndPrimitive);
+    } break;
+
     case BuiltinGeometryShaderType::kQuadList: {
       // Build the triangle strip from the original quad vertices in the
       // 0, 1, 3, 2 order (like specified for GL_QUAD_STRIP).
       // TODO(Triang3l): Find the correct decomposition of quads into triangles
       // on the real hardware.
       std::array<VertexInterpolators, 4> strip_interpolators = {};
+      std::array<spv::Id, 4> strip_positions = {};
+      std::array<std::vector<spv::Id>, 4> strip_clip_distances;
       for (uint32_t i = 0; i < 4; ++i) {
-        strip_interpolators[i] = load_vertex_interpolators(
-            builder.makeIntConstant(int32_t(i ^ (i >> 1))));
+        spv::Id vertex_index = builder.makeIntConstant(int32_t(i ^ (i >> 1)));
+        strip_interpolators[i] = load_vertex_interpolators(vertex_index);
+        strip_positions[i] = load_vertex_position(vertex_index);
+        strip_clip_distances[i] = load_vertex_clip_distances(vertex_index);
       }
+      snap_to_guest_pixels(4, strip_positions, strip_interpolators,
+                           strip_clip_distances);
       // Each triangle's own, at both its first and its last vertex, so either
       // can be the provoking vertex.
       std::array<PreciseInterpolation, 2> strip_precise_interpolation = {};
@@ -1383,11 +1420,10 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
         }
       }
       for (uint32_t i = 0; i < 4; ++i) {
-        emit_input_vertex(builder.makeIntConstant(int32_t(i ^ (i >> 1))),
-                          strip_interpolators[i],
-                          precise_interpolation
-                              ? &strip_precise_interpolation[i & 1]
-                              : nullptr);
+        emit_vertex(strip_interpolators[i], strip_positions[i],
+                    make_clip_distances(strip_clip_distances[i]),
+                    precise_interpolation ? &strip_precise_interpolation[i & 1]
+                                          : nullptr);
       }
       builder.createNoResultOp(spv::OpEndPrimitive);
     } break;
