@@ -4017,6 +4017,21 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
            : 0);
   texture_cache_->RequestTextures(used_texture_mask);
 
+  // A draw downsampling an upscaled image aliases when upscaled itself, so its
+  // pitch class renders at native resolution from the next draw on.
+  if (pixel_shader != nullptr && pixel_shader->bindings_ready() &&
+      texture_cache_->IsDrawResolutionScaled() &&
+      !render_target_cache_->IsDrawScaleNative()) {
+    draw_util::Scissor scissor;
+    draw_util::GetScissor(regs, scissor);
+    if (scissor.extent[0] && scissor.extent[1] &&
+        texture_cache_->IsActiveScaledColorTextureLargerThan(
+            pixel_shader->GetUsedTextureMaskAfterTranslation(),
+            scissor.extent[0], scissor.extent[1])) {
+      render_target_cache_->LearnDrawPitchClassAtNextUpdate();
+    }
+  }
+
   // Update the graphics pipeline, and if the new graphics pipeline has a
   // different layout, invalidate incompatible descriptor sets before updating
   // current_guest_graphics_pipeline_layout_.

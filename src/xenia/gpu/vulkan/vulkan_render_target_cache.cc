@@ -1641,10 +1641,11 @@ bool VulkanRenderTargetCache::Resolve(
       const draw_util::ResolveEdramInfo& edram_info =
           resolve_info.IsCopyingDepth() ? resolve_info.depth_edram_info
                                         : resolve_info.color_edram_info;
-      LearnNativePitchClass(edram_info.format_is_64bpp
-                                ? edram_info.pitch_tiles >> 1
-                                : edram_info.pitch_tiles,
-                            edram_info.msaa_samples);
+      LearnNativePitchClass(
+          edram_info.format_is_64bpp ? edram_info.pitch_tiles >> 1
+                                     : edram_info.pitch_tiles,
+          edram_info.msaa_samples,
+          "upscaling them breaks a texture made from their resolve");
     }
     command_processor_.PopDebugMarker();
   } else {

@@ -199,9 +199,16 @@ class RenderTargetCache {
   bool IsScaleNativeForPitch(uint32_t pitch_tiles_at_32bpp,
                              xenos::MsaaSamples msaa_samples) const;
   // Renders surfaces with this pitch and MSAA mode at native resolution from
-  // now on, for passes whose output upscaling doesn't reproduce.
+  // now on, for passes whose output upscaling doesn't reproduce. The reason
+  // completes the log message.
   void LearnNativePitchClass(uint32_t pitch_tiles_at_32bpp,
-                             xenos::MsaaSamples msaa_samples);
+                             xenos::MsaaSamples msaa_samples,
+                             const char* reason);
+  // Learns the pitch class of the current draw at the next update, for a draw
+  // downsampling an upscaled image, which aliases when it's upscaled too. Not
+  // right away, as the draw must not mix scales. Only for surfaces narrower
+  // than half of the widest drawn with color.
+  void LearnDrawPitchClassAtNextUpdate();
   // Same for RB_SURFACE_INFO
   bool IsDrawScaleNative() const;
   // Scale of the current draw, the global scale or 1x1 under the threshold.
@@ -1001,6 +1008,11 @@ class RenderTargetCache {
   // Bit (pitch_tiles_at_32bpp * 3 + MSAA samples log2) of the pitch classes
   // LearnNativePitchClass keeps native.
   uint64_t native_pitch_classes_learned_[(256 * 3 + 63) / 64] = {};
+  // Pitch class (pitch_tiles_at_32bpp * 3 + MSAA samples log2) to learn at the
+  // next update, or UINT32_MAX.
+  uint32_t pitch_class_to_learn_ = UINT32_MAX;
+  // The widest surface pitch in pixels drawn with color writes.
+  uint32_t widest_color_surface_pitch_ = 0;
   // Records the render target the last update draws into (the first bound
   // color one, else depth) as drawn in `frame` and returns whether it was also
   // drawn in one of the kDrawTargetRecurringFrames frames before. That tells a

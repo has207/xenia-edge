@@ -704,7 +704,8 @@ bool RenderTargetCache::IsScaleNativeForPitch(
 }
 
 void RenderTargetCache::LearnNativePitchClass(uint32_t pitch_tiles_at_32bpp,
-                                              xenos::MsaaSamples msaa_samples) {
+                                              xenos::MsaaSamples msaa_samples,
+                                              const char* reason) {
   if (!IsDrawResolutionScaled() || GetPath() != Path::kHostRenderTargets ||
       !pitch_tiles_at_32bpp || pitch_tiles_at_32bpp >= 256 ||
       msaa_samples > xenos::MsaaSamples::k4X ||
@@ -718,9 +719,33 @@ void RenderTargetCache::LearnNativePitchClass(uint32_t pitch_tiles_at_32bpp,
   ResetAccumulatedRenderTargets();
   XELOGI(
       "Rendering surfaces {} pixels wide at {}x MSAA at native resolution from "
-      "now on, upscaling them breaks a texture made from their resolve",
+      "now on, {}",
       RenderTargetKey::GetWidth(pitch_tiles_at_32bpp, msaa_samples),
-      uint32_t(1) << uint32_t(msaa_samples));
+      uint32_t(1) << uint32_t(msaa_samples), reason);
+}
+
+void RenderTargetCache::LearnDrawPitchClassAtNextUpdate() {
+  auto rb_surface_info = register_file().Get<reg::RB_SURFACE_INFO>();
+  // Half-resolution and wider surfaces also hold effects that gain from
+  // upscaling, like ambient occlusion and shadows. Narrower ones are blur and
+  // luminance chains.
+  if (uint32_t(rb_surface_info.surface_pitch) * 2 >=
+      widest_color_surface_pitch_) {
+    return;
+  }
+  // Same pitch normalization as in Update.
+  uint32_t msaa_samples_x_log2 =
+      uint32_t(rb_surface_info.msaa_samples >= xenos::MsaaSamples::k4X);
+  uint32_t pitch_tiles_at_32bpp =
+      ((rb_surface_info.surface_pitch << msaa_samples_x_log2) +
+       (xenos::kEdramTileWidthSamples - 1)) /
+      xenos::kEdramTileWidthSamples;
+  if (pitch_tiles_at_32bpp >= 256 ||
+      rb_surface_info.msaa_samples > xenos::MsaaSamples::k4X) {
+    return;
+  }
+  pitch_class_to_learn_ =
+      pitch_tiles_at_32bpp * 3 + uint32_t(rb_surface_info.msaa_samples);
 }
 
 bool RenderTargetCache::IsDrawScaleNative() const {
@@ -754,6 +779,13 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
                                const Shader& vertex_shader,
                                int32_t window_offset_tiles) {
   const RegisterFile& regs = register_file();
+  if (pitch_class_to_learn_ != UINT32_MAX) {
+    LearnNativePitchClass(pitch_class_to_learn_ / 3,
+                          xenos::MsaaSamples(pitch_class_to_learn_ % 3),
+                          "they downsample an upscaled image, which aliases "
+                          "when upscaled");
+    pitch_class_to_learn_ = UINT32_MAX;
+  }
   bool interlock_barrier_only = GetPath() == Path::kPixelShaderInterlock;
   last_update_draw_target_ = RenderTargetKey();
   last_update_depth_float24_converted_ = false;
@@ -771,6 +803,10 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
   uint32_t msaa_samples_x_log2 =
       uint32_t(msaa_samples >= xenos::MsaaSamples::k4X);
   uint32_t pitch_pixels = rb_surface_info.surface_pitch;
+  if (normalized_color_mask) {
+    widest_color_surface_pitch_ =
+        std::max(widest_color_surface_pitch_, pitch_pixels);
+  }
   // surface_pitch 0 should be handled in disabling rasterization (hopefully
   // it's safe to assume that).
   assert_true(pitch_pixels || !is_rasterization_done);

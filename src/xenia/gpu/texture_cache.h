@@ -172,6 +172,12 @@ class TextureCache {
         GetValidTextureBinding(fetch_constant_index);
     return binding ? binding->integer_scale_bits : 0;
   }
+  // Whether a texture in the mask, as of the latest RequestTextures call, is
+  // loaded scaled from color resolve data and at least 1.5 times as wide and
+  // as tall as width x height. A draw of that size reading it downsamples it.
+  bool IsActiveScaledColorTextureLargerThan(uint32_t fetch_constant_mask,
+                                            uint32_t width,
+                                            uint32_t height) const;
   bool IsActiveTextureResolutionScaled(uint32_t fetch_constant_index) const {
     const TextureBinding* binding =
         GetValidTextureBinding(fetch_constant_index);

@@ -1425,6 +1425,34 @@ void TextureCache::GetScaledResolveRuns(
   });
 }
 
+bool TextureCache::IsActiveScaledColorTextureLargerThan(
+    uint32_t fetch_constant_mask, uint32_t width, uint32_t height) const {
+  uint32_t fetch_constant_index;
+  while (xe::bit_scan_forward(fetch_constant_mask, &fetch_constant_index)) {
+    fetch_constant_mask = xe::clear_lowest_bit(fetch_constant_mask);
+    const TextureBinding* binding =
+        GetValidTextureBinding(fetch_constant_index);
+    if (!binding) {
+      continue;
+    }
+    const Texture* texture =
+        binding->texture ? binding->texture : binding->texture_signed;
+    if (!texture) {
+      continue;
+    }
+    const TextureKey& key = texture->key();
+    // Depth, read by half-resolution effects like soft particles, stays out.
+    if (!key.scaled_resolve || key.format == xenos::TextureFormat::k_24_8 ||
+        key.format == xenos::TextureFormat::k_24_8_FLOAT) {
+      continue;
+    }
+    if (key.GetWidth() * 2 >= width * 3 && key.GetHeight() * 2 >= height * 3) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool TextureCache::AreScaledResolvePagesFromOneResolve(uint32_t address_a,
                                                        uint32_t address_b) {
   if (!IsDrawResolutionScaled() || address_a >= SharedMemory::kBufferSize ||
