@@ -96,6 +96,11 @@ class XSession : public XObject {
   // |user_index| is in, which friends may have to be told they can't join.
   static X_RESULT GetInvitationData(KernelState* kernel_state,
                                     uint32_t user_index, uint32_t info_ptr);
+  // Local user |user_index| sets context or property |id|. Listings carry
+  // their host's matchmaking contexts and properties. The sessions the user
+  // hosts are listed again when |id| is one of them.
+  static void SettingChanged(KernelState* kernel_state, uint32_t user_index,
+                             uint32_t id);
   // XSessionArbitrationRegister, which moves the session to registration
   // before it starts. Instances can't arbitrate a session between them, so
   // one with XSESSION_CREATE_USES_ARBITRATION fails.

@@ -522,6 +522,7 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
         } else {
           UpdateRichPresence(kernel_state_, user_index, id);
         }
+        XSession::SettingChanged(kernel_state_, user_index, id);
       }
       return X_E_SUCCESS;
     }
@@ -552,8 +553,11 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
 
         kernel_state_->xam_state()->user_tracker()->AddProperty(user->xuid(),
                                                                 &property);
-        UpdateRichPresence(kernel_state_, UserIndex(kernel_state_, user),
+        const uint32_t user_index = UserIndex(kernel_state_, user);
+        UpdateRichPresence(kernel_state_, user_index,
                            xgi_property->property_id);
+        XSession::SettingChanged(kernel_state_, user_index,
+                                 xgi_property->property_id);
       }
       return X_E_SUCCESS;
     }

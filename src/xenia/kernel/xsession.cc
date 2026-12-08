@@ -295,6 +295,26 @@ X_RESULT XSession::GetInvitationData(KernelState* kernel_state,
   return 0x80155200;  // X_ONLINE_E_SESSION_NOT_FOUND
 }
 
+void XSession::SettingChanged(KernelState* kernel_state, uint32_t user_index,
+                              uint32_t id) {
+  const auto* database = kernel_state->emulator()->game_info_database();
+  if (!database || !database->IsValid()) {
+    return;
+  }
+  const auto schema = database->GetMatchmakingCollection();
+  if (!schema.contexts.contains(id) && !schema.properties.contains(id)) {
+    return;
+  }
+  for (const auto& session :
+       kernel_state->object_table()->GetObjectsByType<XSession>(
+           XObject::Type::Session)) {
+    std::lock_guard lock(session->mutex_);
+    if (session->user_index_ == user_index) {
+      session->UpdateListing();
+    }
+  }
+}
+
 X_RESULT XSession::RegisterArbitration() {
   std::lock_guard lock(mutex_);
   if (state_ >= kInGame) {
