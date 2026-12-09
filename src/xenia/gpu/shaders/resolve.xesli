@@ -693,14 +693,6 @@ XeResolveInfo XeResolveGetInfo(param_push_consts_xe) {
       }
     }
 
-    uint2_xe XeResolveColorCopySampleOffsetsBytes(XeResolveInfo resolve_info) {
-      return uint2_xe(
-          (2u * 4u * resolve_info.resolution_scale.x) <<
-              resolve_info.edram_format_ints_log2,
-          2u * (80u * 4u) * resolve_info.resolution_scale.x *
-              resolve_info.resolution_scale.y);
-    }
-
     uint2_xe XeResolveColorCopySource2SampleAddressesBytes(
         XeResolveInfo resolve_info, uint2_xe pixel_index, uint sample_index) {
       return uint2_xe(
@@ -727,13 +719,14 @@ XeResolveInfo XeResolveGetInfo(param_push_consts_xe) {
       float exp_bias = resolve_info.dest_exp_bias_factor;
       dont_flatten_xe
       if (resolve_info.sample_select >= kXenosCopySampleSelect_01) {
-        uint2_xe sample_offsets =
-            XeResolveColorCopySampleOffsetsBytes(resolve_info);
+        // The samples of a host pixel have no constant address stride with
+        // resolution scaling (see XeEdramOffsetBytes).
         exp_bias *= 0.5f;
         float4_xe msaa_resolve_pixel_0, msaa_resolve_pixel_1;
         XeResolveLoad2RGBAUnswappedPixelSamplesFromRaw(
             pass_byte_buffer_xe(xe_resolve_edram) pass_next_after_byte_buffer_xe
-            sample_addresses + sample_offsets.x,
+            XeResolveColorCopySource2SampleAddressesBytes(
+                resolve_info, pixel_index, first_sample | 1u),
             resolve_info.edram_format_ints_log2, resolve_info.edram_format,
             msaa_resolve_pixel_0, msaa_resolve_pixel_1);
         XeResolveDecodePWLGammaSource(resolve_info, msaa_resolve_pixel_0);
@@ -746,7 +739,8 @@ XeResolveInfo XeResolveGetInfo(param_push_consts_xe) {
           XeResolveLoad2RGBAUnswappedPixelSamplesFromRaw(
               pass_byte_buffer_xe(xe_resolve_edram)
               pass_next_after_byte_buffer_xe
-              sample_addresses + sample_offsets.y,
+              XeResolveColorCopySource2SampleAddressesBytes(
+                  resolve_info, pixel_index, first_sample | 2u),
               resolve_info.edram_format_ints_log2, resolve_info.edram_format,
               msaa_resolve_pixel_0, msaa_resolve_pixel_1);
           XeResolveDecodePWLGammaSource(resolve_info, msaa_resolve_pixel_0);
@@ -756,7 +750,8 @@ XeResolveInfo XeResolveGetInfo(param_push_consts_xe) {
           XeResolveLoad2RGBAUnswappedPixelSamplesFromRaw(
               pass_byte_buffer_xe(xe_resolve_edram)
               pass_next_after_byte_buffer_xe
-              sample_addresses + sample_offsets.x + sample_offsets.y,
+              XeResolveColorCopySource2SampleAddressesBytes(
+                  resolve_info, pixel_index, first_sample | 3u),
               resolve_info.edram_format_ints_log2, resolve_info.edram_format,
               msaa_resolve_pixel_0, msaa_resolve_pixel_1);
           XeResolveDecodePWLGammaSource(resolve_info, msaa_resolve_pixel_0);
@@ -818,8 +813,8 @@ XeResolveInfo XeResolveGetInfo(param_push_consts_xe) {
       float exp_bias = resolve_info.dest_exp_bias_factor;
       dont_flatten_xe
       if (resolve_info.sample_select >= kXenosCopySampleSelect_01) {
-        uint2_xe sample_offsets =
-            XeResolveColorCopySampleOffsetsBytes(resolve_info);
+        // The samples of a host pixel have no constant address stride with
+        // resolution scaling (see XeEdramOffsetBytes).
         exp_bias *= 0.5f;
         float4_xe msaa_resolve_pixel_0;
         float4_xe msaa_resolve_pixel_1;
@@ -827,7 +822,8 @@ XeResolveInfo XeResolveGetInfo(param_push_consts_xe) {
         float4_xe msaa_resolve_pixel_3;
         XeResolveLoad4RGBAUnswappedPixelSamplesFromRaw(
             pass_byte_buffer_xe(xe_resolve_edram) pass_next_after_byte_buffer_xe
-            sample_addresses + sample_offsets.x,
+            XeResolveColorCopySource4SampleAddressesBytes(
+                resolve_info, pixel_index, first_sample | 1u),
             resolve_info.edram_format_ints_log2, resolve_info.edram_format,
             msaa_resolve_pixel_0, msaa_resolve_pixel_1, msaa_resolve_pixel_2,
             msaa_resolve_pixel_3);
@@ -845,7 +841,8 @@ XeResolveInfo XeResolveGetInfo(param_push_consts_xe) {
           XeResolveLoad4RGBAUnswappedPixelSamplesFromRaw(
               pass_byte_buffer_xe(xe_resolve_edram)
               pass_next_after_byte_buffer_xe
-              sample_addresses + sample_offsets.y,
+              XeResolveColorCopySource4SampleAddressesBytes(
+                  resolve_info, pixel_index, first_sample | 2u),
               resolve_info.edram_format_ints_log2, resolve_info.edram_format,
               msaa_resolve_pixel_0, msaa_resolve_pixel_1, msaa_resolve_pixel_2,
               msaa_resolve_pixel_3);
@@ -860,7 +857,8 @@ XeResolveInfo XeResolveGetInfo(param_push_consts_xe) {
           XeResolveLoad4RGBAUnswappedPixelSamplesFromRaw(
               pass_byte_buffer_xe(xe_resolve_edram)
               pass_next_after_byte_buffer_xe
-              sample_addresses + sample_offsets.x + sample_offsets.y,
+              XeResolveColorCopySource4SampleAddressesBytes(
+                  resolve_info, pixel_index, first_sample | 3u),
               resolve_info.edram_format_ints_log2, resolve_info.edram_format,
               msaa_resolve_pixel_0, msaa_resolve_pixel_1, msaa_resolve_pixel_2,
               msaa_resolve_pixel_3);
@@ -1001,16 +999,22 @@ XeResolveInfo XeResolveGetInfo(param_push_consts_xe) {
       float exp_bias = resolve_info.dest_exp_bias_factor;
       dont_flatten_xe
       if (resolve_info.sample_select >= kXenosCopySampleSelect_01) {
-        uint2_xe sample_offsets =
-            XeResolveColorCopySampleOffsetsBytes(resolve_info);
+        // The samples of a host pixel have no constant address stride with
+        // resolution scaling (see XeEdramOffsetBytes).
         exp_bias *= 0.5f;
         float4_xe msaa_resolve_pixels_0123, msaa_resolve_pixels_4567;
         XeResolveLoad8ScalarSamples(
             pass_byte_buffer_xe(xe_resolve_edram) pass_next_after_byte_buffer_xe
-            resolve_info, addresses_0123 + sample_offsets.x,
-            addresses_4567 + sample_offsets.x, source_blue, source_alpha,
-            decode_pwl_gamma, msaa_resolve_pixels_0123,
-            msaa_resolve_pixels_4567);
+            resolve_info,
+            XeResolveColorCopySource4SampleAddressesBytes(
+                resolve_info, pixel_index, first_sample | 1u) +
+                address_adjustment_bytes,
+            XeResolveColorCopySource4SampleAddressesBytes(
+                resolve_info, pixel_index + uint2_xe(4u, 0u),
+                first_sample | 1u) +
+                address_adjustment_bytes,
+            source_blue, source_alpha, decode_pwl_gamma,
+            msaa_resolve_pixels_0123, msaa_resolve_pixels_4567);
         pixels_0123 += msaa_resolve_pixels_0123;
         pixels_4567 += msaa_resolve_pixels_4567;
         dont_flatten_xe
@@ -1019,17 +1023,29 @@ XeResolveInfo XeResolveGetInfo(param_push_consts_xe) {
           XeResolveLoad8ScalarSamples(
               pass_byte_buffer_xe(xe_resolve_edram)
               pass_next_after_byte_buffer_xe
-              resolve_info, addresses_0123 + sample_offsets.y,
-              addresses_4567 + sample_offsets.y, source_blue, source_alpha,
-              decode_pwl_gamma, msaa_resolve_pixels_0123,
-              msaa_resolve_pixels_4567);
+              resolve_info,
+              XeResolveColorCopySource4SampleAddressesBytes(
+                  resolve_info, pixel_index, first_sample | 2u) +
+                  address_adjustment_bytes,
+              XeResolveColorCopySource4SampleAddressesBytes(
+                  resolve_info, pixel_index + uint2_xe(4u, 0u),
+                first_sample | 2u) +
+                  address_adjustment_bytes,
+              source_blue, source_alpha, decode_pwl_gamma,
+              msaa_resolve_pixels_0123, msaa_resolve_pixels_4567);
           pixels_0123 += msaa_resolve_pixels_0123;
           pixels_4567 += msaa_resolve_pixels_4567;
           XeResolveLoad8ScalarSamples(
               pass_byte_buffer_xe(xe_resolve_edram)
               pass_next_after_byte_buffer_xe
-              resolve_info, addresses_0123 + sample_offsets.x + sample_offsets.y,
-              addresses_4567 + sample_offsets.x + sample_offsets.y,
+              resolve_info,
+              XeResolveColorCopySource4SampleAddressesBytes(
+                  resolve_info, pixel_index, first_sample | 3u) +
+                  address_adjustment_bytes,
+              XeResolveColorCopySource4SampleAddressesBytes(
+                  resolve_info, pixel_index + uint2_xe(4u, 0u),
+                first_sample | 3u) +
+                  address_adjustment_bytes,
               source_blue, source_alpha, decode_pwl_gamma,
               msaa_resolve_pixels_0123, msaa_resolve_pixels_4567);
           pixels_0123 += msaa_resolve_pixels_0123;

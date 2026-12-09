@@ -17,6 +17,7 @@
 #include "xenia/base/assert.h"
 #include "xenia/base/math.h"
 #include "xenia/gpu/draw_util.h"
+#include "xenia/gpu/edram_sample_layout_spirv.h"
 #include "xenia/gpu/spirv_builder.h"
 #include "xenia/gpu/spirv_compatibility.h"
 #include "xenia/gpu/spirv_shader_translator.h"
@@ -635,102 +636,40 @@ std::vector<uint32_t> BuildEdramDumpShaderSpirv(
     spv::Id source_sample_id = spv::NoResult;
     if (source_is_multisampled) {
       // source_sample_x/y hold the canonical sample coordinates within the
-      // EDRAM layout. Convert them into the pixel and the sample of the
-      // multisampled view using the canonical layout formulas, at guest pixel
-      // granularity when the layout is scaled.
-      bool layout_scaled = layout_scale_x > 1 || layout_scale_y > 1;
-      spv::Id const_uint_1 = builder.makeUintConstant(1);
-      spv::Id const_uint_2 = builder.makeUintConstant(2);
-      spv::Id canonical_u = source_sample_x;
-      spv::Id canonical_v = source_sample_y;
-      spv::Id subpixel_x = spv::NoResult, subpixel_y = spv::NoResult;
-      spv::Id const_layout_scale_x = spv::NoResult;
-      spv::Id const_layout_scale_y = spv::NoResult;
-      if (layout_scaled) {
-        const_layout_scale_x = builder.makeUintConstant(layout_scale_x);
-        const_layout_scale_y = builder.makeUintConstant(layout_scale_y);
-        canonical_u = builder.createBinOp(
+      // EDRAM layout, with the subpixel offsets of the single sampled view
+      // when the layout is scaled. With a native source and a scaled layout,
+      // all the scaled sample slots covering one guest sample receive its
+      // value.
+      bool source_scaled = !key.source_scale_native;
+      uint32_t source_scale_x = source_scaled ? layout_scale_x : 1;
+      uint32_t source_scale_y = source_scaled ? layout_scale_y : 1;
+      CanonicalSampleCoords canonical;
+      canonical.u_guest = source_sample_x;
+      canonical.v_guest = source_sample_y;
+      canonical.sub_x = spv::NoResult;
+      canonical.sub_y = spv::NoResult;
+      if (layout_scale_x > 1) {
+        spv::Id const_layout_scale_x = builder.makeUintConstant(layout_scale_x);
+        canonical.u_guest = builder.createBinOp(
             spv::OpUDiv, type_uint, source_sample_x, const_layout_scale_x);
-        subpixel_x = builder.createBinOp(spv::OpUMod, type_uint,
-                                         source_sample_x, const_layout_scale_x);
-        canonical_v = builder.createBinOp(
+        if (source_scale_x > 1) {
+          canonical.sub_x = builder.createBinOp(
+              spv::OpUMod, type_uint, source_sample_x, const_layout_scale_x);
+        }
+      }
+      if (layout_scale_y > 1) {
+        spv::Id const_layout_scale_y = builder.makeUintConstant(layout_scale_y);
+        canonical.v_guest = builder.createBinOp(
             spv::OpUDiv, type_uint, source_sample_y, const_layout_scale_y);
-        subpixel_y = builder.createBinOp(spv::OpUMod, type_uint,
-                                         source_sample_y, const_layout_scale_y);
+        if (source_scale_y > 1) {
+          canonical.sub_y = builder.createBinOp(
+              spv::OpUMod, type_uint, source_sample_y, const_layout_scale_y);
+        }
       }
-      if (key.msaa_samples >= xenos::MsaaSamples::k4X) {
-        // 4x MSAA source texture sample index - bit 0 for horizontal, bit 1
-        // for vertical, same as the canonical layout.
-        // sample = ((u >> 1) & 1) | (((v >> 1) & 1) << 1)
-        source_sample_id = builder.createQuadOp(
-            spv::OpBitFieldInsert, type_uint,
-            builder.createTriOp(spv::OpBitFieldUExtract, type_uint, canonical_u,
-                                const_uint_1, const_uint_1),
-            builder.createTriOp(spv::OpBitFieldUExtract, type_uint, canonical_v,
-                                const_uint_1, const_uint_1),
-            const_uint_1, const_uint_1);
-        // Guest pixel per axis = ((c >> 2) << 1) | (c & 1).
-        source_pixel_x = builder.createQuadOp(
-            spv::OpBitFieldInsert, type_uint, canonical_u,
-            builder.createBinOp(spv::OpShiftRightLogical, type_uint,
-                                canonical_u, const_uint_2),
-            const_uint_1, builder.makeUintConstant(31));
-        source_pixel_y = builder.createQuadOp(
-            spv::OpBitFieldInsert, type_uint, canonical_v,
-            builder.createBinOp(spv::OpShiftRightLogical, type_uint,
-                                canonical_v, const_uint_2),
-            const_uint_1, builder.makeUintConstant(31));
-      } else {
-        // At 2x the guest sample sits in canonical U bit 1 and one guest pixel
-        // X bit sits in canonical V bit 1. Convert the guest sample index to
-        // the Vulkan standard sample order.
-        source_sample_id = builder.createTriOp(
-            spv::OpSelect, type_uint,
-            builder.createBinOp(
-                spv::OpINotEqual, type_bool,
-                builder.createBinOp(spv::OpBitwiseAnd, type_uint, canonical_u,
-                                    const_uint_2),
-                const_uint_0),
-            builder.makeUintConstant(
-                draw_util::GetD3D10SampleIndexForGuest2xMSAA(
-                    1, options.msaa_2x_attachments_supported)),
-            builder.makeUintConstant(
-                draw_util::GetD3D10SampleIndexForGuest2xMSAA(
-                    0, options.msaa_2x_attachments_supported)));
-        // Guest pixel X = (u & ~2) | (v & 2).
-        source_pixel_x = builder.createBinOp(
-            spv::OpBitwiseOr, type_uint,
-            builder.createBinOp(spv::OpBitwiseAnd, type_uint, canonical_u,
-                                builder.makeUintConstant(~uint32_t(2))),
-            builder.createBinOp(spv::OpBitwiseAnd, type_uint, canonical_v,
-                                const_uint_2));
-        // Guest pixel Y = ((v & ~3) >> 1) | (v & 1).
-        source_pixel_y = builder.createBinOp(
-            spv::OpBitwiseOr, type_uint,
-            builder.createBinOp(
-                spv::OpShiftRightLogical, type_uint,
-                builder.createBinOp(spv::OpBitwiseAnd, type_uint, canonical_v,
-                                    builder.makeUintConstant(~uint32_t(3))),
-                const_uint_1),
-            builder.createBinOp(spv::OpBitwiseAnd, type_uint, canonical_v,
-                                const_uint_1));
-      }
-      if (!key.source_scale_native && layout_scaled) {
-        // Scaled source in the scaled layout. Restore the subpixel position.
-        source_pixel_x = builder.createBinOp(
-            spv::OpIAdd, type_uint,
-            builder.createBinOp(spv::OpIMul, type_uint, source_pixel_x,
-                                const_layout_scale_x),
-            subpixel_x);
-        source_pixel_y = builder.createBinOp(
-            spv::OpIAdd, type_uint,
-            builder.createBinOp(spv::OpIMul, type_uint, source_pixel_y,
-                                const_layout_scale_y),
-            subpixel_y);
-      }
-      // With a native source and a scaled layout, the guest pixel position
-      // comes directly from the source texture position, and all the scaled
-      // sample slots covering one guest sample receive its value.
+      DecanonicalizeSample(builder, type_uint, key.msaa_samples,
+                           options.msaa_2x_attachments_supported, canonical,
+                           source_scale_x, source_scale_y, source_pixel_x,
+                           source_pixel_y, source_sample_id);
     } else if (key.source_scale_native && dest_scaled) {
       // Native single sampled source dumped to the scaled EDRAM layout.
       // Duplicate each pixel into all the scaled sample slots covering it.

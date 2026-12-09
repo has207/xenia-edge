@@ -54,16 +54,30 @@ uint XeEdramOffsetBytes(uint2_xe pixel_index, uint base_tiles, bool wrap,
   // designed around it and resolve downscaling relying on this sample grouping.
   //
   // With resolution scaling, the rearrangement is carried out at guest pixel
-  // granularity, while the host subpixel offset is carried along unchanged.
+  // granularity, and each host sample goes to the guest sample whose part of
+  // the guest pixel contains it. Along an axis with a sample bit, the host
+  // subpixel and sample bit give the position 2 * subpixel + sample among the
+  // 2 * scale sample positions across the guest pixel, the guest sample is the
+  // position / scale, and the position % scale is the subpixel in the single
+  // sampled view. Swizzle shaders working on guest pixels, with the host
+  // subpixel carried along, then find the samples where the multisampled view
+  // rasterized them.
   uint2_xe pixel = pixel_index / resolution_scale;
   uint2_xe subpixel = pixel_index - pixel * resolution_scale;
   uint2_xe guest_sample;
   if (msaa_samples >= kXenosMsaaSamples_4X) {
-    uint2_xe sample_offset =
-        (uint_x2_xe(pixel_sample_index) >> uint2_xe(0u, 1u)) & 1u;
+    uint2_xe sample_position =
+        (subpixel << 1u) |
+        ((uint_x2_xe(pixel_sample_index) >> uint2_xe(0u, 1u)) & 1u);
+    uint2_xe sample_offset = sample_position / resolution_scale;
+    subpixel = sample_position - sample_offset * resolution_scale;
     guest_sample = ((pixel & ~1u) << 1u) | (pixel & 1u) | (sample_offset << 1u);
   } else if (msaa_samples == kXenosMsaaSamples_2X) {
-    guest_sample.x = (pixel.x & ~2u) | ((pixel_sample_index & 1u) << 1u);
+    // The samples are vertical.
+    uint sample_position_y = (subpixel.y << 1u) | (pixel_sample_index & 1u);
+    uint sample_offset = sample_position_y / resolution_scale.y;
+    subpixel.y = sample_position_y - sample_offset * resolution_scale.y;
+    guest_sample.x = (pixel.x & ~2u) | (sample_offset << 1u);
     guest_sample.y = ((pixel.y & ~1u) << 1u) | (pixel.y & 1u) | (pixel.x & 2u);
   } else {
     guest_sample = pixel;
