@@ -2703,6 +2703,28 @@ void VulkanCommandProcessor::OnPrimaryBufferEnd() {
   }
 }
 
+void VulkanCommandProcessor::EndSubmissionIfGpuStarved() {
+  // Bounds the submissions in a frame.
+  constexpr uint32_t kMinDraws = 128;
+  constexpr uint32_t kDrawsPerCheck = 16;
+  // One earlier submission may still be queued, so the GPU has work while this
+  // one is replayed.
+  constexpr uint64_t kMaxQueuedSubmissions = 1;
+  const uint32_t draw_count = submission_in_progress_.draw_count;
+  if (draw_count < kMinDraws || draw_count % kDrawsPerCheck) {
+    return;
+  }
+  if (GetCompletedSubmission() + kMaxQueuedSubmissions + 1 <
+      GetCurrentSubmission()) {
+    PollCompletedSubmission();
+    if (GetCompletedSubmission() + kMaxQueuedSubmissions + 1 <
+        GetCurrentSubmission()) {
+      return;
+    }
+  }
+  EndSubmission(false);
+}
+
 bool VulkanCommandProcessor::PushBufferMemoryBarrier(
     VkBuffer buffer, VkDeviceSize offset, VkDeviceSize size,
     VkPipelineStageFlags src_stage_mask, VkPipelineStageFlags dst_stage_mask,
@@ -4541,6 +4563,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
       StageMemexportReadback();
     }
   }
+
+  EndSubmissionIfGpuStarved();
 
   return true;
 }

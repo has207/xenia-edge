@@ -574,6 +574,11 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // clearing and stopping capturing. Returns whether the submission was done
   // successfully, if it has failed, leaves it open.
   bool EndSubmission(bool is_swap);
+  // Ends the submission being recorded once it holds enough draws and the host
+  // GPU is about to run out of queued work, so the GPU executes them while the
+  // rest of a ring buffer burst is recorded. A burst grows with how far the
+  // guest is ahead, and can hold most of a frame.
+  void EndSubmissionIfGpuStarved();
   bool AwaitAllQueueOperationsCompletion() {
     CheckSubmissionCompletionAndDeviceLoss(GetCurrentSubmission());
     return !submission_open_ &&
