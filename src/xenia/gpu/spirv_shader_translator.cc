@@ -635,6 +635,8 @@ void SpirvShaderTranslator::StartTranslation() {
        type_uint_},
       {"vertex_base_index", offsetof(SystemConstants, vertex_base_index),
        type_int_},
+      {"textures_scissor_sized",
+       offsetof(SystemConstants, textures_scissor_sized), type_uint_},
       {"guard_band_clip_adj", offsetof(SystemConstants, guard_band_clip_adj),
        type_float2_},
       {"ndc_scale", offsetof(SystemConstants, ndc_scale), type_float3_},
@@ -1846,6 +1848,18 @@ uint32_t SpirvShaderTranslator::GetPsParamGenInterpolator() const {
           modification.pixel.param_gen_interpolator < register_count())
              ? modification.pixel.param_gen_interpolator
              : UINT32_MAX;
+}
+
+bool SpirvShaderTranslator::IsPsParamGenPositionGuestPixel() const {
+  // The guest pixel's where one host pixel does the memory export of its guest
+  // pixel, or where the shader may round the position, relying on it being
+  // whole, as when taking its parity to rearrange multisampled data.
+  uint32_t param_gen_interpolator = GetPsParamGenInterpolator();
+  return param_gen_interpolator != UINT32_MAX &&
+         (IsMemoryExportUsed() ||
+          (current_shader().GetEntryRoundingSensitiveComponents(
+               param_gen_interpolator) &
+           0b0011) != 0);
 }
 
 void SpirvShaderTranslator::EnsureBuildPointAvailable() {
@@ -4275,12 +4289,11 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
         builder_->createAccessChain(spv::StorageClassUniform,
                                     uniform_system_constants_, id_vector_temp_),
         spv::NoPrecision);
-    // One host pixel does the memory export of its guest pixel, so the
-    // position is truncated after the resolution scale inversion there, to the
-    // guest pixel's. Otherwise truncating before it keeps the host pixel's
-    // place within the guest pixel.
+    // The position is truncated after the resolution scale inversion for the
+    // guest pixel's position, otherwise truncating before it keeps the host
+    // pixel's place within the guest pixel.
     assert_true(input_fragment_coordinates_ != spv::NoResult);
-    bool param_gen_guest_pixel = IsMemoryExportUsed();
+    bool param_gen_guest_pixel = IsPsParamGenPositionGuestPixel();
     auto param_gen_position = [&](int component, uint32_t scale) {
       id_vector_temp_.clear();
       id_vector_temp_.push_back(builder_->makeIntConstant(component));

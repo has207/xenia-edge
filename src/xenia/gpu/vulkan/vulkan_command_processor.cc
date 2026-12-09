@@ -7035,6 +7035,20 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
     system_constants_.textures_resolved = textures_resolved;
   }
 
+  // Textures loaded scaled with the guest size of the scissor, likely mapped to
+  // the pixels one to one.
+  {
+    uint32_t textures_scissor_sized = 0;
+    if (texture_cache_->IsDrawResolutionScaled()) {
+      draw_util::Scissor scissor;
+      draw_util::GetScissor(regs, scissor);
+      textures_scissor_sized = texture_cache_->GetActiveScaledTexturesSized(
+          used_texture_mask, scissor.extent[0], scissor.extent[1]);
+    }
+    dirty |= system_constants_.textures_scissor_sized != textures_scissor_sized;
+    system_constants_.textures_scissor_sized = textures_scissor_sized;
+  }
+
   // Alpha test.
   dirty |= system_constants_.alpha_test_reference != rb_alpha_ref;
   system_constants_.alpha_test_reference = rb_alpha_ref;

@@ -178,6 +178,10 @@ class TextureCache {
   bool IsActiveScaledColorTextureLargerThan(uint32_t fetch_constant_mask,
                                             uint32_t width,
                                             uint32_t height) const;
+  // Textures in the mask, as of the latest RequestTextures call, that are 2D,
+  // loaded scaled from resolve data, and width x height.
+  uint32_t GetActiveScaledTexturesSized(uint32_t fetch_constant_mask,
+                                        uint32_t width, uint32_t height) const;
   bool IsActiveTextureResolutionScaled(uint32_t fetch_constant_index) const {
     const TextureBinding* binding =
         GetValidTextureBinding(fetch_constant_index);
@@ -744,6 +748,11 @@ class TextureCache {
   virtual void UpdateTextureBindingsImpl(uint32_t fetch_constant_mask) {}
 
  private:
+  // The key of the texture, as of the latest RequestTextures call, if it's
+  // loaded scaled from resolve data.
+  const TextureKey* GetActiveScaledResolveTextureKey(
+      uint32_t fetch_constant_index) const;
+
   void UpdateTexturesTotalHostMemoryUsage(uint64_t add, uint64_t subtract);
 
   // Shared memory callback for texture data invalidation.

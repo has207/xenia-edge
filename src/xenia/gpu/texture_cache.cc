@@ -1489,32 +1489,55 @@ void TextureCache::GetScaledResolveRuns(
   });
 }
 
+const TextureCache::TextureKey* TextureCache::GetActiveScaledResolveTextureKey(
+    uint32_t fetch_constant_index) const {
+  const TextureBinding* binding = GetValidTextureBinding(fetch_constant_index);
+  if (!binding) {
+    return nullptr;
+  }
+  const Texture* texture =
+      binding->texture ? binding->texture : binding->texture_signed;
+  if (!texture || !texture->key().scaled_resolve) {
+    return nullptr;
+  }
+  return &texture->key();
+}
+
 bool TextureCache::IsActiveScaledColorTextureLargerThan(
     uint32_t fetch_constant_mask, uint32_t width, uint32_t height) const {
   uint32_t fetch_constant_index;
   while (xe::bit_scan_forward(fetch_constant_mask, &fetch_constant_index)) {
     fetch_constant_mask = xe::clear_lowest_bit(fetch_constant_mask);
-    const TextureBinding* binding =
-        GetValidTextureBinding(fetch_constant_index);
-    if (!binding) {
-      continue;
-    }
-    const Texture* texture =
-        binding->texture ? binding->texture : binding->texture_signed;
-    if (!texture) {
-      continue;
-    }
-    const TextureKey& key = texture->key();
+    const TextureKey* key =
+        GetActiveScaledResolveTextureKey(fetch_constant_index);
     // Depth, read by half-resolution effects like soft particles, stays out.
-    if (!key.scaled_resolve || key.format == xenos::TextureFormat::k_24_8 ||
-        key.format == xenos::TextureFormat::k_24_8_FLOAT) {
+    if (!key || key->format == xenos::TextureFormat::k_24_8 ||
+        key->format == xenos::TextureFormat::k_24_8_FLOAT) {
       continue;
     }
-    if (key.GetWidth() * 2 >= width * 3 && key.GetHeight() * 2 >= height * 3) {
+    if (key->GetWidth() * 2 >= width * 3 &&
+        key->GetHeight() * 2 >= height * 3) {
       return true;
     }
   }
   return false;
+}
+
+uint32_t TextureCache::GetActiveScaledTexturesSized(
+    uint32_t fetch_constant_mask, uint32_t width, uint32_t height) const {
+  uint32_t textures_sized = 0;
+  uint32_t fetch_constant_index;
+  while (xe::bit_scan_forward(fetch_constant_mask, &fetch_constant_index)) {
+    fetch_constant_mask = xe::clear_lowest_bit(fetch_constant_mask);
+    const TextureKey* key =
+        GetActiveScaledResolveTextureKey(fetch_constant_index);
+    if (key && key->dimension == xenos::DataDimension::k2DOrStacked &&
+        key->GetDepthOrArraySize() == 1 && key->GetWidth() == width &&
+        key->GetHeight() == height) {
+      textures_sized |= UINT32_C(1) << fetch_constant_index;
+    }
+  }
+  return textures_sized;
 }
 
 bool TextureCache::AreScaledResolvePagesFromOneResolve(uint32_t address_a,

@@ -977,6 +977,36 @@ class Shader {
     return address < alu_rounding_sensitive_results_.size() &&
            (alu_rounding_sensitive_results_[address] & 0b10);
   }
+  // Components of the temporary register whose values on entry may reach a
+  // rounding-sensitive use, such as a pixel shader taking the parity of the
+  // PsParamGen position, where it relies on the position being whole.
+  uint32_t GetEntryRoundingSensitiveComponents(uint32_t reg) const {
+    if (reg >= xenos::kMaxShaderTempRegisters) {
+      return 0;
+    }
+    return uint32_t(entry_rounding_sensitive_registers_[reg >> 4] >>
+                    ((reg & 15) * 4)) &
+           0b1111;
+  }
+  // Coordinate axes (bit 0 for X, bit 1 for Y) of the texture fetch at the
+  // address that may only be calculated from the X and Y of the temporary
+  // register on entry, such as the PsParamGen position, and from nothing else
+  // varying between pixels, like interpolants or fetch results. Pixel shaders
+  // only.
+  uint32_t GetTextureFetchAxesFromEntryXY(uint32_t address,
+                                          uint32_t reg) const {
+    if (address >= texture_fetch_coordinate_sources_.size() || reg >= 16) {
+      return 0;
+    }
+    uint64_t sources = texture_fetch_coordinate_sources_[address];
+    uint32_t axes = 0;
+    for (uint32_t i = 0; i < 2; ++i) {
+      if (uint32_t(sources >> (i * 32)) == UINT32_C(1) << reg) {
+        axes |= UINT32_C(1) << i;
+      }
+    }
+    return axes;
+  }
 
   // Exclusive upper bound of the indexes of paired control flow instructions
   // (each corresponds to 3 dwords).
@@ -1140,6 +1170,14 @@ class Shader {
   // Per instruction address, bit 0 for the vector and bit 1 for the scalar
   // operation (see IsAluVectorResultRoundingSensitive).
   std::vector<uint8_t> alu_rounding_sensitive_results_;
+  // 4 bits per register (see GetEntryRoundingSensitiveComponents).
+  uint64_t entry_rounding_sensitive_registers_[xenos::kMaxShaderTempRegisters /
+                                               16] = {};
+  // Per instruction address, the values on entry that may reach the X (bits
+  // 0:31) and the Y (bits 32:63) coordinates of a 2D texture fetch there:
+  // bit r for the X or Y of temporary register r < 16, bit 16 + r for its Z or
+  // W, and bits 16:31 for fetch results (see GetTextureFetchAxesFromEntryXY).
+  std::vector<uint64_t> texture_fetch_coordinate_sources_;
   uint32_t cf_pair_index_bound_ = 0;
   uint32_t register_static_address_bound_ = 0;
   uint32_t writes_interpolators_ = 0;
@@ -1202,6 +1240,7 @@ class Shader {
   void GatherRegisterWriteInformation(const InstructionResult& result,
                                       uint32_t exec_cf_index);
   void GatherAluRoundingSensitivity();
+  void GatherTextureFetchCoordinateSources();
 };
 
 }  // namespace gpu

@@ -374,7 +374,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
     uint32_t vertex_index_count;
     xenos::Endian vertex_index_endian;
     int32_t vertex_base_index;
-    uint32_t padding_after_vertex_index;
+    // Whether each texture in fetch constants is loaded scaled from resolve
+    // data with the guest size of the scissor (bit per texture, 32 textures
+    // max), for fetches at the guest pixel restoring the host pixel's place.
+    uint32_t textures_scissor_sized;
     // PA_CL_GB_HORZ_CLIP_ADJ and PA_CL_GB_VERT_CLIP_ADJ.
     float guard_band_clip_adj[2];
 
@@ -961,6 +964,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
 
   // Returns UINT32_MAX if PsParamGen doesn't need to be written.
   uint32_t GetPsParamGenInterpolator() const;
+  // Whether the PsParamGen position is truncated to the guest pixel's, rather
+  // than keeping the host pixel's place within the guest pixel.
+  bool IsPsParamGenPositionGuestPixel() const;
 
   // Must be called before emitting any SPIR-V operations that must be in a
   // block in translator callbacks to ensure that if the last instruction added
@@ -1447,6 +1453,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSystemConstantVertexIndexCount,
     kSystemConstantVertexIndexEndian,
     kSystemConstantVertexBaseIndex,
+    kSystemConstantTexturesScissorSized,
     kSystemConstantGuardBandClipAdj,
     kSystemConstantNdcScale,
     kSystemConstantPointVertexDiameterMin,
