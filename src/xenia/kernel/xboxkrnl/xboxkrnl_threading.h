@@ -87,6 +87,8 @@ void xeRunDeferredDpcs(PPCContext* ctx);
 // Runs the DPCs the thread queued at DISPATCH_LEVEL or above, once its IRQL is
 // below it and no DPC routine runs.
 void xeRunPendingDpcs(PPCContext* ctx);
+// Drops the DPCs a thread deferred and never ran, before its ID is reused.
+void xeDiscardDeferredDpcs(uint32_t thread_id);
 
 // Calls a DPC's routine with |arg1| and |arg2| as its system arguments.
 // Called with the DPC active.

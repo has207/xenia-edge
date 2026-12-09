@@ -785,6 +785,8 @@ class XThread : public XObject, public cpu::Thread {
   bool AllocateStack(uint32_t size);
   void FreeStack();
   void InitializeGuestObject();
+  uint32_t process_address() const;
+  void ReleaseThreadId();
 
   void DeliverAPCs();
   void RundownAPCs();
@@ -840,6 +842,7 @@ class XThread : public XObject, public cpu::Thread {
   SchedulerLinks scheduler_links_;
   // Set by the first ReclaimExited so both terminal paths reclaim once.
   std::atomic<bool> self_reference_dropped_{false};
+  std::atomic<bool> thread_id_released_{false};
   std::atomic<uint32_t> posted_io_{0};
   // Owned by XObject::Enter/LeaveCooperativeWait.
   std::atomic<XObject*> cooperative_wait_object_{nullptr};

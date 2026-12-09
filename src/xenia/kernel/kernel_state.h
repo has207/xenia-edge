@@ -28,6 +28,7 @@
 #include "xenia/kernel/util/kernel_fwd.h"
 #include "xenia/kernel/util/native_list.h"
 #include "xenia/kernel/util/object_table.h"
+#include "xenia/kernel/util/thread_id_table.h"
 #include "xenia/kernel/xam/xdbf/spa_info.h"
 #include "xenia/kernel/xconfig.h"
 #include "xenia/kernel/xevent.h"
@@ -298,7 +299,9 @@ class KernelState {
   // threads to avoid corrupting the CV it's blocked on.
   void ShutdownDispatchThread();
 
-  void RegisterThread(XThread* thread);
+  // Returns a title thread ID for a guest thread of the title process, else a
+  // system one.
+  uint32_t RegisterThread(XThread* thread, uint32_t process);
   void UnregisterThread(XThread* thread);
   // Holds the title loader lock for the current guest thread, as the console's
   // loader does around a load, an unload and the DllMain calls. A thread that
@@ -454,6 +457,8 @@ class KernelState {
   // Must be guarded by the global critical region.
   util::ObjectTable object_table_;
   std::unordered_map<uint32_t, XThread*> threads_by_id_;
+  util::ThreadIdTable title_thread_ids_{0xF9};
+  util::ThreadIdTable system_thread_ids_{0xFB};
   std::vector<object_ref<XNotifyListener>> notify_listeners_;
   bool has_notified_startup_ = false;
   bool has_notified_live_startup_ = false;

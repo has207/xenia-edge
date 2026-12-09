@@ -1198,17 +1198,29 @@ void KernelState::PowerOff() {
   TerminateTitle();
 }
 
-void KernelState::RegisterThread(XThread* thread) {
+uint32_t KernelState::RegisterThread(XThread* thread, uint32_t process) {
   auto global_lock = global_critical_region_.Acquire();
-  threads_by_id_[thread->thread_id()] = thread;
+  // Host threads aren't console threads, so they take no title thread ID even
+  // in the title process.
+  auto& table =
+      thread->is_guest_thread() &&
+              memory_->TranslateVirtual<X_KPROCESS*>(process)->process_type ==
+                  X_PROCTYPE_TITLE
+          ? title_thread_ids_
+          : system_thread_ids_;
+  const uint32_t thread_id = table.Allocate();
+  threads_by_id_[thread_id] = thread;
+  return thread_id;
 }
 
 void KernelState::UnregisterThread(XThread* thread) {
   auto global_lock = global_critical_region_.Acquire();
-  auto it = threads_by_id_.find(thread->thread_id());
-  if (it != threads_by_id_.end()) {
-    threads_by_id_.erase(it);
-  }
+  const uint32_t thread_id = thread->thread_id();
+  threads_by_id_.erase(thread_id);
+  auto& table = thread_id >> 24 == title_thread_ids_.high_byte()
+                    ? title_thread_ids_
+                    : system_thread_ids_;
+  table.Release(thread_id);
 }
 
 // The kernel only notifies DLLs about threads of the title process. A thread of

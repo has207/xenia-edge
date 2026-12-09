@@ -43,8 +43,6 @@ const uint32_t XAPC::kOwnedKernelRoutine;
 
 using namespace xe::literals;
 
-uint32_t next_xthread_id_ = 0;
-
 XThread::XThread(KernelState* kernel_state, uint32_t stack_size,
                  uint32_t xapi_thread_startup, uint32_t start_address,
                  uint32_t start_context, uint32_t creation_flags,
@@ -54,7 +52,6 @@ XThread::XThread(KernelState* kernel_state, uint32_t stack_size,
     : XObject(kernel_state, kObjectType,
               !guest_thread || main_thread ||
                   (creation_flags & xboxkrnl::ReturnKThreadPtr)),
-      thread_id_(++next_xthread_id_),
       guest_thread_(guest_thread),
       main_thread_(main_thread) {
   creation_params_.stack_size = stack_size;
@@ -71,13 +68,13 @@ XThread::XThread(KernelState* kernel_state, uint32_t stack_size,
     creation_params_.stack_size = 16 * 1024;
   }
   creation_params_.guest_process = guest_process;
-  // The kernel does not take a reference. We must unregister in the dtor.
-  kernel_state_->RegisterThread(this);
+  // The kernel takes no reference. ReleaseThreadId unregisters.
+  thread_id_ = kernel_state_->RegisterThread(this, process_address());
 }
 
 XThread::~XThread() {
   // Unregister first to prevent lookups while deleting.
-  kernel_state_->UnregisterThread(this);
+  ReleaseThreadId();
 
   thread_.reset();
 
@@ -235,9 +232,7 @@ void XThread::InitializeGuestObject() {
   // The TLS pointer, with the slots below it.
   guest_thread->tls_address = (this->tls_static_address_);
   guest_thread->thread_state = KTHREAD_STATE_READY;
-  uint32_t process_info_block_address =
-      creation_params_.guest_process ? creation_params_.guest_process
-                                     : this->kernel_state_->GetTitleProcess();
+  uint32_t process_info_block_address = process_address();
 
   X_KPROCESS* process =
       memory()->TranslateVirtual<X_KPROCESS*>(process_info_block_address);
@@ -301,10 +296,13 @@ void XThread::InitializeGuestObject() {
                                   old_irql);
 }
 
+uint32_t XThread::process_address() const {
+  return creation_params_.guest_process ? creation_params_.guest_process
+                                        : kernel_state_->GetTitleProcess();
+}
+
 bool XThread::AllocateStack(uint32_t size) {
-  const uint32_t process = creation_params_.guest_process
-                               ? creation_params_.guest_process
-                               : kernel_state()->GetTitleProcess();
+  const uint32_t process = process_address();
   const uint32_t type =
       memory()->TranslateVirtual<X_KPROCESS*>(process)->process_type ==
               X_PROCTYPE_TITLE
@@ -573,9 +571,10 @@ X_STATUS XThread::Exit(int exit_code) {
   RundownAPCs();
   XMutant::AbandonAllOwnedByThread(kernel_state(), this);
 
-  // Set exit code.
-  kthread->header.signal_state = 1;
-  kthread->exit_status = exit_code;
+  // DLL_THREAD_DETACH runs before waiters see the thread end.
+  kernel_state()->OnThreadExit(this);
+  // A wait for the loader lock or in DllMain marked us running again.
+  kthread->thread_state = KTHREAD_STATE_TERMINATED;
 
   auto kprocess = cpu_context->TranslateVirtual(kthread->process);
 
@@ -589,9 +588,13 @@ X_STATUS XThread::Exit(int exit_code) {
   xboxkrnl::xeKeKfReleaseSpinLock(cpu_context, &kprocess->thread_list_spinlock,
                                   old_irql);
 
-  kernel_state()->OnThreadExit(this);
-  // A wait for the loader lock or in DllMain marked us running again.
-  kthread->thread_state = KTHREAD_STATE_TERMINATED;
+  // No guest code runs on this thread after here, so its ID is free before any
+  // waiter sees the thread end.
+  ReleaseThreadId();
+
+  // Set exit code.
+  kthread->header.signal_state = 1;
+  kthread->exit_status = exit_code;
 
   if (fiber_) {
     // On a fiber, Thread::Exit() would kill the shared dispatch thread. Wake
@@ -699,6 +702,7 @@ void XThread::ReclaimExited() {
   if (self_reference_dropped_.exchange(true, std::memory_order_acq_rel)) {
     return;
   }
+  ReleaseThreadId();
   // Nothing runs on the fiber again, so no dispatch thread can have its log
   // installed. Retiring here rather than at the exit yield also covers a
   // thread terminated before it ever ran.
@@ -710,6 +714,14 @@ void XThread::ReclaimExited() {
   }
   // Balances the self Retain in Create, so this is the delete point.
   Release();
+}
+
+void XThread::ReleaseThreadId() {
+  if (thread_id_released_.exchange(true, std::memory_order_acq_rel)) {
+    return;
+  }
+  xboxkrnl::xeDiscardDeferredDpcs(thread_id_);
+  kernel_state_->UnregisterThread(this);
 }
 
 void XThread::Execute() {

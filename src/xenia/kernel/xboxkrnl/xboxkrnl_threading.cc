@@ -1830,6 +1830,14 @@ void xeRunPendingDpcs(PPCContext* ctx) {
   kernel_state()->EndDPCImpersonation(ctx, dpc_scope);
 }
 
+void xeDiscardDeferredDpcs(uint32_t thread_id) {
+  auto global_lock = xe::global_critical_region::AcquireDirect();
+  deferred_dpc_count -= static_cast<uint32_t>(
+      std::erase_if(deferred_dpcs, [thread_id](const auto& deferred) {
+        return deferred.first == thread_id;
+      }));
+}
+
 dword_result_t KeInsertQueueDpc_entry(pointer_t<XDPC> dpc, dword_t arg1,
                                       dword_t arg2) {
   // Lock dispatcher.
