@@ -171,6 +171,14 @@ DEFINE_uint32(
     "Host render targets only.",
     "GPU");
 DEFINE_bool(
+    draw_resolution_scale_learn_downsamples, true,
+    "When a draw downsamples an upscaled image, render surfaces with its pitch "
+    "at native resolution from then on. Blur and luminance chains place their "
+    "taps for native texels, which alias over upscaled ones into striped or "
+    "blocky glows. Disable for games whose chains look better upscaled.\n"
+    "Host render targets only.",
+    "GPU");
+DEFINE_bool(
     gamma_render_target_as_unorm16, true,
     "When the host can't write 8 bits per component pixels with piecewise "
     "linear gamma encoding directly with correct blending, use the 16-bit "
@@ -681,12 +689,19 @@ bool RenderTargetCache::IsScaleNativeForPitch(
   if (!IsDrawResolutionScaled() || GetPath() != Path::kHostRenderTargets) {
     return false;
   }
-  uint32_t learned_index = pitch_tiles_at_32bpp * 3 + uint32_t(msaa_samples);
-  if (pitch_tiles_at_32bpp < 256 && msaa_samples <= xenos::MsaaSamples::k4X &&
-      (native_pitch_classes_learned_[learned_index >> 6] >>
-       (learned_index & 63)) &
-          1) {
-    return true;
+  if (pitch_tiles_at_32bpp < 256 && msaa_samples <= xenos::MsaaSamples::k4X) {
+    uint32_t learned_index = pitch_tiles_at_32bpp * 3 + uint32_t(msaa_samples);
+    auto is_learned = [&](NativePitchClassReason reason) {
+      return (native_pitch_classes_learned_[size_t(reason)]
+                                           [learned_index >> 6] >>
+              (learned_index & 63)) &
+             1;
+    };
+    if (is_learned(NativePitchClassReason::kResolveTexture) ||
+        (learn_downsamples_ &&
+         is_learned(NativePitchClassReason::kDownsample))) {
+      return true;
+    }
   }
   uint32_t threshold = cvars::draw_resolution_scale_threshold;
   if (!threshold) {
@@ -705,26 +720,42 @@ bool RenderTargetCache::IsScaleNativeForPitch(
 
 void RenderTargetCache::LearnNativePitchClass(uint32_t pitch_tiles_at_32bpp,
                                               xenos::MsaaSamples msaa_samples,
-                                              const char* reason) {
+                                              NativePitchClassReason reason) {
   if (!IsDrawResolutionScaled() || GetPath() != Path::kHostRenderTargets ||
       !pitch_tiles_at_32bpp || pitch_tiles_at_32bpp >= 256 ||
-      msaa_samples > xenos::MsaaSamples::k4X ||
-      IsScaleNativeForPitch(pitch_tiles_at_32bpp, msaa_samples)) {
+      msaa_samples > xenos::MsaaSamples::k4X) {
     return;
   }
   uint32_t learned_index = pitch_tiles_at_32bpp * 3 + uint32_t(msaa_samples);
-  native_pitch_classes_learned_[learned_index >> 6] |= UINT64_C(1)
-                                                       << (learned_index & 63);
+  uint64_t& learned_bits =
+      native_pitch_classes_learned_[size_t(reason)][learned_index >> 6];
+  uint64_t learned_bit = UINT64_C(1) << (learned_index & 63);
+  if (learned_bits & learned_bit) {
+    return;
+  }
+  bool was_native = IsScaleNativeForPitch(pitch_tiles_at_32bpp, msaa_samples);
+  // Recorded even if already native for another reason, which may stop
+  // applying.
+  learned_bits |= learned_bit;
+  if (was_native) {
+    return;
+  }
   // Render targets accumulated from earlier draws may be of the old class.
   ResetAccumulatedRenderTargets();
   XELOGI(
       "Rendering surfaces {} pixels wide at {}x MSAA at native resolution from "
       "now on, {}",
       RenderTargetKey::GetWidth(pitch_tiles_at_32bpp, msaa_samples),
-      uint32_t(1) << uint32_t(msaa_samples), reason);
+      uint32_t(1) << uint32_t(msaa_samples),
+      reason == NativePitchClassReason::kDownsample
+          ? "they downsample an upscaled image, which aliases when upscaled"
+          : "upscaling them breaks a texture made from their resolve");
 }
 
 void RenderTargetCache::LearnDrawPitchClassAtNextUpdate() {
+  if (!learn_downsamples_) {
+    return;
+  }
   auto rb_surface_info = register_file().Get<reg::RB_SURFACE_INFO>();
   // Half-resolution and wider surfaces also hold effects that gain from
   // upscaling, like ambient occlusion and shadows. Narrower ones are blur and
@@ -779,11 +810,20 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
                                const Shader& vertex_shader,
                                int32_t window_offset_tiles) {
   const RegisterFile& regs = register_file();
+  // Classes learned from downsampling are native only while the cvar is
+  // enabled. Taken here only, so the whole draw sees one class for each pitch.
+  // Render targets accumulated from earlier draws may be of the old class.
+  bool learn_downsamples = cvars::draw_resolution_scale_learn_downsamples;
+  if (learn_downsamples_ != learn_downsamples) {
+    learn_downsamples_ = learn_downsamples;
+    ResetAccumulatedRenderTargets();
+  }
   if (pitch_class_to_learn_ != UINT32_MAX) {
-    LearnNativePitchClass(pitch_class_to_learn_ / 3,
-                          xenos::MsaaSamples(pitch_class_to_learn_ % 3),
-                          "they downsample an upscaled image, which aliases "
-                          "when upscaled");
+    if (learn_downsamples_) {
+      LearnNativePitchClass(pitch_class_to_learn_ / 3,
+                            xenos::MsaaSamples(pitch_class_to_learn_ % 3),
+                            NativePitchClassReason::kDownsample);
+    }
     pitch_class_to_learn_ = UINT32_MAX;
   }
   bool interlock_barrier_only = GetPath() == Path::kPixelShaderInterlock;

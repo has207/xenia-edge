@@ -195,15 +195,23 @@ class RenderTargetCache {
 
   // Whether surfaces with this pitch render native, per the scale threshold or
   // because LearnNativePitchClass was called for it. A function of key fields
-  // that only changes when a class is learned.
+  // that only changes when a class is learned or Update takes a new
+  // draw_resolution_scale_learn_downsamples value.
   bool IsScaleNativeForPitch(uint32_t pitch_tiles_at_32bpp,
                              xenos::MsaaSamples msaa_samples) const;
+  enum class NativePitchClassReason : uint32_t {
+    // Upscaling them breaks a texture made from their resolve.
+    kResolveTexture,
+    // They downsample an upscaled image, native only while
+    // draw_resolution_scale_learn_downsamples is enabled.
+    kDownsample,
+    kCount,
+  };
   // Renders surfaces with this pitch and MSAA mode at native resolution from
-  // now on, for passes whose output upscaling doesn't reproduce. The reason
-  // completes the log message.
+  // now on, for passes whose output upscaling doesn't reproduce.
   void LearnNativePitchClass(uint32_t pitch_tiles_at_32bpp,
                              xenos::MsaaSamples msaa_samples,
-                             const char* reason);
+                             NativePitchClassReason reason);
   // Learns the pitch class of the current draw at the next update, for a draw
   // downsampling an upscaled image, which aliases when it's upscaled too. Not
   // right away, as the draw must not mix scales. Only for surfaces narrower
@@ -1006,8 +1014,11 @@ class RenderTargetCache {
   RenderTargetKey
       last_update_blend_reading_color_rts_[xenos::kMaxColorRenderTargets];
   // Bit (pitch_tiles_at_32bpp * 3 + MSAA samples log2) of the pitch classes
-  // LearnNativePitchClass keeps native.
-  uint64_t native_pitch_classes_learned_[(256 * 3 + 63) / 64] = {};
+  // LearnNativePitchClass keeps native, per reason.
+  uint64_t native_pitch_classes_learned_[size_t(NativePitchClassReason::kCount)]
+                                        [(256 * 3 + 63) / 64] = {};
+  // draw_resolution_scale_learn_downsamples as of the last update.
+  bool learn_downsamples_ = true;
   // Pitch class (pitch_tiles_at_32bpp * 3 + MSAA samples log2) to learn at the
   // next update, or UINT32_MAX.
   uint32_t pitch_class_to_learn_ = UINT32_MAX;

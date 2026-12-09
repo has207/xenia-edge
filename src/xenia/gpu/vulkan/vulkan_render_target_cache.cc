@@ -1644,8 +1644,7 @@ bool VulkanRenderTargetCache::Resolve(
       LearnNativePitchClass(
           edram_info.format_is_64bpp ? edram_info.pitch_tiles >> 1
                                      : edram_info.pitch_tiles,
-          edram_info.msaa_samples,
-          "upscaling them breaks a texture made from their resolve");
+          edram_info.msaa_samples, NativePitchClassReason::kResolveTexture);
     }
     command_processor_.PopDebugMarker();
   } else {
