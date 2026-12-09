@@ -1629,20 +1629,13 @@ PrimitiveProcessor::CacheTransaction::~CacheTransaction() {
 }
 
 std::pair<uint32_t, uint32_t> PrimitiveProcessor::MemoryInvalidationCallback(
-    uint32_t physical_address_start, uint32_t length, bool exact_range) {
+    uint32_t physical_address_start, uint32_t length,
+    [[maybe_unused]] bool exact_range) {
   if (length == 0 || physical_address_start >= SharedMemory::kBufferSize) {
     return std::make_pair(uint32_t(0), UINT32_MAX);
   }
   length = std::min(length, SharedMemory::kBufferSize - physical_address_start);
   uint32_t physical_address_end = physical_address_start + length;
-  if (!exact_range) {
-    // Invalidate entire buckets if this is an access callback rather than
-    // something like a file read to disable access violation handling for a
-    // bigger range for higher performance.
-    physical_address_start &= ~(kCacheBucketSizeBytes - 1);
-    physical_address_end =
-        xe::align(physical_address_end, kCacheBucketSizeBytes);
-  }
   bool any_invalidated = false;
   uint32_t bucket_index_first =
       physical_address_start >> kCacheBucketSizeBytesLog2;
@@ -1725,8 +1718,8 @@ std::pair<uint32_t, uint32_t> PrimitiveProcessor::MemoryInvalidationCallback(
                       "Cache entries only store list links within two buckets");
           size_t next_entry_index =
               entry.buckets_next[bucket_index - entry_bucket_index_first];
-          // For exact_range, don't invalidate bucket entries that are outside
-          // the specified range.
+          // Don't invalidate bucket entries that are outside the specified
+          // range.
           if (entry_key.base < physical_address_end) {
             uint32_t entry_end = entry_key.base + entry_key.GetSizeBytes();
             if (entry_end > physical_address_start) {
