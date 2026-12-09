@@ -148,6 +148,8 @@ TextureCache::TextureCache(const RegisterFile& register_file,
     std::memset(scaled_resolve_pages_.get(), 0,
                 kScaledResolvePageDwordCount * sizeof(uint32_t));
     std::memset(scaled_resolve_pages_l2_, 0, sizeof(scaled_resolve_pages_l2_));
+    native_resolve_pages_ = std::unique_ptr<uint32_t[]>(
+        new uint32_t[kScaledResolvePageDwordCount]());
     scaled_resolve_page_pixel_sizes_log2_ = std::unique_ptr<uint8_t[]>(
         new uint8_t[SharedMemory::kBufferSize >> 12]());
     scaled_resolve_page_sequences_ = std::unique_ptr<uint32_t[]>(
@@ -349,8 +351,10 @@ void TextureCache::MarkRangeAsResolved(uint32_t start_unscaled,
       if (resolution_scaled) {
         scaled_resolve_pages_[i] |= add_bits;
         scaled_resolve_pages_l2_[i >> 6] |= UINT64_C(1) << (i & 63);
+        native_resolve_pages_[i] &= ~add_bits;
       } else {
         // Native resolve data is in shared memory.
+        native_resolve_pages_[i] |= add_bits;
         // Clear the same way the CPU write watch does.
         scaled_resolve_pages_[i] &= ~add_bits;
         if (!scaled_resolve_pages_[i]) {
@@ -489,6 +493,17 @@ void TextureCache::RequestTextures(uint32_t used_texture_mask) {
         bindings_changed |= index_bit;
       }
       bool load_unsigned_data = false, load_signed_data = false;
+      // The fetch constants are unchanged but the guest memory changed, which
+      // may have made it scaled resolve data or stopped it from being so,
+      // picking another texture.
+      auto find_outdated_texture = [&](Texture*& texture,
+                                       const TextureKey& key) {
+        Texture* found_texture = FindOrCreateTexture(key);
+        if (found_texture != texture) {
+          texture = found_texture;
+          bindings_changed |= index_bit;
+        }
+      };
       if (IsSignedVersionSeparateForFormat(binding.key)) {
         // Can reuse previously loaded unsigned/signed versions if the key is
         // the same and the texture was previously bound as unsigned/signed
@@ -501,8 +516,7 @@ void TextureCache::RequestTextures(uint32_t used_texture_mask) {
             binding.texture = FindOrCreateTexture(binding.key);
             load_unsigned_data = true;
           } else if (binding_was_outdated && binding.texture != nullptr) {
-            // Fetch constants unchanged but watched guest memory changed -
-            // force a data upload against the same Texture*.
+            find_outdated_texture(binding.texture, binding.key);
             load_unsigned_data = true;
           }
         } else {
@@ -516,6 +530,9 @@ void TextureCache::RequestTextures(uint32_t used_texture_mask) {
             load_signed_data = true;
           } else if (binding_was_outdated &&
                      binding.texture_signed != nullptr) {
+            TextureKey signed_key = binding.key;
+            signed_key.signed_separate = 1;
+            find_outdated_texture(binding.texture_signed, signed_key);
             load_signed_data = true;
           }
         } else {
@@ -528,6 +545,7 @@ void TextureCache::RequestTextures(uint32_t used_texture_mask) {
           binding.texture = FindOrCreateTexture(binding.key);
           load_unsigned_data = true;
         } else if (binding_was_outdated && binding.texture != nullptr) {
+          find_outdated_texture(binding.texture, binding.key);
           load_unsigned_data = true;
         }
         binding.texture_signed = nullptr;
@@ -795,7 +813,14 @@ void TextureCache::DestroyAllTextures(bool from_destructor) {
 TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
   SCOPE_profile_cpu_f("gpu");
   // Check if the texture is a scaled resolve texture.
-  enum class ScalingSkip { kNone, kFormat, k3D, kStackedTable, kPixelSize };
+  enum class ScalingSkip {
+    kNone,
+    kFormat,
+    kNativeResolve,
+    k3D,
+    kStackedTable,
+    kPixelSize,
+  };
   ScalingSkip scaling_skip = ScalingSkip::kNone;
   uint32_t newest_pixel_size_log2 = UINT32_MAX;
   bool scaled_resolve_supported = IsScaledResolveSupportedForFormat(key);
@@ -834,7 +859,13 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
             scaled_resolve_volumes_.clear();
           }
         }
-        if (key.dimension == xenos::DataDimension::k3D) {
+        if (IsRangeNativeResolved(key.base_page << 12, base_length) ||
+            IsRangeNativeResolved(key.mip_page << 12, mips_length)) {
+          // Resolves at native resolution write only shared memory, so the
+          // scaled data lacks their part, as in a mip chain built from
+          // surfaces of both resolution classes.
+          scaling_skip = ScalingSkip::kNativeResolve;
+        } else if (key.dimension == xenos::DataDimension::k3D) {
           scaling_skip = ScalingSkip::k3D;
         } else if (key.dimension == xenos::DataDimension::k2DOrStacked &&
                    key.GetDepthOrArraySize() > 1 &&
@@ -857,6 +888,8 @@ TextureCache::Texture* TextureCache::FindOrCreateTexture(TextureKey key) {
     const char* reason = "the newest resolve under it has another pixel size";
     if (scaling_skip == ScalingSkip::kFormat) {
       reason = "its format can't be loaded scaled";
+    } else if (scaling_skip == ScalingSkip::kNativeResolve) {
+      reason = "part of it was resolved at native resolution";
     } else if (scaling_skip == ScalingSkip::k3D) {
       reason = "it's 3D";
     } else if (scaling_skip == ScalingSkip::kStackedTable) {
@@ -1406,6 +1439,37 @@ bool TextureCache::IsRangeScaledResolved(uint32_t start_unscaled,
                                   [](uint32_t) { return false; });
 }
 
+bool TextureCache::IsRangeNativeResolved(uint32_t start_unscaled,
+                                         uint32_t length_unscaled) {
+  if (!IsDrawResolutionScaled()) {
+    return false;
+  }
+  start_unscaled = std::min(start_unscaled, SharedMemory::kBufferSize);
+  length_unscaled =
+      std::min(length_unscaled, SharedMemory::kBufferSize - start_unscaled);
+  if (!length_unscaled) {
+    return false;
+  }
+  uint32_t page_first = start_unscaled >> 12;
+  uint32_t page_last = (start_unscaled + length_unscaled - 1) >> 12;
+  uint32_t block_first = page_first >> 5;
+  uint32_t block_last = page_last >> 5;
+  auto global_lock = global_critical_region_.Acquire();
+  for (uint32_t i = block_first; i <= block_last; ++i) {
+    uint32_t block = native_resolve_pages_[i];
+    if (i == block_first) {
+      block &= ~((UINT32_C(1) << (page_first & 31)) - 1);
+    }
+    if (i == block_last && (page_last & 31) != 31) {
+      block &= (UINT32_C(1) << ((page_last & 31) + 1)) - 1;
+    }
+    if (block) {
+      return true;
+    }
+  }
+  return false;
+}
+
 void TextureCache::GetScaledResolveRuns(
     uint32_t start_unscaled, uint32_t length_unscaled,
     std::vector<ScaledResolveRun>& runs_out) {
@@ -1504,6 +1568,7 @@ void TextureCache::ScaledResolveGlobalWatchCallback(
   // invalidated by their shared memory watches.
   uint32_t page_first = address_first >> 12;
   uint32_t page_last = address_last >> 12;
+  UnmarkNativeResolvePages(page_first, page_last);
   if (!UnmarkScaledResolvePages(page_first, page_last)) {
     return;
   }
@@ -1562,6 +1627,22 @@ bool TextureCache::UnmarkScaledResolvePages(uint32_t resolve_page_first,
     }
   }
   return unmarked;
+}
+
+void TextureCache::UnmarkNativeResolvePages(uint32_t page_first,
+                                            uint32_t page_last) {
+  uint32_t block_first = page_first >> 5;
+  uint32_t block_last = page_last >> 5;
+  for (uint32_t i = block_first; i <= block_last; ++i) {
+    uint32_t keep_bits = 0;
+    if (i == block_first) {
+      keep_bits |= (UINT32_C(1) << (page_first & 31)) - 1;
+    }
+    if (i == block_last && (page_last & 31) != 31) {
+      keep_bits |= ~((UINT32_C(1) << ((page_last & 31) + 1)) - 1);
+    }
+    native_resolve_pages_[i] &= keep_bits;
+  }
 }
 
 }  // namespace gpu
