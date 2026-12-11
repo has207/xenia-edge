@@ -10,6 +10,8 @@
 #ifndef XENIA_KERNEL_XBOXKRNL_XBOXKRNL_PRIVATE_H_
 #define XENIA_KERNEL_XBOXKRNL_XBOXKRNL_PRIVATE_H_
 
+#include <string>
+
 #include "xenia/cpu/export_resolver.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_ordinals.h"
@@ -35,6 +37,11 @@ uint32_t DispatchCodeFetchFault(xe::cpu::ppc::PPCContext* context,
 // did.
 uint32_t DispatchDataFault(xe::cpu::ppc::PPCContext* context, uint32_t pc,
                            bool is_store, uint32_t address);
+
+// For the log, the backtrace of a thread that crashed at pc, its stack and the
+// memory its registers and stack point to.
+std::string FormatGuestCrashMemory(xe::cpu::ppc::PPCContext* context,
+                                   uint32_t pc);
 
 // Registration functions, one per file.
 #define XE_MODULE_EXPORT_GROUP(m, n)                                  \

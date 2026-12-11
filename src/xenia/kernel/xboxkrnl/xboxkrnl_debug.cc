@@ -317,32 +317,41 @@ static bool LookupGuestRuntimeFunction(uint32_t address, uint32_t* out_start,
   return true;
 }
 
-// Walks the back chain, annotating each frame with its .pdata entry.
+// Describes the .pdata entry covering address. The packed word is logged raw
+// so the decode stays checkable.
+static std::string DescribeGuestRuntimeFunction(uint32_t address) {
+  uint32_t start = 0;
+  uint32_t packed = 0;
+  if (!LookupGuestRuntimeFunction(address, &start, &packed)) {
+    return std::string();
+  }
+  std::string text = fmt::format(
+      " fn=0x{:08X} pdata=0x{:08X} prolog={} length={} eh={}", start, packed,
+      packed & 0xFF, (packed >> 8) & 0x3FFFFF, packed >> 31);
+  // The handler and its data sit in the two words ahead of the prolog.
+  if ((packed >> 31) && IsGuestRangeReadable(start - 8, 8)) {
+    auto* words =
+        kernel_memory()->TranslateVirtual<xe::be<uint32_t>*>(start - 8);
+    text.append(fmt::format(" handler=0x{:08X} handler_data=0x{:08X}",
+                            uint32_t(words[0]), uint32_t(words[1])));
+    text.append(DescribeGuestFuncInfo(words[1]));
+  }
+  return text;
+}
+
+// Walks the back chain, annotating pc and each frame with its .pdata entry.
 // A frame holds its entry sp in the back chain word and its saved lr 8 bytes
-// below that. The packed word is logged raw so the decode stays checkable.
-static std::string GetGuestBacktrace(PPCContext* context) {
-  std::string trace;
+// below that.
+static std::string GetGuestBacktrace(PPCContext* context, uint32_t pc) {
+  std::string trace = fmt::format("\n      pc=0x{:08X}{}", pc,
+                                  DescribeGuestRuntimeFunction(pc));
   uint32_t sp = static_cast<uint32_t>(context->r[1]);
   uint32_t lr = static_cast<uint32_t>(context->lr);
   for (int frame = 0; frame < 24; ++frame) {
-    trace.append(
-        fmt::format("\n  #{:<2} lr=0x{:08X} sp=0x{:08X}", frame, lr, sp));
-    uint32_t start = 0;
-    uint32_t packed = 0;
     // See GuestFrame for why this steps back a byte.
-    if (LookupGuestRuntimeFunction(lr ? lr - 1 : lr, &start, &packed)) {
-      trace.append(fmt::format(
-          " fn=0x{:08X} pdata=0x{:08X} prolog={} length={} eh={}", start,
-          packed, packed & 0xFF, (packed >> 8) & 0x3FFFFF, packed >> 31));
-      // The handler and its data sit in the two words ahead of the prolog.
-      if ((packed >> 31) && IsGuestRangeReadable(start - 8, 8)) {
-        auto* words =
-            kernel_memory()->TranslateVirtual<xe::be<uint32_t>*>(start - 8);
-        trace.append(fmt::format(" handler=0x{:08X} handler_data=0x{:08X}",
-                                 uint32_t(words[0]), uint32_t(words[1])));
-        trace.append(DescribeGuestFuncInfo(words[1]));
-      }
-    }
+    trace.append(fmt::format("\n  #{:<2} lr=0x{:08X} sp=0x{:08X}{}", frame, lr,
+                             sp,
+                             DescribeGuestRuntimeFunction(lr ? lr - 1 : lr)));
     if (!IsGuestRangeReadable(sp, 4)) {
       break;
     }
@@ -357,12 +366,11 @@ static std::string GetGuestBacktrace(PPCContext* context) {
   return trace;
 }
 
-// Dumps guest stack words. The nonvolatile registers each frame saved are gone
-// from the context by the time the throw lands, but they are still down here.
-static std::string GetGuestStackDump(uint32_t sp, uint32_t word_count) {
+// Dumps guest words up to the first unreadable one.
+static std::string GetGuestWordDump(uint32_t start, uint32_t word_count) {
   std::string dump;
   for (uint32_t i = 0; i < word_count; ++i) {
-    const uint32_t address = sp + i * 4;
+    const uint32_t address = start + i * 4;
     if (!IsGuestRangeReadable(address, 4)) {
       break;
     }
@@ -377,35 +385,67 @@ static std::string GetGuestStackDump(uint32_t sp, uint32_t word_count) {
   return dump;
 }
 
-// Dumps what each distinct pointer on the dumped stack refers to.
-// The objects a frame was working on live off the stack, not on it.
-static std::string GetGuestPointerDump(uint32_t sp, uint32_t word_count) {
+// Whether address is in a guest function.
+static bool IsGuestCode(uint32_t address) {
+  uint32_t start = 0;
+  uint32_t packed = 0;
+  return LookupGuestRuntimeFunction(address, &start, &packed);
+}
+
+// Dumps what the registers and the words of the dumped stack point to, each
+// target once. The objects a frame was working on live off the stack. Code
+// and the dumped stack are left out.
+static std::string GetGuestPointerDump(PPCContext* context,
+                                       uint32_t word_count) {
+  const uint32_t sp = static_cast<uint32_t>(context->r[1]);
   const uint32_t stack_end = sp + word_count * 4;
   std::vector<uint32_t> seen;
-  std::string dump;
-  for (uint32_t i = 0; i < word_count && seen.size() < 32; ++i) {
+  auto is_new = [sp, stack_end, &seen](uint32_t target) {
+    if ((target >= sp && target < stack_end) ||
+        !IsGuestRangeReadable(target, 4) || IsGuestCode(target) ||
+        std::find(seen.begin(), seen.end(), target) != seen.end()) {
+      return false;
+    }
+    seen.push_back(target);
+    return true;
+  };
+  std::string dump = "Memory at the registers:";
+  for (int i = 0; i < 32; ++i) {
+    const uint32_t target = static_cast<uint32_t>(context->r[i]);
+    if (!is_new(target)) {
+      continue;
+    }
+    dump.append(fmt::format("\n r{}", i));
+    // Registers with the same value share the dump.
+    for (int j = i + 1; j < 32; ++j) {
+      if (static_cast<uint32_t>(context->r[j]) == target) {
+        dump.append(fmt::format(", r{}", j));
+      }
+    }
+    dump.append(fmt::format(":{}", GetGuestWordDump(target, 16)));
+  }
+  dump.append("\nMemory the stack points to:");
+  int shown = 0;
+  for (uint32_t i = 0; i < word_count && shown < 32; ++i) {
     const uint32_t address = sp + i * 4;
     if (!IsGuestRangeReadable(address, 4)) {
       break;
     }
-    const uint32_t target =
-        *kernel_memory()->TranslateVirtual<xe::be<uint32_t>*>(address);
-    // The stack itself is already dumped above.
-    if ((target >= sp && target < stack_end) ||
-        !IsGuestRangeReadable(target, 32) ||
-        std::find(seen.begin(), seen.end(), target) != seen.end()) {
-      continue;
-    }
-    seen.push_back(target);
-    dump.append(fmt::format("\n  {:08X}:", target));
-    for (uint32_t word = 0; word < 8; ++word) {
-      dump.append(fmt::format(
-          " {:08X}",
-          uint32_t(*kernel_memory()->TranslateVirtual<xe::be<uint32_t>*>(
-              target + word * 4))));
+    const uint32_t target = ReadGuestWord(address);
+    if (is_new(target)) {
+      dump.append(GetGuestWordDump(target, 8));
+      ++shown;
     }
   }
   return dump;
+}
+
+std::string FormatGuestCrashMemory(PPCContext* context, uint32_t pc) {
+  constexpr uint32_t kStackWords = 192;
+  return fmt::format(
+      "Guest backtrace:{}\nGuest stack:{}\n{}", GetGuestBacktrace(context, pc),
+      GetGuestWordDump(static_cast<uint32_t>(context->r[1]), kStackWords),
+      GetGuestPointerDump(context, kStackWords));
 }
 
 // The code a guest C++ throw raises.
@@ -1806,12 +1846,6 @@ void RtlRaiseException_entry(pointer_t<X_EXCEPTION_RECORD> record,
     std::string type;
     DescribeCppException(record, &type);
     crash = fmt::format("Unhandled C++ exception {}", type);
-    const uint32_t sp = static_cast<uint32_t>(context->r[1]);
-    XELOGD(
-        "Guest backtrace at the throw:{}\nGuest stack at the throw:{}\n"
-        "Pointed-to memory:{}",
-        GetGuestBacktrace(context), GetGuestStackDump(sp, 192),
-        GetGuestPointerDump(sp, 192));
   }
   kernel_state()->emulator()->HaltCrashedGuestThread(iar, crash);
 }
