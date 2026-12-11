@@ -149,8 +149,20 @@ void VulkanGPUCompletionTimeline::UpdateCompletedSubmission() {
   }
 }
 
+bool VulkanGPUCompletionTimeline::AwaitSubmissionWithTimeout(
+    const uint64_t awaited_submission, const uint64_t timeout_ns) {
+  assert_true(awaited_submission < GetUpcomingSubmission());
+  return UpdateAndGetCompletedSubmission() >= awaited_submission ||
+         AwaitSubmissionFence(awaited_submission, timeout_ns);
+}
+
 void VulkanGPUCompletionTimeline::AwaitSubmissionImpl(
     const uint64_t awaited_submission) {
+  AwaitSubmissionFence(awaited_submission, UINT64_MAX);
+}
+
+bool VulkanGPUCompletionTimeline::AwaitSubmissionFence(
+    const uint64_t awaited_submission, const uint64_t timeout_ns) {
   // According to the Vulkan 1.4.335 specification:
   // "The first synchronization scope includes every batch submitted in the same
   // queue submission command. Fence signal operations that are defined by
@@ -169,7 +181,10 @@ void VulkanGPUCompletionTimeline::AwaitSubmissionImpl(
     const VkResult fence_wait_result =
         vulkan_device_->functions().vkWaitForFences(
             vulkan_device_->device(), 1,
-            &std::prev(submission_end_iterator)->second, VK_TRUE, UINT64_MAX);
+            &std::prev(submission_end_iterator)->second, VK_TRUE, timeout_ns);
+    if (fence_wait_result == VK_TIMEOUT && timeout_ns != UINT64_MAX) {
+      return true;
+    }
     if (fence_wait_result != VK_SUCCESS) {
       XELOGE(
           "VulkanGPUCompletionTimeline[{}]: vkWaitForFences -> {} (awaited "
@@ -182,7 +197,7 @@ void VulkanGPUCompletionTimeline::AwaitSubmissionImpl(
           vulkan_device_->LogFaultInfo();
         }
       }
-      return;
+      return false;
     }
     for (auto free_fence_iterator = pending_submission_fences_.cbegin();
          free_fence_iterator != submission_end_iterator;
@@ -195,6 +210,7 @@ void VulkanGPUCompletionTimeline::AwaitSubmissionImpl(
   if (GetCompletedSubmissionFromLastUpdate() < awaited_submission) {
     SetCompletedSubmission(awaited_submission);
   }
+  return true;
 }
 
 }  // namespace vulkan

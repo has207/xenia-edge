@@ -396,6 +396,12 @@ class CommandProcessor {
   // Waits for a submission held-back signals wait for, ending it first if it is
   // still being recorded.
   virtual void AwaitSubmissionForHeldSignals(uint64_t submission) {}
+  // Waits for an ended submission that held-back signals wait for, for no
+  // longer than the timeout. Returns false if the backend couldn't wait.
+  virtual bool AwaitSubmissionForHeldSignalsWithTimeout(uint64_t submission,
+                                                        uint64_t timeout_ns) {
+    return false;
+  }
 
   // Fences and interrupts, which the guest takes as the GPU being past the
   // commands before them. One is held back until export output ahead of it is
@@ -414,6 +420,10 @@ class CommandProcessor {
   // Performs held-back signals up to the last one writing physical_address,
   // waiting for the GPU so the command processor can read it.
   void AwaitHeldSignalsWriting(uint32_t physical_address);
+  // Waits for the submission of the first held-back signal for no longer than
+  // the timeout and performs the signals whose submission has completed.
+  // Returns false if no signal is held or the backend couldn't wait.
+  bool AwaitHeldSignalWithTimeout(uint64_t timeout_ns);
   // Waits for export output and performs all held-back signals.
   void AwaitHeldSignalsAndMemexport();
 

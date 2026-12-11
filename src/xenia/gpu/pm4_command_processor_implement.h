@@ -1023,10 +1023,15 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_WAIT_REG_MEM(
       if (wait >= 0x100) {
         PrepareForWait();
         if (cvars::guest_display_refresh_cap) {
-          // Fixed rate vblank mode. The guest's vblank callback may write what
-          // is polled, so it ends the wait early.
-          xe::threading::NanoWait(wait_reg_mem_event_.get(),
-                                  int64_t(wait / 0x100) * 1000000);
+          int64_t wait_ns = int64_t(wait / 0x100) * 1000000;
+          // The guest may write what is polled once a held-back signal is
+          // performed so the wait is for the submission the signal is held
+          // for. Without one the guest's vblank callback may write what is
+          // polled in the fixed rate vblank mode so it ends the wait early.
+          if (!COMMAND_PROCESSOR::AwaitHeldSignalWithTimeout(
+                  uint64_t(wait_ns))) {
+            xe::threading::NanoWait(wait_reg_mem_event_.get(), wait_ns);
+          }
         }
         // Unlimited vblank mode (guest_display_refresh_cap=false) - spin since
         // counter updates rapidly

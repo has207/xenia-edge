@@ -231,6 +231,13 @@ void VulkanCommandProcessor::PollCompletedSubmission() {
   PumpQueryResolves();
 }
 
+bool VulkanCommandProcessor::AwaitSubmissionForHeldSignalsWithTimeout(
+    uint64_t submission, uint64_t timeout_ns) {
+  return !device_lost_ && submission < GetCurrentSubmission() &&
+         completion_timeline_.AwaitSubmissionWithTimeout(submission,
+                                                         timeout_ns);
+}
+
 std::string VulkanCommandProcessor::MakeTitleStateSuffix() const {
   if (!render_target_cache_) {
     return {};

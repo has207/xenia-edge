@@ -806,6 +806,16 @@ void CommandProcessor::AwaitHeldSignalsWriting(uint32_t physical_address) {
   PerformHeldSignals(await_count);
 }
 
+bool CommandProcessor::AwaitHeldSignalWithTimeout(uint64_t timeout_ns) {
+  if (held_guest_signals_.empty() ||
+      !AwaitSubmissionForHeldSignalsWithTimeout(
+          held_guest_signals_.front().submission, timeout_ns)) {
+    return false;
+  }
+  PerformHeldSignals(0);
+  return true;
+}
+
 void CommandProcessor::AwaitHeldSignalsAndMemexport() {
   uint64_t submission = TakeMemexportSignalSubmission();
   if (submission) {

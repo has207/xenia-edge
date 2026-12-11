@@ -402,6 +402,8 @@ class VulkanCommandProcessor final : public CommandProcessor {
   void AwaitMemexportSubmission(uint64_t submission) {
     CheckSubmissionCompletionAndDeviceLoss(submission);
   }
+  bool AwaitSubmissionForHeldSignalsWithTimeout(uint64_t submission,
+                                                uint64_t timeout_ns) override;
   // Without the host buffer or zero-copy, export output reaches guest RAM only
   // through the staging copy, which a wait makes.
   bool CanHoldSignalsForMemexport() const {
