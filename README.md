@@ -20,13 +20,17 @@ Releases
 
 Live Sessions
 -------------
-[Games being played online right now](https://has207.github.io/xenia-edge/sessions/)
+[Live Sessions Dashboard](https://has207.github.io/xenia-edge/sessions/)
+
+Discord
+-------
+Discuss issues and dev topics or find online matches in [Xenia Edge Discord](https://discord.com/channels/1580815544154595380/1580816339029725404)
 
 FAQ
 ---
 
 - Q: How to play Xbox Live games online?<br>
-  A: Edge doesn't use Xbox Live servers, Edge instances find and connect to each other directly instead. Live multiplayer works on the local network and over the internet with the default settings and a signed-in profile, which games then see as connected to Xbox Live. Profiles made in Edge are Live-enabled, an older one needs ```Live Enabled``` checked in ```Profile/<your gamertag>/Edit...```. Public sessions show up in the game's own matchmaking for players anywhere, and the [Live sessions page](https://has207.github.io/xenia-edge/sessions/) (also under ```Help/Live sessions...```) and the players online count in the game library show which games people are playing right now. To play with friends, invite them from a Discord chat: with the Discord desktop app running and Discord Rich Presence turned on, the **+** button in the chat offers an invite while your session has room, private sessions included. Accepting starts the game on their end and joins your session, as long as the game is in their library and they have run Edge at least once. Edge asks your router to forward the ports it needs with UPnP. If two players still can't connect, the log says why, usually a strict NAT on one side that turning on UPnP on the router or forwarding a port fixes. To keep your sessions on the local network set ```network_live_local_only = true```. Live only connects Edge instances and can't reach real consoles, for those see System Link below.
+  A: Edge doesn't use Xbox Live servers, Edge instances find and connect to each other directly instead. Live multiplayer works on the local network and over the internet with the default settings and a signed-in profile, which games then see as connected to Xbox Live. Profiles made in Edge are Live-enabled, an older one needs ```Live Enabled``` checked in ```Profile/<your gamertag>/Edit...```. Public sessions show up in the game's own matchmaking for players anywhere, and the [Live sessions page](https://has207.github.io/xenia-edge/sessions/) (also under ```Help/Live sessions...```) and the players online count in the game library show which games people are playing right now. To play with friends, invite them from a Discord chat: with the Discord desktop app running and Discord Rich Presence turned on. If you already have friends to play with use your own server, or find people to play with in the [Xenia Edge Discord](https://discord.com/channels/1580815544154595380/1580816339029725404). The **+** button in the chat offers an invite while your session has room, private sessions included. Accepting starts the game on their end and joins your session, as long as the game is in their library and they have run Edge at least once. Edge asks your router to forward the ports it needs with UPnP. If two players still can't connect, the log says why, usually a strict NAT on one side that turning on UPnP on the router or forwarding a port fixes. To keep your sessions on the local network set ```network_live_local_only = true```. Live only connects Edge instances and can't reach real consoles, for those see System Link below.
 
 - Q: Are Xbox Live parties and voice chat supported?<br>
   A: No, Edge doesn't emulate parties or voice, so neither party chat nor in-game voice chat works. Use Discord instead: a Discord call with the people you're playing with stays up across games the way party chat did, and you can invite them to your session from the same chat.
@@ -39,9 +43,9 @@ FAQ
 
 - Q: How to run Xbox Live Indie (XBLIG) games?<br>
   A: XBLIG titles require an XNA runtime and launcher. The launcher comes with the system files, which you can install with ```Tools/Install System Files```. As for the runtime, it's an update for the launcher and you will need to get it the same place you find XBLIG titles themselves. Install the update with ```Tools/Install Content...```. The titles are not proper game packages like everything else and instead install as DLC content for the launcher. You can install them the same way or add the packages where they are with ```File/Add Games...```. Either way each one gets its own entry in the game list and starts from there or from the dashboard's My Games.
-  
-- Q: How to tell what options a particular game might need?<br>
-  A: Many games that are not running well by default require one or two simple config changes that make them (near) perfect. To find out, check the Compatibility section in game details pane. If there is an existing compatibility page there will be a link to Master, Canary, or both. Prefer information on the Canary page, you will often find the answer there.
+
+- Q: I found some recommended Xenia settings for a game online, should I apply them in Edge?<br>
+  A: No, don't do that. Edge will run best with default settings, with a few specific exceptions. The only things you should tweak, unless you know what you're doing, are resolution scale and the handful of other options presented in the Settings menu. Advanced settings are mainly for debugging and will likely cause issues. Settings from Xenia Master or Canary do not necessarily mean the same things in Edge and can cause problems when used without proper understanding.
 
 - Q: Why are translations into language X so bad?<br>
   A: They're AI-generated, if you speak the language and want to help edit the relevant .po file in the assets directory and submit it. If you don't know how to use git then just open a bug and attach the fixed .po file. Best way to edit those is with a program called Poedit. Or just open a bug and tell me what translation is bad and how to improve it.
