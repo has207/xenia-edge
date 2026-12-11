@@ -3612,7 +3612,13 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
       vertex_shader->memexport_eM_written() != 0 &&
       device_properties.vertexPipelineStoresAndAtomics;
   if (memexport_used_vertex) {
-    draw_util::AddMemExportRanges(regs, *vertex_shader, memexport_ranges_);
+    // As in the primitive processor.
+    bool tessellation_enabled =
+        major_mode_explicit &&
+        regs.Get<reg::VGT_OUTPUT_PATH_CNTL>().path_select ==
+            xenos::VGTOutputPath::kTessellationEnable;
+    draw_util::AddMemExportRanges(regs, *vertex_shader, memexport_ranges_,
+                                  !tessellation_enabled);
   }
 
   // Pixel shader analysis.

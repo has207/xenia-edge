@@ -949,6 +949,31 @@ class Shader {
     return memexport_stream_constants_;
   }
 
+  // An instruction that an eA write depends on, or the write itself.
+  struct MemExportAddressStep {
+    // Whether this is an ALU instruction. Otherwise unknown_components of the
+    // register unknown_register receive values that only the shader has. If
+    // unknown_loop_constant is not UINT32_MAX, the register is relative to aL
+    // in every iteration of a loop with that loop constant.
+    bool is_alu = false;
+    uint32_t unknown_register = 0;
+    uint32_t unknown_components = 0b0000;
+    uint32_t unknown_loop_constant = UINT32_MAX;
+    ParsedAluInstruction alu;
+    // Components of the vector operation result to calculate.
+    uint32_t alu_vector_components = 0b0000;
+    // Whether the scalar operation result is to be calculated.
+    bool alu_scalar = false;
+    // For an eA write, the c# register with the stream, UINT32_MAX otherwise.
+    uint32_t stream_constant = UINT32_MAX;
+  };
+  // For a vertex shader that executes the eA writes and what they depend on
+  // once in the stored order, those instructions in that order so the export
+  // indices can be bounded for a draw. Empty if that can't be done.
+  const std::vector<MemExportAddressStep>& memexport_address_steps() const {
+    return memexport_address_steps_;
+  }
+
   // Labels that jumps (explicit or from loops) can be done to.
   const std::set<uint32_t>& label_addresses() const { return label_addresses_; }
   // Components of registers 0-15, 4 bits per register, that may be written
@@ -1207,6 +1232,7 @@ class Shader {
   // multiple predecessor chains exporting to memory).
   uint8_t memexport_eM_potentially_written_before_end_ = 0;
   std::set<uint32_t> memexport_stream_constants_;
+  std::vector<MemExportAddressStep> memexport_address_steps_;
   // Set during analysis if the shader contains any cond_call.
   bool uses_subroutine_calls_ = false;
 
@@ -1241,6 +1267,7 @@ class Shader {
                                       uint32_t exec_cf_index);
   void GatherAluRoundingSensitivity();
   void GatherTextureFetchCoordinateSources();
+  void GatherMemExportAddressSteps();
 };
 
 }  // namespace gpu

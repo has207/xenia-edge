@@ -386,6 +386,7 @@ void Shader::AnalyzeUcode(StringBuffer& ucode_disasm_buffer) {
   if (type() == xenos::ShaderType::kPixel) {
     GatherTextureFetchCoordinateSources();
   }
+  GatherMemExportAddressSteps();
 
   is_ucode_analyzed_ = true;
 
@@ -1244,6 +1245,258 @@ void Shader::GatherAluRoundingSensitivity() {
   if (type() == xenos::ShaderType::kVertex) {
     alu_rounding_sensitive_results_ = std::move(alu_results);
   }
+}
+
+void Shader::GatherMemExportAddressSteps() {
+  if (type() != xenos::ShaderType::kVertex || !memexport_eM_written_) {
+    return;
+  }
+
+  // Only unconditional execs and loops of them are followed so every
+  // instruction outside the loops runs once in the stored order.
+  struct Instruction {
+    bool is_alu = false;
+    bool is_in_loop = false;
+    // The loop constant aL comes from, UINT32_MAX if not in exactly one loop
+    // starting with its own aL.
+    uint32_t loop_constant = UINT32_MAX;
+    ParsedAluInstruction alu;
+    InstructionResult fetch_result;
+  };
+  std::vector<Instruction> instructions;
+  struct Loop {
+    uint32_t start_index;
+    uint32_t skip_address;
+    uint32_t loop_constant;
+    bool is_repeat;
+  };
+  std::vector<Loop> loops;
+  VertexFetchInstruction previous_vfetch_full;
+  std::memset(&previous_vfetch_full, 0, sizeof(previous_vfetch_full));
+  bool is_ended = false;
+  for (uint32_t i = 0; i < cf_pair_index_bound_ * 2 && !is_ended; ++i) {
+    ControlFlowInstruction cf_ab[2];
+    UnpackControlFlowInstructions(ucode_data_.data() + (i >> 1) * 3, cf_ab);
+    const ControlFlowInstruction& cf = cf_ab[i & 1];
+    switch (cf.opcode()) {
+      case ControlFlowOpcode::kNop:
+      case ControlFlowOpcode::kAlloc:
+        continue;
+      case ControlFlowOpcode::kExec:
+      case ControlFlowOpcode::kExecEnd:
+        break;
+      case ControlFlowOpcode::kLoopStart:
+        loops.push_back({i, cf.loop_start.address(), cf.loop_start.loop_id(),
+                         cf.loop_start.is_repeat()});
+        continue;
+      case ControlFlowOpcode::kLoopEnd:
+        // Entered and left only through its own start and end, which use the
+        // same loop constant.
+        if (loops.empty() ||
+            cf.loop_end.address() != loops.back().start_index + 1 ||
+            loops.back().skip_address != i + 1 ||
+            cf.loop_end.loop_id() != loops.back().loop_constant) {
+          return;
+        }
+        loops.pop_back();
+        continue;
+      default:
+        return;
+    }
+    ParsedExecInstruction exec;
+    ParseControlFlowExec(cf.exec, i, exec);
+    is_ended = exec.is_end;
+    uint32_t sequence = exec.sequence;
+    for (uint32_t instr_offset = exec.instruction_address;
+         instr_offset < exec.instruction_address + exec.instruction_count;
+         ++instr_offset, sequence >>= 2) {
+      const uint32_t* op_ptr = ucode_data_.data() + instr_offset * 3;
+      Instruction& instruction = instructions.emplace_back();
+      instruction.is_in_loop = !loops.empty();
+      if (loops.size() == 1 && !loops.back().is_repeat) {
+        instruction.loop_constant = loops.back().loop_constant;
+      }
+      if (sequence & 0b01) {
+        auto& op = *reinterpret_cast<const FetchInstruction*>(op_ptr);
+        if (op.opcode() == FetchOpcode::kVertexFetch) {
+          ParsedVertexFetchInstruction fetch_instr;
+          if (ParseVertexFetchInstruction(op.vertex_fetch(),
+                                          previous_vfetch_full, fetch_instr)) {
+            previous_vfetch_full = op.vertex_fetch();
+          }
+          instruction.fetch_result = fetch_instr.result;
+        } else {
+          ParsedTextureFetchInstruction fetch_instr;
+          ParseTextureFetchInstruction(op.texture_fetch(), fetch_instr);
+          instruction.fetch_result = fetch_instr.result;
+        }
+      } else {
+        instruction.is_alu = true;
+        ParseAluInstruction(*reinterpret_cast<const AluInstruction*>(op_ptr),
+                            type(), instruction.alu);
+      }
+    }
+  }
+  if (!loops.empty()) {
+    return;
+  }
+
+  // Backward from the eA writes, through the instructions writing what's needed
+  // by the ones gathered already. False if the eA components can't be followed.
+  auto gather_steps = [&instructions](
+                          uint32_t eA_components,
+                          std::vector<MemExportAddressStep>& steps) {
+    uint8_t needed[xenos::kMaxShaderTempRegisters] = {};
+    bool ps_needed = false;
+    auto need_operand = [&needed](const InstructionOperand& operand,
+                                  uint32_t component_index) {
+      if (operand.storage_source != InstructionStorageSource::kRegister ||
+          operand.storage_addressing_mode !=
+              InstructionStorageAddressingMode::kAbsolute) {
+        return;
+      }
+      SwizzleSource component = operand.GetComponent(component_index);
+      if (component >= SwizzleSource::kX && component <= SwizzleSource::kW) {
+        needed[operand.storage_index] |=
+            1 << (uint32_t(component) - uint32_t(SwizzleSource::kX));
+      }
+    };
+    auto is_written_register_absolute = [](const InstructionResult& result) {
+      return result.storage_target != InstructionStorageTarget::kRegister ||
+             !result.GetUsedWriteMask() ||
+             result.storage_addressing_mode ==
+                 InstructionStorageAddressingMode::kAbsolute;
+    };
+    // What a write to a register relative to aL reaches depends on the loop
+    // constant so what it writes before is still followed.
+    auto add_relative_write = [&steps](const InstructionResult& result,
+                                       const Instruction& instruction) {
+      if (result.storage_addressing_mode !=
+              InstructionStorageAddressingMode::kLoopRelative ||
+          instruction.loop_constant == UINT32_MAX) {
+        return false;
+      }
+      MemExportAddressStep& step = steps.emplace_back();
+      step.unknown_register = result.storage_index;
+      step.unknown_components = result.GetUsedWriteMask();
+      step.unknown_loop_constant = instruction.loop_constant;
+      return true;
+    };
+    for (size_t i = instructions.size(); i-- > 0;) {
+      const Instruction& instruction = instructions[i];
+      if (!instruction.is_alu) {
+        const InstructionResult& result = instruction.fetch_result;
+        if (!is_written_register_absolute(result)) {
+          if (!add_relative_write(result, instruction)) {
+            return false;
+          }
+          continue;
+        }
+        if (result.storage_target != InstructionStorageTarget::kRegister) {
+          continue;
+        }
+        uint32_t unknown_components =
+            needed[result.storage_index] & result.GetUsedWriteMask();
+        if (unknown_components) {
+          needed[result.storage_index] &= ~unknown_components;
+          MemExportAddressStep& step = steps.emplace_back();
+          step.unknown_register = result.storage_index;
+          step.unknown_components = unknown_components;
+        }
+        continue;
+      }
+      const ParsedAluInstruction& alu = instruction.alu;
+      if (alu.IsNop()) {
+        continue;
+      }
+      const InstructionResult& vector_result = alu.vector_and_constant_result;
+      const InstructionResult& scalar_result = alu.scalar_result;
+      bool is_vector_relative = !is_written_register_absolute(vector_result);
+      bool is_scalar_relative = !is_written_register_absolute(scalar_result);
+      if ((is_scalar_relative &&
+           !add_relative_write(scalar_result, instruction)) ||
+          (is_vector_relative &&
+           !add_relative_write(vector_result, instruction))) {
+        return false;
+      }
+      uint32_t stream_constant = UINT32_MAX;
+      uint32_t vector_needed = 0b0000;
+      uint32_t scalar_needed = 0b0000;
+      if (vector_result.storage_target ==
+          InstructionStorageTarget::kExportAddress) {
+        if (!vector_result.GetUsedWriteMask() &&
+            !scalar_result.GetUsedWriteMask()) {
+          continue;
+        }
+        stream_constant = alu.GetMemExportStreamConstant();
+        if (stream_constant == UINT32_MAX || scalar_result.GetUsedWriteMask() ||
+            (vector_result.GetUsedWriteMask() & eA_components) !=
+                eA_components) {
+          return false;
+        }
+        vector_needed = eA_components;
+      } else {
+        // The scalar result is written after the vector one.
+        if (!is_scalar_relative && scalar_result.storage_target ==
+                                       InstructionStorageTarget::kRegister) {
+          scalar_needed = needed[scalar_result.storage_index] &
+                          scalar_result.GetUsedWriteMask();
+          needed[scalar_result.storage_index] &= ~scalar_needed;
+        }
+        if (!is_vector_relative && vector_result.storage_target ==
+                                       InstructionStorageTarget::kRegister) {
+          vector_needed = needed[vector_result.storage_index] &
+                          vector_result.GetUsedWriteMask();
+          needed[vector_result.storage_index] &= ~vector_needed;
+        }
+      }
+      bool is_ps_written = alu.scalar_opcode != AluScalarOpcode::kRetainPrev;
+      bool is_scalar_needed = scalar_needed || (ps_needed && is_ps_written);
+      if (!vector_needed && !is_scalar_needed) {
+        continue;
+      }
+      // Has to run once.
+      if (alu.is_predicated || instruction.is_in_loop) {
+        return false;
+      }
+      for (uint32_t j = 0; j < 4; ++j) {
+        if (!(vector_needed & (1 << j)) ||
+            vector_result.components[j] > SwizzleSource::kW) {
+          continue;
+        }
+        for (uint32_t k = 0; k < alu.vector_operand_count; ++k) {
+          need_operand(alu.vector_operands[k], j);
+        }
+      }
+      if (is_scalar_needed) {
+        if (is_ps_written) {
+          ps_needed = false;
+          for (uint32_t j = 0; j < alu.scalar_operand_count; ++j) {
+            const InstructionOperand& operand = alu.scalar_operands[j];
+            for (uint32_t k = 0; k < operand.component_count; ++k) {
+              need_operand(operand, k);
+            }
+          }
+        } else {
+          ps_needed = true;
+        }
+      }
+      MemExportAddressStep& step = steps.emplace_back();
+      step.is_alu = true;
+      step.alu = alu;
+      step.alu_vector_components = vector_needed;
+      step.alu_scalar = is_scalar_needed;
+      step.stream_constant = stream_constant;
+    }
+    std::reverse(steps.begin(), steps.end());
+    return true;
+  };
+  // The index is in Y.
+  std::vector<MemExportAddressStep> steps;
+  if (!gather_steps(0b0010, steps)) {
+    return;
+  }
+  memexport_address_steps_ = std::move(steps);
 }
 
 void Shader::GatherTextureFetchCoordinateSources() {

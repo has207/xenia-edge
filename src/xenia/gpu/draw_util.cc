@@ -10,6 +10,7 @@
 #include "xenia/gpu/draw_util.h"
 
 #include <algorithm>
+#include <cfloat>
 
 #include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
@@ -1144,6 +1145,39 @@ uint32_t GetNormalizedColorMask(const RegisterFile& regs,
   return normalized_color_mask;
 }
 
+namespace {
+
+// The range of the vertex index that a host vertex shader starts with in r0.x
+// unless it's used for tessellation.
+void GetVertexIndexRange(const RegisterFile& regs, uint32_t& index_min_out,
+                         uint32_t& index_max_out) {
+  // The index is min(max((index + offset) & 0xFFFFFF, min), max), so the
+  // maximum wins if it's below the minimum.
+  int64_t clamp_min = regs.Get<reg::VGT_MIN_VTX_INDX>().min_indx;
+  int64_t clamp_max = regs.Get<reg::VGT_MAX_VTX_INDX>().max_indx;
+  auto clamp_index = [clamp_min, clamp_max](int64_t index) {
+    return std::min(std::max(index, clamp_min), clamp_max);
+  };
+  int64_t index_min = std::min(clamp_min, clamp_max);
+  int64_t index_max = clamp_max;
+  // Auto-generated indices are 0 to the count - 1, and where they don't wrap
+  // with the offset, the clamp keeps their order.
+  auto vgt_draw_initiator = regs.Get<reg::VGT_DRAW_INITIATOR>();
+  if (vgt_draw_initiator.source_select == xenos::SourceSelect::kAutoIndex &&
+      vgt_draw_initiator.num_indices) {
+    int64_t first_index = regs.Get<reg::VGT_INDX_OFFSET>().indx_offset;
+    int64_t last_index = first_index + vgt_draw_initiator.num_indices - 1;
+    if (last_index <= 0xFFFFFF) {
+      index_min = clamp_index(first_index);
+      index_max = clamp_index(last_index);
+    }
+  }
+  index_min_out = uint32_t(index_min);
+  index_max_out = uint32_t(index_max);
+}
+
+}  // namespace
+
 void GetVertexFetchReadRange(
     const RegisterFile& regs, const Shader& vertex_shader,
     Shader::HostVertexShaderType host_vertex_shader_type,
@@ -1168,27 +1202,9 @@ void GetVertexFetchReadRange(
   if (!binding || binding->attributes.empty()) {
     return;
   }
-  // The index is min(max((index + offset) & 0xFFFFFF, min), max), so the
-  // maximum wins if it's below the minimum.
-  int64_t clamp_min = regs.Get<reg::VGT_MIN_VTX_INDX>().min_indx;
-  int64_t clamp_max = regs.Get<reg::VGT_MAX_VTX_INDX>().max_indx;
-  auto clamp_index = [clamp_min, clamp_max](int64_t index) {
-    return std::min(std::max(index, clamp_min), clamp_max);
-  };
-  int64_t index_min = std::min(clamp_min, clamp_max);
-  int64_t index_max = clamp_max;
-  // Auto-generated indices are 0 to the count - 1, and where they don't wrap
-  // with the offset, the clamp keeps their order.
-  auto vgt_draw_initiator = regs.Get<reg::VGT_DRAW_INITIATOR>();
-  if (vgt_draw_initiator.source_select == xenos::SourceSelect::kAutoIndex &&
-      vgt_draw_initiator.num_indices) {
-    int64_t first_index = regs.Get<reg::VGT_INDX_OFFSET>().indx_offset;
-    int64_t last_index = first_index + vgt_draw_initiator.num_indices - 1;
-    if (last_index <= 0xFFFFFF) {
-      index_min = clamp_index(first_index);
-      index_max = clamp_index(last_index);
-    }
-  }
+  uint32_t index_min_unsigned, index_max_unsigned;
+  GetVertexIndexRange(regs, index_min_unsigned, index_max_unsigned);
+  int64_t index_min = index_min_unsigned, index_max = index_max_unsigned;
   int64_t first_word = INT64_MAX, end_word = INT64_MIN;
   for (const Shader::VertexBinding::Attribute& attribute :
        binding->attributes) {
@@ -1212,56 +1228,453 @@ void GetVertexFetchReadRange(
   length = uint32_t(read_end - read_start);
 }
 
+namespace {
+
+// Both ends of the values a register component may have in the host shader. A
+// value that isn't known is infinite.
+struct ShaderValueRange {
+  float low = -INFINITY;
+  float high = INFINITY;
+  bool is_known() const { return std::isfinite(low) && std::isfinite(high); }
+};
+
+// Whether adding two floats as doubles doesn't round.
+bool IsDoubleSumExact(float a, float b) {
+  double a_abs = std::abs(double(a));
+  double b_abs = std::abs(double(b));
+  return a_abs == 0.0 || b_abs == 0.0 ||
+         std::max(a_abs, b_abs) < std::min(a_abs, b_abs) * 0x1p28;
+}
+
+// What the host shader may have for a result between two bounds, as it may
+// round to the nearest or toward zero and flush denormals.
+ShaderValueRange RoundShaderValueRange(double low, bool is_low_exact,
+                                       double high, bool is_high_exact) {
+  if (!(low <= high) || !(low >= -FLT_MAX) || !(high <= FLT_MAX)) {
+    return ShaderValueRange();
+  }
+  ShaderValueRange range;
+  range.low = float(low);
+  if (!is_low_exact || double(range.low) != low) {
+    range.low = std::nextafter(range.low, -INFINITY);
+  }
+  if (range.low > 0.0f && range.low < FLT_MIN) {
+    range.low = 0.0f;
+  }
+  range.high = float(high);
+  if (!is_high_exact || double(range.high) != high) {
+    range.high = std::nextafter(range.high, INFINITY);
+  }
+  if (range.high < 0.0f && range.high > -FLT_MIN) {
+    range.high = 0.0f;
+  }
+  return range;
+}
+
+ShaderValueRange NegateShaderValueRange(const ShaderValueRange& a) {
+  ShaderValueRange range;
+  range.low = -a.high;
+  range.high = -a.low;
+  return range;
+}
+
+ShaderValueRange AddShaderValueRanges(const ShaderValueRange& a,
+                                      const ShaderValueRange& b) {
+  if (!a.is_known() || !b.is_known()) {
+    return ShaderValueRange();
+  }
+  return RoundShaderValueRange(
+      double(a.low) + double(b.low), IsDoubleSumExact(a.low, b.low),
+      double(a.high) + double(b.high), IsDoubleSumExact(a.high, b.high));
+}
+
+ShaderValueRange MultiplyShaderValueRanges(const ShaderValueRange& a,
+                                           const ShaderValueRange& b) {
+  if (!a.is_known() || !b.is_known()) {
+    return ShaderValueRange();
+  }
+  // Products of two floats are exact as doubles.
+  double products[] = {
+      double(a.low) * double(b.low), double(a.low) * double(b.high),
+      double(a.high) * double(b.low), double(a.high) * double(b.high)};
+  auto bounds = std::minmax_element(std::begin(products), std::end(products));
+  return RoundShaderValueRange(*bounds.first, true, *bounds.second, true);
+}
+
+// For the operations that keep the order of the values and don't round.
+template <typename Operation>
+ShaderValueRange MapShaderValueRange(const ShaderValueRange& a,
+                                     Operation operation) {
+  ShaderValueRange range;
+  if (a.is_known()) {
+    range.low = operation(a.low);
+    range.high = operation(a.high);
+  }
+  return range;
+}
+// For choosing one of two values in a way that keeps their order.
+template <typename Operation>
+ShaderValueRange MapShaderValueRanges(const ShaderValueRange& a,
+                                      const ShaderValueRange& b,
+                                      Operation operation) {
+  ShaderValueRange range;
+  if (a.is_known() && b.is_known()) {
+    range.low = operation(a.low, b.low);
+    range.high = operation(a.high, b.high);
+  }
+  return range;
+}
+
+ShaderValueRange FractionShaderValueRange(const ShaderValueRange& a) {
+  ShaderValueRange range;
+  if (a.is_known()) {
+    range.low = 0.0f;
+    range.high = 1.0f;
+  }
+  return range;
+}
+
+struct MemExportAddressState {
+  ShaderValueRange registers[xenos::kMaxShaderTempRegisters][4];
+  ShaderValueRange ps;
+};
+
+ShaderValueRange GetOperandValueRange(const RegisterFile& regs,
+                                      uint32_t float_constants_base,
+                                      const MemExportAddressState& state,
+                                      const InstructionOperand& operand,
+                                      uint32_t component_index) {
+  ShaderValueRange range;
+  SwizzleSource component = operand.GetComponent(component_index);
+  if (operand.storage_addressing_mode !=
+          InstructionStorageAddressingMode::kAbsolute ||
+      component > SwizzleSource::kW) {
+    return range;
+  }
+  uint32_t component_offset = uint32_t(component) - uint32_t(SwizzleSource::kX);
+  if (operand.storage_source == InstructionStorageSource::kRegister) {
+    range = state.registers[operand.storage_index][component_offset];
+  } else if (operand.storage_source ==
+             InstructionStorageSource::kConstantFloat) {
+    uint32_t constant_index = float_constants_base + operand.storage_index;
+    if (constant_index >= 512) {
+      return range;
+    }
+    float value = regs.Get<float>(XE_GPU_REG_SHADER_CONSTANT_000_X +
+                                  constant_index * 4 + component_offset);
+    // The host may flush a denormal.
+    bool is_denormal = std::abs(value) < FLT_MIN;
+    range.low = is_denormal ? std::min(value, 0.0f) : value;
+    range.high = is_denormal ? std::max(value, 0.0f) : value;
+  }
+  if (!range.is_known()) {
+    return ShaderValueRange();
+  }
+  if (operand.is_absolute_value) {
+    if (range.high <= 0.0f) {
+      range = NegateShaderValueRange(range);
+    } else if (range.low < 0.0f) {
+      range.high = std::max(-range.low, range.high);
+      range.low = 0.0f;
+    }
+  }
+  if (operand.is_negated) {
+    range = NegateShaderValueRange(range);
+  }
+  return range;
+}
+
+ShaderValueRange GetAluVectorResultRange(const RegisterFile& regs,
+                                         uint32_t float_constants_base,
+                                         const MemExportAddressState& state,
+                                         const ParsedAluInstruction& alu,
+                                         uint32_t component_index) {
+  auto operand = [&](uint32_t operand_index) {
+    return GetOperandValueRange(regs, float_constants_base, state,
+                                alu.vector_operands[operand_index],
+                                component_index);
+  };
+  switch (alu.vector_opcode) {
+    case ucode::AluVectorOpcode::kAdd:
+      return AddShaderValueRanges(operand(0), operand(1));
+    case ucode::AluVectorOpcode::kMul:
+      return MultiplyShaderValueRanges(operand(0), operand(1));
+    case ucode::AluVectorOpcode::kMad:
+      // The host shader rounds the product before adding.
+      return AddShaderValueRanges(
+          MultiplyShaderValueRanges(operand(0), operand(1)), operand(2));
+    case ucode::AluVectorOpcode::kMax:
+      return MapShaderValueRanges(operand(0), operand(1), [](float a, float b) {
+        return std::max(a, b);
+      });
+    case ucode::AluVectorOpcode::kMin:
+      return MapShaderValueRanges(operand(0), operand(1), [](float a, float b) {
+        return std::min(a, b);
+      });
+    case ucode::AluVectorOpcode::kFrc:
+      return FractionShaderValueRange(operand(0));
+    case ucode::AluVectorOpcode::kTrunc:
+      return MapShaderValueRange(operand(0),
+                                 [](float a) { return std::trunc(a); });
+    case ucode::AluVectorOpcode::kFloor:
+      return MapShaderValueRange(operand(0),
+                                 [](float a) { return std::floor(a); });
+    default:
+      return ShaderValueRange();
+  }
+}
+
+ShaderValueRange GetAluScalarResultRange(const RegisterFile& regs,
+                                         uint32_t float_constants_base,
+                                         const MemExportAddressState& state,
+                                         const ParsedAluInstruction& alu) {
+  auto operand = [&](uint32_t operand_index, uint32_t component_index) {
+    return GetOperandValueRange(regs, float_constants_base, state,
+                                alu.scalar_operands[operand_index],
+                                component_index);
+  };
+  switch (alu.scalar_opcode) {
+    case ucode::AluScalarOpcode::kAdds:
+      return AddShaderValueRanges(operand(0, 0), operand(0, 1));
+    case ucode::AluScalarOpcode::kSubs:
+      return AddShaderValueRanges(operand(0, 0),
+                                  NegateShaderValueRange(operand(0, 1)));
+    case ucode::AluScalarOpcode::kMuls:
+      return MultiplyShaderValueRanges(operand(0, 0), operand(0, 1));
+    case ucode::AluScalarOpcode::kMaxs:
+      return MapShaderValueRanges(
+          operand(0, 0), operand(0, 1),
+          [](float a, float b) { return std::max(a, b); });
+    case ucode::AluScalarOpcode::kMins:
+      return MapShaderValueRanges(
+          operand(0, 0), operand(0, 1),
+          [](float a, float b) { return std::min(a, b); });
+    case ucode::AluScalarOpcode::kFrcs:
+      return FractionShaderValueRange(operand(0, 0));
+    case ucode::AluScalarOpcode::kTruncs:
+      return MapShaderValueRange(operand(0, 0),
+                                 [](float a) { return std::trunc(a); });
+    case ucode::AluScalarOpcode::kFloors:
+      return MapShaderValueRange(operand(0, 0),
+                                 [](float a) { return std::floor(a); });
+    case ucode::AluScalarOpcode::kMulsc0:
+    case ucode::AluScalarOpcode::kMulsc1:
+      return MultiplyShaderValueRanges(operand(0, 0), operand(1, 0));
+    case ucode::AluScalarOpcode::kAddsc0:
+    case ucode::AluScalarOpcode::kAddsc1:
+      return AddShaderValueRanges(operand(0, 0), operand(1, 0));
+    case ucode::AluScalarOpcode::kSubsc0:
+    case ucode::AluScalarOpcode::kSubsc1:
+      return AddShaderValueRanges(operand(0, 0),
+                                  NegateShaderValueRange(operand(1, 0)));
+    case ucode::AluScalarOpcode::kRetainPrev:
+      return state.ps;
+    default:
+      return ShaderValueRange();
+  }
+}
+
+ShaderValueRange SaturateShaderValueRange(const ShaderValueRange& a) {
+  ShaderValueRange range;
+  range.low = a.is_known() ? std::clamp(a.low, 0.0f, 1.0f) : 0.0f;
+  range.high = a.is_known() ? std::clamp(a.high, 0.0f, 1.0f) : 1.0f;
+  return range;
+}
+
+// Adds the elements first_element to last_element of the stream in a float
+// constant, as far as the stream has them.
+void AddMemExportStreamRange(const RegisterFile& regs,
+                             uint32_t float_constant_index,
+                             uint32_t first_element, uint32_t last_element,
+                             std::vector<MemExportRange>& ranges_out) {
+  xenos::xe_gpu_memexport_stream_t stream =
+      regs.GetMemExportStream(float_constant_index);
+  // Safety checks for stream constants potentially not set up if the export
+  // isn't done on the control flow path taken by the shader (not checking the
+  // Y component because the index is more likely to be constructed
+  // arbitrarily).
+  // The hardware validates the upper bits of eA according to the
+  // IPR2015-00325 sequencer specification.
+  if (stream.const_0x1 != 0x1 || stream.const_0x4b0 != 0x4B0 ||
+      stream.const_0x96 != 0x96 || !stream.index_count) {
+    return;
+  }
+  const FormatInfo& format_info =
+      *FormatInfo::Get(xenos::TextureFormat(stream.format));
+  if (format_info.type != FormatType::kResolvable) {
+    XELOGE("Unsupported memexport format {}",
+           FormatInfo::GetName(format_info.format));
+    // Translated shaders shouldn't be performing exports with an unknown
+    // format, the draw can still be performed.
+    return;
+  }
+  last_element = std::min(last_element, uint32_t(stream.index_count) - 1);
+  if (first_element > last_element) {
+    return;
+  }
+  uint32_t element_size_bytes = format_info.bits_per_pixel >> 3;
+  // Mask to physical like the shader - the guest may use a mirror window.
+  uint32_t stream_base_address =
+      xenos::CpuToGpu(uint32_t(stream.base_address) << 2);
+  uint32_t range_start =
+      (stream_base_address + first_element * element_size_bytes) & ~uint32_t(3);
+  uint32_t range_end =
+      stream_base_address + (last_element + 1) * element_size_bytes;
+  // Try to reduce the number of shared memory operations when writing
+  // different elements into the same buffer through different exports
+  // (happens in 4D5307E6).
+  for (MemExportRange& range : ranges_out) {
+    uint32_t other_start = range.base_address_dwords << 2;
+    uint32_t other_end = other_start + range.size_bytes;
+    if (range_start > other_end || other_start > range_end) {
+      continue;
+    }
+    uint32_t merged_start = std::min(range_start, other_start);
+    range.base_address_dwords = merged_start >> 2;
+    range.size_bytes = std::max(range_end, other_end) - merged_start;
+    return;
+  }
+  ranges_out.emplace_back(range_start >> 2, range_end - range_start);
+}
+
+}  // namespace
+
 void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
-                        std::vector<MemExportRange>& ranges_out) {
-  if (!shader.memexport_eM_written()) {
+                        std::vector<MemExportRange>& ranges_out,
+                        bool is_r0_x_vertex_index) {
+  uint32_t eM_written = shader.memexport_eM_written();
+  if (!eM_written) {
     // The shader has eA writes, but no real exports.
     return;
   }
   uint32_t float_constants_base = shader.type() == xenos::ShaderType::kVertex
                                       ? regs.Get<reg::SQ_VS_CONST>().base
                                       : regs.Get<reg::SQ_PS_CONST>().base;
-  for (uint32_t constant_index : shader.memexport_stream_constants()) {
-    xenos::xe_gpu_memexport_stream_t stream =
-        regs.GetMemExportStream(float_constants_base + constant_index);
-    // Safety checks for stream constants potentially not set up if the export
-    // isn't done on the control flow path taken by the shader (not checking the
-    // Y component because the index is more likely to be constructed
-    // arbitrarily).
-    // The hardware validates the upper bits of eA according to the
-    // IPR2015-00325 sequencer specification.
-    if (stream.const_0x1 != 0x1 || stream.const_0x4b0 != 0x4B0 ||
-        stream.const_0x96 != 0x96 || !stream.index_count) {
+  const std::vector<Shader::MemExportAddressStep>& steps =
+      shader.memexport_address_steps();
+  if (!is_r0_x_vertex_index || steps.empty()) {
+    for (uint32_t constant_index : shader.memexport_stream_constants()) {
+      AddMemExportStreamRange(regs, float_constants_base + constant_index, 0,
+                              UINT32_MAX, ranges_out);
+    }
+    return;
+  }
+
+  // Follow the eA calculations with the vertex indices of the draw as a range.
+  MemExportAddressState state;
+  uint32_t vertex_index_min, vertex_index_max;
+  GetVertexIndexRange(regs, vertex_index_min, vertex_index_max);
+  state.registers[0][0].low = float(vertex_index_min);
+  state.registers[0][0].high = float(vertex_index_max);
+  // eM# is written to the element # after the one at the index.
+  uint32_t eM_first;
+  xe::bit_scan_forward(eM_written, &eM_first);
+  uint32_t eM_last = xe::log2_floor(eM_written);
+  for (const Shader::MemExportAddressStep& step : steps) {
+    if (!step.is_alu) {
+      int32_t unknown_register_first = int32_t(step.unknown_register);
+      int32_t unknown_register_last = unknown_register_first;
+      xenos::LoopConstant loop_constant;
+      loop_constant.value = 0;
+      uint32_t iteration_count = 1;
+      if (step.unknown_loop_constant != UINT32_MAX) {
+        loop_constant.value = regs[XE_GPU_REG_SHADER_CONSTANT_LOOP_00 +
+                                   step.unknown_loop_constant];
+        iteration_count = loop_constant.count;
+      }
+      int32_t loop_address = int32_t(loop_constant.start);
+      for (uint32_t i = 0; i < iteration_count;
+           ++i, loop_address += loop_constant.step) {
+        if (step.unknown_loop_constant != UINT32_MAX) {
+          // The host clamps to the registers it has, which may be more than
+          // the shader addresses statically.
+          int32_t register_bound =
+              int32_t(shader.register_static_address_bound());
+          int32_t relative_register =
+              int32_t(step.unknown_register) + loop_address;
+          unknown_register_last =
+              std::clamp(relative_register, int32_t(0),
+                         int32_t(xenos::kMaxShaderTempRegisters) - 1);
+          unknown_register_first =
+              relative_register < register_bound
+                  ? unknown_register_last
+                  : std::max(register_bound - 1, int32_t(0));
+        }
+        for (int32_t j = unknown_register_first; j <= unknown_register_last;
+             ++j) {
+          for (uint32_t k = 0; k < 4; ++k) {
+            if (step.unknown_components & (1 << k)) {
+              state.registers[j][k] = ShaderValueRange();
+            }
+          }
+        }
+      }
       continue;
     }
-    const FormatInfo& format_info =
-        *FormatInfo::Get(xenos::TextureFormat(stream.format));
-    if (format_info.type != FormatType::kResolvable) {
-      XELOGE("Unsupported memexport format {}",
-             FormatInfo::GetName(format_info.format));
-      // Translated shaders shouldn't be performing exports with an unknown
-      // format, the draw can still be performed.
-      continue;
-    }
-    uint32_t stream_size_bytes =
-        stream.index_count * (format_info.bits_per_pixel >> 3);
-    // Mask to physical like the shader - the guest may use a mirror window.
-    uint32_t stream_base_address_dwords =
-        xenos::CpuToGpu(uint32_t(stream.base_address) << 2) >> 2;
-    // Try to reduce the number of shared memory operations when writing
-    // different elements into the same buffer through different exports
-    // (happens in 4D5307E6).
-    bool range_reused = false;
-    for (MemExportRange& range : ranges_out) {
-      if (range.base_address_dwords == stream_base_address_dwords) {
-        range.size_bytes = std::max(range.size_bytes, stream_size_bytes);
-        range_reused = true;
-        break;
+    // Both operations read the operands before either result is written.
+    const ParsedAluInstruction& alu = step.alu;
+    const InstructionResult& vector_result = alu.vector_and_constant_result;
+    ShaderValueRange vector_values[4];
+    for (uint32_t i = 0; i < 4; ++i) {
+      if (!(step.alu_vector_components & (1 << i))) {
+        continue;
+      }
+      ShaderValueRange& value = vector_values[i];
+      if (vector_result.components[i] > SwizzleSource::kW) {
+        value.low = value.high =
+            vector_result.components[i] == SwizzleSource::k1 ? 1.0f : 0.0f;
+        continue;
+      }
+      value =
+          GetAluVectorResultRange(regs, float_constants_base, state, alu, i);
+      if (vector_result.is_clamped) {
+        value = SaturateShaderValueRange(value);
       }
     }
-    // Add a new range if haven't expanded an existing one.
-    if (!range_reused) {
-      ranges_out.emplace_back(stream_base_address_dwords, stream_size_bytes);
+    ShaderValueRange scalar_value;
+    if (step.alu_scalar) {
+      scalar_value =
+          GetAluScalarResultRange(regs, float_constants_base, state, alu);
+    }
+
+    if (step.stream_constant != UINT32_MAX) {
+      // An export is done for an index in Y that is 2^23 plus a 23-bit integer.
+      const ShaderValueRange& index_value = vector_values[1];
+      float first_value = 0x1p23f, last_value = 0x1p24f - 1.0f;
+      if (index_value.is_known()) {
+        first_value = std::max(std::ceil(index_value.low), first_value);
+        last_value = std::min(std::floor(index_value.high), last_value);
+      }
+      if (first_value <= last_value) {
+        AddMemExportStreamRange(
+            regs, float_constants_base + step.stream_constant,
+            uint32_t(first_value) - (UINT32_C(1) << 23) + eM_first,
+            uint32_t(last_value) - (UINT32_C(1) << 23) + eM_last, ranges_out);
+      }
+    } else if (vector_result.storage_target ==
+               InstructionStorageTarget::kRegister) {
+      for (uint32_t i = 0; i < 4; ++i) {
+        if (step.alu_vector_components & (1 << i)) {
+          state.registers[vector_result.storage_index][i] = vector_values[i];
+        }
+      }
+    }
+    if (step.alu_scalar) {
+      if (alu.scalar_opcode != ucode::AluScalarOpcode::kRetainPrev) {
+        state.ps = scalar_value;
+      }
+      const InstructionResult& scalar_result = alu.scalar_result;
+      if (scalar_result.storage_target == InstructionStorageTarget::kRegister) {
+        if (scalar_result.is_clamped) {
+          scalar_value = SaturateShaderValueRange(scalar_value);
+        }
+        uint32_t scalar_write_mask = scalar_result.GetUsedWriteMask();
+        for (uint32_t i = 0; i < 4; ++i) {
+          if (scalar_write_mask & (1 << i)) {
+            state.registers[scalar_result.storage_index][i] = scalar_value;
+          }
+        }
+      }
     }
   }
 }

@@ -693,8 +693,13 @@ struct MemExportRange {
 
 // Gathers memory ranges involved in memexports in the shader with the float
 // constants from the registers, adding them to ranges_out.
+// is_r0_x_vertex_index is for a vertex shader the host starts with r0.x = the
+// clamped vertex index. A stream is then narrowed to the elements the draw can
+// write if the shader calculates the export indices from what's known for the
+// draw.
 void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
-                        std::vector<MemExportRange>& ranges_out);
+                        std::vector<MemExportRange>& ranges_out,
+                        bool is_r0_x_vertex_index = false);
 
 // Narrows the buffer of a vertex fetch constant, as a range of bytes, to the
 // part the vertex shader can fetch if every fetch from it is indexed by the
