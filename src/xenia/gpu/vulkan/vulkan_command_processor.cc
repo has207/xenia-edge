@@ -3618,6 +3618,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   const bool memexport_used_vertex =
       vertex_shader->memexport_eM_written() != 0 &&
       device_properties.vertexPipelineStoresAndAtomics;
+  // Whether the draw has one export range and the vertex shader writes every
+  // byte of it if it runs for each vertex index of the draw.
+  bool memexport_range_fully_written = false;
   if (memexport_used_vertex) {
     // As in the primitive processor.
     bool tessellation_enabled =
@@ -3625,7 +3628,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
         regs.Get<reg::VGT_OUTPUT_PATH_CNTL>().path_select ==
             xenos::VGTOutputPath::kTessellationEnable;
     draw_util::AddMemExportRanges(regs, *vertex_shader, memexport_ranges_,
-                                  !tessellation_enabled);
+                                  !tessellation_enabled,
+                                  &memexport_range_fully_written);
   }
 
   // Pixel shader analysis.
@@ -3660,6 +3664,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   const bool memexport_used = memexport_used_vertex || memexport_used_pixel;
   if (memexport_used_pixel) {
     draw_util::AddMemExportRanges(regs, *pixel_shader, memexport_ranges_);
+    memexport_range_fully_written = false;
   }
   // Exports land in guest RAM through the host buffer.
   if (cvars::memexport_enable &&
@@ -4262,6 +4267,11 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   // the staging readback carries the output instead, and when memexport_enable
   // asks for device-local output.
   bool route_to_host = false;
+  // Vertex shader stores into the host buffer are slow. An export writing every
+  // byte of its range goes to the shared memory buffer and the range is copied
+  // to the host buffer after the draw. That takes the real pipeline with the
+  // shader running once for each vertex index of the draw.
+  bool memexport_copy_to_host = false;
   if (cvars::memexport_enable &&
       shared_memory_host_and_edram_descriptor_set_ != VK_NULL_HANDLE) {
     uint32_t guest_index_length =
@@ -4270,21 +4280,61 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
             ? primitive_processing_result.guest_draw_vertex_count *
                   uint32_t(sizeof(uint32_t))
             : 0;
-    route_to_host =
-        memexport_used ||
-        (any_memexport_pages_written_ &&
-         ((guest_index_length &&
-           IsMemexportRange(primitive_processing_result.guest_index_base,
-                            guest_index_length)) ||
-          VertexFetchInMemexportRange(regs, *vertex_shader, pixel_shader)));
+    uint32_t host_vertex_count =
+        primitive_processing_result.host_draw_vertex_count;
+    if (memexport_range_fully_written && !bound_is_placeholder &&
+        !pipeline_late_bound && predicate_buffer == VK_NULL_HANDLE &&
+        primitive_processing_result.host_vertex_shader_type ==
+            Shader::HostVertexShaderType::kVertex &&
+        primitive_processing_result.index_buffer_type ==
+            PrimitiveProcessor::ProcessedIndexBufferType::kNone &&
+        host_vertex_count == regs.Get<reg::VGT_DRAW_INITIATOR>().num_indices) {
+      // A vertex outside a complete primitive may be left unshaded.
+      switch (primitive_processing_result.host_primitive_type) {
+        case xenos::PrimitiveType::kPointList:
+          memexport_copy_to_host = true;
+          break;
+        case xenos::PrimitiveType::kLineList:
+          memexport_copy_to_host = !(host_vertex_count & 1);
+          break;
+        case xenos::PrimitiveType::kLineStrip:
+          memexport_copy_to_host = host_vertex_count >= 2;
+          break;
+        case xenos::PrimitiveType::kTriangleList:
+        case xenos::PrimitiveType::kRectangleList:
+          memexport_copy_to_host = !(host_vertex_count % 3);
+          break;
+        case xenos::PrimitiveType::kTriangleFan:
+        case xenos::PrimitiveType::kTriangleStrip:
+          memexport_copy_to_host = host_vertex_count >= 3;
+          break;
+        case xenos::PrimitiveType::kQuadList:
+          memexport_copy_to_host = !(host_vertex_count & 3);
+          break;
+        default:
+          break;
+      }
+    }
+    bool inputs_in_memexport_range =
+        any_memexport_pages_written_ &&
+        ((guest_index_length &&
+          IsMemexportRange(primitive_processing_result.guest_index_base,
+                           guest_index_length)) ||
+         VertexFetchInMemexportRange(regs, *vertex_shader, pixel_shader));
+    route_to_host = !memexport_copy_to_host &&
+                    (memexport_used || inputs_in_memexport_range);
     // Resolve output reaches guest RAM only once something needs it there. A
     // draw only reading export output reads the shared memory buffer instead
     // while its inputs hold resolve output not copied yet, with the export
-    // output among them copied there first.
-    if (route_to_host && !memexport_used &&
-        DrawInputsHaveUncopiedResolveOutput(
-            regs, *vertex_shader, pixel_shader,
-            primitive_processing_result.guest_index_base, guest_index_length)) {
+    // output among them copied there first. An export to that buffer reads its
+    // inputs there as well.
+    if (memexport_copy_to_host
+            ? inputs_in_memexport_range
+            : route_to_host && !memexport_used &&
+                  DrawInputsHaveUncopiedResolveOutput(
+                      regs, *vertex_shader, pixel_shader,
+                      primitive_processing_result.guest_index_base,
+                      guest_index_length)) {
       route_to_host = false;
       EnsureDrawInputsInDeviceBuffer(
           regs, *vertex_shader, pixel_shader,
@@ -4461,7 +4511,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   // Without the host buffer the output is read back and only the bytes the draw
   // changed are copied out, as the CPU may write the rest of the range in the
   // meantime. A snapshot from before the draw tells them apart.
-  if (!memexport_ranges_.empty() && !route_to_host &&
+  if (!memexport_ranges_.empty() && !route_to_host && !memexport_copy_to_host &&
       !shared_memory_->is_zero_copy() && cvars::memexport_enable) {
     SnapshotMemexportForReadback();
   }
@@ -4574,7 +4624,15 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   }
 
   if (!memexport_ranges_.empty()) {
-    if (route_to_host || shared_memory_->is_zero_copy()) {
+    if (memexport_copy_to_host) {
+      for (const draw_util::MemExportRange& memexport_range :
+           memexport_ranges_) {
+        CopyMemexportRangeToHostBuffer(memexport_range.base_address_dwords << 2,
+                                       memexport_range.size_bytes);
+      }
+    }
+    if (route_to_host || memexport_copy_to_host ||
+        shared_memory_->is_zero_copy()) {
       // Producer draw: output lands in guest RAM (host_buffer_, or buffer_
       // under zero-copy) with no readback needed. Just record the written pages
       // for fences and coherency requests. With the host buffer, consumers then
@@ -4585,7 +4643,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
         MarkMemexportPagesWritten(
             memexport_range.base_address_dwords << 2,
             memexport_range.size_bytes,
-            IsMemexportAwaited(memexport_used_vertex, memexport_used_pixel));
+            IsMemexportAwaited(memexport_used_vertex, memexport_used_pixel),
+            memexport_copy_to_host);
       }
     } else if (cvars::memexport_enable) {
       // There is no host buffer to route to and buffer_ is device-local. The
@@ -4685,6 +4744,39 @@ void VulkanCommandProcessor::FlushMemexportStagingReadback() {
                                      staged.address, length);
   }
   memexport_staged_.clear();
+}
+
+void VulkanCommandProcessor::CopyMemexportRangeToHostBuffer(
+    uint32_t base_bytes, uint32_t size_bytes) {
+  VkBuffer host_buffer = shared_memory_->host_buffer();
+  const VkPipelineStageFlags read_stages =
+      VK_PIPELINE_STAGE_VERTEX_INPUT_BIT | guest_shader_pipeline_stages_ |
+      VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT;
+  const VkAccessFlags read_access = VK_ACCESS_INDEX_READ_BIT |
+                                    VK_ACCESS_SHADER_READ_BIT |
+                                    VK_ACCESS_TRANSFER_READ_BIT;
+  // The draw's writes have to be available to the transfer and whatever was
+  // done with the range in the host buffer before has to be over.
+  shared_memory_->Use(VulkanSharedMemory::Usage::kRead);
+  PushBufferMemoryBarrier(
+      host_buffer, VkDeviceSize(base_bytes), VkDeviceSize(size_bytes),
+      read_stages, VK_PIPELINE_STAGE_TRANSFER_BIT,
+      read_access | VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT,
+      VK_ACCESS_TRANSFER_WRITE_BIT);
+  SubmitBarriers(true);
+
+  VkBufferCopy copy_region;
+  copy_region.srcOffset = base_bytes;
+  copy_region.dstOffset = base_bytes;
+  copy_region.size = size_bytes;
+  deferred_command_buffer_.CmdVkCopyBuffer(shared_memory_->buffer(),
+                                           host_buffer, 1, &copy_region);
+
+  // Make the copied data visible to the following reads.
+  PushBufferMemoryBarrier(host_buffer, VkDeviceSize(base_bytes),
+                          VkDeviceSize(size_bytes),
+                          VK_PIPELINE_STAGE_TRANSFER_BIT, read_stages,
+                          VK_ACCESS_TRANSFER_WRITE_BIT, read_access);
 }
 
 bool VulkanCommandProcessor::EnsureMemexportRangeInDeviceBuffer(

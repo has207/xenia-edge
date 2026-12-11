@@ -697,9 +697,13 @@ struct MemExportRange {
 // clamped vertex index. A stream is then narrowed to the elements the draw can
 // write if the shader calculates the export indices from what's known for the
 // draw.
+// is_range_fully_written_out receives whether one range was added to an empty
+// ranges_out and the draw writes every byte of it, as long as the shader is
+// invoked for each vertex index of the draw.
 void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
                         std::vector<MemExportRange>& ranges_out,
-                        bool is_r0_x_vertex_index = false);
+                        bool is_r0_x_vertex_index = false,
+                        bool* is_range_fully_written_out = nullptr);
 
 // Narrows the buffer of a vertex fetch constant, as a range of bytes, to the
 // part the vertex shader can fetch if every fetch from it is indexed by the

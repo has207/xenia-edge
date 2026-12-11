@@ -1148,8 +1148,9 @@ uint32_t GetNormalizedColorMask(const RegisterFile& regs,
 namespace {
 
 // The range of the vertex index that a host vertex shader starts with in r0.x
-// unless it's used for tessellation.
-void GetVertexIndexRange(const RegisterFile& regs, uint32_t& index_min_out,
+// unless it's used for tessellation. Returns whether the draw has every index
+// of the range.
+bool GetVertexIndexRange(const RegisterFile& regs, uint32_t& index_min_out,
                          uint32_t& index_max_out) {
   // The index is min(max((index + offset) & 0xFFFFFF, min), max), so the
   // maximum wins if it's below the minimum.
@@ -1160,6 +1161,7 @@ void GetVertexIndexRange(const RegisterFile& regs, uint32_t& index_min_out,
   };
   int64_t index_min = std::min(clamp_min, clamp_max);
   int64_t index_max = clamp_max;
+  bool is_every_index_drawn = false;
   // Auto-generated indices are 0 to the count - 1, and where they don't wrap
   // with the offset, the clamp keeps their order.
   auto vgt_draw_initiator = regs.Get<reg::VGT_DRAW_INITIATOR>();
@@ -1170,10 +1172,12 @@ void GetVertexIndexRange(const RegisterFile& regs, uint32_t& index_min_out,
     if (last_index <= 0xFFFFFF) {
       index_min = clamp_index(first_index);
       index_max = clamp_index(last_index);
+      is_every_index_drawn = true;
     }
   }
   index_min_out = uint32_t(index_min);
   index_max_out = uint32_t(index_max);
+  return is_every_index_drawn;
 }
 
 }  // namespace
@@ -1235,8 +1239,26 @@ namespace {
 struct ShaderValueRange {
   float low = -INFINITY;
   float high = INFINITY;
+  // Whether the value is index_factor * the vertex index + index_offset in
+  // every invocation, with the host shader rounding nothing on the way.
+  bool is_index_linear = false;
+  double index_factor = 0.0;
+  double index_offset = 0.0;
   bool is_known() const { return std::isfinite(low) && std::isfinite(high); }
 };
+
+// For a range that has the lowest and the highest value of a linear function of
+// the vertex index as its ends. Only integers that floats hold exactly are
+// followed, as operations on them are exact.
+void SetShaderValueRangeLinear(ShaderValueRange& range, double index_factor,
+                               double index_offset) {
+  range.is_index_linear = range.is_known() && std::abs(range.low) <= 0x1p24f &&
+                          std::abs(range.high) <= 0x1p24f &&
+                          std::trunc(index_factor) == index_factor &&
+                          std::trunc(index_offset) == index_offset;
+  range.index_factor = index_factor;
+  range.index_offset = index_offset;
+}
 
 // Whether adding two floats as doubles doesn't round.
 bool IsDoubleSumExact(float a, float b) {
@@ -1275,6 +1297,9 @@ ShaderValueRange NegateShaderValueRange(const ShaderValueRange& a) {
   ShaderValueRange range;
   range.low = -a.high;
   range.high = -a.low;
+  range.is_index_linear = a.is_index_linear;
+  range.index_factor = -a.index_factor;
+  range.index_offset = -a.index_offset;
   return range;
 }
 
@@ -1283,9 +1308,14 @@ ShaderValueRange AddShaderValueRanges(const ShaderValueRange& a,
   if (!a.is_known() || !b.is_known()) {
     return ShaderValueRange();
   }
-  return RoundShaderValueRange(
+  ShaderValueRange range = RoundShaderValueRange(
       double(a.low) + double(b.low), IsDoubleSumExact(a.low, b.low),
       double(a.high) + double(b.high), IsDoubleSumExact(a.high, b.high));
+  if (a.is_index_linear && b.is_index_linear) {
+    SetShaderValueRangeLinear(range, a.index_factor + b.index_factor,
+                              a.index_offset + b.index_offset);
+  }
+  return range;
 }
 
 ShaderValueRange MultiplyShaderValueRanges(const ShaderValueRange& a,
@@ -1298,10 +1328,21 @@ ShaderValueRange MultiplyShaderValueRanges(const ShaderValueRange& a,
       double(a.low) * double(b.low), double(a.low) * double(b.high),
       double(a.high) * double(b.low), double(a.high) * double(b.high)};
   auto bounds = std::minmax_element(std::begin(products), std::end(products));
-  return RoundShaderValueRange(*bounds.first, true, *bounds.second, true);
+  ShaderValueRange range =
+      RoundShaderValueRange(*bounds.first, true, *bounds.second, true);
+  // Linear if one of the two is a constant.
+  if (a.is_index_linear && b.is_index_linear &&
+      (a.index_factor == 0.0 || b.index_factor == 0.0)) {
+    SetShaderValueRangeLinear(
+        range,
+        a.index_factor * b.index_offset + b.index_factor * a.index_offset,
+        a.index_offset * b.index_offset);
+  }
+  return range;
 }
 
-// For the operations that keep the order of the values and don't round.
+// For the operations that keep the order of the values, don't round and leave
+// integers as they are.
 template <typename Operation>
 ShaderValueRange MapShaderValueRange(const ShaderValueRange& a,
                                      Operation operation) {
@@ -1309,6 +1350,9 @@ ShaderValueRange MapShaderValueRange(const ShaderValueRange& a,
   if (a.is_known()) {
     range.low = operation(a.low);
     range.high = operation(a.high);
+    range.is_index_linear = a.is_index_linear;
+    range.index_factor = a.index_factor;
+    range.index_offset = a.index_offset;
   }
   return range;
 }
@@ -1321,6 +1365,12 @@ ShaderValueRange MapShaderValueRanges(const ShaderValueRange& a,
   if (a.is_known() && b.is_known()) {
     range.low = operation(a.low, b.low);
     range.high = operation(a.high, b.high);
+    if (a.is_index_linear && b.is_index_linear &&
+        a.index_factor == b.index_factor && a.index_offset == b.index_offset) {
+      range.is_index_linear = true;
+      range.index_factor = a.index_factor;
+      range.index_offset = a.index_offset;
+    }
   }
   return range;
 }
@@ -1366,6 +1416,7 @@ ShaderValueRange GetOperandValueRange(const RegisterFile& regs,
     bool is_denormal = std::abs(value) < FLT_MIN;
     range.low = is_denormal ? std::min(value, 0.0f) : value;
     range.high = is_denormal ? std::max(value, 0.0f) : value;
+    SetShaderValueRangeLinear(range, 0.0, value);
   }
   if (!range.is_known()) {
     return ShaderValueRange();
@@ -1376,6 +1427,7 @@ ShaderValueRange GetOperandValueRange(const RegisterFile& regs,
     } else if (range.low < 0.0f) {
       range.high = std::max(-range.low, range.high);
       range.low = 0.0f;
+      range.is_index_linear = false;
     }
   }
   if (operand.is_negated) {
@@ -1482,11 +1534,12 @@ ShaderValueRange SaturateShaderValueRange(const ShaderValueRange& a) {
 }
 
 // Adds the elements first_element to last_element of the stream in a float
-// constant, as far as the stream has them.
-void AddMemExportStreamRange(const RegisterFile& regs,
-                             uint32_t float_constant_index,
-                             uint32_t first_element, uint32_t last_element,
-                             std::vector<MemExportRange>& ranges_out) {
+// constant, as far as the stream has them. Returns the size of an element in
+// bytes, or 0 if nothing was added.
+uint32_t AddMemExportStreamRange(const RegisterFile& regs,
+                                 uint32_t float_constant_index,
+                                 uint32_t first_element, uint32_t last_element,
+                                 std::vector<MemExportRange>& ranges_out) {
   xenos::xe_gpu_memexport_stream_t stream =
       regs.GetMemExportStream(float_constant_index);
   // Safety checks for stream constants potentially not set up if the export
@@ -1497,7 +1550,7 @@ void AddMemExportStreamRange(const RegisterFile& regs,
   // IPR2015-00325 sequencer specification.
   if (stream.const_0x1 != 0x1 || stream.const_0x4b0 != 0x4B0 ||
       stream.const_0x96 != 0x96 || !stream.index_count) {
-    return;
+    return 0;
   }
   const FormatInfo& format_info =
       *FormatInfo::Get(xenos::TextureFormat(stream.format));
@@ -1506,11 +1559,11 @@ void AddMemExportStreamRange(const RegisterFile& regs,
            FormatInfo::GetName(format_info.format));
     // Translated shaders shouldn't be performing exports with an unknown
     // format, the draw can still be performed.
-    return;
+    return 0;
   }
   last_element = std::min(last_element, uint32_t(stream.index_count) - 1);
   if (first_element > last_element) {
-    return;
+    return 0;
   }
   uint32_t element_size_bytes = format_info.bits_per_pixel >> 3;
   // Mask to physical like the shader - the guest may use a mirror window.
@@ -1532,16 +1585,22 @@ void AddMemExportStreamRange(const RegisterFile& regs,
     uint32_t merged_start = std::min(range_start, other_start);
     range.base_address_dwords = merged_start >> 2;
     range.size_bytes = std::max(range_end, other_end) - merged_start;
-    return;
+    return element_size_bytes;
   }
   ranges_out.emplace_back(range_start >> 2, range_end - range_start);
+  return element_size_bytes;
 }
 
 }  // namespace
 
 void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
                         std::vector<MemExportRange>& ranges_out,
-                        bool is_r0_x_vertex_index) {
+                        bool is_r0_x_vertex_index,
+                        bool* is_range_fully_written_out) {
+  if (is_range_fully_written_out) {
+    *is_range_fully_written_out = false;
+  }
+  bool is_only_range = ranges_out.empty();
   uint32_t eM_written = shader.memexport_eM_written();
   if (!eM_written) {
     // The shader has eA writes, but no real exports.
@@ -1563,9 +1622,13 @@ void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
   // Follow the eA calculations with the vertex indices of the draw as a range.
   MemExportAddressState state;
   uint32_t vertex_index_min, vertex_index_max;
-  GetVertexIndexRange(regs, vertex_index_min, vertex_index_max);
+  bool is_every_vertex_index_drawn =
+      GetVertexIndexRange(regs, vertex_index_min, vertex_index_max);
   state.registers[0][0].low = float(vertex_index_min);
   state.registers[0][0].high = float(vertex_index_max);
+  if (is_every_vertex_index_drawn) {
+    SetShaderValueRangeLinear(state.registers[0][0], 1.0, 0.0);
+  }
   // eM# is written to the element # after the one at the index.
   uint32_t eM_first;
   xe::bit_scan_forward(eM_written, &eM_first);
@@ -1623,6 +1686,7 @@ void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
       if (vector_result.components[i] > SwizzleSource::kW) {
         value.low = value.high =
             vector_result.components[i] == SwizzleSource::k1 ? 1.0f : 0.0f;
+        SetShaderValueRangeLinear(value, 0.0, value.low);
         continue;
       }
       value =
@@ -1646,10 +1710,50 @@ void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
         last_value = std::min(std::floor(index_value.high), last_value);
       }
       if (first_value <= last_value) {
-        AddMemExportStreamRange(
-            regs, float_constants_base + step.stream_constant,
+        uint32_t stream_constant_index =
+            float_constants_base + step.stream_constant;
+        uint32_t element_size_bytes = AddMemExportStreamRange(
+            regs, stream_constant_index,
             uint32_t(first_value) - (UINT32_C(1) << 23) + eM_first,
             uint32_t(last_value) - (UINT32_C(1) << 23) + eM_last, ranges_out);
+        // Every byte of the range is written if this is the only export, each
+        // vertex index does it for the stream as it is in the constant and the
+        // elements of one index reach those of the next. The elements also
+        // have to be whole dwords, as smaller ones are stored into the dwords
+        // read around them. The shader wraps addresses past the end of the
+        // physical memory.
+        uint32_t eM_count = eM_last - eM_first + 1;
+        auto is_range_in_physical_memory = [&]() {
+          const MemExportRange& range = ranges_out.back();
+          uint32_t range_last =
+              (range.base_address_dwords << 2) + range.size_bytes - 1;
+          return xenos::CpuToGpu(range_last) == range_last;
+        };
+        auto is_stream_component = [&](uint32_t component) {
+          const ShaderValueRange& value = vector_values[component];
+          return value.low == value.high &&
+                 value.low ==
+                     regs.Get<float>(XE_GPU_REG_SHADER_CONSTANT_000_X +
+                                     stream_constant_index * 4 + component);
+        };
+        // The ends of the range may be beyond what the linear function has.
+        double index_at_min = index_value.index_factor * vertex_index_min +
+                              index_value.index_offset;
+        double index_at_max = index_value.index_factor * vertex_index_max +
+                              index_value.index_offset;
+        if (is_range_fully_written_out && is_only_range &&
+            shader.is_memexport_unconditional() && element_size_bytes &&
+            !(element_size_bytes & 3) && is_range_in_physical_memory() &&
+            eM_written == ((UINT32_C(1) << eM_count) - 1) << eM_first &&
+            index_value.is_index_linear &&
+            std::abs(index_value.index_factor) <= double(eM_count) &&
+            double(index_value.low) == std::min(index_at_min, index_at_max) &&
+            double(index_value.high) == std::max(index_at_min, index_at_max) &&
+            index_value.low >= 0x1p23f && index_value.high < 0x1p24f &&
+            is_stream_component(0) && is_stream_component(2) &&
+            is_stream_component(3)) {
+          *is_range_fully_written_out = true;
+        }
       }
     } else if (vector_result.storage_target ==
                InstructionStorageTarget::kRegister) {

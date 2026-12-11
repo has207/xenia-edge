@@ -1260,6 +1260,8 @@ void Shader::GatherMemExportAddressSteps() {
     // The loop constant aL comes from, UINT32_MAX if not in exactly one loop
     // starting with its own aL.
     uint32_t loop_constant = UINT32_MAX;
+    // How many export allocations are before the instruction.
+    uint32_t memexport_alloc_count = 0;
     ParsedAluInstruction alu;
     InstructionResult fetch_result;
   };
@@ -1271,6 +1273,7 @@ void Shader::GatherMemExportAddressSteps() {
     bool is_repeat;
   };
   std::vector<Loop> loops;
+  uint32_t memexport_alloc_count = 0;
   VertexFetchInstruction previous_vfetch_full;
   std::memset(&previous_vfetch_full, 0, sizeof(previous_vfetch_full));
   bool is_ended = false;
@@ -1280,7 +1283,9 @@ void Shader::GatherMemExportAddressSteps() {
     const ControlFlowInstruction& cf = cf_ab[i & 1];
     switch (cf.opcode()) {
       case ControlFlowOpcode::kNop:
+        continue;
       case ControlFlowOpcode::kAlloc:
+        memexport_alloc_count += cf.alloc.alloc_type() == AllocType::kMemory;
         continue;
       case ControlFlowOpcode::kExec:
       case ControlFlowOpcode::kExecEnd:
@@ -1316,6 +1321,7 @@ void Shader::GatherMemExportAddressSteps() {
       if (loops.size() == 1 && !loops.back().is_repeat) {
         instruction.loop_constant = loops.back().loop_constant;
       }
+      instruction.memexport_alloc_count = memexport_alloc_count;
       if (sequence & 0b01) {
         auto& op = *reinterpret_cast<const FetchInstruction*>(op_ptr);
         if (op.opcode() == FetchOpcode::kVertexFetch) {
@@ -1491,12 +1497,51 @@ void Shader::GatherMemExportAddressSteps() {
     std::reverse(steps.begin(), steps.end());
     return true;
   };
-  // The index is in Y.
+  // The index is in Y. X, Z and W have to be the stream's for the export to
+  // be done.
   std::vector<MemExportAddressStep> steps;
-  if (!gather_steps(0b0010, steps)) {
-    return;
+  bool is_eA_followed = gather_steps(0b1111, steps);
+  if (!is_eA_followed) {
+    steps.clear();
+    if (!gather_steps(0b0010, steps)) {
+      return;
+    }
   }
   memexport_address_steps_ = std::move(steps);
+  if (!is_eA_followed) {
+    return;
+  }
+
+  // The eA writes run once each as they have steps. An export allocation
+  // resets the address.
+  uint32_t eA_write_count = 0;
+  uint32_t eA_memexport_alloc_count = 0;
+  uint8_t eM_written_after_eA = 0;
+  for (const Instruction& instruction : instructions) {
+    if (!instruction.is_alu) {
+      continue;
+    }
+    const ParsedAluInstruction& alu = instruction.alu;
+    for (const InstructionResult* result :
+         {&alu.vector_and_constant_result, &alu.scalar_result}) {
+      if (!result->GetUsedWriteMask()) {
+        continue;
+      }
+      if (result->storage_target == InstructionStorageTarget::kExportAddress) {
+        ++eA_write_count;
+        eA_memexport_alloc_count = instruction.memexport_alloc_count;
+      } else if (result->storage_target ==
+                 InstructionStorageTarget::kExportData) {
+        if (!eA_write_count || alu.is_predicated || instruction.is_in_loop ||
+            instruction.memexport_alloc_count != eA_memexport_alloc_count) {
+          return;
+        }
+        eM_written_after_eA |= uint8_t(1) << result->storage_index;
+      }
+    }
+  }
+  is_memexport_unconditional_ =
+      eA_write_count == 1 && eM_written_after_eA == memexport_eM_written_;
 }
 
 void Shader::GatherTextureFetchCoordinateSources() {

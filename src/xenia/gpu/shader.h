@@ -973,6 +973,12 @@ class Shader {
   const std::vector<MemExportAddressStep>& memexport_address_steps() const {
     return memexport_address_steps_;
   }
+  // Whether the steps follow all four components of the one eA write of the
+  // shader and every invocation writes each eM# of memexport_eM_written after
+  // that write.
+  bool is_memexport_unconditional() const {
+    return is_memexport_unconditional_;
+  }
 
   // Labels that jumps (explicit or from loops) can be done to.
   const std::set<uint32_t>& label_addresses() const { return label_addresses_; }
@@ -1233,6 +1239,7 @@ class Shader {
   uint8_t memexport_eM_potentially_written_before_end_ = 0;
   std::set<uint32_t> memexport_stream_constants_;
   std::vector<MemExportAddressStep> memexport_address_steps_;
+  bool is_memexport_unconditional_ = false;
   // Set during analysis if the shader contains any cond_call.
   bool uses_subroutine_calls_ = false;
 

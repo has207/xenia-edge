@@ -404,6 +404,9 @@ class VulkanCommandProcessor final : public CommandProcessor {
   }
   bool AwaitSubmissionForHeldSignalsWithTimeout(uint64_t submission,
                                                 uint64_t timeout_ns) override;
+  // Copies export output a draw has written to the shared memory buffer into
+  // the host buffer. Ends the render pass.
+  void CopyMemexportRangeToHostBuffer(uint32_t base_bytes, uint32_t size_bytes);
   // Without the host buffer or zero-copy, export output reaches guest RAM only
   // through the staging copy, which a wait makes.
   bool CanHoldSignalsForMemexport() const {
