@@ -3557,7 +3557,24 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
       OnVIZSurveyDraw(false);
       return true;
     }
-    return IssueCopy();
+    // Direct3D resolves by drawing a rectangle list with the rectangle in vf0.
+    // It also leaves the copy mode set for zero-area triangles drawn after a
+    // resolve. Of other primitives, only memory exports have an effect here.
+    if (prim_type == xenos::PrimitiveType::kRectangleList) {
+      return IssueCopy();
+    }
+    if (regs[XE_GPU_REG_RB_COPY_CONTROL] ||
+        regs[XE_GPU_REG_RB_COPY_DEST_INFO]) {
+      static bool copy_not_rectangle_logged = false;
+      if (!copy_not_rectangle_logged) {
+        copy_not_rectangle_logged = true;
+        XELOGW(
+            "Primitive type {} drawn in the copy mode with copy control "
+            "{:08X} and destination info {:08X}, not resolving",
+            uint32_t(prim_type), regs[XE_GPU_REG_RB_COPY_CONTROL],
+            regs[XE_GPU_REG_RB_COPY_DEST_INFO]);
+      }
+    }
   }
 
   // A trace records guest RAM the GPU copies from when the command processor
