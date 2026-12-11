@@ -4259,6 +4259,15 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
     }
   }
 
+  uint32_t interpolators_flat =
+      interpolator_mask &
+      ~uint32_t(regs.Get<reg::SQ_INTERPOLATOR_CNTL>().param_shade);
+  if (system_constants_.interpolators_flat != interpolators_flat) {
+    system_constants_.interpolators_flat = interpolators_flat;
+    current_constant_buffers_up_to_date_ &=
+        ~(UINT32_C(1) << SpirvShaderTranslator::kConstantBufferSystem);
+  }
+
   // Two-buffer memexport routing: producer and geometry-consumer draws use the
   // host-imported buffer (aliasing guest RAM) so memexport output stays CPU
   // coherent (fixing the page false-sharing clobber) and consumers read it

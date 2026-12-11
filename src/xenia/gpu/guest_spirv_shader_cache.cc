@@ -265,8 +265,12 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
     modification.pixel.set_alpha_7e3_companions(
         host_.alpha_7e3_companions() & shader.writes_color_targets() &
         modification.pixel.color_targets_used);
-    // The FSI path has no bit for it.
+    // The FSI path has no bit for these.
     modification.pixel.set_fetch_2d_as_3d(IsFetch2DFrom3D(shader));
+    // A clear param_shade bit makes the interpolator flat.
+    modification.pixel.set_interpolators_flat(
+        (interpolator_mask &
+         ~regs.Get<reg::SQ_INTERPOLATOR_CNTL>().param_shade) != 0);
   } else {
     // The FSI shader runs the EDRAM ROP itself, so specialize it for the
     // sample count. No new pipeline permutations, they already vary by it.
@@ -308,8 +312,7 @@ bool GuestSpirvShaderCache::GetGeometryShaderKey(
   SpirvShaderTranslator::Modification vertex_mod(vertex_shader_modification);
   SpirvShaderTranslator::Modification pixel_mod(pixel_shader_modification);
   bool precise_interpolation =
-      translator_->UsesPreciseInterpolationGeometryShader(
-          pixel_mod.pixel.interpolator_mask);
+      translator_->UsesPreciseInterpolationGeometryShader(pixel_mod);
   if (geometry_shader_type == PipelineGeometryShader::kNone) {
     if (!precise_interpolation) {
       return false;

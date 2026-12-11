@@ -706,6 +706,8 @@ void SpirvShaderTranslator::StartTranslation() {
        offsetof(SystemConstants, interpreter_ucode_base_dwords), type_uint_},
       {"interpreter_cf_instr_count",
        offsetof(SystemConstants, interpreter_cf_instr_count), type_uint_},
+      {"interpolators_flat", offsetof(SystemConstants, interpolators_flat),
+       type_uint_},
       {"texture_integer_scale_bits",
        offsetof(SystemConstants, texture_integer_scale_bits),
        type_uint4_array_8},
@@ -3550,12 +3552,14 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
   // interpolator arrays (float4[3]) with PerVertexKHR decoration for manual
   // barycentric interpolation. This works around Nvidia driver differences
   // in hardware interpolation that can cause noise artifacts in games that
-  // do exact equality comparisons in shaders (e.g., Perfect Dark, Tenchu Z).
+  // do exact equality comparisons in shaders (e.g., Perfect Dark, Tenchu Z),
+  // and for flat interpolators.
   // Skip barycentric for point primitives - barycentric coordinates are only
   // meaningful for triangles. A depth-only shader reads no inputs and plain
   // inputs take the same signature rows.
   bool use_barycentric_interpolation =
-      precise_interpolation_ && features_.fragment_shader_barycentric &&
+      UsesManualInterpolation(shader_modification) &&
+      features_.fragment_shader_barycentric &&
       !shader_modification.pixel.param_gen_point &&
       !is_depth_only_fragment_shader_;
   if (use_barycentric_interpolation) {
@@ -3629,8 +3633,7 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
   }
 
   // Precise interpolation inputs from the geometry shader.
-  if (UsesPreciseInterpolationGeometryShader(
-          GetModificationInterpolatorMask())) {
+  if (UsesPreciseInterpolationGeometryShader(shader_modification)) {
     uint32_t interpolators_remaining = GetModificationInterpolatorMask();
     uint32_t interpolator_index;
     while (xe::bit_scan_forward(interpolators_remaining, &interpolator_index)) {
@@ -4000,11 +4003,12 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
 
   // When barycentric interpolation is enabled, manually compute interpolated
   // values using barycentric coordinates to avoid Nvidia driver interpolation
-  // differences. Skip for point primitives since barycentric coordinates are
-  // only meaningful for triangles.
+  // differences, and for flat interpolators. Skip for point primitives since
+  // barycentric coordinates are only meaningful for triangles.
   Modification shader_modification = GetSpirvShaderModification();
   bool use_barycentric_interpolation =
-      precise_interpolation_ && features_.fragment_shader_barycentric &&
+      UsesManualInterpolation(shader_modification) &&
+      features_.fragment_shader_barycentric &&
       !shader_modification.pixel.param_gen_point;
   // Barycentric weights splatted to float4 for interpolation.
   // Using only bary.y and bary.z since we anchor on v0 (bary.x = 1 - y - z).
@@ -4081,10 +4085,36 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
   }
 
   spv::Id interpolators_equal = spv::NoResult;
-  if (UsesPreciseInterpolationGeometryShader(interpolator_mask)) {
+  if (UsesPreciseInterpolationGeometryShader(shader_modification)) {
     interpolators_equal =
         builder_->createLoad(input_interpolators_equal_, spv::NoPrecision);
   }
+
+  // Flat interpolators take the first vertex's value, which needs either path
+  // of manual interpolation.
+  spv::Id interpolators_flat = spv::NoResult;
+  if (AreInterpolatorsFlat(shader_modification) && interpolator_mask &&
+      (use_barycentric_interpolation || interpolators_equal != spv::NoResult)) {
+    id_vector_temp_.clear();
+    id_vector_temp_.push_back(
+        builder_->makeIntConstant(kSystemConstantInterpolatorsFlat));
+    interpolators_flat = builder_->createLoad(
+        builder_->createAccessChain(spv::StorageClassUniform,
+                                    uniform_system_constants_, id_vector_temp_),
+        spv::NoPrecision);
+  }
+  auto is_interpolator_flat = [&](uint32_t interpolator_index) {
+    spv::Id flat = builder_->createBinOp(
+        spv::OpINotEqual, type_bool_,
+        builder_->createBinOp(
+            spv::OpBitwiseAnd, type_uint_, interpolators_flat,
+            builder_->makeUintConstant(UINT32_C(1) << interpolator_index)),
+        const_uint_0_);
+    id_vector_temp_util_.clear();
+    id_vector_temp_util_.resize(4, flat);
+    return builder_->createCompositeConstruct(type_bool4_,
+                                              id_vector_temp_util_);
+  };
 
   // The Xenos samples a pixel once, at its center. With resolution scaling, the
   // host pixels are up to (scale - 1) / (2 * scale) guest pixels away from it,
@@ -4190,6 +4220,11 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
             builder_->createBinOp(spv::OpFAdd, type_float4_, term1, term2);
         interpolated_value =
             builder_->createBinOp(spv::OpFAdd, type_float4_, v0, sum_terms);
+        if (interpolators_flat != spv::NoResult) {
+          interpolated_value = builder_->createTriOp(
+              spv::OpSelect, type_float4_, is_interpolator_flat(i), v0,
+              interpolated_value);
+        }
       } else {
         // Standard hardware interpolation path.
         interpolated_value = builder_->createLoad(
@@ -4217,6 +4252,11 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
                                         type_uint4_, id_vector_temp_util_),
                                     equal_component_bits),
               const_uint4_0_);
+          if (interpolators_flat != spv::NoResult) {
+            components_equal = builder_->createBinOp(
+                spv::OpLogicalOr, type_bool4_, components_equal,
+                is_interpolator_flat(i));
+          }
           interpolated_value = builder_->createTriOp(
               spv::OpSelect, type_float4_, components_equal,
               builder_->createLoad(input_interpolators_first_vertex_[i],

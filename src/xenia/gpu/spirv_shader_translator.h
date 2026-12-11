@@ -153,8 +153,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
       uint32_t rt0_dual_source_blend : 1;
       // The FSI path needs these on top of the bits it carves from the host
       // render target fields. The host render target path keeps the 7e3 alpha
-      // companion mask in the lower 4 (see alpha_7e3_companions) and
-      // fetch_2d_as_3d in the next.
+      // companion mask in the lower 4 (see alpha_7e3_companions), then
+      // fetch_2d_as_3d and interpolators_flat.
       uint32_t fsi_only_bits : 7;
       // For host render targets - which color render targets are actually
       // bound.
@@ -245,6 +245,14 @@ class SpirvShaderTranslator : public ShaderTranslator {
       void set_fetch_2d_as_3d(bool value) {
         fsi_only_bits =
             (fsi_only_bits & ~uint32_t(1 << 4)) | (uint32_t(value) << 4);
+      }
+      // Host render target path - an interpolator the shader reads is flat,
+      // so the shader does the interpolation itself, with the interpolators
+      // in the interpolators_flat system constant from the first vertex.
+      bool interpolators_flat() const { return (fsi_only_bits >> 5) & 1; }
+      void set_interpolators_flat(bool value) {
+        fsi_only_bits =
+            (fsi_only_bits & ~uint32_t(1 << 5)) | (uint32_t(value) << 5);
       }
       bool zpd_total() const { return fsi_no_blending_or_zpd_total != 0; }
       void set_zpd_total(bool value) {
@@ -490,7 +498,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // Read as std140 uint4 [34].xy by ucode_interpreter.vs.slang.
     uint32_t interpreter_ucode_base_dwords;
     uint32_t interpreter_cf_instr_count;
-    uint32_t texture_integer_scale_pad[2];
+    // Interpolators with their SQ_INTERPOLATOR_CNTL::param_shade bit clear,
+    // read by pixel shaders with the interpolators_flat modification.
+    uint32_t interpolators_flat;
+    uint32_t interpolators_flat_padding;
 
     // Packed fixed texture conversion (see GetIntegerScaleBits).
     // Every component occupies 6 bits in bits 0:23
@@ -706,15 +717,26 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // built-in geometry shader) can match the SPIR-V version and float controls.
   const Features& features() const { return features_; }
 
-  // Precise interpolation without barycentrics, where the geometry shader
+  // The FSI path has no bit for flat interpolators.
+  bool AreInterpolatorsFlat(Modification pixel_modification) const {
+    return !edram_fragment_shader_interlock_ &&
+           pixel_modification.pixel.interpolators_flat();
+  }
+  // Whether the pixel shader interpolates itself, with barycentrics or from
+  // what the geometry shader passes, rather than taking the hardware's
+  // interpolation.
+  bool UsesManualInterpolation(Modification pixel_modification) const {
+    return precise_interpolation_ || AreInterpolatorsFlat(pixel_modification);
+  }
+  // Manual interpolation without barycentrics, where the geometry shader
   // passes the first vertex's interpolators and which of their components are
-  // equal at every vertex, for the pixel shader to use instead of the
-  // hardware's interpolation.
+  // equal at every vertex.
   bool UsesPreciseInterpolationGeometryShader(
-      uint32_t interpolator_mask) const {
-    uint32_t interpolator_count = xe::bit_count(interpolator_mask);
-    return precise_interpolation_ && !features_.fragment_shader_barycentric &&
-           interpolator_count &&
+      Modification pixel_modification) const {
+    uint32_t interpolator_count =
+        xe::bit_count(pixel_modification.pixel.interpolator_mask);
+    return UsesManualInterpolation(pixel_modification) &&
+           !features_.fragment_shader_barycentric && interpolator_count &&
            interpolator_count <= features_.max_geometry_shader_interpolators;
   }
 
@@ -1491,6 +1513,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSystemConstantVertexIndexMinMax,
     kSystemConstantInterpreterUcodeBaseDwords,
     kSystemConstantInterpreterCfInstrCount,
+    kSystemConstantInterpolatorsFlat,
     kSystemConstantTextureIntegerScaleBits,
     kSystemConstantParamGenWindowOffset,
     kSystemConstantColorAlphaExpBias,
