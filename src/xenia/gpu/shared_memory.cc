@@ -126,6 +126,7 @@ void SharedMemory::InvalidateAllPages() {
 
 void SharedMemory::ClearCache() {
   // Keeping GPU-written data, so "invalidated by GPU".
+  RecordGpuWrite(0, (kBufferSize - 1) >> page_size_log2_);
   FireWatches(0, (kBufferSize - 1) >> page_size_log2_, true);
   // No watches now, so no references to the pools accessible by guest threads -
   // safe not to enter the global critical region.
@@ -336,6 +337,8 @@ void SharedMemory::RangeWrittenByGpu(uint32_t start, uint32_t length,
   if (!submission_used_pages_.empty()) {
     MarkSubmissionPagesUsed(page_first, page_last);
   }
+
+  RecordGpuWrite(page_first, page_last);
 
   // Trigger modification callbacks so, for instance, resolved data is loaded to
   // the texture.
@@ -586,6 +589,54 @@ bool SharedMemory::IsRangeValid(uint32_t start, uint32_t length) const {
     }
   }
   return true;
+}
+
+bool SharedMemory::IsRangeGpuWritten(uint32_t start, uint32_t length) const {
+  if (!length || start >= kBufferSize) {
+    return false;
+  }
+  length = std::min(length, kBufferSize - start);
+
+  const uint32_t page_first = start >> page_size_log2_;
+  const uint32_t page_last = (start + length - 1) >> page_size_log2_;
+  const uint32_t block_first = page_first >> 6;
+  const uint32_t block_last = page_last >> 6;
+
+  for (uint32_t i = block_first; i <= block_last; ++i) {
+    uint64_t mask = UINT64_MAX;
+    if (i == block_first) {
+      mask &= ~((uint64_t(1) << (page_first & 63)) - 1);
+    }
+    if (i == block_last && (page_last & 63) != 63) {
+      mask &= (uint64_t(1) << ((page_last & 63) + 1)) - 1;
+    }
+    if (system_page_flags_valid_and_gpu_written_[i] & mask) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool SharedMemory::WasRangeWrittenByGpuSince(uint64_t write_count,
+                                             uint32_t start,
+                                             uint32_t length) const {
+  if (!length || start >= kBufferSize) {
+    return false;
+  }
+  if (gpu_write_count_ - write_count > kGpuWriteHistorySize) {
+    return true;
+  }
+  length = std::min(length, kBufferSize - start);
+  const uint32_t page_first = start >> page_size_log2_;
+  const uint32_t page_last = (start + length - 1) >> page_size_log2_;
+  for (uint64_t i = write_count; i < gpu_write_count_; ++i) {
+    const std::pair<uint32_t, uint32_t>& pages =
+        gpu_write_history_[i % kGpuWriteHistorySize];
+    if (page_first <= pages.second && page_last >= pages.first) {
+      return true;
+    }
+  }
+  return false;
 }
 
 template <typename T>

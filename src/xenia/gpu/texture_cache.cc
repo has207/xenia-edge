@@ -16,6 +16,7 @@
 #include "xenia/base/logging.h"
 #include "xenia/base/math.h"
 #include "xenia/base/profiling.h"
+#include "xenia/base/xxhash.h"
 #include "xenia/gpu/gpu_flags.h"
 #include "xenia/gpu/shared_memory.h"
 
@@ -718,6 +719,178 @@ TextureCache::Texture::~Texture() {
   texture_cache_.UpdateTexturesTotalHostMemoryUsage(0, host_memory_usage_);
 }
 
+bool TextureCache::Texture::IsContentComparable(
+    [[maybe_unused]] const global_unique_lock_type& global_lock,
+    bool is_mips) const {
+  assert_true(global_lock.owns_lock());
+  return !key_.scaled_resolve && content_[is_mips].loaded &&
+         !texture_cache_.shared_memory().IsRangeGpuWritten(
+             (is_mips ? key_.mip_page : key_.base_page) << 12,
+             is_mips ? GetGuestMipsSize() : GetGuestBaseSize());
+}
+
+bool TextureCache::Texture::PrepareContentLoad(bool is_mips, bool comparable) {
+  ContentState& content = content_[is_mips];
+  content.is_hash_pending = false;
+  uint32_t address = (is_mips ? key_.mip_page : key_.base_page) << 12;
+  uint32_t size = is_mips ? GetGuestMipsSize() : GetGuestBaseSize();
+  SharedMemory& shared_memory = texture_cache_.shared_memory();
+  if (!comparable) {
+    content.is_hash_valid = false;
+    return true;
+  }
+  // What the GPU has written isn't in the guest memory to compare.
+  if (shared_memory.WasRangeWrittenByGpuSince(content.gpu_write_count, address,
+                                              size) ||
+      (texture_cache_.IsDrawResolutionScaled() &&
+       texture_cache_.IsRangeScaledResolved(address, size))) {
+    content.is_hash_valid = false;
+    return true;
+  }
+  if (!content.are_runs_built) {
+    GetContentRuns(is_mips, content.runs);
+    content.are_runs_built = true;
+  }
+  if (content.runs.empty()) {
+    content.is_hash_valid = false;
+    return true;
+  }
+  const uint8_t* data =
+      shared_memory.memory().TranslatePhysical<const uint8_t*>(address);
+  uint64_t hash = 0;
+  for (const std::pair<uint32_t, uint32_t>& run : content.runs) {
+    hash = XXH3_64bits_withSeed(data + run.first, run.second, hash);
+  }
+  if (content.is_hash_valid && content.hash == hash) {
+    return false;
+  }
+  content.is_hash_valid = false;
+  // The load reads the copy of the pages made before the hashing. The hash is
+  // of that copy only if nothing has been written since, which the range still
+  // being valid tells.
+  auto global_lock = texture_cache_.global_critical_region_.Acquire();
+  if (shared_memory.IsRangeValid(address, xe::align(size, UINT32_C(16)))) {
+    content.hash_pending = hash;
+    content.is_hash_pending = true;
+  }
+  return true;
+}
+
+void TextureCache::Texture::GetContentRuns(bool is_mips,
+                                           ContentRuns& runs_out) const {
+  runs_out.clear();
+  bool is_3d = key_.dimension == xenos::DataDimension::k3D;
+  if (key_.tiled && (is_3d || force_load_3d_tiling_)) {
+    return;
+  }
+  // The blocks the load shaders read, at the same addresses.
+  const FormatInfo* format_info = FormatInfo::Get(key_.format);
+  uint32_t bytes_per_block = format_info->bytes_per_block();
+  uint32_t bytes_per_block_log2 = xe::log2_floor(bytes_per_block);
+  uint32_t depth_or_array_size = key_.GetDepthOrArraySize();
+  uint32_t depth = is_3d ? depth_or_array_size : 1;
+  uint32_t array_size = is_3d ? 1 : depth_or_array_size;
+  uint32_t level_packed = guest_layout_.packed_level;
+  uint32_t level_first = is_mips ? std::min(UINT32_C(1), level_packed) : 0;
+  uint32_t level_last =
+      is_mips ? std::min(uint32_t(key_.mip_max_level), level_packed) : 0;
+  uint32_t size = is_mips ? GetGuestMipsSize() : GetGuestBaseSize();
+  auto add_run = [&](uint32_t offset, uint32_t length) {
+    if (offset < size) {
+      runs_out.emplace_back(offset, std::min(length, size - offset));
+    }
+  };
+  // Tiles not all within a level are gathered block by block. The texels are
+  // not compared if that makes too many runs.
+  constexpr size_t kMaxRunsToMerge = size_t(1) << 16;
+  for (uint32_t level = level_first; level <= level_last; ++level) {
+    const texture_util::TextureGuestLayout::Level& level_layout =
+        is_mips ? guest_layout_.mips[level] : guest_layout_.base;
+    uint32_t width_blocks, height_blocks, level_depth;
+    if (level == level_packed) {
+      // The whole packed mip tail.
+      width_blocks = level_layout.x_extent_blocks;
+      height_blocks = level_layout.y_extent_blocks;
+      level_depth = level_layout.z_extent;
+    } else {
+      width_blocks = (std::max(key_.GetWidth() >> level, UINT32_C(1)) +
+                      (format_info->block_width - 1)) /
+                     format_info->block_width;
+      height_blocks = (std::max(key_.GetHeight() >> level, UINT32_C(1)) +
+                       (format_info->block_height - 1)) /
+                      format_info->block_height;
+      level_depth = std::max(depth >> level, UINT32_C(1));
+    }
+    uint32_t pitch_blocks =
+        level_layout.row_pitch_bytes >> bytes_per_block_log2;
+    uint32_t slice_offset =
+        is_mips ? guest_layout_.mip_offsets_bytes[level] : 0;
+    for (uint32_t slice = 0; slice < array_size; ++slice) {
+      if (!key_.tiled) {
+        for (uint32_t z = 0; z < level_depth; ++z) {
+          for (uint32_t y = 0; y < height_blocks; ++y) {
+            add_run(slice_offset +
+                        (((y + level_layout.z_slice_stride_block_rows * z) *
+                          pitch_blocks)
+                         << bytes_per_block_log2),
+                    width_blocks << bytes_per_block_log2);
+          }
+          if (runs_out.size() > kMaxRunsToMerge) {
+            runs_out = ContentRuns();
+            return;
+          }
+        }
+      } else {
+        uint32_t pitch_tiles =
+            xe::align(pitch_blocks, xenos::kTextureTileWidthHeight) >> 5;
+        for (uint32_t tile_y = 0; tile_y < height_blocks; tile_y += 32) {
+          for (uint32_t tile_x = 0; tile_x < width_blocks; tile_x += 32) {
+            // A whole 32x32 tile of blocks of at least 4 bytes is contiguous.
+            if (bytes_per_block_log2 >= 2 && tile_x + 32 <= width_blocks &&
+                tile_y + 32 <= height_blocks) {
+              add_run(
+                  slice_offset + (((tile_x >> 5) + (tile_y >> 5) * pitch_tiles)
+                                  << (bytes_per_block_log2 + 10)),
+                  UINT32_C(1024) << bytes_per_block_log2);
+              continue;
+            }
+            uint32_t tile_right = std::min(tile_x + 32, width_blocks);
+            uint32_t tile_bottom = std::min(tile_y + 32, height_blocks);
+            for (uint32_t y = tile_y; y < tile_bottom; ++y) {
+              for (uint32_t x = tile_x; x < tile_right; ++x) {
+                add_run(slice_offset + uint32_t(texture_util::GetTiledOffset2D(
+                                           int32_t(x), int32_t(y), pitch_blocks,
+                                           bytes_per_block_log2)),
+                        bytes_per_block);
+              }
+            }
+          }
+          if (runs_out.size() > kMaxRunsToMerge) {
+            runs_out = ContentRuns();
+            return;
+          }
+        }
+      }
+      slice_offset += level_layout.array_slice_stride_bytes;
+    }
+  }
+  std::sort(runs_out.begin(), runs_out.end());
+  size_t run_count = 0;
+  for (const std::pair<uint32_t, uint32_t>& run : runs_out) {
+    if (run_count) {
+      std::pair<uint32_t, uint32_t>& run_last = runs_out[run_count - 1];
+      if (run_last.first + run_last.second >= run.first) {
+        run_last.second =
+            std::max(run_last.second, run.first + run.second - run_last.first);
+        continue;
+      }
+    }
+    runs_out[run_count++] = run;
+  }
+  runs_out.resize(run_count);
+  runs_out.shrink_to_fit();
+}
+
 bool TextureCache::Texture::MakeUpToDateAndWatch(
     const global_unique_lock_type& global_lock) {
   SharedMemory& shared_memory = texture_cache().shared_memory();
@@ -727,12 +900,31 @@ bool TextureCache::Texture::MakeUpToDateAndWatch(
   if (watch_base &&
       !shared_memory.IsRangeValid(
           key().base_page << 12, xe::align(GetGuestBaseSize(), UINT32_C(16)))) {
+    content_[0].is_hash_pending = false;
+    content_[1].is_hash_pending = false;
     return false;
   }
   if (watch_mips &&
       !shared_memory.IsRangeValid(
           key().mip_page << 12, xe::align(GetGuestMipsSize(), UINT32_C(16)))) {
+    content_[0].is_hash_pending = false;
+    content_[1].is_hash_pending = false;
     return false;
+  }
+
+  // A pending hash is of the texels the load read.
+  for (uint32_t i = 0; i < 2; ++i) {
+    if (!(i ? watch_mips : watch_base)) {
+      continue;
+    }
+    ContentState& content = content_[i];
+    content.loaded = true;
+    content.gpu_write_count = shared_memory.gpu_write_count();
+    if (content.is_hash_pending) {
+      content.hash = content.hash_pending;
+      content.is_hash_valid = true;
+      content.is_hash_pending = false;
+    }
   }
 
   if (watch_base) {
@@ -1039,6 +1231,8 @@ void TextureCache::LoadTexturesData(Texture** textures, uint32_t n_textures) {
 
   uint64_t index_base_outdated = 0;
   uint64_t index_mips_outdated = 0;
+  uint64_t index_base_comparable = 0;
+  uint64_t index_mips_comparable = 0;
   uint32_t nkept = 0;
   {
     SCOPE_profile_cpu_i("gpu", "TextureCache::OutdatedScanUnderLock");
@@ -1051,6 +1245,14 @@ void TextureCache::LoadTexturesData(Texture** textures, uint32_t n_textures) {
 
       index_base_outdated |= static_cast<uint64_t>(base_outdated) << i;
       index_mips_outdated |= static_cast<uint64_t>(mips_outdated) << i;
+      index_base_comparable |=
+          static_cast<uint64_t>(
+              base_outdated && current->IsContentComparable(global_lock, false))
+          << i;
+      index_mips_comparable |=
+          static_cast<uint64_t>(mips_outdated &&
+                                current->IsContentComparable(global_lock, true))
+          << i;
       if (!base_outdated && !mips_outdated) {
         textures[i] = nullptr;
 
@@ -1119,10 +1321,15 @@ void TextureCache::LoadTexturesData(Texture** textures, uint32_t n_textures) {
       }
     }
 
-    // Actually load the texture data.
-    if (!LoadTextureDataFromResidentMemoryImpl(
-            texture, (index_base_outdated & (1ULL << i)) != 0,
-            (index_mips_outdated & (1ULL << i)) != 0)) {
+    // Actually load the texture data that has changed.
+    bool load_base = (index_base_outdated & (1ULL << i)) != 0 &&
+                     texture.PrepareContentLoad(
+                         false, (index_base_comparable & (1ULL << i)) != 0);
+    bool load_mips = (index_mips_outdated & (1ULL << i)) != 0 &&
+                     texture.PrepareContentLoad(
+                         true, (index_mips_comparable & (1ULL << i)) != 0);
+    if ((load_base || load_mips) &&
+        !LoadTextureDataFromResidentMemoryImpl(texture, load_base, load_mips)) {
       continue;
     }
 
@@ -1160,10 +1367,15 @@ bool TextureCache::LoadTextureData(Texture& texture) {
 
   // Check what needs to be uploaded.
   bool base_outdated, mips_outdated;
+  bool base_comparable, mips_comparable;
   {
     auto global_lock = global_critical_region_.Acquire();
     base_outdated = texture.base_outdated(global_lock);
     mips_outdated = texture.mips_outdated(global_lock);
+    base_comparable =
+        base_outdated && texture.IsContentComparable(global_lock, false);
+    mips_comparable =
+        mips_outdated && texture.IsContentComparable(global_lock, true);
   }
   if (!base_outdated && !mips_outdated) {
     return true;
@@ -1214,9 +1426,13 @@ bool TextureCache::LoadTextureData(Texture& texture) {
     }
   }
 
-  // Actually load the texture data.
-  if (!LoadTextureDataFromResidentMemoryImpl(texture, base_outdated,
-                                             mips_outdated)) {
+  // Actually load the texture data that has changed.
+  bool load_base =
+      base_outdated && texture.PrepareContentLoad(false, base_comparable);
+  bool load_mips =
+      mips_outdated && texture.PrepareContentLoad(true, mips_comparable);
+  if ((load_base || load_mips) &&
+      !LoadTextureDataFromResidentMemoryImpl(texture, load_base, load_mips)) {
     return false;
   }
 

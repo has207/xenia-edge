@@ -19,6 +19,7 @@
 #include <type_traits>
 #include <unordered_map>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 #include "xenia/base/assert.h"
@@ -334,6 +335,18 @@ class TextureCache {
     bool mips_outdated_lockless() const { return mips_outdated_; }
     bool MakeUpToDateAndWatch(const global_unique_lock_type& global_lock);
 
+    // Whether the texels of the outdated base or mips can be compared with the
+    // loaded ones. That takes texels loaded from the guest memory with nothing
+    // the GPU wrote among them.
+    bool IsContentComparable(const global_unique_lock_type& global_lock,
+                             bool is_mips) const;
+    // Returns whether the outdated base or mips need loading. Writes to their
+    // pages that leave the texels as loaded, as in a game keeping other data in
+    // the padding of small mips, need none. Call for each outdated part once
+    // its range is requested from the shared memory. No other range may be
+    // requested between that and the load.
+    bool PrepareContentLoad(bool is_mips, bool comparable);
+
     void WatchCallback(const global_unique_lock_type& global_lock, bool is_mip);
 
     // For LRU caching - updates the last usage frame and moves the texture to
@@ -387,6 +400,28 @@ class TextureCache {
     // Watch handles for the memory ranges.
     SharedMemory::WatchHandle base_watch_handle_ = nullptr;
     SharedMemory::WatchHandle mips_watch_handle_ = nullptr;
+
+    // Byte ranges holding the texels, relative to the base or the mip address.
+    // None for a layout that is not compared, tiled 3D or of too many pieces.
+    using ContentRuns = std::vector<std::pair<uint32_t, uint32_t>>;
+    void GetContentRuns(bool is_mips, ContentRuns& runs_out) const;
+    struct ContentState {
+      // Built for the first comparison.
+      ContentRuns runs;
+      bool are_runs_built = false;
+      // Hash of the texels as loaded.
+      uint64_t hash = 0;
+      // Hash of the texels being loaded, becomes the hash once they are
+      // watched.
+      uint64_t hash_pending = 0;
+      // SharedMemory::gpu_write_count when last made up to date.
+      uint64_t gpu_write_count = 0;
+      bool loaded = false;
+      bool is_hash_valid = false;
+      bool is_hash_pending = false;
+    };
+    // For the base and the mips. Used only by the thread loading the textures.
+    ContentState content_[2];
   };
 
   // Rules of data access in load shaders:
