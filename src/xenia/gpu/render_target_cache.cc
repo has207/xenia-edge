@@ -1364,11 +1364,23 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
           normalized_depth_control.z_enable &&
           normalized_depth_control.z_write_enable &&
           normalized_depth_control.zfunc == xenos::CompareFunction::kAlways;
-      last_update_depth_float24_converted_ =
+      bool depth_float24_guest_precision =
           !depth_overwritten &&
           IsFloat24GuestPrecision(depth_key, rt_starts_tiles[i],
                                   rt_lengths_tiles[i]);
-      if (last_update_depth_float24_converted_) {
+      // Truncation gives the float24 value at or below the depth so
+      // kGreaterEqual and kLess against float24 depth pass for the same
+      // samples without the conversion. The draw keeps the early depth test.
+      // Depth written by such a draw has the host precision, which kEqual and
+      // kNotEqual tests of converted depth don't match.
+      bool depth_test_precision_independent =
+          !cvars::depth_float24_round &&
+          (normalized_depth_control.zfunc ==
+               xenos::CompareFunction::kGreaterEqual ||
+           normalized_depth_control.zfunc == xenos::CompareFunction::kLess);
+      last_update_depth_float24_converted_ =
+          depth_float24_guest_precision && !depth_test_precision_independent;
+      if (depth_float24_guest_precision) {
         // Load the guest's depth everywhere, not the host depth where it
         // still matches, so all of it is float24.
         for (Transfer& transfer : last_update_transfers_[0]) {

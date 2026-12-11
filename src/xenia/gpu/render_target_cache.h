@@ -229,9 +229,10 @@ class RenderTargetCache {
   uint32_t GetDrawScaleY() const {
     return IsDrawScaleNative() ? 1 : draw_resolution_scale_y();
   }
-  // Whether the last updated draw's float24 depth buffer holds only the
-  // guest's precision where the draw tests it, so the draw must convert its
-  // depth to float24 in the pixel shader to compare equal to it.
+  // Whether the last updated draw must convert its depth to float24 in the
+  // pixel shader. Its float24 depth buffer then holds only the guest's
+  // precision where the draw tests it and the comparison depends on the
+  // conversion.
   bool IsDrawDepthFloat24Converted() const {
     return last_update_depth_float24_converted_;
   }
