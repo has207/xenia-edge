@@ -96,6 +96,9 @@ void COMMAND_PROCESSOR::ExecuteIndirectBuffer(uint32_t ptr,
     // chiplets l3
     reader_.BeginPrefetchedRead<swcache::PrefetchTag::Level2>(
         COMMAND_PROCESSOR::GetCurrentRingReadCount());
+    // Nothing is executed once the worker is stopping. That cuts a
+    // WAIT_REG_MEM short and the commands after one rely on what it waited
+    // for.
     do {
       if (COMMAND_PROCESSOR::ExecutePacket()) {
         continue;
@@ -105,7 +108,7 @@ void COMMAND_PROCESSOR::ExecuteIndirectBuffer(uint32_t ptr,
         assert_always();
         break;
       }
-    } while (reader_.read_count());
+    } while (reader_.read_count() && worker_running_);
 
     trace_writer_.WriteIndirectBufferEnd();
     reader_ = old_reader;
@@ -1867,6 +1870,7 @@ uint32_t COMMAND_PROCESSOR::ExecutePrimaryBuffer(uint32_t read_index,
   const uint32_t writeback_stride =
       read_ptr_update_freq_ * uint32_t(sizeof(uint32_t));
   uint32_t remaining_at_writeback = remaining;
+  // Stops with the worker like ExecuteIndirectBuffer.
   do {
     if (!COMMAND_PROCESSOR::ExecutePacket()) {
       // This probably should be fatal - but we're going to continue anyways.
@@ -1894,7 +1898,7 @@ uint32_t COMMAND_PROCESSOR::ExecutePrimaryBuffer(uint32_t read_index,
       }
       remaining_at_writeback = remaining;
     }
-  } while (remaining);
+  } while (remaining && worker_running_);
 
   COMMAND_PROCESSOR::OnPrimaryBufferEnd();
 
