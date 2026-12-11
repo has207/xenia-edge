@@ -10,6 +10,7 @@
 #include <atomic>
 #include <charconv>
 #include <functional>
+#include <mutex>
 
 #include "xenia/base/logging.h"
 #include "xenia/base/string.h"
@@ -108,6 +109,11 @@ static bool CompletesAsync(XFile* file, uint32_t length, uint64_t byte_offset,
   return is_write ? byte_offset + length <= file_size : byte_offset < file_size;
 }
 
+// Held by a completion from its status block write to its last signal and by a
+// new request while it clears its event and the file's wait state. A late set
+// would otherwise end the wait of a request issued after the status write.
+static std::mutex completion_signal_lock;
+
 // Runs |transfer|, which returns a status and fills in the bytes moved, then
 // reports the completion. A request that pends runs on an I/O worker once host
 // uptime reaches |deadline_ms|, see XFile::PostIo. Neither |transfer| nor the
@@ -120,11 +126,14 @@ static X_STATUS SubmitRequest(const object_ref<XFile>& file,
                               uint64_t deadline_ms,
                               std::function<X_STATUS(uint32_t*)> transfer) {
   auto thread = retain_object(XThread::GetCurrentThread());
-  // Cleared at issue, so a wait cannot return on an earlier completion.
-  if (ev) {
-    ev->Reset();
+  {
+    std::lock_guard<std::mutex> lock(completion_signal_lock);
+    // Cleared at issue, so a wait cannot return on an earlier completion.
+    if (ev) {
+      ev->Reset();
+    }
+    file->ResetWaitState();
   }
-  file->ResetWaitState();
   auto complete = [file = file.get(), ev, thread, apc_routine, apc_context,
                    status_block, status_block_address,
                    transfer = std::move(transfer)](bool posted,
@@ -135,15 +144,19 @@ static X_STATUS SubmitRequest(const object_ref<XFile>& file,
     if (!posted && XFAILED(status)) {
       return status;
     }
-    if (status_block) {
-      WriteIoStatus(status_block, status, bytes);
+    {
+      std::lock_guard<std::mutex> lock(completion_signal_lock);
+      if (status_block) {
+        WriteIoStatus(status_block, status, bytes);
+      }
+      file->NotifyCompletion(status, bytes, apc_context);
+      if (ev) {
+        ev->Set(KernelState::kIoDiskIncrement, false);
+      }
     }
+    // Outside the lock, as queuing an APC can yield the fiber or run DPCs.
     if (QueuesApc(apc_routine, apc_context)) {
       QueueIoApc(thread.get(), apc_routine, apc_context, status_block_address);
-    }
-    file->NotifyCompletion(status, bytes, apc_context);
-    if (ev) {
-      ev->Set(KernelState::kIoDiskIncrement, false);
     }
     return status;
   };
