@@ -10,6 +10,7 @@
 #include "xenia/gpu/graphics_system.h"
 
 #include <charconv>
+#include <new>
 
 #include "xenia/base/clock.h"
 #include "xenia/base/logging.h"
@@ -78,9 +79,10 @@ __declspec(dllexport) uint32_t AmdPowerXpressRequestHighPerformance = 1;
 #endif  // XE_PLATFORM_WIN32
 
 GraphicsSystem::GraphicsSystem() : frame_limiter_worker_running_(false) {
-  register_file_ = reinterpret_cast<RegisterFile*>(memory::AllocFixed(
+  // Constructed in place, so the registers start at their reset values.
+  register_file_ = new (memory::AllocFixed(
       nullptr, sizeof(RegisterFile), memory::AllocationType::kReserveCommit,
-      memory::PageAccess::kReadWrite));
+      memory::PageAccess::kReadWrite)) RegisterFile();
 }
 
 GraphicsSystem::~GraphicsSystem() = default;
