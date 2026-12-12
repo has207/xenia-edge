@@ -24,7 +24,7 @@ Live Sessions
 
 Discord
 -------
-Discuss issues and dev topics or find online matches in [Xenia Edge Discord](https://discord.com/channels/1580815544154595380/1580816339029725404)
+Discuss issues and dev topics or find online matches in [Xenia Edge Discord](https://discord.gg/wBwSgHzne4)
 
 FAQ
 ---
