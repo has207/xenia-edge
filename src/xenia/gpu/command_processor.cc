@@ -274,13 +274,14 @@ void CommandProcessor::Shutdown() {
     return;
   }
 
-  EndTracing();
-
   worker_running_ = false;
   write_ptr_index_event_->Set();
   wait_reg_mem_event_->Set();
   worker_thread_->Wait(0, 0, 0, nullptr);
   worker_thread_.reset();
+
+  // The worker writes the trace until it exits.
+  EndTracing();
 }
 
 void CommandProcessor::InitializeShaderStorage(

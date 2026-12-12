@@ -109,7 +109,6 @@ class GraphicsSystem {
 
   void RequestFrameTrace();
   void BeginTracing();
-  void EndTracing();
   void RequestEndTracing();
   bool is_tracing_stream() const;
 

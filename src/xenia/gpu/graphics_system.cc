@@ -274,7 +274,6 @@ X_STATUS GraphicsSystem::Setup(cpu::Processor* processor,
 
 void GraphicsSystem::Shutdown() {
   if (command_processor_) {
-    EndTracing();
     command_processor_->Shutdown();
     command_processor_.reset();
   }
@@ -557,8 +556,6 @@ void GraphicsSystem::BeginTracing() {
     WarnTraceCaptureUnavailable();
   }
 }
-
-void GraphicsSystem::EndTracing() { command_processor_->EndTracing(); }
 
 void GraphicsSystem::RequestEndTracing() {
   command_processor_->RequestEndTracing();
