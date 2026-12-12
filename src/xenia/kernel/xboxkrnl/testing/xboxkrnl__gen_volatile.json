@@ -1,0 +1,546 @@
+{
+ "corpus": "volatile",
+ "source": "RGH Jasper, kernel and xam 2.0.17559, 2026-12-12",
+ "steps": [
+  {
+   "scenario": "setup",
+   "name": "NtCreateFile",
+   "export": "NtCreateFile",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handle",
+     "offset": 0
+    },
+    {
+     "value": 2148532224
+    },
+    {
+     "pointer": "attributes",
+     "offset": 40
+    },
+    {
+     "pointer": "iosb",
+     "offset": 8
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 16
+    },
+    {
+     "value": 3
+    },
+    {
+     "value": 3
+    },
+    {
+     "value": 33
+    }
+   ]
+  },
+  {
+   "scenario": "setup",
+   "name": "NtClose",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "handle"
+    }
+   ]
+  },
+  {
+   "scenario": "setup",
+   "name": "NtCreateFile",
+   "export": "NtCreateFile",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handle",
+     "offset": 56
+    },
+    {
+     "value": 1074790400
+    },
+    {
+     "pointer": "attributes",
+     "offset": 104
+    },
+    {
+     "pointer": "iosb",
+     "offset": 64
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 128
+    },
+    {
+     "value": 3
+    },
+    {
+     "value": 5
+    },
+    {
+     "value": 96
+    }
+   ]
+  },
+  {
+   "scenario": "setup",
+   "name": "NtWriteFile",
+   "export": "NtWriteFile",
+   "r3": "0000000000000000",
+   "capture": {
+    "fill iosb": "0000000000000400"
+   },
+   "args": [
+    {
+     "variable": "handle"
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "fill iosb",
+     "offset": 120
+    },
+    {
+     "pointer": "fill data",
+     "offset": 128
+    },
+    {
+     "value": 1024
+    },
+    {
+     "pointer": "fill offset",
+     "offset": 1152
+    }
+   ]
+  },
+  {
+   "scenario": "setup",
+   "name": "NtClose",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "handle"
+    }
+   ]
+  },
+  {
+   "scenario": "NtReadFile",
+   "name": "NtCreateFile",
+   "export": "NtCreateFile",
+   "r3": "0000000000000000",
+   "capture": {
+    "iosb": "0000000000000001"
+   },
+   "args": [
+    {
+     "pointer": "handle",
+     "offset": 0
+    },
+    {
+     "value": 2148532224
+    },
+    {
+     "pointer": "attributes",
+     "offset": 48
+    },
+    {
+     "pointer": "iosb",
+     "offset": 8
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 3
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 96
+    }
+   ]
+  },
+  {
+   "scenario": "NtReadFile",
+   "name": "read at position",
+   "export": "NtReadFile logged",
+   "r3": "0000000000000000",
+   "capture": {
+    "NtReadFile registers": "0000000000000000000000000000000000000000000000000000000000000001",
+    "read at position iosb": "0000000000000100"
+   },
+   "args": [
+    {
+     "variable": "handle"
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "read at position iosb",
+     "offset": 64
+    },
+    {
+     "pointer": "read at position data",
+     "offset": 72
+    },
+    {
+     "value": 256
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "NtReadFile",
+   "name": "read at next position",
+   "export": "NtReadFile logged",
+   "r3": "0000000000000000",
+   "capture": {
+    "NtReadFile registers": "0000000000000000000000000000000000000000000000000000000000000001",
+    "read at next position iosb": "0000000000000100"
+   },
+   "args": [
+    {
+     "variable": "handle"
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "read at next position iosb",
+     "offset": 360
+    },
+    {
+     "pointer": "read at next position data",
+     "offset": 368
+    },
+    {
+     "value": 256
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "NtReadFile",
+   "name": "read with APC context",
+   "export": "NtReadFile logged",
+   "r3": "0000000000000000",
+   "capture": {
+    "NtReadFile registers": "0000000000000000000000000000000000000000000000000000000000000001",
+    "read with APC context iosb": "0000000000000100"
+   },
+   "args": [
+    {
+     "variable": "handle"
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 2119680222
+    },
+    {
+     "pointer": "read with APC context iosb",
+     "offset": 656
+    },
+    {
+     "pointer": "read with APC context data",
+     "offset": 664
+    },
+    {
+     "value": 256
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "NtReadFile",
+   "name": "read at offset",
+   "export": "NtReadFile logged",
+   "r3": "0000000000000000",
+   "capture": {
+    "NtReadFile registers": "0000000000000000000000000000000000000000000000000000000000000001",
+    "read at offset iosb": "0000000000000100"
+   },
+   "args": [
+    {
+     "variable": "handle"
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "read at offset iosb",
+     "offset": 952
+    },
+    {
+     "pointer": "read at offset data",
+     "offset": 960
+    },
+    {
+     "value": 256
+    },
+    {
+     "pointer": "read at offset offset",
+     "offset": 1216
+    }
+   ]
+  },
+  {
+   "scenario": "NtReadFile",
+   "name": "NtClose",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "handle"
+    }
+   ]
+  },
+  {
+   "scenario": "NtWriteFile",
+   "name": "NtCreateFile",
+   "export": "NtCreateFile",
+   "r3": "0000000000000000",
+   "capture": {
+    "iosb": "0000000000000001"
+   },
+   "args": [
+    {
+     "pointer": "handle",
+     "offset": 0
+    },
+    {
+     "value": 1074790400
+    },
+    {
+     "pointer": "attributes",
+     "offset": 48
+    },
+    {
+     "pointer": "iosb",
+     "offset": 8
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 3
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 96
+    }
+   ]
+  },
+  {
+   "scenario": "NtWriteFile",
+   "name": "write at position",
+   "export": "NtWriteFile logged",
+   "r3": "0000000000000000",
+   "capture": {
+    "NtWriteFile registers": "0000000000000000000000000000000000000000000000000000000000000001",
+    "write at position iosb": "0000000000000100"
+   },
+   "args": [
+    {
+     "variable": "handle"
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "write at position iosb",
+     "offset": 64
+    },
+    {
+     "pointer": "write at position data",
+     "offset": 72
+    },
+    {
+     "value": 256
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "NtWriteFile",
+   "name": "write at offset",
+   "export": "NtWriteFile logged",
+   "r3": "0000000000000000",
+   "capture": {
+    "NtWriteFile registers": "0000000000000000000000000000000000000000000000000000000000000001",
+    "write at offset iosb": "0000000000000100"
+   },
+   "args": [
+    {
+     "variable": "handle"
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "write at offset iosb",
+     "offset": 360
+    },
+    {
+     "pointer": "write at offset data",
+     "offset": 368
+    },
+    {
+     "value": 256
+    },
+    {
+     "pointer": "write at offset offset",
+     "offset": 624
+    }
+   ]
+  },
+  {
+   "scenario": "NtWriteFile",
+   "name": "NtClose",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "handle"
+    }
+   ]
+  },
+  {
+   "scenario": "small exports",
+   "name": "KeQueryPerformanceFrequency",
+   "export": "KeQueryPerformanceFrequency logged",
+   "r3": "0000000002FAF080",
+   "capture": {
+    "KeQueryPerformanceFrequency registers": "000000000e0e0e0e000000005e5e0004000000005e5e0005000000005e5e0006000000005e5e0007000000005e5e0008000000005e5e0009000000005e5e000a"
+   },
+   "args": [
+    {
+     "value": 1583218691
+    },
+    {
+     "value": 1583218692
+    },
+    {
+     "value": 1583218693
+    },
+    {
+     "value": 1583218694
+    },
+    {
+     "value": 1583218695
+    },
+    {
+     "value": 1583218696
+    },
+    {
+     "value": 1583218697
+    },
+    {
+     "value": 1583218698
+    }
+   ]
+  },
+  {
+   "scenario": "small exports",
+   "name": "KeGetCurrentProcessType",
+   "export": "KeGetCurrentProcessType logged",
+   "r3": "0000000000000001",
+   "capture": {
+    "KeGetCurrentProcessType registers": "000000000e0e0e0e000000005e5e0004000000005e5e0005000000005e5e0006000000005e5e0007000000005e5e0008000000005e5e0009000000005e5e000a"
+   },
+   "args": [
+    {
+     "value": 1583218691
+    },
+    {
+     "value": 1583218692
+    },
+    {
+     "value": 1583218693
+    },
+    {
+     "value": 1583218694
+    },
+    {
+     "value": 1583218695
+    },
+    {
+     "value": 1583218696
+    },
+    {
+     "value": 1583218697
+    },
+    {
+     "value": 1583218698
+    }
+   ]
+  }
+ ]
+}
