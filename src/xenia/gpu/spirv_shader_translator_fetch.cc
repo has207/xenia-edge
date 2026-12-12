@@ -767,19 +767,26 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
     bool point_snap = cvars::texture_point_snap &&
                       instr.CanSnapToTexelCenter(use_computed_lod);
 
-    // Coordinate axes at the guest pixel that restore the host pixel's place
-    // within the guest texel if the texture is the size of the scissor.
+    // Coordinate axes from the PsParamGen position. At the guest pixel, they
+    // restore the host pixel's place within the guest texel if the texture is
+    // the size of the scissor. At the host pixel, they keep a fraction of a
+    // guest texel added to the position within the host texel.
     uint32_t guest_pixel_axes = 0;
+    uint32_t host_pixel_axes = 0;
     if (instr.opcode == ucode::FetchOpcode::kTextureFetch &&
-        instr.dimension == xenos::FetchOpDimension::k2D && is_pixel_shader() &&
-        IsPsParamGenPositionGuestPixel()) {
-      guest_pixel_axes = current_shader().GetTextureFetchAxesFromEntryXY(
+        instr.dimension == xenos::FetchOpDimension::k2D && is_pixel_shader()) {
+      uint32_t position_axes = current_shader().GetTextureFetchAxesFromEntryXY(
           current_instruction_address(), GetPsParamGenInterpolator());
       if (GetCurrentDrawResolutionScaleX() <= 1) {
-        guest_pixel_axes &= ~UINT32_C(0b01);
+        position_axes &= ~UINT32_C(0b01);
       }
       if (GetCurrentDrawResolutionScaleY() <= 1) {
-        guest_pixel_axes &= ~UINT32_C(0b10);
+        position_axes &= ~UINT32_C(0b10);
+      }
+      if (IsPsParamGenPositionGuestPixel()) {
+        guest_pixel_axes = position_axes;
+      } else {
+        host_pixel_axes = position_axes;
       }
     }
 
@@ -1000,7 +1007,7 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
           // The size also gives the register gradients' anisotropy in texels.
           if (instr.dimension == xenos::FetchOpDimension::k1D ||
               instr.attributes.unnormalized_coordinates || point_snap ||
-              guest_pixel_axes ||
+              guest_pixel_axes || host_pixel_axes ||
               (instr.dimension == xenos::FetchOpDimension::k2D &&
                use_computed_lod && instr.attributes.use_register_gradients)) {
             size_needed_components |= 0b0011;
@@ -1617,6 +1624,84 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                                     is_point_sampled, coordinate_point,
                                     coordinate_filtered),
               coordinates[i]);
+        }
+      }
+      // The position at the host pixel steps by a fraction of a guest pixel, so
+      // coordinates mapping the pixels to the texels one to one step by a host
+      // texel. A fraction of a guest texel added to the position, such as half
+      // a texel for the texel center, is scaled to host texels with the rest of
+      // the coordinate though, and moves the last host pixels of the guest
+      // pixel to the next guest texel. Keep the fraction within the host texel,
+      // like the offsets, which are in host texels.
+      if (host_pixel_axes) {
+        assert_true(input_fragment_coordinates_ != spv::NoResult);
+        builder_->addCapability(spv::CapabilityDerivativeControl);
+        // Above the float error of the coordinates in host texels.
+        spv::Id tolerance = builder_->makeFloatConstant(1.0f / 64.0f);
+        for (uint32_t i = 0; i < 2; ++i) {
+          if (!(host_pixel_axes & (UINT32_C(1) << i))) {
+            continue;
+          }
+          float axis_scale = float(i ? GetCurrentDrawResolutionScaleY()
+                                     : GetCurrentDrawResolutionScaleX());
+          id_vector_temp_.clear();
+          id_vector_temp_.push_back(builder_->makeIntConstant(int(i)));
+          spv::Id host_pixel = builder_->createUnaryBuiltinCall(
+              type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
+              builder_->createLoad(
+                  builder_->createAccessChain(spv::StorageClassInput,
+                                              input_fragment_coordinates_,
+                                              id_vector_temp_),
+                  spv::NoPrecision));
+          assert_true(size[i] != spv::NoResult);
+          // From the host pixel to the coordinate without the offset in host
+          // texels, the same in the whole quad if the mapping is one to one.
+          spv::Id host_texels = builder_->createNoContractionBinOp(
+              spv::OpFSub, type_float_,
+              builder_->createNoContractionBinOp(
+                  spv::OpFSub, type_float_,
+                  builder_->createNoContractionBinOp(spv::OpFMul, type_float_,
+                                                     coordinates[i], size[i]),
+                  builder_->makeFloatConstant(offset_values[i])),
+              host_pixel);
+          spv::Id is_one_to_one = builder_->createBinOp(
+              spv::OpFOrdLessThan, type_bool_,
+              builder_->createNoContractionBinOp(
+                  spv::OpFAdd, type_float_,
+                  builder_->createUnaryBuiltinCall(
+                      type_float_, ext_inst_glsl_std_450_, GLSLstd450FAbs,
+                      builder_->createUnaryOp(DerivativeXOp(), type_float_,
+                                              host_texels)),
+                  builder_->createUnaryBuiltinCall(
+                      type_float_, ext_inst_glsl_std_450_, GLSLstd450FAbs,
+                      builder_->createUnaryOp(DerivativeYOp(), type_float_,
+                                              host_texels))),
+              tolerance);
+          spv::Id guest_texels = builder_->createNoContractionBinOp(
+              spv::OpFMul, type_float_, host_texels,
+              builder_->makeFloatConstant(1.0f / axis_scale));
+          // Near 0 rather than near 1 for whole guest texels.
+          spv::Id guest_texel_fraction = builder_->createNoContractionBinOp(
+              spv::OpFSub, type_float_, guest_texels,
+              builder_->createUnaryBuiltinCall(
+                  type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
+                  builder_->createNoContractionBinOp(spv::OpFAdd, type_float_,
+                                                     guest_texels, tolerance)));
+          spv::Id coordinate_kept = builder_->createNoContractionBinOp(
+              spv::OpFSub, type_float_, coordinates[i],
+              builder_->createNoContractionBinOp(
+                  spv::OpFDiv, type_float_,
+                  builder_->createNoContractionBinOp(
+                      spv::OpFMul, type_float_, guest_texel_fraction,
+                      builder_->makeFloatConstant(axis_scale - 1.0f)),
+                  size[i]));
+          coordinates[i] = builder_->createTriOp(
+              spv::OpSelect, type_float_,
+              builder_->createBinOp(
+                  spv::OpLogicalAnd, type_bool_, is_one_to_one,
+                  builder_->createBinOp(spv::OpFOrdGreaterThan, type_bool_,
+                                        guest_texel_fraction, tolerance)),
+              coordinate_kept, coordinates[i]);
         }
       }
       // Handle wide 1D textures (> 8192 wide) mapped to 2D grids.
