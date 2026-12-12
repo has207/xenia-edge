@@ -387,6 +387,30 @@ void CommandProcessor::RestoreGammaRamp(
   OnGammaRampPWLValueWritten();
 }
 
+void CommandProcessor::AutofillGammaRamp256EntryTable() {
+  // The same linear ramp as Initialize's. libxenon fills the LUT this way
+  // before showing its framebuffer (libxenon:drivers/xenos/xenos.c:419-424).
+  const uint32_t write_enable_mask =
+      register_file_->values[XE_GPU_REG_DC_LUT_WRITE_EN_MASK] & 0b111;
+  if (!write_enable_mask) {
+    return;
+  }
+  for (uint32_t i = 0; i < 256; ++i) {
+    const uint32_t value = i * 0x3FF / 0xFF;
+    reg::DC_LUT_30_COLOR& gamma_ramp_entry = gamma_ramp_256_entry_table_[i];
+    if (write_enable_mask & 0b001) {
+      gamma_ramp_entry.color_10_blue = value;
+    }
+    if (write_enable_mask & 0b010) {
+      gamma_ramp_entry.color_10_green = value;
+    }
+    if (write_enable_mask & 0b100) {
+      gamma_ramp_entry.color_10_red = value;
+    }
+  }
+  OnGammaRamp256EntryTableValueWritten();
+}
+
 void CommandProcessor::CallInThread(std::function<void()> fn) {
   {
     std::lock_guard<std::mutex> lock(pending_fns_mutex_);

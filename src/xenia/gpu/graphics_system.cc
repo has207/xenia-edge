@@ -403,6 +403,26 @@ void GraphicsSystem::WriteRegister(uint32_t addr, uint32_t value) {
       break;
     case 0x1844:  // AVIVO_D1GRPH_PRIMARY_SURFACE_ADDRESS
       break;
+    case XE_GPU_REG_D1CRTC_DOUBLE_BUFFER_CONTROL:
+      // The display takes the new surface registers at once and clears the
+      // bit: on a console it read 0 again straight after every write of 1, at
+      // any point in the frame (xsdk:docs/HARDWARE.md, "XAM's display
+      // registers don't show a title's buffer either" and "The vblank
+      // callback, flips and giving the callback back"). Frames are shown from
+      // the guest's swaps here, so there's nothing more to take.
+      value = 0;
+      break;
+    case 0x1928:  // DC_LUT_AUTOFILL
+      // Bit 0 starts filling the LUT with a linear ramp, and bit 1 reads set
+      // once it's done: libxenon writes 1 and waits for bit 1
+      // (libxenon:drivers/xenos/xenos.c:419-424), as xsdk does on a console,
+      // where it read 2 before any fill (xsdk:docs/HARDWARE.md). The fill
+      // finishes at once here. Whether bit 0 stays set afterwards isn't known.
+      if (value & 0b1) {
+        command_processor_->AutofillGammaRamp256EntryTable();
+      }
+      value |= 0b10;
+      break;
     default:
       XELOGW("Unknown GPU register {:04X} write: {:08X}", r, value);
       break;

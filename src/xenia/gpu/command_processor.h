@@ -243,6 +243,9 @@ class CommandProcessor {
       const reg::DC_LUT_30_COLOR* new_gamma_ramp_256_entry_table,
       const reg::DC_LUT_PWL_DATA* new_gamma_ramp_pwl_rgb,
       uint32_t new_gamma_ramp_rw_component);
+  // DC_LUT_AUTOFILL: fills the 256-entry table's channels that
+  // DC_LUT_WRITE_EN_MASK enables with the linear ramp.
+  void AutofillGammaRamp256EntryTable();
   virtual void RestoreEdramSnapshot(const void* snapshot) = 0;
 
   void InitializeRingBuffer(uint32_t ptr, uint32_t size_log2);
