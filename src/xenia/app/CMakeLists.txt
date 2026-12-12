@@ -27,6 +27,11 @@ if(WIN32)
     ${CMAKE_CURRENT_SOURCE_DIR}/main_resources.rc
     ${PROJECT_SOURCE_DIR}/src/xenia/base/app_win32.manifest
   )
+  # Files an .rc names in ICON statements aren't dependency-scanned.
+  set_source_files_properties(
+    ${CMAKE_CURRENT_SOURCE_DIR}/main_resources.rc
+    PROPERTIES OBJECT_DEPENDS "${PROJECT_SOURCE_DIR}/assets/icon/icon.ico"
+  )
   if(XE_TARGET_X86_64)
     # main_init runs the AVX feature check — it must itself not use AVX.
     set_source_files_properties(

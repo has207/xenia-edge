@@ -1,6 +1,6 @@
 <p align="center">
-    <a href="https://github.com/xenia-canary/xenia-canary/tree/canary_experimental/assets/icon">
-        <img height="256px" src="https://raw.githubusercontent.com/xenia-canary/xenia/master/assets/icon/256.png" />
+    <a href="https://github.com/has207/xenia-edge/tree/edge/assets/icon">
+        <img height="256px" src="https://raw.githubusercontent.com/has207/xenia-edge/edge/assets/icon/256.png" />
     </a>
 </p>
 
