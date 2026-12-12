@@ -1096,7 +1096,12 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_REG_TO_MEM(
   uint32_t reg_val;
 
   assert_true(reg_addr < RegisterFile::kRegisterCount);
-  reg_val = register_file_->values[reg_addr];
+  if (reg_addr == XE_GPU_REG_PA_SC_VIZ_QUERY_STATUS_0 ||
+      reg_addr == XE_GPU_REG_PA_SC_VIZ_QUERY_STATUS_1) {
+    reg_val = ReadVIZQueryStatus(reg_addr);
+  } else {
+    reg_val = register_file_->values[reg_addr];
+  }
 
   auto endianness = static_cast<xenos::Endian>(mem_addr & 0x3);
   mem_addr &= ~0x3;
