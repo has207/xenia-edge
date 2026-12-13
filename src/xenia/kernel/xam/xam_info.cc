@@ -409,10 +409,68 @@ dword_result_t XamGetSystemVersion_entry() {
 }
 DECLARE_XAM_EXPORT1(XamGetSystemVersion, kNone, kImplemented);
 
+// Dynamic actions are buttons a title adds to gamercards in the guide. No
+// gamercard is ever shown so the actions aren't kept and none is ever pressed.
 void XCustomRegisterDynamicActions_entry() {
-  // ???
+  kernel_state()->xam_state()->dynamic_actions_registered_ = true;
 }
 DECLARE_XAM_EXPORT1(XCustomRegisterDynamicActions, kNone, kStub);
+
+void XCustomUnregisterDynamicActions_entry() {
+  kernel_state()->xam_state()->dynamic_actions_registered_ = false;
+}
+DECLARE_XAM_EXPORT1(XCustomUnregisterDynamicActions, kNone, kStub);
+
+dword_result_t XCustomSetDynamicActions_entry(dword_t user_index, qword_t xuid,
+                                              lpvoid_t actions,
+                                              word_t action_count) {
+  if (action_count > 3) {
+    return X_ERROR_INVALID_PARAMETER;
+  }
+  // Clearing the actions works without a registration.
+  if (user_index == XUserIndexNone || !xuid || !actions || !action_count) {
+    return X_ERROR_SUCCESS;
+  }
+  if (!kernel_state()->xam_state()->dynamic_actions_registered_) {
+    return X_ERROR_ACCESS_DENIED;
+  }
+  return X_ERROR_SUCCESS;
+}
+DECLARE_XAM_EXPORT2(XCustomSetDynamicActions, kNone, kStub, kHighFrequency);
+
+dword_result_t XCustomGetLastActionPressEx_entry(lpdword_t user_index_ptr,
+                                                 lpdword_t action_id_ptr,
+                                                 lpqword_t xuid_ptr,
+                                                 lpvoid_t payload,
+                                                 lpword_t payload_size_ptr) {
+  if (user_index_ptr) {
+    *user_index_ptr = 0;
+  }
+  if (action_id_ptr) {
+    *action_id_ptr = 0;
+  }
+  if (xuid_ptr) {
+    *xuid_ptr = 0;
+  }
+  if (payload && payload_size_ptr) {
+    *payload_size_ptr = 0;
+  }
+  return X_ERROR_NO_DATA;
+}
+DECLARE_XAM_EXPORT1(XCustomGetLastActionPressEx, kNone, kStub);
+
+dword_result_t XCustomGetCurrentGamercard_entry(lpdword_t user_index_ptr,
+                                                lpqword_t xuid_ptr) {
+  if (!user_index_ptr || !xuid_ptr) {
+    return 0;
+  }
+  if (kernel_state()->xam_state()->dynamic_actions_registered_) {
+    *user_index_ptr = 0;
+  }
+  *xuid_ptr = 0;
+  return 0;
+}
+DECLARE_XAM_EXPORT1(XCustomGetCurrentGamercard, kNone, kStub);
 
 dword_result_t XGetAVPack_entry() {
   // Value from

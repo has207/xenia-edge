@@ -88,6 +88,9 @@ class XamState {
   // 0 when it can't be loaded.
   std::optional<uint32_t> common_string_table_;
 
+  // Set between XCustomRegisterDynamicActions and its unregister call.
+  std::atomic<bool> dynamic_actions_registered_ = false;
+
  private:
   void LoadLanguageLocaleFallback();
   void LoadLanguageTypefacePatch();
