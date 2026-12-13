@@ -26,6 +26,7 @@
 #include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_private.h"
+#include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_error.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_memory.h"
@@ -1136,34 +1137,41 @@ dword_result_t NetDll_inet_addr_entry(lpstring_t addr_ptr) {
 }
 DECLARE_XAM_EXPORT1(NetDll_inet_addr, kNetworking, kImplemented);
 
-dword_result_t XampXAuthStartup_entry(pointer_t<XAUTH_SETTINGS> setttings) {
-  // TODO: save setttings for use later, save current count of setttings, use
-  // ExRegisterTitleTerminateNotification with priority = 0x6c000001 and
-  // notification_routine set to some xam function and create true. call again
-  // with create false and set registor values to zero after. also checks a pre
-  // set overlapped if result = X_ERROR_IO_PENDING and if true call
-  // XMsgCancelIORequest for that overlap with wait true
-  if (setttings->SizeOfStruct != 8) {
+dword_result_t XampXAuthStartup_entry(pointer_t<XAUTH_SETTINGS> settings) {
+  if (settings->SizeOfStruct != 8) {
     return 0x80158401;
   }
-
-  return 0x80158406;
+  auto xam_state = kernel_state()->xam_state();
+  std::lock_guard<std::mutex> lock(xam_state->xauth_mutex_);
+  // A second start only counts, with a success code of its own.
+  if (xam_state->xauth_start_count_ > 0) {
+    xam_state->xauth_start_count_++;
+    return 0x00158401;
+  }
+  xam_state->xauth_title_buffer_ = settings->title_buffer;
+  // XAuth only starts with a profile signed in to Live.
+  if (!LiveProfileSignedIn(kernel_state())) {
+    return 0x80158406;
+  }
+  xam_state->xauth_start_count_ = 1;
+  return X_ERROR_SUCCESS;
 }
 DECLARE_XAM_EXPORT1(XampXAuthStartup, kNetworking, kStub);
 
 void XampXAuthShutdown_entry(lpdword_t xauth_count_ptr) {
-  // reduce xauth_count by 1 and return current count. if xauth_count = 0 then
-  // check a pre set overlapped if result = X_ERROR_IO_PENDING and if true call
-  // XMsgCancelIORequest for that overlap with wait true, next call
-  // ExRegisterTitleTerminateNotification with same registor as XampXAuthStartup
-  // with create set false
-  *xauth_count_ptr = 0;
+  auto xam_state = kernel_state()->xam_state();
+  std::lock_guard<std::mutex> lock(xam_state->xauth_mutex_);
+  const int32_t count = --xam_state->xauth_start_count_;
+  if (xauth_count_ptr) {
+    *xauth_count_ptr = static_cast<uint32_t>(count);
+  }
 }
 DECLARE_XAM_EXPORT1(XampXAuthShutdown, kNetworking, kStub);
 
 dword_result_t XampXAuthGetTitleBuffer_entry() {
-  // returns title buffer set by XampXAuthStartup, non-zero causes crash
-  return 0;
+  auto xam_state = kernel_state()->xam_state();
+  std::lock_guard<std::mutex> lock(xam_state->xauth_mutex_);
+  return xam_state->xauth_title_buffer_;
 }
 DECLARE_XAM_EXPORT1(XampXAuthGetTitleBuffer, kNetworking, kStub);
 

@@ -12,6 +12,7 @@
 
 #include <array>
 #include <memory>
+#include <mutex>
 #include <optional>
 
 #include "xenia/kernel/xam/achievement_manager.h"
@@ -90,6 +91,12 @@ class XamState {
 
   // Set between XCustomRegisterDynamicActions and its unregister call.
   std::atomic<bool> dynamic_actions_registered_ = false;
+
+  // XAuth's state from the title's XampXAuthStartup calls. The count goes
+  // negative on a shutdown without a matching startup.
+  std::mutex xauth_mutex_;
+  int32_t xauth_start_count_ = 0;
+  uint32_t xauth_title_buffer_ = 0;
 
  private:
   void LoadLanguageLocaleFallback();
