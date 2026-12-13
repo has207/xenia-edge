@@ -3671,6 +3671,7 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
   bool need_frag_coord =
       edram_fragment_shader_interlock_ || param_gen_needed || IsSampleRate() ||
       DSV_IsApplyingPolygonOffset() || IsGuestPixelCenterFetchNeeded() ||
+      IsGuestPixelCenterVertexFetchNeeded() ||
       (!edram_fragment_shader_interlock_ && !is_depth_only_fragment_shader_ &&
        current_shader().writes_color_target(0) &&
        !IsExecutionModeEarlyFragmentTests());
@@ -4120,12 +4121,15 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
   // host pixels are up to (scale - 1) / (2 * scale) guest pixels away from it,
   // which with a coordinate bias the guest was fine with, such as the quarter
   // texel in 43430814's GPU animation passes, makes point sampled fetches read
-  // the neighbor texel. Over at most (scale - 1) / 2 host pixels, interpolants
-  // are close enough to affine for the derivatives to give their value at the
-  // guest pixel center.
+  // the neighbor texel. Interpolants a vertex fetch address is calculated from,
+  // such as a vertex index stepping by more than one per pixel, select another
+  // vertex. Over at most (scale - 1) / 2 host pixels, interpolants are close
+  // enough to affine for the derivatives to give their value at the guest pixel
+  // center.
   spv::Id guest_pixel_center_offsets[2] = {};
   bool guest_pixel_center_fetch = IsGuestPixelCenterFetchNeeded();
-  if (guest_pixel_center_fetch) {
+  bool guest_pixel_center_vertex_fetch = IsGuestPixelCenterVertexFetchNeeded();
+  if (guest_pixel_center_fetch || guest_pixel_center_vertex_fetch) {
     assert_true(input_fragment_coordinates_ != spv::NoResult);
     uint32_t pixel_scales[] = {GetCurrentDrawResolutionScaleX(),
                                GetCurrentDrawResolutionScaleY()};
@@ -4264,9 +4268,15 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
               interpolated_value);
         }
       }
-      if (guest_pixel_center_fetch &&
+      bool guest_center_fetch_coordinates =
+          guest_pixel_center_fetch &&
           (current_shader().point_fetch_coordinate_registers() &
-           (UINT32_C(1) << i))) {
+           (UINT32_C(1) << i));
+      uint32_t guest_center_components =
+          guest_pixel_center_vertex_fetch
+              ? current_shader().GetEntryVertexFetchAddressComponents(i)
+              : 0;
+      if (guest_center_fetch_coordinates || guest_center_components) {
         spv::Id guest_center_delta = builder_->createNoContractionBinOp(
             spv::OpFAdd, type_float4_,
             builder_->createNoContractionBinOp(
@@ -4279,13 +4289,43 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
                 builder_->createUnaryOp(spv::OpDPdy, type_float4_,
                                         interpolated_value),
                 guest_pixel_center_offsets[1]));
-        var_main_interpolator_guest_center_deltas_[i] =
-            builder_->createVariable(spv::NoPrecision,
-                                     spv::StorageClassFunction, type_float4_,
-                                     "xe_var_interpolator_guest_center_delta");
-        builder_->createStore(guest_center_delta,
-                              var_main_interpolator_guest_center_deltas_[i]);
-        main_interpolators_unmodified_ |= UINT64_C(0b1111) << (i * 4);
+        if (guest_center_components) {
+          // Components from the second vector where set in the mask.
+          auto shuffle_components = [&](spv::Id first, spv::Id second,
+                                        uint32_t second_components) {
+            std::unique_ptr<spv::Instruction> shuffle_op =
+                std::make_unique<spv::Instruction>(builder_->getUniqueId(),
+                                                   type_float4_,
+                                                   spv::OpVectorShuffle);
+            shuffle_op->addIdOperand(first);
+            shuffle_op->addIdOperand(second);
+            for (uint32_t j = 0; j < 4; ++j) {
+              shuffle_op->addImmediateOperand(
+                  ((second_components >> j) & 1) ? 4 + j : j);
+            }
+            spv::Id result = shuffle_op->getResultId();
+            builder_->getBuildPoint()->addInstruction(std::move(shuffle_op));
+            return result;
+          };
+          interpolated_value =
+              shuffle_components(interpolated_value,
+                                 builder_->createNoContractionBinOp(
+                                     spv::OpFAdd, type_float4_,
+                                     interpolated_value, guest_center_delta),
+                                 guest_center_components);
+          // Already at the guest pixel center for point sampled fetches.
+          guest_center_delta = shuffle_components(
+              guest_center_delta, const_float4_0_, guest_center_components);
+        }
+        if (guest_center_fetch_coordinates) {
+          var_main_interpolator_guest_center_deltas_[i] =
+              builder_->createVariable(
+                  spv::NoPrecision, spv::StorageClassFunction, type_float4_,
+                  "xe_var_interpolator_guest_center_delta");
+          builder_->createStore(guest_center_delta,
+                                var_main_interpolator_guest_center_deltas_[i]);
+          main_interpolators_unmodified_ |= UINT64_C(0b1111) << (i * 4);
+        }
       }
     } else {
       interpolated_value = const_float4_0_;

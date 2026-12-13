@@ -34,13 +34,34 @@ spv::Op DerivativeYOp() {
 }
 }  // namespace
 
-bool SpirvShaderTranslator::IsGuestPixelCenterFetchNeeded() const {
-  return cvars::texture_point_snap && is_pixel_shader() &&
-         !is_depth_only_fragment_shader_ &&
+bool SpirvShaderTranslator::IsGuestPixelCenterCorrectionPossible() const {
+  return is_pixel_shader() && !is_depth_only_fragment_shader_ &&
          (GetCurrentDrawResolutionScaleX() > 1 ||
-          GetCurrentDrawResolutionScaleY() > 1) &&
+          GetCurrentDrawResolutionScaleY() > 1);
+}
+
+bool SpirvShaderTranslator::IsGuestPixelCenterFetchNeeded() const {
+  return cvars::texture_point_snap && IsGuestPixelCenterCorrectionPossible() &&
          (current_shader().point_fetch_coordinate_registers() &
           GetModificationInterpolatorMask());
+}
+
+bool SpirvShaderTranslator::IsGuestPixelCenterVertexFetchNeeded() const {
+  if (!IsGuestPixelCenterCorrectionPossible()) {
+    return false;
+  }
+  uint32_t param_gen_interpolator = GetPsParamGenInterpolator();
+  uint32_t interpolators_remaining = GetModificationInterpolatorMask();
+  uint32_t interpolator_index;
+  while (xe::bit_scan_forward(interpolators_remaining, &interpolator_index)) {
+    interpolators_remaining &= ~(UINT32_C(1) << interpolator_index);
+    if (interpolator_index != param_gen_interpolator &&
+        current_shader().GetEntryVertexFetchAddressComponents(
+            interpolator_index)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 void SpirvShaderTranslator::ProcessVertexFetchInstruction(

@@ -1369,9 +1369,15 @@ class SpirvShaderTranslator : public ShaderTranslator {
   uint32_t GetCurrentDrawResolutionScaleY() const {
     return IsCurrentDrawScaleNative() ? 1 : draw_resolution_scale_y_;
   }
+  // Whether the main pixel shader runs at host pixels that may be away from the
+  // guest pixel center.
+  bool IsGuestPixelCenterCorrectionPossible() const;
   // Whether point sampled fetches at an interpolated coordinate pick the guest
   // texel sampled at the guest pixel center, rather than at the host pixel.
   bool IsGuestPixelCenterFetchNeeded() const;
+  // Whether interpolants that may reach a vertex fetch address are taken at the
+  // guest pixel center, rather than at the host pixel.
+  bool IsGuestPixelCenterVertexFetchNeeded() const;
 
   // For safety with different drivers (even though fragment shader interlock in
   // SPIR-V only has one control flow requirement - that both begin and end must
