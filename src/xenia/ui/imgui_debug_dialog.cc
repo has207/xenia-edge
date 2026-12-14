@@ -40,6 +40,7 @@ DECLARE_bool(depth_bias_shader_offset);
 DECLARE_bool(submit_on_primary_buffer_end);
 DECLARE_int32(occlusion_query_fake_lower_threshold);
 DECLARE_int32(occlusion_query_fake_upper_threshold);
+DECLARE_bool(occlusion_query_viz);
 DECLARE_string(occlusion_query);
 DECLARE_bool(present_letterbox);
 DECLARE_bool(draw_resolution_scaled_texture_offsets);
@@ -306,6 +307,7 @@ void ImGuiDebugDialog::LoadCurrentSettings() {
       cvars::occlusion_query_fake_lower_threshold;
   occlusion_query_fake_upper_threshold_ =
       cvars::occlusion_query_fake_upper_threshold;
+  occlusion_query_viz_ = cvars::occlusion_query_viz;
 
   present_letterbox_ = cvars::present_letterbox;
 
@@ -616,6 +618,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
       "submit_on_primary_buffer_end",
       "occlusion_query_fake_lower_threshold",
       "occlusion_query_fake_upper_threshold",
+      "occlusion_query_viz",
   });
   bool show_display = AnyMatchesFilter({"present_letterbox"});
   bool show_scaling = AnyMatchesFilter({
@@ -808,6 +811,17 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
               ApplyOQUpperThreshold();
             }
             ImGui::EndDisabled();
+          }
+
+          if (MatchesFilter("occlusion_query_viz")) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            DrawLabelCell("occlusion_query_viz");
+            ImGui::TableSetColumnIndex(1);
+            if (RightAlignedCheckbox("##occlusion_query_viz",
+                                     &occlusion_query_viz_)) {
+              ApplyBoolSetting("occlusion_query_viz", occlusion_query_viz_);
+            }
           }
 
           ImGui::EndTable();

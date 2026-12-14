@@ -43,7 +43,6 @@ enum class GPUSetting {
   MemexportEnable,
   MemexportAwaitPixelExports,
   MemexportAwaitVertexExports,
-  OcclusionQueryVIZ,
 };
 
 // Occlusion queries - ZPD report mode.

@@ -88,7 +88,7 @@ DEFINE_bool(
     "GPU");
 
 DEFINE_bool(
-    occlusion_query_viz, false,
+    occlusion_query_viz, true,
     "Enables VIZ_QUERY (VIZ) visibility tests for draws with a VIZ token. "
     "VIZ is the 360's version of conditional rendering / predication queries.\n"
     "Titles mostly use it to combat overdraw, but it can also be used for "
@@ -99,6 +99,7 @@ DEFINE_bool(
     "With that said, VIZ and standard occlusion queries can both cause a "
     "noticeable penalty with ROV and FSI, especially when combined.",
     "GPU");
+UPDATE_from_bool(occlusion_query_viz, 2026, 12, 14, 5, false);
 
 DEFINE_bool(
     readback_resolve, true,
@@ -164,9 +165,6 @@ void SaveGPUSetting(GPUSetting setting, uint64_t value) {
     case GPUSetting::MemexportAwaitVertexExports:
       OVERRIDE_bool(memexport_await_vertex_exports, static_cast<bool>(value));
       break;
-    case GPUSetting::OcclusionQueryVIZ:
-      OVERRIDE_bool(occlusion_query_viz, static_cast<bool>(value));
-      break;
   }
 }
 
@@ -180,8 +178,6 @@ bool GetGPUSetting(GPUSetting setting) {
       return cvars::memexport_await_pixel_exports;
     case GPUSetting::MemexportAwaitVertexExports:
       return cvars::memexport_await_vertex_exports;
-    case GPUSetting::OcclusionQueryVIZ:
-      return cvars::occlusion_query_viz;
     default:
       return false;
   }

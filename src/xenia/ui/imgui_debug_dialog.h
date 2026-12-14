@@ -86,6 +86,7 @@ class ImGuiDebugDialog : public ImGuiGamepadDialog {
   bool submit_on_primary_buffer_end_;
   int32_t occlusion_query_fake_lower_threshold_;
   int32_t occlusion_query_fake_upper_threshold_;
+  bool occlusion_query_viz_;
   // Presentation / Display
   bool present_letterbox_;
   // Resolution Scaling / Resolve
