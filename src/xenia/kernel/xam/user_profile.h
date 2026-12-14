@@ -93,6 +93,9 @@ inline const std::map<XTileType, std::string> kTileFileNames = {
 static constexpr std::pair<uint16_t, uint16_t> kProfileIconSize = {64, 64};
 static constexpr std::pair<uint16_t, uint16_t> kProfileIconSizeSmall = {32, 32};
 
+// The edge icon, used as the picture of a profile without one.
+std::span<const uint8_t> DefaultProfileIcon(bool small_icon);
+
 enum class SignInState : uint32_t {
   NotSignedIn,
   SignedInLocally,  // Offline
@@ -146,30 +149,9 @@ class UserProfile {
   // Removes the picture from the profile on disk and from memory.
   void ClearProfileIcon(XTileType icon_type);
 
-  std::span<const uint8_t> GetProfileIcon(XTileType icon_type) {
-    // First check if the requested type exists
-    if (profile_images_.find(icon_type) != profile_images_.cend()) {
-      return {profile_images_[icon_type].data(),
-              profile_images_[icon_type].size()};
-    }
-
-    // If personal/local tile requested but not found, fall back to regular tile
-    if (icon_type == XTileType::kPersonalGamerTile ||
-        icon_type == XTileType::kLocalGamerTile) {
-      icon_type = XTileType::kGamerTile;
-    } else if (icon_type == XTileType::kPersonalGamerTileSmall ||
-               icon_type == XTileType::kLocalGamerTileSmall) {
-      icon_type = XTileType::kGamerTileSmall;
-    }
-
-    // Try again with the fallback type
-    if (!profile_images_.contains(icon_type)) {
-      return {};
-    }
-
-    return {profile_images_[icon_type].data(),
-            profile_images_[icon_type].size()};
-  }
+  // A missing gamer, local or personal picture falls back to the profile's
+  // gamer or personal picture of the same size, then to the edge icon.
+  std::span<const uint8_t> GetProfileIcon(XTileType icon_type) const;
 
   void GetPasscode(uint16_t* passcode) const {
     std::memcpy(passcode, account_info_.passcode,

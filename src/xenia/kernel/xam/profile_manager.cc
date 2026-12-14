@@ -323,13 +323,8 @@ std::vector<uint8_t> ProfileManager::GetAccountIcon(const uint64_t xuid) {
       XTileType::kPersonalGamerTileSmall, XTileType::kGamerTileSmall};
 
   if (const auto profile = GetProfile(xuid); profile) {
-    for (const XTileType tile_type : kIconTiles) {
-      const auto icon = profile->GetProfileIcon(tile_type);
-      if (!icon.empty()) {
-        return {icon.begin(), icon.end()};
-      }
-    }
-    return {};
+    const auto icon = profile->GetProfileIcon(XTileType::kPersonalGamerTile);
+    return {icon.begin(), icon.end()};
   }
 
   if (!accounts_.contains(xuid) || !MountProfile(xuid)) {
@@ -363,6 +358,10 @@ std::vector<uint8_t> ProfileManager::GetAccountIcon(const uint64_t xuid) {
   }
 
   DismountProfile(xuid);
+  if (icon_data.empty()) {
+    const auto icon = DefaultProfileIcon(false);
+    icon_data.assign(icon.begin(), icon.end());
+  }
   return icon_data;
 }
 
