@@ -422,20 +422,24 @@ X_HRESULT XLiveBaseApp::XStringVerify(uint32_t task_ptr) {
       xe::load_and_swap<uint32_t>(task + kTaskResultsOffset);
   const uint32_t results_size =
       xe::load_and_swap<uint32_t>(task + kTaskResultsOffset + 4);
-  // The title ID, flags, the locale's size, then how many strings follow.
+  // The title ID, flags, the locale's size, then how many strings follow, all
+  // little-endian.
   if (!request_ptr || request_size < 12 || !results_ptr) {
     return X_E_INVALIDARG;
   }
   const uint16_t count =
-      xe::load_and_swap<uint16_t>(memory_->TranslateVirtual(request_ptr + 10));
-  // STRING_VERIFY_RESPONSE, then a result for each string.
-  if (results_size < 8 + count * 4u) {
+      xe::load<uint16_t>(memory_->TranslateVirtual(request_ptr + 10));
+  // STRING_VERIFY_RESPONSE packs the count and where the results are, then a
+  // result for each string follows.
+  constexpr uint32_t kResponseSize = 6;
+  const uint32_t size = kResponseSize + count * 4u;
+  if (results_size < size) {
     return X_E_INSUFFICIENT_BUFFER;
   }
   auto results = memory_->TranslateVirtual(results_ptr);
-  std::memset(results, 0, 8 + count * 4u);
+  std::memset(results, 0, size);
   xe::store_and_swap<uint16_t>(results, count);
-  xe::store_and_swap<uint32_t>(results + 4, results_ptr + 8);
+  xe::store_and_swap<uint32_t>(results + 2, results_ptr + kResponseSize);
   return X_E_SUCCESS;
 }
 
