@@ -162,6 +162,11 @@ class Emulator {
     if (title_id() == kXeFuTitleId) {
       return xbox_game_ ? xbox_game_->title_id : 0;
     }
+    return game_title_id();
+  }
+  // The game other players see the running title as: the indie game the XNA
+  // title launcher runs, otherwise the title itself.
+  uint32_t game_title_id() const {
     if (title_id() == kernel::kXN_2002 && indie_game_) {
       return indie_game_->title_id;
     }

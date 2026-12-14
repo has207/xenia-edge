@@ -229,7 +229,7 @@ std::unique_ptr<net::secure::PacketTransport> OpenTransport(
 
 // Adds the instances in this console's Live sessions and network_test_room to
 // |lan| unless there are no relays or the STUN server doesn't parse. Sessions
-// are listed for copies of the title with |lan_key|.
+// are listed under |title_id| for copies of the title with |lan_key|.
 std::unique_ptr<net::secure::PacketTransport> AddInternet(
     KernelState* kernel_state,
     std::unique_ptr<net::secure::PacketTransport> lan, uint32_t title_id,
@@ -385,7 +385,7 @@ std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state,
     if (transport && cvars::network_transport == "tunnel" &&
         !cvars::network_live_local_only) {
       transport = AddInternet(kernel_state, std::move(transport),
-                              execution->title_id, key);
+                              kernel_state->emulator()->game_title_id(), key);
     }
   }
   if (!transport) {
