@@ -240,18 +240,24 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
           return factor == xenos::BlendFactor::kSrcAlpha ||
                  factor == xenos::BlendFactor::kOneMinusSrcAlpha;
         };
+        // The pipeline blends with these factors when the second output is
+        // enabled.
+        reg::RB_BLENDCONTROL dual_source_blend_control =
+            draw_util::GetFixed16DualSourceBlendControl(blend_control);
         bool reads_color =
-            !color_min_max && (is_source_color(blend_control.color_srcblend) ||
-                               is_source_color(blend_control.color_destblend));
+            !color_min_max &&
+            (is_source_color(dual_source_blend_control.color_srcblend) ||
+             is_source_color(dual_source_blend_control.color_destblend));
         // In the alpha control a color factor is the alpha one.
-        bool reads_alpha = (!color_min_max &&
-                            (is_source_alpha(blend_control.color_srcblend) ||
-                             is_source_alpha(blend_control.color_destblend))) ||
-                           (!alpha_min_max &&
-                            (is_source_color(blend_control.alpha_srcblend) ||
-                             is_source_alpha(blend_control.alpha_srcblend) ||
-                             is_source_color(blend_control.alpha_destblend) ||
-                             is_source_alpha(blend_control.alpha_destblend)));
+        bool reads_alpha =
+            (!color_min_max &&
+             (is_source_alpha(dual_source_blend_control.color_srcblend) ||
+              is_source_alpha(dual_source_blend_control.color_destblend))) ||
+            (!alpha_min_max &&
+             (is_source_color(dual_source_blend_control.alpha_srcblend) ||
+              is_source_alpha(dual_source_blend_control.alpha_srcblend) ||
+              is_source_color(dual_source_blend_control.alpha_destblend) ||
+              is_source_alpha(dual_source_blend_control.alpha_destblend)));
         modification.pixel.rt0_dual_source_blend = uint32_t(
             color_remapped && (reads_color || (reads_alpha && alpha_remapped)));
       }

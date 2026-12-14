@@ -1555,14 +1555,24 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
     // in the render pass object).
     uint32_t render_pass_color_rts = render_pass_key.depth_and_color_used >> 1;
     assert_true(device_properties.independentBlend);
+    // With the second output, the factors that would take the remapped
+    // destination take the source, as the pixel shader modification expects.
+    bool rt0_dual_source_blend = SpirvShaderTranslator::Modification(
+                                     description_out.pixel_shader_modification)
+                                     .pixel.rt0_dual_source_blend != 0;
     uint32_t render_pass_color_rts_remaining = render_pass_color_rts;
     uint32_t color_rt_index;
     while (xe::bit_scan_forward(render_pass_color_rts_remaining,
                                 &color_rt_index)) {
       render_pass_color_rts_remaining &= ~(uint32_t(1) << color_rt_index);
+      auto blend_control = regs.Get<reg::RB_BLENDCONTROL>(
+          reg::RB_BLENDCONTROL::rt_register_indices[color_rt_index]);
+      if (!color_rt_index && rt0_dual_source_blend) {
+        blend_control =
+            draw_util::GetFixed16DualSourceBlendControl(blend_control);
+      }
       WritePipelineRenderTargetDescription(
-          regs.Get<reg::RB_BLENDCONTROL>(
-              reg::RB_BLENDCONTROL::rt_register_indices[color_rt_index]),
+          blend_control,
           (normalized_color_mask >> (color_rt_index * 4)) & 0b1111,
           description_out.render_targets[color_rt_index]);
     }

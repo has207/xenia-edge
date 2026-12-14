@@ -661,6 +661,30 @@ inline void GetFixed16RemappedOutputs(reg::RB_BLENDCONTROL blend_control,
                                           blend_control.alpha_srcblend, true);
 }
 
+// The blend for a 16-bit fixed render target the host stores remapped, in draws
+// with the second output giving the source without the remap. A source factor
+// of one minus the destination would take the remapped destination, but with a
+// destination factor of one, s * (1 - d) + d equals s + d * (1 - s), which
+// takes the source instead.
+inline reg::RB_BLENDCONTROL GetFixed16DualSourceBlendControl(
+    reg::RB_BLENDCONTROL blend_control) {
+  if (blend_control.color_comb_fcn == xenos::BlendOp::kAdd &&
+      blend_control.color_srcblend == xenos::BlendFactor::kOneMinusDstColor &&
+      blend_control.color_destblend == xenos::BlendFactor::kOne) {
+    blend_control.color_srcblend = xenos::BlendFactor::kOne;
+    blend_control.color_destblend = xenos::BlendFactor::kOneMinusSrcColor;
+  }
+  // In the alpha control a color factor is the alpha one.
+  if (blend_control.alpha_comb_fcn == xenos::BlendOp::kAdd &&
+      (blend_control.alpha_srcblend == xenos::BlendFactor::kOneMinusDstColor ||
+       blend_control.alpha_srcblend == xenos::BlendFactor::kOneMinusDstAlpha) &&
+      blend_control.alpha_destblend == xenos::BlendFactor::kOne) {
+    blend_control.alpha_srcblend = xenos::BlendFactor::kOne;
+    blend_control.alpha_destblend = xenos::BlendFactor::kOneMinusSrcAlpha;
+  }
+  return blend_control;
+}
+
 uint32_t GetNormalizedColorMask(const RegisterFile& regs,
                                 uint32_t pixel_shader_writes_color_targets);
 
