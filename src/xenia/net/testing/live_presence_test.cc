@@ -137,7 +137,9 @@ TEST_CASE("Live presence records read the same on every console",
   User alice = MakeUser(0x0009000000000001, "Alice");
   alice.state = 0x13;
   alice.session = {0x80, 1, 2, 3, 4, 5, 6, 7};
-  alice.title_id = 0x41560817;
+  // An indie game, which runs as the XNA title launcher.
+  alice.title_id = 0x584E07D2;
+  alice.game_title_id = 0x58550001;
   alice.rich_presence = u"Racing \u00DCber Land";
   alice.session_info = {9, 8, 7};
   const User bob = MakeUser(0x0009000000000002, "Bob");
@@ -159,6 +161,7 @@ TEST_CASE("Live presence records read the same on every console",
   invite.invitee = bob.xuid;
   invite.gamertag = alice.gamertag;
   invite.title_id = alice.title_id;
+  invite.game_title_id = alice.game_title_id;
   invite.session = alice.session;
   invite.text = u"Join me";
   invite.session_info = {1, 2, 3, 4};

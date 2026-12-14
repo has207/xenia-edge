@@ -97,7 +97,8 @@ void HandleJoinGame(const char* secret) {
     XELOGW("Discord: the session to join came with a secret that isn't ours");
     return;
   }
-  XELOGI("Discord: joining a Live session of title {:08X}", ticket->title_id);
+  XELOGI("Discord: joining a Live session of title {:08X}",
+         ticket->game_title_id);
   std::function<void(const kernel::xam::JoinTicket&)> join;
   {
     std::lock_guard lock(state().mutex);

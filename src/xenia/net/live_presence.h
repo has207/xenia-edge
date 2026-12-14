@@ -43,6 +43,8 @@ struct User {
   uint32_t state = 0;
   KeyId session{};
   uint32_t title_id = 0;
+  // The game the title runs, which is not |title_id| for an indie game.
+  uint32_t game_title_id = 0;
   std::u16string rich_presence;
   // The session to join, from SealSessionInfo, empty for none.
   std::vector<uint8_t> session_info;
@@ -55,6 +57,8 @@ struct Invite {
   // The inviter's.
   std::string gamertag;
   uint32_t title_id = 0;
+  // As User's.
+  uint32_t game_title_id = 0;
   KeyId session{};
   std::u16string text;
   std::vector<uint8_t> session_info;

@@ -73,6 +73,8 @@ struct LiveFriend {
   uint32_t state = 0;
   net::KeyId session{};
   uint32_t title_id = 0;
+  // As net::presence::User's.
+  uint32_t game_title_id = 0;
   // FILETIME of the last change of state, title or session.
   uint64_t user_time = 0;
   net::KeyId invite_session{};
@@ -82,6 +84,7 @@ struct LiveFriend {
   std::vector<uint8_t> session_info;
   // What came with the friend's invite, sealed the same way.
   uint32_t invite_title_id = 0;
+  uint32_t invite_game_title_id = 0;
   std::vector<uint8_t> invite_session_info;
   std::u16string invite_text;
   // Offline only because this console stopped hearing the LAN.
@@ -95,7 +98,9 @@ struct AcceptedInvite {
   // Zero for whoever is first signed in to Live when the title reads it.
   uint64_t invitee = 0;
   uint64_t inviter = 0;
+  // The title reads |title_id| and the game it runs takes the invite.
   uint32_t title_id = 0;
+  uint32_t game_title_id = 0;
   // Sealed by the title unless |open|.
   std::vector<uint8_t> session_info;
   bool from_game_invite = false;
@@ -109,6 +114,8 @@ struct AcceptedInvite {
 // join secret.
 struct JoinTicket {
   uint32_t title_id = 0;
+  // The game to run, as net::presence::User's.
+  uint32_t game_title_id = 0;
   // The online XUID of the user who hands it out.
   uint64_t host = 0;
   // XSESSION_INFO.
@@ -168,17 +175,18 @@ class LiveFriends {
 
   // Keeps what a local user accepted in place of what was there.
   void Accept(AcceptedInvite invite);
-  // The invite |invitee| accepted for |title_id| at most 15 minutes before
-  // |now|, or one for anyone, which goes out once.
+  // The invite |invitee| accepted for |game_title_id| at most 15 minutes
+  // before |now|, or one for anyone, which goes out once.
   std::optional<AcceptedInvite> TakeAccepted(uint64_t invitee,
-                                             uint32_t title_id, uint64_t now);
+                                             uint32_t game_title_id,
+                                             uint64_t now);
   // The invitee of such an invite not taken yet, zero for anyone.
-  std::optional<uint64_t> PendingAccepted(uint32_t title_id,
+  std::optional<uint64_t> PendingAccepted(uint32_t game_title_id,
                                           uint64_t now) const;
 
  private:
   static std::optional<uint64_t> PendingAccepted(const AcceptedInvite& invite,
-                                                 uint32_t title_id,
+                                                 uint32_t game_title_id,
                                                  uint64_t now);
 
   mutable std::mutex mutex_;

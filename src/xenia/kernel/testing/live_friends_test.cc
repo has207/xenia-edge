@@ -35,6 +35,9 @@ constexpr uint32_t kJoinViaPresenceDisabled = 0x200;
 constexpr uint32_t kJoinInProgressDisabled = 0x400;
 constexpr uint32_t kFriendsOnly = 0x800;
 constexpr uint32_t kTitle = 0x41560817, kOtherTitle = 0x4D5307E6;
+// Every indie game runs as the XNA title launcher.
+constexpr uint32_t kLauncher = 0x584E07D2, kIndieGame = 0x58550001,
+                   kOtherIndieGame = 0x58550002;
 
 User Online(uint64_t xuid, std::string gamertag, uint32_t title_id = kTitle) {
   User user;
@@ -42,6 +45,7 @@ User Online(uint64_t xuid, std::string gamertag, uint32_t title_id = kTitle) {
   user.gamertag = std::move(gamertag);
   user.state = xam::kFriendOnline;
   user.title_id = title_id;
+  user.game_title_id = title_id;
   return user;
 }
 
@@ -414,7 +418,7 @@ TEST_CASE("Live friends hand out an accepted invite once", "[live_friends]") {
   // FILETIME units.
   constexpr uint64_t kMinute = 600000000;
   LiveFriends friends;
-  const AcceptedInvite invite{9, 1, kTitle, {1, 2, 3}, true, 1000};
+  const AcceptedInvite invite{9, 1, kTitle, kTitle, {1, 2, 3}, true, 1000};
   friends.Accept(invite);
   CHECK(friends.PendingAccepted(kTitle, 1000) == 9);
   CHECK_FALSE(friends.PendingAccepted(kOtherTitle, 1000));
@@ -433,7 +437,7 @@ TEST_CASE("Live friends hand out an accepted invite once", "[live_friends]") {
 TEST_CASE("Live friends hand an invite for anyone to whoever reads it",
           "[live_friends]") {
   LiveFriends friends;
-  AcceptedInvite invite{0, 1, kTitle, {1, 2, 3}, true, 1000};
+  AcceptedInvite invite{0, 1, kTitle, kTitle, {1, 2, 3}, true, 1000};
   invite.open = true;
   friends.Accept(invite);
   CHECK(friends.PendingAccepted(kTitle, 1000) == uint64_t(0));
@@ -442,9 +446,53 @@ TEST_CASE("Live friends hand an invite for anyone to whoever reads it",
   CHECK_FALSE(friends.PendingAccepted(kTitle, 1000));
 }
 
+TEST_CASE("Live friends hand an indie game's invite to that game only",
+          "[live_friends]") {
+  LiveFriends friends;
+  AcceptedInvite invite{9, 1, kLauncher, kIndieGame, {1, 2, 3}, true, 1000};
+  friends.Accept(invite);
+  CHECK_FALSE(friends.PendingAccepted(kLauncher, 1000));
+  CHECK_FALSE(friends.PendingAccepted(kOtherIndieGame, 1000));
+  CHECK(friends.PendingAccepted(kIndieGame, 1000) == 9);
+  CHECK_FALSE(friends.TakeAccepted(9, kOtherIndieGame, 1000));
+  // The title still reads the launcher's.
+  CHECK(friends.TakeAccepted(9, kIndieGame, 1000) == invite);
+}
+
+TEST_CASE("Live friends know the indie game a friend plays", "[live_friends]") {
+  LiveFriends friends;
+  auto alice = Online(1, "Alice", kLauncher);
+  alice.game_title_id = kIndieGame;
+  alice.session = {0x80, 1};
+  friends.Update(alice, true, 100);
+  CHECK(friends.Find(1)->title_id == kLauncher);
+  CHECK(friends.Find(1)->game_title_id == kIndieGame);
+  friends.Update(alice, false, 200);
+  CHECK(friends.Find(1)->game_title_id == 0);
+  friends.Update(alice, true, 300);
+  friends.SetAllOffline(400);
+  CHECK(friends.Find(1)->game_title_id == 0);
+
+  xe::net::presence::Invite invite;
+  invite.inviter = 1;
+  invite.invitee = 9;
+  invite.gamertag = "Alice";
+  invite.title_id = kLauncher;
+  invite.game_title_id = kIndieGame;
+  invite.session = alice.session;
+  friends.ReceiveInvite(invite, 500);
+  CHECK(friends.Find(1)->game_title_id == kIndieGame);
+  CHECK(friends.Find(1)->invite_game_title_id == kIndieGame);
+  const auto answered = friends.AnswerInvite(1, true);
+  REQUIRE(answered);
+  CHECK(answered->invite_game_title_id == kIndieGame);
+  CHECK(friends.Find(1)->invite_game_title_id == 0);
+}
+
 TEST_CASE("Join tickets fit a Discord join secret", "[live_friends]") {
   xam::JoinTicket ticket;
-  ticket.title_id = kTitle;
+  ticket.title_id = kLauncher;
+  ticket.game_title_id = kIndieGame;
   ticket.host = 0x0009000012345678;
   for (size_t i = 0; i < ticket.session_info.size(); ++i) {
     ticket.session_info[i] = uint8_t(i * 7 + 3);

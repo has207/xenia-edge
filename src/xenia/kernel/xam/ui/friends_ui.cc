@@ -105,8 +105,8 @@ FriendsUI::FriendsUI(xe::ui::ImGuiDrawer* imgui_drawer,
       user_index_(user_index),
       window_id_(GetWindowId()) {}
 
-// The title as this console knows it: the one running or one a signed-in
-// user played, else its ID.
+// The game as this console knows it: the one running or one a signed-in user
+// played, else its ID.
 const std::string& FriendsUI::TitleName(uint32_t title_id) {
   auto [found, added] = title_names_.try_emplace(title_id);
   if (!added) {
@@ -114,7 +114,7 @@ const std::string& FriendsUI::TitleName(uint32_t title_id) {
   }
   std::string name;
   if (auto* state = kernel_state()) {
-    if (title_id == state->title_id()) {
+    if (title_id == state->emulator()->game_title_id()) {
       name = state->emulator()->title_name();
     }
     for (uint32_t i = 0; name.empty() && i < XUserMaxUserCount; ++i) {
@@ -141,6 +141,7 @@ void FriendsUI::OnDraw(ImGuiIO& io) {
   }
   auto* state = kernel_state();
   const uint32_t title_id = state ? state->title_id() : 0;
+  const uint32_t game_title_id = state ? state->emulator()->game_title_id() : 0;
   const auto friends = friends_->List(title_id);
   const uint32_t user = GuideUser(user_index_);
   const auto inviting =
@@ -174,7 +175,8 @@ void FriendsUI::OnDraw(ImGuiIO& io) {
       if (!online) {
         ImGui::TextColored(kGrey, "Offline");
       } else {
-        ImGui::TextColored(kXboxGreen, "%s", TitleName(entry.title_id).c_str());
+        ImGui::TextColored(kXboxGreen, "%s",
+                           TitleName(entry.game_title_id).c_str());
         if (entry.state & (kFriendJoinable | kFriendJoinableFriendsOnly)) {
           ImGui::SameLine();
           ImGui::TextColored(kGrey, "Joinable");
@@ -202,7 +204,7 @@ void FriendsUI::OnDraw(ImGuiIO& io) {
       };
       if (entry.state & kFriendReceivedInvite) {
         ImGui::TextColored(kXboxGreen, "Invited you to play %s",
-                           TitleName(entry.invite_title_id).c_str());
+                           TitleName(entry.invite_game_title_id).c_str());
         if (!entry.invite_text.empty()) {
           ImGui::TextWrapped("%s", xe::to_utf8(entry.invite_text).c_str());
         }
@@ -219,7 +221,8 @@ void FriendsUI::OnDraw(ImGuiIO& io) {
         }
       } else if (online &&
                  entry.state & (kFriendJoinable | kFriendJoinableFriendsOnly) &&
-                 entry.title_id == title_id && !entry.session_info.empty()) {
+                 entry.game_title_id == game_title_id &&
+                 !entry.session_info.empty()) {
         if (button("Join")) {
           act = [state, user, xuid]() { return JoinFriend(state, user, xuid); };
         }

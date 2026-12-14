@@ -183,6 +183,7 @@ bool WriteUser(Writer& writer, const User& user) {
   writer.Integer(user.state, 4);
   writer.Bytes(user.session);
   writer.Integer(user.title_id, 4);
+  writer.Integer(user.game_title_id, 4);
   return writer.Text(user.rich_presence, kRichPresenceLimit) &&
          writer.Bytes(user.session_info, kSessionInfoLimit);
 }
@@ -191,7 +192,7 @@ bool ReadUser(Reader& reader, User& user) {
   return reader.Integer(user.xuid) &&
          reader.Text(user.gamertag, kGamertagLimit) &&
          reader.Integer(user.state) && reader.Bytes(user.session) &&
-         reader.Integer(user.title_id) &&
+         reader.Integer(user.title_id) && reader.Integer(user.game_title_id) &&
          reader.Text(user.rich_presence, kRichPresenceLimit) &&
          reader.Bytes(user.session_info, kSessionInfoLimit);
 }
@@ -263,6 +264,7 @@ std::optional<std::vector<uint8_t>> EncodeInvite(const secure::Block& nonce,
     return std::nullopt;
   }
   writer.Integer(invite.title_id, 4);
+  writer.Integer(invite.game_title_id, 4);
   writer.Bytes(invite.session);
   if (!writer.Text(invite.text, kInviteTextLimit) ||
       !writer.Bytes(invite.session_info, kSessionInfoLimit)) {
@@ -277,7 +279,9 @@ std::optional<Invite> DecodeInvite(std::span<const uint8_t> wire) {
   if (!reader || !reader->Integer(invite.inviter) ||
       !reader->Integer(invite.invitee) ||
       !reader->Text(invite.gamertag, kGamertagLimit) ||
-      !reader->Integer(invite.title_id) || !reader->Bytes(invite.session) ||
+      !reader->Integer(invite.title_id) ||
+      !reader->Integer(invite.game_title_id) ||
+      !reader->Bytes(invite.session) ||
       !reader->Text(invite.text, kInviteTextLimit) ||
       !reader->Bytes(invite.session_info, kSessionInfoLimit) ||
       !reader->done()) {

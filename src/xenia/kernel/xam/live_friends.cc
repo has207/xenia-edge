@@ -49,9 +49,9 @@ uint64_t ReadBig(std::span<const uint8_t> in, size_t offset, size_t size) {
   return value;
 }
 
-// Version, title ID, host and XSESSION_INFO.
-constexpr uint8_t kJoinTicketVersion = 1;
-constexpr size_t kJoinTicketSize = 1 + 4 + 8 + 0x3C;
+// Version, title ID, game title ID, host and XSESSION_INFO.
+constexpr uint8_t kJoinTicketVersion = 2;
+constexpr size_t kJoinTicketSize = 1 + 4 + 4 + 8 + 0x3C;
 // Discord's limit on a join secret, in base64.
 static_assert((kJoinTicketSize + 2) / 3 * 4 <= 128);
 
@@ -165,11 +165,13 @@ LiveFriends::Change LiveFriends::Update(
     updated.state |= (user.state & ~kFriendRequestMask) | kFriendOnline;
     updated.session = user.session;
     updated.title_id = user.title_id;
+    updated.game_title_id = user.game_title_id;
     updated.rich_presence = user.rich_presence;
     updated.session_info = user.session_info;
   } else {
     updated.session = {};
     updated.title_id = 0;
+    updated.game_title_id = 0;
     updated.rich_presence.clear();
     updated.session_info.clear();
   }
@@ -206,6 +208,7 @@ bool LiveFriends::SetAllOffline(uint64_t now) {
       entry.state &= kFriendRequestMask;
       entry.session = {};
       entry.title_id = 0;
+      entry.game_title_id = 0;
       entry.rich_presence.clear();
       entry.session_info.clear();
       entry.user_time = now;
@@ -277,9 +280,11 @@ void LiveFriends::ReceiveInvite(const net::presence::Invite& invite,
   entry.state |= kFriendReceivedInvite;
   entry.session = invite.session;
   entry.title_id = invite.title_id;
+  entry.game_title_id = invite.game_title_id;
   entry.invite_session = invite.session;
   entry.invite_time = now;
   entry.invite_title_id = invite.title_id;
+  entry.invite_game_title_id = invite.game_title_id;
   entry.invite_session_info = invite.session_info;
   entry.invite_text = invite.text;
 }
@@ -317,6 +322,7 @@ std::optional<LiveFriend> LiveFriends::AnswerInvite(uint64_t inviter,
   entry.invite_session = {};
   entry.invite_time = 0;
   entry.invite_title_id = 0;
+  entry.invite_game_title_id = 0;
   entry.invite_session_info.clear();
   entry.invite_text.clear();
   // Joining one session ends every invite to others.
@@ -333,9 +339,10 @@ std::string EncodeJoinTicket(const JoinTicket& ticket) {
   std::array<uint8_t, kJoinTicketSize> bytes;
   bytes[0] = kJoinTicketVersion;
   WriteBig(bytes, 1, ticket.title_id, 4);
-  WriteBig(bytes, 5, ticket.host, 8);
+  WriteBig(bytes, 5, ticket.game_title_id, 4);
+  WriteBig(bytes, 9, ticket.host, 8);
   std::copy(ticket.session_info.begin(), ticket.session_info.end(),
-            bytes.begin() + 13);
+            bytes.begin() + 17);
   std::string text((bytes.size() + 2) / 3 * 4 + 1, '\0');
   size_t written = 0;
   mbedtls_base64_encode(reinterpret_cast<unsigned char*>(text.data()),
@@ -355,8 +362,9 @@ std::optional<JoinTicket> DecodeJoinTicket(std::string_view text) {
   }
   JoinTicket ticket;
   ticket.title_id = uint32_t(ReadBig(bytes, 1, 4));
-  ticket.host = ReadBig(bytes, 5, 8);
-  std::copy_n(bytes.begin() + 13, ticket.session_info.size(),
+  ticket.game_title_id = uint32_t(ReadBig(bytes, 5, 4));
+  ticket.host = ReadBig(bytes, 9, 8);
+  std::copy_n(bytes.begin() + 17, ticket.session_info.size(),
               ticket.session_info.begin());
   return ticket;
 }
@@ -367,29 +375,30 @@ void LiveFriends::Accept(AcceptedInvite invite) {
 }
 
 std::optional<AcceptedInvite> LiveFriends::TakeAccepted(uint64_t invitee,
-                                                        uint32_t title_id,
+                                                        uint32_t game_title_id,
                                                         uint64_t now) {
   std::lock_guard lock(mutex_);
-  const auto pending =
-      accepted_ ? PendingAccepted(*accepted_, title_id, now) : std::nullopt;
+  const auto pending = accepted_
+                           ? PendingAccepted(*accepted_, game_title_id, now)
+                           : std::nullopt;
   if (!pending || (*pending && *pending != invitee)) {
     return std::nullopt;
   }
   return std::exchange(accepted_, std::nullopt);
 }
 
-std::optional<uint64_t> LiveFriends::PendingAccepted(uint32_t title_id,
+std::optional<uint64_t> LiveFriends::PendingAccepted(uint32_t game_title_id,
                                                      uint64_t now) const {
   std::lock_guard lock(mutex_);
   if (!accepted_) {
     return std::nullopt;
   }
-  return PendingAccepted(*accepted_, title_id, now);
+  return PendingAccepted(*accepted_, game_title_id, now);
 }
 
 std::optional<uint64_t> LiveFriends::PendingAccepted(
-    const AcceptedInvite& invite, uint32_t title_id, uint64_t now) {
-  if (invite.title_id != title_id || now < invite.time ||
+    const AcceptedInvite& invite, uint32_t game_title_id, uint64_t now) {
+  if (invite.game_title_id != game_title_id || now < invite.time ||
       (now - invite.time) / kMinute > kAcceptedMinutes) {
     return std::nullopt;
   }

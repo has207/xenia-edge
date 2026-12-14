@@ -242,10 +242,11 @@ std::optional<uint32_t> FirstLiveUser(KernelState* kernel_state) {
   return std::nullopt;
 }
 
-// Keeps |invite| for its title, and tells the title if it's running.
+// Keeps |invite| for its game and tells the title if it runs the game.
 void AcceptInvite(KernelState* kernel_state, uint32_t user_index,
                   AcceptedInvite invite) {
-  const bool running = invite.title_id == kernel_state->title_id();
+  const bool running =
+      invite.game_title_id == kernel_state->emulator()->game_title_id();
   kernel_state->emulator()->live_friends()->Accept(std::move(invite));
   if (running) {
     kernel_state->BroadcastNotification(kXNotificationLiveInviteAccepted,
@@ -290,6 +291,7 @@ void PublishPresence(KernelState* kernel_state) {
     user.state = kFriendOnline | local.state;
     user.session = local.session;
     user.title_id = kernel_state->title_id();
+    user.game_title_id = kernel_state->emulator()->game_title_id();
     user.rich_presence = local.rich_presence;
     user.session_info = local.sealed_info;
     users.push_back(std::move(user));
@@ -315,6 +317,7 @@ void PublishPresence(KernelState* kernel_state) {
     }
     party.emplace();
     party->ticket.title_id = kernel_state->title_id();
+    party->ticket.game_title_id = kernel_state->emulator()->game_title_id();
     party->ticket.host = profile->GetOnlineXUID();
     party->ticket.session_info = local.session_info;
     party->filled_slots = local.filled_slots;
@@ -484,6 +487,7 @@ void SendInvites(KernelState* kernel_state, uint32_t user_index,
   invite.inviter = profile->GetOnlineXUID();
   invite.gamertag = profile->name().substr(0, net::presence::kGamertagLimit);
   invite.title_id = kernel_state->title_id();
+  invite.game_title_id = kernel_state->emulator()->game_title_id();
   invite.session = local.session;
   invite.text = text.substr(0, net::presence::kInviteTextLimit);
   invite.session_info = local.sealed_info;
@@ -515,7 +519,8 @@ bool AnswerInvite(KernelState* kernel_state, uint32_t user_index,
   if (accepted) {
     AcceptInvite(kernel_state, user_index,
                  {profile->GetOnlineXUID(), inviter, answered->invite_title_id,
-                  answered->invite_session_info, true, Now()});
+                  answered->invite_game_title_id, answered->invite_session_info,
+                  true, Now()});
   }
   return true;
 }
@@ -532,7 +537,7 @@ bool JoinFriend(KernelState* kernel_state, uint32_t user_index,
   }
   AcceptInvite(kernel_state, user_index,
                {profile->GetOnlineXUID(), friend_xuid, entry->title_id,
-                entry->session_info, false, Now()});
+                entry->game_title_id, entry->session_info, false, Now()});
   return true;
 }
 
@@ -541,6 +546,7 @@ void AcceptJoin(KernelState* kernel_state, const JoinTicket& ticket) {
       0,
       ticket.host,
       ticket.title_id,
+      ticket.game_title_id,
       {ticket.session_info.begin(), ticket.session_info.end()},
       true,
       Now()};
@@ -560,7 +566,8 @@ std::optional<InviteInfo> TakeAcceptedInvite(KernelState* kernel_state,
     return std::nullopt;
   }
   const auto invite = kernel_state->emulator()->live_friends()->TakeAccepted(
-      profile->GetOnlineXUID(), kernel_state->title_id(), Now());
+      profile->GetOnlineXUID(), kernel_state->emulator()->game_title_id(),
+      Now());
   if (!invite) {
     return std::nullopt;
   }
@@ -588,7 +595,7 @@ std::optional<InviteInfo> TakeAcceptedInvite(KernelState* kernel_state,
 std::optional<uint32_t> PendingInviteUser(KernelState* kernel_state) {
   const auto invitee =
       kernel_state->emulator()->live_friends()->PendingAccepted(
-          kernel_state->title_id(), Now());
+          kernel_state->emulator()->game_title_id(), Now());
   if (invitee && !*invitee) {
     return FirstLiveUser(kernel_state);
   }

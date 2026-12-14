@@ -4314,20 +4314,22 @@ void EmulatorWindow::JoinFromDiscord(const kernel::xam::JoinTicket& ticket) {
     return;
   }
   kernel::xam::AcceptJoin(kernel_state, ticket);
-  // The running title is told of the invite.
+  // The running game is told of the invite.
   if (emulator_->is_title_open() &&
-      kernel_state->title_id() == ticket.title_id) {
+      emulator_->game_title_id() == ticket.game_title_id) {
     return;
   }
-  const auto* entry =
-      game_library_ ? game_library_->FindByTitle(ticket.title_id) : nullptr;
+  const auto* entry = game_library_
+                          ? game_library_->FindByTitle(ticket.game_title_id)
+                          : nullptr;
   if (!entry || entry->paths.empty()) {
     XELOGW("Discord: title {:08X} to join isn't in the library",
-           ticket.title_id);
+           ticket.game_title_id);
     if (imgui_drawer()) {
       new ui::HostNotificationWindow(
           imgui_drawer(), "Can't join",
-          fmt::format("Title {:08X} isn't in your library", ticket.title_id),
+          fmt::format("Title {:08X} isn't in your library",
+                      ticket.game_title_id),
           0);
     }
     return;
