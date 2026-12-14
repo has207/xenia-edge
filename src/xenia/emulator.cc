@@ -1154,7 +1154,11 @@ X_STATUS Emulator::LaunchIndieGame(const std::filesystem::path& path) {
     return X_STATUS_UNSUCCESSFUL;
   }
   auto& loader_data = xam->loader_data();
-  loader_data.launch_data = std::move(launch_data);
+  // Launch data the title set for its relaunch, such as the error a game
+  // exited with, is kept.
+  if (loader_data.launch_data.empty()) {
+    loader_data.launch_data = std::move(launch_data);
+  }
   loader_data.launch_data_present = true;
   if (library_name) {
     indie_package_ = std::move(game);
