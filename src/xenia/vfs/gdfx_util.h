@@ -13,7 +13,9 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <string_view>
 
+#include "xenia/base/math.h"
 #include "xenia/base/memory.h"
 
 namespace xe {
@@ -37,6 +39,42 @@ inline uint32_t GdfxPaddedEntryOrdinal(uint32_t ordinal) {
     return 0;
   }
   return uint32_t((offset / kGdfxSectorSize + 1) * kGdfxSectorSize / 4);
+}
+
+// The bytes of a directory entry before its name.
+constexpr size_t kGdfxEntryHeaderSize = 14;
+
+struct GdfxDirectoryEntry {
+  uint32_t sector;
+  uint32_t length;
+  uint8_t attributes;
+  std::string_view name;
+};
+
+// Calls |visit| with each entry in the first |size| bytes of a directory
+// sector, in table order rather than the tree's name order. False when an
+// entry runs past the sector or |visit| returns false.
+template <typename Visit>
+bool GdfxForEachSectorEntry(const uint8_t* sector, size_t size, Visit&& visit) {
+  for (size_t offset = 0; offset < size;) {
+    const uint8_t* p = sector + offset;
+    if (xe::load<uint32_t>(p) == 0xFFFFFFFF) {
+      break;
+    }
+    if (offset + kGdfxEntryHeaderSize > kGdfxSectorSize ||
+        offset + kGdfxEntryHeaderSize + p[13] > kGdfxSectorSize) {
+      return false;
+    }
+    const GdfxDirectoryEntry entry = {
+        xe::load<uint32_t>(p + 4), xe::load<uint32_t>(p + 8), p[12],
+        std::string_view(
+            reinterpret_cast<const char*>(p + kGdfxEntryHeaderSize), p[13])};
+    if (!visit(entry)) {
+      return false;
+    }
+    offset = xe::round_up(offset + kGdfxEntryHeaderSize + p[13], 4);
+  }
+  return true;
 }
 
 // Known offsets where the game partition might start.

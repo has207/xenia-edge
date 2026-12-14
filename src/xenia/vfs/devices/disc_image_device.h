@@ -20,6 +20,7 @@ namespace xe {
 namespace vfs {
 
 class DiscImageEntry;
+struct GdfxDirectoryEntry;
 
 constexpr fourcc_t kXSFSignature = make_fourcc(0x58, 0x53, 0x46, 0x1A);
 
@@ -66,16 +67,17 @@ class DiscImageDevice : public Device {
     size_t size;         // Size (bytes) of total image.
     size_t game_offset;  // Offset (bytes) of game partition.
     size_t root_sector;  // Offset (sector) of root.
-    size_t root_offset;  // Offset (bytes) of root.
     size_t root_size;    // Size (bytes) of root.
     uint64_t creation_time;
   } ParseState;
 
   Error Verify(ParseState* state);
   bool VerifyMagic(ParseState* state, size_t offset);
-  Error ReadAllEntries(ParseState* state, const uint8_t* root_buffer);
-  bool ReadEntry(ParseState* state, const uint8_t* buffer,
-                 uint32_t entry_ordinal, DiscImageEntry* parent);
+  Error ReadAllEntries(ParseState* state);
+  bool ReadDirectory(ParseState* state, size_t sector, size_t length,
+                     DiscImageEntry* parent);
+  bool ReadEntry(ParseState* state, const GdfxDirectoryEntry& gdfx_entry,
+                 DiscImageEntry* parent);
 };
 
 }  // namespace vfs

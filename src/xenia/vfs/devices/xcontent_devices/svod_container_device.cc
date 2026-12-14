@@ -124,7 +124,8 @@ XContentContainerDevice::Result SvodContainerDevice::Read() {
   root_entry_ = std::unique_ptr<Entry>(root_entry);
 
   // Traverse all child entries
-  const Result result = ReadEntry(root_data.block, 0, root_entry);
+  const Result result =
+      ReadDirectory(root_data.block, root_data.size, root_entry);
   directory_blocks_.clear();
   return result;
 }
@@ -146,68 +147,41 @@ const uint8_t* SvodContainerDevice::ReadDirectoryBlock(size_t block) {
   return it->second.data();
 }
 
-SvodContainerDevice::Result SvodContainerDevice::ReadEntry(
-    uint32_t block, uint32_t ordinal, SvodContainerEntry* parent) {
-  // For games with a large amount of files, the ordinal offset can overrun
-  // the current block and potentially hit a hash block.
-  const size_t ordinal_offset = size_t(ordinal) * 4;
-  const uint8_t* directory_block =
-      ReadDirectoryBlock(block + ordinal_offset / kGdfxSectorSize);
-  if (!directory_block) {
-    return Result::kReadError;
-  }
-  const size_t entry_offset = ordinal_offset % kGdfxSectorSize;
-  const uint8_t* entry_data = directory_block + entry_offset;
-
-#pragma pack(push, 1)
-  struct {
-    uint16_t node_l;
-    uint16_t node_r;
-    uint32_t data_block;
-    uint32_t length;
-    uint8_t attributes;
-    uint8_t name_length;
-  } dir_entry;
-  static_assert_size(dir_entry, 0xE);
-#pragma pack(pop)
-
-  // An entry never spans blocks, so the end of one may only hold padding.
-  if (xe::load<uint16_t>(entry_data) == kGdfxPaddingOffset) {
-    const uint32_t padded_ordinal = GdfxPaddedEntryOrdinal(ordinal);
-    return padded_ordinal ? ReadEntry(block, padded_ordinal, parent)
-                          : Result::kSuccess;
-  }
-
-  if (entry_offset + sizeof(dir_entry) > kGdfxSectorSize) {
-    XELOGE("ReadEntrySVOD directory entry {} of block {:08X} spans blocks",
-           ordinal, block);
-    return Result::kReadError;
-  }
-  std::memcpy(&dir_entry, entry_data, sizeof(dir_entry));
-  if (entry_offset + sizeof(dir_entry) + dir_entry.name_length >
-      kGdfxSectorSize) {
-    XELOGE("ReadEntrySVOD directory entry {} of block {:08X} spans blocks",
-           ordinal, block);
-    return Result::kReadError;
-  }
-
-  // Filename is stored as Windows-1252, convert it to UTF-8.
-  auto ansi_name =
-      std::string(reinterpret_cast<const char*>(entry_data + sizeof(dir_entry)),
-                  dir_entry.name_length);
-  auto name = xe::win1252_to_utf8(ansi_name);
-
-  // Read the left node
-  if (dir_entry.node_l) {
-    auto node_result = ReadEntry(block, dir_entry.node_l, parent);
-    if (node_result != Result::kSuccess) {
-      return node_result;
+SvodContainerDevice::Result SvodContainerDevice::ReadDirectory(
+    uint32_t block, size_t length, SvodContainerEntry* parent) {
+  for (size_t read = 0; read < length; read += kGdfxSectorSize) {
+    const size_t directory_block_index = block + read / kGdfxSectorSize;
+    const uint8_t* directory_block = ReadDirectoryBlock(directory_block_index);
+    if (!directory_block) {
+      return Result::kReadError;
+    }
+    Result result = Result::kSuccess;
+    if (!GdfxForEachSectorEntry(directory_block,
+                                std::min(length - read, kGdfxSectorSize),
+                                [&](const GdfxDirectoryEntry& dir_entry) {
+                                  result = ReadEntry(dir_entry, parent);
+                                  return result == Result::kSuccess;
+                                })) {
+      if (result != Result::kSuccess) {
+        return result;
+      }
+      XELOGE(
+          "ReadEntrySVOD directory block {:08X} has an entry spanning blocks",
+          directory_block_index);
+      return Result::kReadError;
     }
   }
+  return Result::kSuccess;
+}
+
+SvodContainerDevice::Result SvodContainerDevice::ReadEntry(
+    const GdfxDirectoryEntry& dir_entry, SvodContainerEntry* parent) {
+  // Filename is stored as Windows-1252, convert it to UTF-8.
+  auto name = xe::win1252_to_utf8(dir_entry.name);
 
   // Read file & address of block's data
   size_t data_address, data_file;
-  BlockToOffset(dir_entry.data_block, &data_address, &data_file);
+  BlockToOffset(dir_entry.sector, &data_address, &data_file);
 
   // Create the entry
   // NOTE: SVOD entries don't have timestamps for individual files, which can
@@ -219,14 +193,15 @@ SvodContainerDevice::Result SvodContainerDevice::ReadEntry(
     entry->attributes_ = kFileAttributeDirectory | kFileAttributeReadOnly;
     entry->data_offset_ = 0;
     entry->data_size_ = 0;
-    entry->block_ = block;
+    entry->block_ = dir_entry.sector;
     entry->access_timestamp_ = root_entry_->create_timestamp();
     entry->create_timestamp_ = root_entry_->create_timestamp();
     entry->write_timestamp_ = root_entry_->create_timestamp();
 
     if (dir_entry.length) {
       // If length is greater than 0, traverse the directory's children
-      auto directory_result = ReadEntry(dir_entry.data_block, 0, entry.get());
+      auto directory_result =
+          ReadDirectory(dir_entry.sector, dir_entry.length, entry.get());
       if (directory_result != Result::kSuccess) {
         return directory_result;
       }
@@ -238,14 +213,14 @@ SvodContainerDevice::Result SvodContainerDevice::ReadEntry(
     entry->allocation_size_ = xe::round_up(dir_entry.length, kBlockSize);
     entry->data_offset_ = data_address;
     entry->data_size_ = dir_entry.length;
-    entry->block_ = dir_entry.data_block;
+    entry->block_ = dir_entry.sector;
     entry->access_timestamp_ = root_entry_->create_timestamp();
     entry->create_timestamp_ = root_entry_->create_timestamp();
     entry->write_timestamp_ = root_entry_->create_timestamp();
 
     // Fill in all block records, sector by sector.
     if (entry->attributes() & X_FILE_ATTRIBUTE_NORMAL) {
-      uint32_t block_index = dir_entry.data_block;
+      uint32_t block_index = dir_entry.sector;
       size_t remaining_size = xe::round_up(dir_entry.length, 0x800);
 
       size_t last_record = -1;
@@ -274,14 +249,6 @@ SvodContainerDevice::Result SvodContainerDevice::ReadEntry(
   }
 
   parent->children_.emplace_back(std::move(entry));
-
-  // Read the right node.
-  if (dir_entry.node_r) {
-    auto node_result = ReadEntry(block, dir_entry.node_r, parent);
-    if (node_result != Result::kSuccess) {
-      return node_result;
-    }
-  }
 
   return Result::kSuccess;
 }

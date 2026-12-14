@@ -56,7 +56,9 @@ class SvodContainerDevice : public XContentContainerDevice {
   Result LoadHostFiles() override;
 
   Result Read() override;
-  Result ReadEntry(uint32_t sector, uint32_t ordinal,
+  Result ReadDirectory(uint32_t block, size_t length,
+                       SvodContainerEntry* parent);
+  Result ReadEntry(const GdfxDirectoryEntry& dir_entry,
                    SvodContainerEntry* parent);
   // Null when the read fails.
   const uint8_t* ReadDirectoryBlock(size_t block);

@@ -22,6 +22,7 @@
 #include "xenia/base/byte_order.h"
 #include "xenia/base/math.h"
 #include "xenia/base/memory.h"
+#include "xenia/vfs/devices/disc_image_device.h"
 #include "xenia/vfs/devices/host_path_device.h"
 #include "xenia/vfs/devices/null_device.h"
 #include "xenia/vfs/devices/stfs_xbox.h"
@@ -53,13 +54,14 @@ TEST_CASE("STFS Decode date and time", "[stfs_decode]") {
 // Writes a directory entry at |offset| in |image|.
 static void WriteGdfxEntry(std::vector<uint8_t>& image, size_t offset,
                            uint16_t node_l, uint16_t node_r, uint32_t sector,
-                           uint32_t length, const char* name) {
+                           uint32_t length, const char* name,
+                           uint8_t attributes = 0) {
   const uint8_t name_length = uint8_t(std::strlen(name));
   std::memcpy(&image[offset + 0], &node_l, sizeof(node_l));
   std::memcpy(&image[offset + 2], &node_r, sizeof(node_r));
   std::memcpy(&image[offset + 4], &sector, sizeof(sector));
   std::memcpy(&image[offset + 8], &length, sizeof(length));
-  image[offset + 12] = 0;
+  image[offset + 12] = attributes;
   image[offset + 13] = name_length;
   std::memcpy(&image[offset + 14], name, name_length);
 }
@@ -99,6 +101,93 @@ TEST_CASE("GDFX directory padding", "[gdfx]") {
     std::memset(&image[kGdfxSectorSize], 0xFF, kGdfxSectorSize);
     const GdfxPartitionInfo partition = {0, 1, kGdfxSectorSize};
     REQUIRE(!GdfxFindFile(image.data(), image.size(), partition, "a.bin"));
+  }
+}
+
+constexpr uint32_t kDiscRootSector = 33;
+constexpr uint32_t kDiscFolderSector = 35;
+
+// A disc image with a |root_sectors| sector root directory at kDiscRootSector,
+// and padding in the sectors after it until entries are written there.
+static std::vector<uint8_t> MakeDiscImage(uint32_t root_sectors) {
+  std::vector<uint8_t> image(40 * kGdfxSectorSize);
+  const size_t descriptor = 32 * kGdfxSectorSize;
+  const uint32_t root_sector = kDiscRootSector;
+  const uint32_t root_size = root_sectors * uint32_t(kGdfxSectorSize);
+  std::memcpy(&image[descriptor], kGdfxMagic, kGdfxMagicSize);
+  std::memcpy(&image[descriptor + 20], &root_sector, sizeof(root_sector));
+  std::memcpy(&image[descriptor + 24], &root_size, sizeof(root_size));
+  std::memset(&image[kDiscRootSector * kGdfxSectorSize], 0xFF,
+              image.size() - kDiscRootSector * kGdfxSectorSize);
+  return image;
+}
+
+// The names in the folder at |path| of a mounted |image|, in listing order.
+static std::vector<std::string> ListDiscImageFolder(
+    const std::vector<uint8_t>& image, const std::string_view path) {
+  const std::filesystem::path file =
+      std::filesystem::temp_directory_path() /
+      ("xenia-vfs-gdfx-" +
+       std::to_string(
+           std::chrono::steady_clock::now().time_since_epoch().count()) +
+       ".iso");
+  std::ofstream(file, std::ios::binary)
+      .write(reinterpret_cast<const char*>(image.data()), image.size());
+  std::vector<std::string> names;
+  {
+    DiscImageDevice device("\\Device\\Cdrom0", file);
+    REQUIRE(device.Initialize());
+    const Entry* folder = device.ResolvePath(path);
+    REQUIRE(folder);
+    for (const auto& child : folder->children()) {
+      names.push_back(child->name());
+    }
+  }
+  std::filesystem::remove(file);
+  return names;
+}
+
+TEST_CASE("GDFX directory listing", "[gdfx]") {
+  const size_t root = kDiscRootSector * kGdfxSectorSize;
+
+  SECTION("Entries are listed in table order") {
+    // The tree links the names in sorted order, the table holds them in
+    // another.
+    auto image = MakeDiscImage(1);
+    WriteGdfxEntry(image, root + 0 * 4, 4, 12, 0, 0, "c");
+    WriteGdfxEntry(image, root + 4 * 4, 8, 0, 0, 0, "b");
+    WriteGdfxEntry(image, root + 8 * 4, 0, 0, 0, 0, "a");
+    WriteGdfxEntry(image, root + 12 * 4, 0, 0, 0, 0, "d");
+    const std::vector<std::string> expected = {"c", "b", "a", "d"};
+    REQUIRE(ListDiscImageFolder(image, "") == expected);
+  }
+
+  SECTION("Padding moves the listing to the next sector") {
+    auto image = MakeDiscImage(2);
+    WriteGdfxEntry(image, root, 0, 0x200, 0, 0, "a");
+    WriteGdfxEntry(image, root + kGdfxSectorSize, 0, 0, 0, 0, "b");
+    const std::vector<std::string> expected = {"a", "b"};
+    REQUIRE(ListDiscImageFolder(image, "") == expected);
+  }
+
+  SECTION("A folder lists its own table") {
+    auto image = MakeDiscImage(1);
+    WriteGdfxEntry(image, root, 0, 0, kDiscFolderSector,
+                   uint32_t(kGdfxSectorSize), "folder",
+                   kGdfxFileAttributeDirectory);
+    const size_t folder = kDiscFolderSector * kGdfxSectorSize;
+    WriteGdfxEntry(image, folder + 0 * 4, 4, 0, 0, 0, "y");
+    WriteGdfxEntry(image, folder + 4 * 4, 0, 0, 0, 0, "x");
+    const std::vector<std::string> expected = {"y", "x"};
+    REQUIRE(ListDiscImageFolder(image, "folder") == expected);
+  }
+
+  SECTION("An empty folder lists nothing") {
+    auto image = MakeDiscImage(1);
+    WriteGdfxEntry(image, root, 0, 0, kDiscFolderSector,
+                   uint32_t(kGdfxSectorSize), "folder",
+                   kGdfxFileAttributeDirectory);
+    REQUIRE(ListDiscImageFolder(image, "folder").empty());
   }
 }
 
