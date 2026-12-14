@@ -7,6 +7,8 @@
  ******************************************************************************
  */
 
+#include <algorithm>
+#include <array>
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
@@ -14,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 
 #include "xenia/base/logging.h"
 #include "xenia/emulator.h"
@@ -1008,6 +1011,25 @@ dword_result_t XamReadTileEx_entry(dword_t tile_type, dword_t game_id,
 }
 DECLARE_XAM_EXPORT1(XamReadTileEx, kUserProfiles, kSketchy);
 
+// The default gamer picture's title, big picture and small picture IDs.
+constexpr std::array<uint32_t, 3> kDefaultGamerTileIds = {
+    kDashboardID, 0x00020000, 0x00010000};
+
+// The title, big picture and small picture IDs a gamer picture key names.
+// Each is an 8 character hex field at a fixed offset that ends at a null so a
+// short or non-hex key still parses. An avatar key names the default picture.
+static std::array<uint32_t, 3> ParseGamerTileKey(std::u16string_view key) {
+  std::array<uint32_t, 3> ids = {};
+  for (size_t i = 0; i < ids.size(); ++i) {
+    std::string field;
+    for (size_t j = i * 8; j < std::min(key.size(), i * 8 + 8) && key[j]; ++j) {
+      field.push_back(key[j] < 0x80 ? char(key[j]) : '?');
+    }
+    ids[i] = uint32_t(std::strtoul(field.c_str(), nullptr, 16));
+  }
+  return IsGamerPictureAvatar(ids[0]) ? kDefaultGamerTileIds : ids;
+}
+
 dword_result_t XamParseGamerTileKey_entry(pointer_t<X_USER_DATA> key_ptr,
                                           lpdword_t title_id_ptr,
                                           lpdword_t big_tile_id_ptr,
@@ -1017,8 +1039,7 @@ dword_result_t XamParseGamerTileKey_entry(pointer_t<X_USER_DATA> key_ptr,
   }
 
   // xam ignores the type and the size it's given. It sets the size from the
-  // string, up to 48 characters, then parses three 8 character fields at fixed
-  // offsets with wcstoul, so a short or non-hex key still succeeds.
+  // string, up to 48 characters.
   const uint32_t string_address = key_ptr->data.unicode.ptr;
   const auto* string =
       string_address ? kernel_memory()->TranslateVirtual<const be<char16_t>*>(
@@ -1030,23 +1051,17 @@ dword_result_t XamParseGamerTileKey_entry(pointer_t<X_USER_DATA> key_ptr,
   }
   key_ptr->data.unicode.size = string ? (length + 1) * sizeof(char16_t) : 0;
 
-  uint32_t ids[3] = {};
-  for (uint32_t i = 0; string && i < 3; ++i) {
-    std::string field;
-    for (uint32_t j = 0; j < 8; ++j) {
-      const char16_t c = string[i * 8 + j];
-      if (!c) {
-        break;
+  // No string gives the default picture.
+  std::array<uint32_t, 3> ids = kDefaultGamerTileIds;
+  if (string) {
+    // Only each field up to its null is read.
+    std::u16string fields(24, u'\0');
+    for (size_t i = 0; i < fields.size(); ++i) {
+      if (i % 8 == 0 || fields[i - 1]) {
+        fields[i] = string[i];
       }
-      field.push_back(c < 0x80 ? char(c) : '?');
     }
-    ids[i] = uint32_t(std::strtoul(field.c_str(), nullptr, 16));
-  }
-  // No string, or an avatar key, gives the default picture.
-  if (!string || IsGamerPictureAvatar(ids[0])) {
-    ids[0] = kDashboardID;
-    ids[1] = 0x00020000;
-    ids[2] = 0x00010000;
+    ids = ParseGamerTileKey(fields);
   }
 
   if (title_id_ptr) {
@@ -1062,25 +1077,68 @@ dword_result_t XamParseGamerTileKey_entry(pointer_t<X_USER_DATA> key_ptr,
 }
 DECLARE_XAM_EXPORT1(XamParseGamerTileKey, kUserProfiles, kImplemented);
 
+// The gamer picture with |image_id| of |title_id|, from the signed-in profile
+// whose picture key names the image. Edge has no gamer picture packs.
+static std::span<const uint8_t> GetGamerPictureByImageId(uint32_t title_id,
+                                                         uint64_t image_id) {
+  auto* xam_state = kernel_state()->xam_state();
+  for (uint32_t i = 0; i < XUserMaxUserCount; ++i) {
+    UserProfile* user = xam_state->GetUserProfile(i);
+    if (!user) {
+      continue;
+    }
+    const auto setting = xam_state->user_tracker()->GetSetting(
+        user, kDashboardID,
+        static_cast<uint32_t>(UserSettingId::XPROFILE_GAMERCARD_PICTURE_KEY));
+    if (!setting) {
+      continue;
+    }
+    const auto data = setting->get_host_data();
+    const auto* key = std::get_if<std::u16string>(&data);
+    if (!key) {
+      continue;
+    }
+    const auto ids = ParseGamerTileKey(*key);
+    if (ids[0] != title_id) {
+      continue;
+    }
+    std::span<const uint8_t> picture;
+    if (image_id == ids[1]) {
+      picture = user->GetProfileIcon(XTileType::kGamerTile);
+    } else if (image_id == ids[2]) {
+      picture = user->GetProfileIcon(XTileType::kGamerTileSmall);
+    }
+    if (!picture.empty()) {
+      return picture;
+    }
+  }
+  return {};
+}
+
 dword_result_t XamReadTileToTexture_entry(dword_t tile_type, dword_t title_id,
                                           qword_t tile_id, dword_t user_index,
                                           lpvoid_t buffer_ptr, dword_t stride,
                                           dword_t tile_height,
                                           dword_t overlapped_ptr) {
   // Every failure is ERROR_FUNCTION_FAILED and leaves the texture untouched.
-  // The extended error says where the read stopped. Tiles read by key pass
-  // XUSER_INDEX_NONE, which isn't looked up here.
+  // The extended error says where the read stopped. A gamer picture read by
+  // its image ID belongs to no user and passes XUSER_INDEX_NONE.
   X_HRESULT extended_error = X_E_SUCCESS;
   std::span<const uint8_t> tile;
-  auto user = kernel_state()->xam_state()->GetUserProfile(user_index);
-  if (!user) {
-    extended_error = user_index < XUserMaxUserCount
-                         ? X_E_NO_SUCH_USER
-                         : X_HRESULT_FROM_WIN32(X_ERROR_FILE_NOT_FOUND);
-  } else {
+  if (static_cast<XTileType>(tile_type.value()) ==
+      XTileType::kGamerTileByImageId) {
+    tile = GetGamerPictureByImageId(title_id, tile_id);
+  } else if (auto user =
+                 kernel_state()->xam_state()->GetUserProfile(user_index)) {
     tile = kernel_state()->xam_state()->user_tracker()->GetIcon(
         user->xuid(), title_id, static_cast<XTileType>(tile_type.value()),
         tile_id);
+  } else {
+    extended_error = user_index < XUserMaxUserCount
+                         ? X_E_NO_SUCH_USER
+                         : X_HRESULT_FROM_WIN32(X_ERROR_FILE_NOT_FOUND);
+  }
+  if (!extended_error) {
     if (tile.empty()) {
       extended_error = X_HRESULT_FROM_WIN32(X_ERROR_FILE_NOT_FOUND);
     } else if (!buffer_ptr) {
