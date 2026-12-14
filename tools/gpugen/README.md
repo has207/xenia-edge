@@ -65,6 +65,8 @@ Suites:
 - `tmips`, `texlod`, `texgrad`, `texaniso`: mip levels and their layout, the
   LOD of register LODs and gradients and its precision, LOD biases and the
   anisotropic LOD, from vertex shaders.
+- `tmiprange`: the fetch constant's mip range, including a MipMinLevel above
+  MipMaxLevel.
 - `getbcf`: getBCF in each clamp mode, filter, format and dimension, next to
   a tfetch of the border at the same coordinates.
 - `pixel`, `pixel_probes`, `snap`, `msaa`: pixel shader inputs (interpolation,
