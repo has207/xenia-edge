@@ -1071,8 +1071,14 @@ spv::Id SpirvShaderTranslator::ProcessVectorAluOperation(
       uint32_t different =
           component_mask & ~instr.vector_operands[0].GetIdenticalComponents(
                                instr.vector_operands[1]);
+      // Summed from the last term down, ((w + z) + y) + x and (c + y) + x, so
+      // shaders that swap z and w still produce identical bits.
       spv::Id result = spv::NoResult;
-      for (uint32_t i = 0; i < component_count; ++i) {
+      if (instr.vector_opcode == ucode::AluVectorOpcode::kDp2Add) {
+        result = GetOperandComponents(operand_storage[2],
+                                      instr.vector_operands[2], 0b0001);
+      }
+      for (uint32_t i = component_count; i-- > 0;) {
         spv::Id operand_components[2];
         for (unsigned int j = 0; j < 2; ++j) {
           operand_components[j] =
@@ -1089,16 +1095,7 @@ spv::Id SpirvShaderTranslator::ProcessVectorAluOperation(
               GetAbsoluteOperand(operand_components[1],
                                  instr.vector_operands[1]));
         }
-        if (!i) {
-          result = product;
-          continue;
-        }
-        result = AluAdd(result, product);
-      }
-      if (instr.vector_opcode == ucode::AluVectorOpcode::kDp2Add) {
-        result = AluAdd(result,
-                        GetOperandComponents(operand_storage[2],
-                                             instr.vector_operands[2], 0b0001));
+        result = result != spv::NoResult ? AluAdd(result, product) : product;
       }
       return result;
     }

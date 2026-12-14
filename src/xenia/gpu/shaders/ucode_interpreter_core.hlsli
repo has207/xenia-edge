@@ -144,6 +144,24 @@ void ExecVfetch(uint off) {
 //-----------------------------------------------------------------------------
 // ALU.
 //-----------------------------------------------------------------------------
+// Summed from the last term down like the translated shaders.
+float Dp4(float4 a, float4 b) {
+  precise float r = a.w * b.w + a.z * b.z;
+  r = r + a.y * b.y;
+  r = r + a.x * b.x;
+  return r;
+}
+float Dp3(float3 a, float3 b) {
+  precise float r = a.z * b.z + a.y * b.y;
+  r = r + a.x * b.x;
+  return r;
+}
+float Dp2Add(float2 a, float2 b, float c) {
+  precise float r = c + a.y * b.y;
+  r = r + a.x * b.x;
+  return r;
+}
+
 void ExecAlu(uint off) {
   uint w0 = UcodeLoad(off * 3 + 0);
   uint w1 = UcodeLoad(off * 3 + 1);
@@ -202,9 +220,9 @@ void ExecAlu(uint off) {
     case 12: vres = select(s0 == 0.0, s1, s2); break;
     case 13: vres = select(s0 >= 0.0, s1, s2); break;
     case 14: vres = select(s0 > 0.0, s1, s2); break;
-    case 15: vres = dot(s0, s1); break;
-    case 16: vres = dot(s0.xyz, s1.xyz); break;
-    case 17: vres = dot(s0.xy, s1.xy) + s2.x; break;
+    case 15: vres = Dp4(s0, s1); break;
+    case 16: vres = Dp3(s0.xyz, s1.xyz); break;
+    case 17: vres = Dp2Add(s0.xy, s1.xy, s2.x); break;
     // cube(18) passthrough, rare in a VS. Predicate-push 20-23 and kill 24-27 unimplemented.
     case 19: vres = max(max(s0.x, s0.y), max(s0.z, s0.w)); break; // max4
     case 28: vres = float4(1.0, s0.y * s1.y, s0.z, s1.w); break;  // dst

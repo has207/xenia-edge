@@ -465,7 +465,8 @@ void ShaderInterpreter::ExecuteAluInstruction(ucode::AluInstruction instr) {
       } break;
       case ucode::AluVectorOpcode::kDp4: {
         vector_result[0] = 0.0f;
-        for (uint32_t i = 0; i < 4; ++i) {
+        // From w down to x, swapping the z and w terms keeps the result.
+        for (uint32_t i = 4; i-- > 0;) {
           // Direct3D 9 behavior (0 or denormal * anything = +0).
           // Doing the addition even for zero operands because +0 + -0 must be
           // +0.
@@ -478,7 +479,7 @@ void ShaderInterpreter::ExecuteAluInstruction(ucode::AluInstruction instr) {
       } break;
       case ucode::AluVectorOpcode::kDp3: {
         vector_result[0] = 0.0f;
-        for (uint32_t i = 0; i < 3; ++i) {
+        for (uint32_t i = 3; i-- > 0;) {
           // Direct3D 9 behavior (0 or denormal * anything = +0).
           // Doing the addition even for zero operands because +0 + -0 must be
           // +0.
@@ -491,15 +492,14 @@ void ShaderInterpreter::ExecuteAluInstruction(ucode::AluInstruction instr) {
       } break;
       case ucode::AluVectorOpcode::kDp2Add: {
         // Doing the addition even for zero operands because +0 + -0 must be +0.
-        vector_result[0] = 0.0f;
-        for (uint32_t i = 0; i < 2; ++i) {
+        vector_result[0] = 0.0f + vector_operands[2][0];
+        for (uint32_t i = 2; i-- > 0;) {
           // Direct3D 9 behavior (0 or denormal * anything = +0).
           vector_result[0] +=
               (vector_operands[0][i] && vector_operands[1][i])
                   ? vector_operands[0][i] * vector_operands[1][i]
                   : 0.0f;
         }
-        vector_result[0] += vector_operands[2][0];
         replicate_vector_result_x = true;
       } break;
       case ucode::AluVectorOpcode::kCube: {
