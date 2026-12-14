@@ -1245,12 +1245,16 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                                      spv::StorageClassUniform,
                                      uniform_fetch_constants_, id_vector_temp_),
                                  spv::NoPrecision);
-        selected_mip_level = builder_->createTriOp(
-            spv::OpBitFieldUExtract, type_uint_, fetch_constant_word_4_mips,
-            builder_->makeUintConstant(2), builder_->makeUintConstant(4));
         spv::Id mip_max_level = builder_->createTriOp(
             spv::OpBitFieldUExtract, type_uint_, fetch_constant_word_4_mips,
             builder_->makeUintConstant(6), builder_->makeUintConstant(4));
+        // A MipMinLevel above MipMaxLevel reads MipMaxLevel.
+        selected_mip_level = builder_->createBinBuiltinCall(
+            type_uint_, ext_inst_glsl_std_450_, GLSLstd450UMin,
+            builder_->createTriOp(
+                spv::OpBitFieldUExtract, type_uint_, fetch_constant_word_4_mips,
+                builder_->makeUintConstant(2), builder_->makeUintConstant(4)),
+            mip_max_level);
         selected_mip_locked = builder_->createBinOp(
             spv::OpIEqual, type_bool_, selected_mip_level, mip_max_level);
       }
@@ -4112,11 +4116,11 @@ void SpirvShaderTranslator::TextureBorderColorFrac(
   }
 
   // The mip levels between MipMinLevel (bits 2:5 of the word 4) and
-  // MipMaxLevel (bits 6:9).
-  spv::Id mip_min_level = extract(fetch_constant_word_4, 2, 4);
-  spv::Id mip_max_level = builder_->createBinBuiltinCall(
-      type_uint_, ext_inst_glsl_std_450_, GLSLstd450UMax,
-      extract(fetch_constant_word_4, 6, 4), mip_min_level);
+  // MipMaxLevel (bits 6:9). A MipMinLevel above MipMaxLevel reads MipMaxLevel.
+  spv::Id mip_max_level = extract(fetch_constant_word_4, 6, 4);
+  spv::Id mip_min_level = builder_->createBinBuiltinCall(
+      type_uint_, ext_inst_glsl_std_450_, GLSLstd450UMin,
+      extract(fetch_constant_word_4, 2, 4), mip_max_level);
   spv::Id level_0 = mip_min_level;
   spv::Id level_1 = spv::NoResult;
   spv::Id level_1_weight = spv::NoResult;
