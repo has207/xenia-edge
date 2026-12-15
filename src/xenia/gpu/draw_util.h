@@ -379,6 +379,11 @@ inline bool DoesCoverageDependOnAlpha(reg::RB_COLORCONTROL rb_colorcontrol) {
 bool IsPixelShaderNeededWithRasterization(const Shader& shader,
                                           const RegisterFile& regs);
 
+// Whether a 2D fetch of the shader is from a 3D or a stacked texture, so the
+// modification has to translate 2D fetches as 3D ones (see
+// SpirvShaderTranslator::Features::fetch_2d_as_3d).
+bool IsFetch2DFrom3D(const Shader& shader, const RegisterFile& regs);
+
 struct ViewportInfo {
   // Offset from render target UV = 0 to +UV.
   // For simplicity of cropping to the maximum size on the host, to hide the

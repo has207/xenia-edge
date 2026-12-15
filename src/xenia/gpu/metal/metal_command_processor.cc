@@ -1695,6 +1695,7 @@ bool MetalCommandProcessor::InitializeShaderTranslation() {
   spirv_features.denorm_flush_to_zero_float32 = true;
   // RTE rounding not guaranteed by Metal.
   spirv_features.rounding_mode_rte_float32 = false;
+  spirv_features.fetch_2d_as_3d = true;
 
   // Snapshotted so a compile thread can build its own translator without
   // reading the render target cache from off the draw thread.
@@ -4442,6 +4443,9 @@ MetalCommandProcessor::GetCurrentSpirvVertexShaderModification(
                regs.Get<reg::VGT_DRAW_INITIATOR>().prim_type ==
                    xenos::PrimitiveType::kPointList);
 
+  modification.vertex.fetch_2d_as_3d =
+      uint32_t(draw_util::IsFetch2DFrom3D(shader, regs));
+
   return modification;
 }
 
@@ -4526,6 +4530,9 @@ MetalCommandProcessor::GetCurrentSpirvPixelShaderModification(
       (((normalized_color_mask >> 4) & 0xF) ? 2 : 0) |
       (((normalized_color_mask >> 8) & 0xF) ? 4 : 0) |
       (((normalized_color_mask >> 12) & 0xF) ? 8 : 0);
+
+  modification.pixel.set_fetch_2d_as_3d(
+      draw_util::IsFetch2DFrom3D(shader, regs));
 
   return modification;
 }

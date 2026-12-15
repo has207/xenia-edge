@@ -665,23 +665,20 @@ void TextureCache::Texture::LogAction(const char* action) const {
 // performed somehow. The list is maintained by the Texture, not the
 // TextureCache itself (unlike the `textures_` container).
 TextureCache::Texture::Texture(TextureCache& texture_cache,
-                               const TextureKey& key, bool track_usage)
+                               const TextureKey& key)
     : texture_cache_(texture_cache),
       key_(key),
       guest_layout_(key.GetGuestLayout()),
       last_usage_submission_index_(texture_cache.current_submission_index_),
       last_usage_time_(texture_cache.current_submission_time_),
-      used_previous_(track_usage ? texture_cache.texture_used_last_ : nullptr),
-      used_next_(nullptr),
-      in_usage_list_(track_usage) {
-  if (track_usage) {
-    if (texture_cache.texture_used_last_) {
-      texture_cache.texture_used_last_->used_next_ = this;
-    } else {
-      texture_cache.texture_used_first_ = this;
-    }
-    texture_cache.texture_used_last_ = this;
+      used_previous_(texture_cache.texture_used_last_),
+      used_next_(nullptr) {
+  if (texture_cache.texture_used_last_) {
+    texture_cache.texture_used_last_->used_next_ = this;
+  } else {
+    texture_cache.texture_used_first_ = this;
   }
+  texture_cache.texture_used_last_ = this;
 
   // Never try to upload data that doesn't exist.
   base_outdated_ = guest_layout().base.level_data_extent_bytes != 0;
@@ -702,18 +699,15 @@ TextureCache::Texture::~Texture() {
     }
   }
 
-  // Only remove from usage list if we were added to it (track_usage=true).
-  if (in_usage_list_) {
-    if (used_previous_) {
-      used_previous_->used_next_ = used_next_;
-    } else {
-      texture_cache_.texture_used_first_ = used_next_;
-    }
-    if (used_next_) {
-      used_next_->used_previous_ = used_previous_;
-    } else {
-      texture_cache_.texture_used_last_ = used_previous_;
-    }
+  if (used_previous_) {
+    used_previous_->used_next_ = used_next_;
+  } else {
+    texture_cache_.texture_used_first_ = used_next_;
+  }
+  if (used_next_) {
+    used_next_->used_previous_ = used_previous_;
+  } else {
+    texture_cache_.texture_used_last_ = used_previous_;
   }
 
   texture_cache_.UpdateTexturesTotalHostMemoryUsage(0, host_memory_usage_);
@@ -780,7 +774,7 @@ void TextureCache::Texture::GetContentRuns(bool is_mips,
                                            ContentRuns& runs_out) const {
   runs_out.clear();
   bool is_3d = key_.dimension == xenos::DataDimension::k3D;
-  if (key_.tiled && (is_3d || force_load_3d_tiling_)) {
+  if (key_.tiled && is_3d) {
     return;
   }
   // The blocks the load shaders read, at the same addresses.
@@ -945,10 +939,6 @@ bool TextureCache::Texture::MakeUpToDateAndWatch(
 }
 
 void TextureCache::Texture::MarkAsUsed() {
-  // Textures not in usage tracking (track_usage=false) should not be linked.
-  if (!in_usage_list_) {
-    return;
-  }
   assert_true(last_usage_submission_index_ <=
               texture_cache_.current_submission_index_);
   // This is called very frequently, don't relink unless needed for caching.

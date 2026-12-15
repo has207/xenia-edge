@@ -94,10 +94,6 @@
 
 DEFINE_bool(metal_force_bc_decompress, false,
             "Force BC1/2/3/5/DXN decompression to RGBA8/RG8 (debug).", "Metal");
-DEFINE_bool(metal_3d_to_2d_texture, true,
-            "Handle shaders that sample 3D textures as 2D by creating a 2D "
-            "texture from slice 0 of the guest memory.",
-            "Metal");
 
 namespace xe {
 namespace gpu {
@@ -226,8 +222,7 @@ bool AreDimensionsCompatible(xenos::FetchOpDimension shader_dimension,
     case xenos::FetchOpDimension::k1D:
     case xenos::FetchOpDimension::k2D:
       return texture_dimension == xenos::DataDimension::k1D ||
-             texture_dimension == xenos::DataDimension::k2DOrStacked ||
-             texture_dimension == xenos::DataDimension::k3D;
+             texture_dimension == xenos::DataDimension::k2DOrStacked;
     case xenos::FetchOpDimension::k3DOrStacked:
       return texture_dimension == xenos::DataDimension::k3D;
     case xenos::FetchOpDimension::kCube:
@@ -809,7 +804,6 @@ bool MetalTextureCache::TryGpuLoadTexture(Texture& texture, bool load_base,
   const texture_util::TextureGuestLayout& guest_layout = texture.guest_layout();
   xenos::DataDimension dimension = key.dimension;
   bool is_3d = dimension == xenos::DataDimension::k3D;
-  bool is_3d_tiling = is_3d || texture.force_load_3d_tiling();
 
   uint32_t width = key.GetWidth();
   uint32_t height = key.GetHeight();
@@ -1210,7 +1204,7 @@ bool MetalTextureCache::TryGpuLoadTexture(Texture& texture, bool load_base,
     for (uint32_t slice = 0; slice < array_size; ++slice) {
       MetalLoadConstants constants = {};
       constants.is_tiled_3d_endian_scale =
-          uint32_t(key.tiled) | (uint32_t(is_3d_tiling) << 1) |
+          uint32_t(key.tiled) | (uint32_t(is_3d) << 1) |
           (uint32_t(key.endianness) << 2) | (texture_resolution_scale_x << 4) |
           (texture_resolution_scale_y << 7);
       constants.guest_offset = level_guest_offset;
@@ -2337,21 +2331,9 @@ MTL::Texture* MetalTextureCache::GetTextureForBinding(
   texture->MarkAsUsed();
   auto* metal_texture = static_cast<MetalTexture*>(texture);
   MTL::Texture* result = nullptr;
-  const bool use_3d_as_2d =
-      binding->key.dimension == xenos::DataDimension::k3D &&
-      (dimension == xenos::FetchOpDimension::k1D ||
-       dimension == xenos::FetchOpDimension::k2D);
   if (metal_texture) {
-    if (use_3d_as_2d) {
-      result = metal_texture->GetOrCreate3DAs2DView(binding->host_swizzle,
-                                                    dimension, is_signed);
-      if (!result) {
-        return get_null_texture_for_dimension();
-      }
-    } else {
-      result = metal_texture->GetOrCreateView(binding->host_swizzle, dimension,
-                                              is_signed);
-    }
+    result = metal_texture->GetOrCreateView(binding->host_swizzle, dimension,
+                                            is_signed);
   }
   return result ? result : get_null_texture_for_dimension();
 }
@@ -3174,24 +3156,14 @@ bool MetalTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
 
   // GPU-based loading path for Metal texture_load_* shaders only (parity with
   // D3D12/Vulkan; no CPU untile fallback).
-  if (!TryGpuLoadTexture(texture, load_base, load_mips)) {
-    return false;
-  }
-
-  // The 3D-as-2D wrapper holds a copy of the base texture's data, so a reload
-  // leaves it stale. Only a base texture ever owns one.
-  if (texture.key().dimension == xenos::DataDimension::k3D) {
-    metal_texture->Invalidate3DAs2DView();
-  }
-  return true;
+  return TryGpuLoadTexture(texture, load_base, load_mips);
 }
 
 // MetalTexture implementation
 MetalTextureCache::MetalTexture::MetalTexture(MetalTextureCache& texture_cache,
                                               const TextureKey& key,
-                                              MTL::Texture* metal_texture,
-                                              bool track_usage)
-    : Texture(texture_cache, key, track_usage),
+                                              MTL::Texture* metal_texture)
+    : Texture(texture_cache, key),
       texture_cache_(texture_cache),
       metal_texture_(metal_texture) {
   if (metal_texture_) {
@@ -3314,49 +3286,6 @@ MTL::Texture* MetalTextureCache::MetalTexture::GetOrCreateView(
 
   swizzled_view_cache_.emplace(view_key, view);
   return view;
-}
-
-MTL::Texture* MetalTextureCache::MetalTexture::GetOrCreate3DAs2DView(
-    uint32_t host_swizzle, xenos::FetchOpDimension dimension, bool is_signed) {
-  if (!metal_texture_ || key().dimension != xenos::DataDimension::k3D) {
-    return nullptr;
-  }
-  if (!::cvars::metal_3d_to_2d_texture) {
-    return nullptr;
-  }
-
-  if (!texture_3d_as_2d_) {
-    TextureKey key_2d = key();
-    key_2d.depth_or_array_size_minus_1 = 0;
-    key_2d.mip_max_level = 0;
-
-    uint32_t width = key_2d.GetWidth();
-    uint32_t height = key_2d.GetHeight();
-    if (key_2d.scaled_resolve && texture_cache_.IsDrawResolutionScaled()) {
-      width *= texture_cache_.draw_resolution_scale_x();
-      height *= texture_cache_.draw_resolution_scale_y();
-    }
-
-    MTL::TextureSwizzleChannels metal_swizzle =
-        ToMetalTextureSwizzle(xenos::XE_GPU_TEXTURE_SWIZZLE_RGBA);
-    MTL::Texture* texture_2d = texture_cache_.CreateTexture2D(
-        width, height, 1, metal_texture_->pixelFormat(), metal_swizzle, 1);
-    if (!texture_2d) {
-      XELOGE("MetalTexture: Failed to create 3D-as-2D wrapper texture");
-      return nullptr;
-    }
-
-    texture_3d_as_2d_ = std::make_unique<MetalTexture>(texture_cache_, key_2d,
-                                                       texture_2d, false);
-    texture_3d_as_2d_->SetForceLoad3DTiling(true);
-    if (!texture_cache_.LoadTextureData(*texture_3d_as_2d_)) {
-      XELOGE("MetalTexture: Failed to load 3D-as-2D texture data");
-      texture_3d_as_2d_.reset();
-      return nullptr;
-    }
-  }
-
-  return texture_3d_as_2d_->GetOrCreateView(host_swizzle, dimension, is_signed);
 }
 
 }  // namespace metal

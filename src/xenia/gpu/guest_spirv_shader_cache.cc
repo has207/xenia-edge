@@ -108,25 +108,8 @@ uint64_t GuestSpirvShaderCache::GetVertexShaderModification(
 }
 
 bool GuestSpirvShaderCache::IsFetch2DFrom3D(const Shader& shader) const {
-  if (!translator_->features().fetch_2d_as_3d) {
-    return false;
-  }
-  for (const Shader::TextureBinding& binding : shader.texture_bindings()) {
-    const ParsedTextureFetchInstruction& fetch_instr = binding.fetch_instr;
-    if (fetch_instr.dimension != xenos::FetchOpDimension::k2D ||
-        (fetch_instr.opcode != ucode::FetchOpcode::kTextureFetch &&
-         fetch_instr.opcode != ucode::FetchOpcode::kGetTextureComputedLod)) {
-      continue;
-    }
-    xenos::xe_gpu_texture_fetch_t fetch =
-        register_file_.GetTextureFetch(binding.fetch_constant);
-    if (fetch.dimension == xenos::DataDimension::k3D ||
-        (fetch.dimension == xenos::DataDimension::k2DOrStacked &&
-         fetch.stacked && fetch.size_2d.stack_depth)) {
-      return true;
-    }
-  }
-  return false;
+  return translator_->features().fetch_2d_as_3d &&
+         draw_util::IsFetch2DFrom3D(shader, register_file_);
 }
 
 uint64_t GuestSpirvShaderCache::GetPixelShaderModification(

@@ -308,6 +308,25 @@ bool IsPixelShaderNeededWithRasterization(const Shader& shader,
   return false;
 }
 
+bool IsFetch2DFrom3D(const Shader& shader, const RegisterFile& regs) {
+  for (const Shader::TextureBinding& binding : shader.texture_bindings()) {
+    const ParsedTextureFetchInstruction& fetch_instr = binding.fetch_instr;
+    if (fetch_instr.dimension != xenos::FetchOpDimension::k2D ||
+        (fetch_instr.opcode != ucode::FetchOpcode::kTextureFetch &&
+         fetch_instr.opcode != ucode::FetchOpcode::kGetTextureComputedLod)) {
+      continue;
+    }
+    xenos::xe_gpu_texture_fetch_t fetch =
+        regs.GetTextureFetch(binding.fetch_constant);
+    if (fetch.dimension == xenos::DataDimension::k3D ||
+        (fetch.dimension == xenos::DataDimension::k2DOrStacked &&
+         fetch.stacked && fetch.size_2d.stack_depth)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // chrispy: todo, the int/float divides and the nan-checked mins show up
 // relatively high on uprof when i uc to 1.7ghz
 void GetHostViewportInfo(GetViewportInfoArgs* XE_RESTRICT args,
