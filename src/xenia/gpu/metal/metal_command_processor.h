@@ -348,6 +348,17 @@ class MetalCommandProcessor : public CommandProcessor {
   // succeeded for it.
   static MTL::Function* GetHostShaderFunction(
       const Shader::Translation* translation);
+  // Sets the request's fragment function and, if the shader blends 7e3 render
+  // targets, its library.
+  static void SetPipelineFragmentShader(
+      PipelineCompileRequest& request,
+      const Shader::Translation* pixel_translation);
+  // The request's fragment function, retained, specialized with the blend
+  // control if the shader blends 7e3 render targets. False if specializing
+  // fails.
+  static bool AcquirePipelineFragmentFunction(
+      const PipelineCompileRequest& request, MTL::Function*& function_out,
+      std::string* error_out);
   bool EnqueuePipelineCompilation(const PipelineCompileRequest& request);
   // Rate-limited "draw skipped, still compiling" logging, shared by both guest
   // shader paths.
@@ -544,6 +555,9 @@ class MetalCommandProcessor : public CommandProcessor {
     uint64_t pipeline_key = 0;
     MTL::Function* vertex_function = nullptr;
     MTL::Function* fragment_function = nullptr;
+    // With fragment_function blending 7e3 render targets in the shader, its
+    // library, to specialize it with the blend control.
+    MTL::Library* fragment_library = nullptr;
     uint8_t priority = 0;
   };
   struct ShaderCompileRequestCompare {

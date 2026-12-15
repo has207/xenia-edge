@@ -634,6 +634,10 @@ void MetalCommandProcessor::ShutdownAsyncCompilation() {
       request.fragment_function->release();
       request.fragment_function = nullptr;
     }
+    if (request.fragment_library) {
+      request.fragment_library->release();
+      request.fragment_library = nullptr;
+    }
   }
   async_shader_pending_.clear();
   async_shader_failed_.clear();
@@ -650,6 +654,52 @@ MTL::Function* MetalCommandProcessor::GetHostShaderFunction(
   }
   return static_cast<const MetalShader::MetalTranslation*>(translation)
       ->metal_function();
+}
+
+void MetalCommandProcessor::SetPipelineFragmentShader(
+    PipelineCompileRequest& request,
+    const Shader::Translation* pixel_translation) {
+  request.fragment_function = GetHostShaderFunction(pixel_translation);
+  request.fragment_library =
+      request.fragment_function && SpirvShaderTranslator::Modification(
+                                       pixel_translation->modification())
+                                       .pixel.alpha_7e3_companions()
+          ? static_cast<const MetalShader::MetalTranslation*>(pixel_translation)
+                ->metal_library()
+          : nullptr;
+}
+
+bool MetalCommandProcessor::AcquirePipelineFragmentFunction(
+    const PipelineCompileRequest& request, MTL::Function*& function_out,
+    std::string* error_out) {
+  function_out = nullptr;
+  if (!request.fragment_function) {
+    return true;
+  }
+  if (!request.fragment_library) {
+    function_out = request.fragment_function->retain();
+    return true;
+  }
+  // SpirvShaderTranslator::kDescriptorSetBlendControl, function constant 0.
+  uint32_t blend_control[4];
+  std::memcpy(blend_control, request.description.blendcontrol,
+              sizeof(blend_control));
+  MTL::FunctionConstantValues* constant_values =
+      MTL::FunctionConstantValues::alloc()->init();
+  constant_values->setConstantValue(blend_control, MTL::DataTypeUInt4,
+                                    NS::UInteger(0));
+  NS::Error* error = nullptr;
+  function_out = request.fragment_library->newFunction(
+      request.fragment_function->name(), constant_values, &error);
+  constant_values->release();
+  if (!function_out) {
+    if (error_out) {
+      *error_out = error ? error->localizedDescription()->utf8String()
+                         : "could not specialize the pixel shader";
+    }
+    return false;
+  }
+  return true;
 }
 
 MetalCommandProcessor::ShaderCompileStatus
@@ -760,6 +810,9 @@ bool MetalCommandProcessor::EnqueuePipelineCompilation(
     if (queued_request.fragment_function) {
       queued_request.fragment_function->retain();
     }
+    if (queued_request.fragment_library) {
+      queued_request.fragment_library->retain();
+    }
     async_pipeline_pending_.insert(request.pipeline_key);
     async_pipeline_queue_.push(queued_request);
   }
@@ -850,6 +903,9 @@ void MetalCommandProcessor::LogPlaceholderDraw(
 void MetalCommandProcessor::ApplyColorAttachmentState(
     MTL::RenderPipelineColorAttachmentDescriptorArray* attachments,
     const PipelineCompileRequest& request) {
+  uint32_t shader_blended = SpirvShaderTranslator::Modification(
+                                request.description.pixel_shader_modification)
+                                .pixel.alpha_7e3_companions();
   for (uint32_t i = 0; i < 4; ++i) {
     auto* color_attachment = attachments->object(i);
     MTL::PixelFormat color_format =
@@ -864,7 +920,7 @@ void MetalCommandProcessor::ApplyColorAttachmentState(
     uint32_t rt_write_mask =
         (request.description.normalized_color_mask >> (i * 4)) & 0xF;
     color_attachment->setWriteMask(ToMetalColorWriteMask(rt_write_mask));
-    if (!rt_write_mask) {
+    if (!rt_write_mask || (shader_blended & (UINT32_C(1) << i))) {
       color_attachment->setBlendingEnabled(false);
       continue;
     }
@@ -919,11 +975,16 @@ MTL::RenderPipelineState* MetalCommandProcessor::CreatePipelineState(
     return nullptr;
   }
 
+  MTL::Function* fragment_function;
+  if (!AcquirePipelineFragmentFunction(request, fragment_function, error_out)) {
+    return nullptr;
+  }
   MTL::RenderPipelineDescriptor* desc =
       MTL::RenderPipelineDescriptor::alloc()->init();
   desc->setVertexFunction(request.vertex_function);
-  if (request.fragment_function) {
-    desc->setFragmentFunction(request.fragment_function);
+  if (fragment_function) {
+    desc->setFragmentFunction(fragment_function);
+    fragment_function->release();
   }
 
   ApplyColorAttachmentState(desc->colorAttachments(), request);
@@ -959,12 +1020,17 @@ MetalCommandProcessor::CreateTessellationPipelineState(
     }
     return nullptr;
   }
+  MTL::Function* fragment_function;
+  if (!AcquirePipelineFragmentFunction(request, fragment_function, error_out)) {
+    return nullptr;
+  }
   MTL::RenderPipelineDescriptor* desc =
       MTL::RenderPipelineDescriptor::alloc()->init();
   // The post-tessellation vertex function IS the domain shader.
   desc->setVertexFunction(request.vertex_function);
-  if (request.fragment_function) {
-    desc->setFragmentFunction(request.fragment_function);
+  if (fragment_function) {
+    desc->setFragmentFunction(fragment_function);
+    fragment_function->release();
   }
 
   desc->setMaxTessellationFactor(64);
@@ -1069,6 +1135,9 @@ void MetalCommandProcessor::AsyncCompileThread(size_t thread_index) {
       }
       if (pipeline_request.fragment_function) {
         pipeline_request.fragment_function->release();
+      }
+      if (pipeline_request.fragment_library) {
+        pipeline_request.fragment_library->release();
       }
 
       if (!compiled && ShouldLogRateLimited(async_pipeline_failure_last_log_ns_,
@@ -1696,6 +1765,7 @@ bool MetalCommandProcessor::InitializeShaderTranslation() {
   // RTE rounding not guaranteed by Metal.
   spirv_features.rounding_mode_rte_float32 = false;
   spirv_features.fetch_2d_as_3d = true;
+  spirv_features.alpha_7e3_framebuffer_fetch = true;
 
   // Snapshotted so a compile thread can build its own translator without
   // reading the render target cache from off the draw thread.
@@ -1945,7 +2015,7 @@ const char* MetalCommandProcessor::QueueStoredPipeline(
     return "VS not buildable";
   }
   request.vertex_function = GetHostShaderFunction(vertex_translation);
-  request.fragment_function = GetHostShaderFunction(pixel_translation);
+  SetPipelineFragmentShader(request, pixel_translation);
 
   PipelineCompileStatus pipeline_status = PipelineCompileStatus::kFailed;
   AcquirePipelineState(request, /*allow_async=*/true, &pipeline_status);
@@ -3199,7 +3269,7 @@ MetalCommandProcessor::GetOrCreateTessellationPipelineState(
   request.description.host_vertex_shader_type = host_vertex_shader_type;
   request.pipeline_key = request.description.GetHash();
   request.vertex_function = domain_function;
-  request.fragment_function = GetHostShaderFunction(pixel_translation);
+  SetPipelineFragmentShader(request, pixel_translation);
   return AcquirePipelineState(request, /*allow_async=*/true,
                               compile_status_out);
 }
@@ -4492,9 +4562,66 @@ MetalCommandProcessor::GetCurrentSpirvPixelShaderModification(
     modification.pixel.depth_stencil_mode = DepthStencilMode::kNoModifiers;
   }
 
+  // Blended 7e3 render targets blend in the shader to round the alpha to 2
+  // bits after each blend, unless the alpha isn't written or fixed-function
+  // blending gives 0, the destination or the 2-bit source of
+  // k_2_10_10_10_FLOAT.
+  uint32_t alpha_7e3_blended = 0;
+  for (uint32_t i = 0; i < 4; ++i) {
+    if (!shader.writes_color_target(i) ||
+        !((normalized_color_mask >> (4 * i + 3)) & 1)) {
+      continue;
+    }
+    xenos::ColorRenderTargetFormat color_format =
+        regs.Get<reg::RB_COLOR_INFO>(reg::RB_COLOR_INFO::rt_register_indices[i])
+            .color_format;
+    if (color_format != xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT &&
+        color_format !=
+            xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16) {
+      continue;
+    }
+    auto blend_control = regs.Get<reg::RB_BLENDCONTROL>(
+        reg::RB_BLENDCONTROL::rt_register_indices[i]);
+    if ((blend_control.value & 0x1FFF1FFF) == 0x00010001) {
+      continue;
+    }
+    bool source_2_bit =
+        color_format == xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT;
+    xenos::BlendOp alpha_op = blend_control.alpha_comb_fcn;
+    bool alpha_min_max =
+        alpha_op == xenos::BlendOp::kMin || alpha_op == xenos::BlendOp::kMax;
+    bool alpha_source =
+        blend_control.alpha_srcblend == xenos::BlendFactor::kOne;
+    bool alpha_dest = blend_control.alpha_destblend == xenos::BlendFactor::kOne;
+    bool alpha_fixed_function = false;
+    if ((alpha_source ||
+         blend_control.alpha_srcblend == xenos::BlendFactor::kZero) &&
+        (alpha_dest ||
+         blend_control.alpha_destblend == xenos::BlendFactor::kZero)) {
+      // Fixed-function MIN and MAX don't apply the factors and the float16
+      // render target doesn't clamp.
+      if (alpha_source) {
+        alpha_fixed_function =
+            source_2_bit &&
+            (alpha_dest ? alpha_min_max
+                        : alpha_op == xenos::BlendOp::kAdd ||
+                              alpha_op == xenos::BlendOp::kSubtract);
+      } else {
+        alpha_fixed_function =
+            alpha_dest ? alpha_op == xenos::BlendOp::kAdd ||
+                             alpha_op == xenos::BlendOp::kRevSubtract
+                       : !alpha_min_max;
+      }
+    }
+    if (!alpha_fixed_function) {
+      alpha_7e3_blended |= UINT32_C(1) << i;
+    }
+  }
+  modification.pixel.set_alpha_7e3_companions(alpha_7e3_blended);
+
   bool rt0_minmax_premult_rgb_expected = false;
   bool rt0_minmax_premult_a_expected = false;
-  if (shader.writes_color_target(0)) {
+  if (shader.writes_color_target(0) && !(alpha_7e3_blended & 1)) {
     auto blend_control = regs.Get<reg::RB_BLENDCONTROL>(
         reg::RB_BLENDCONTROL::rt_register_indices[0]);
     rt0_minmax_premult_rgb_expected =
@@ -4687,7 +4814,7 @@ MTL::RenderPipelineState* MetalCommandProcessor::GetOrCreatePipelineState(
   PopulatePipelineCompileRequest(regs, vertex_translation, pixel_translation,
                                  request);
   request.vertex_function = vertex_function;
-  request.fragment_function = GetHostShaderFunction(pixel_translation);
+  SetPipelineFragmentShader(request, pixel_translation);
   // A pipeline with no pixel shader is quick to link and is what a placeholder
   // draw waits on, so it is built here rather than queued.
   return AcquirePipelineState(request, pixel_translation != nullptr,
@@ -5019,6 +5146,10 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
             ? render_target_cache_->IsFixedRGBA16TruncatedToMinus1To1()
             : render_target_cache_->IsFixedRG16TruncatedToMinus1To1());
   }
+  consts.edram_blend_constant[0] = regs.Get<float>(XE_GPU_REG_RB_BLEND_RED);
+  consts.edram_blend_constant[1] = regs.Get<float>(XE_GPU_REG_RB_BLEND_GREEN);
+  consts.edram_blend_constant[2] = regs.Get<float>(XE_GPU_REG_RB_BLEND_BLUE);
+  consts.edram_blend_constant[3] = regs.Get<float>(XE_GPU_REG_RB_BLEND_ALPHA);
 
   // User clip planes and tessellation constants in the system constants.
   auto pa_cl_clip_cntl = regs.Get<reg::PA_CL_CLIP_CNTL>();

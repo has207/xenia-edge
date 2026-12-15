@@ -461,6 +461,7 @@ namespace spv {
 #define Dim2D Dim::Dim2D
 #define Dim3D Dim::Dim3D
 #define DimCube Dim::Cube
+#define DimSubpassData Dim::SubpassData
 
 // Backward compatibility for ImageFormat
 #define ImageFormatUnknown ImageFormat::Unknown

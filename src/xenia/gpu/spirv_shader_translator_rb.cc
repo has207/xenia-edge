@@ -1934,10 +1934,13 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
       if (var_color != spv::NoResult && out_color != spv::NoResult) {
         spv::Id color = builder_->createLoad(var_color, spv::NoPrecision);
 
-        // For RT0, pre-multiply by the source alpha for MIN/MAX blend
-        // emulation (since Vulkan/D3D12 ignores blend factors for MIN/MAX but
-        // Xbox 360 applies them).
-        if (color_target_index == 0 && (rt0_rgb_premult || rt0_a_premult)) {
+        if (input_fragment_data_7e3_[color_target_index] != spv::NoResult) {
+          color = Blend7e3WithFramebufferFetch(color_target_index, color);
+        } else if (color_target_index == 0 &&
+                   (rt0_rgb_premult || rt0_a_premult)) {
+          // For RT0, pre-multiply by the source alpha for MIN/MAX blend
+          // emulation (since Vulkan/D3D12 ignores blend factors for MIN/MAX
+          // but Xbox 360 applies them).
           spv::Id alpha =
               builder_->createCompositeExtract(color, type_float_, 3);
           id_vector_temp_.clear();
@@ -4350,6 +4353,214 @@ spv::Id SpirvShaderTranslator::RoundTo7e3(spv::Id value, bool truncate) {
       builder_->createBinOp(spv::OpFOrdLessThan, type_bool3_, value,
                             builder_->smearFloatConstant(0.25f, type_float3_)),
       denormal, normal);
+}
+
+spv::Id SpirvShaderTranslator::Blend7e3WithFramebufferFetch(
+    uint32_t color_target_index, spv::Id source) {
+  // RB_BLENDCONTROL, constant per pipeline.
+  id_vector_temp_.clear();
+  id_vector_temp_.push_back(const_int_0_);
+  id_vector_temp_.push_back(
+      builder_->makeIntConstant(int32_t(color_target_index)));
+  spv::Id blend_control = builder_->createLoad(
+      builder_->createAccessChain(spv::StorageClassUniform,
+                                  uniform_blend_control_, id_vector_temp_),
+      spv::NoPrecision);
+  // The blend constant.
+  id_vector_temp_.clear();
+  id_vector_temp_.push_back(
+      builder_->makeIntConstant(kSystemConstantEdramBlendConstant));
+  spv::Id constant = builder_->createLoad(
+      builder_->createAccessChain(spv::StorageClassUniform,
+                                  uniform_system_constants_, id_vector_temp_),
+      spv::NoPrecision);
+
+  id_vector_temp_.clear();
+  id_vector_temp_.push_back(builder_->createLoad(
+      input_fragment_data_7e3_[color_target_index], spv::NoPrecision));
+  id_vector_temp_.push_back(builder_->makeCompositeConstant(
+      type_int2_, std::vector<spv::Id>(2, const_int_0_)));
+  spv::Id dest =
+      builder_->createOp(spv::OpImageRead, type_float4_, id_vector_temp_);
+
+  uint_vector_temp_.clear();
+  uint_vector_temp_.push_back(0);
+  uint_vector_temp_.push_back(1);
+  uint_vector_temp_.push_back(2);
+  std::vector<unsigned int> rgb_swizzle = uint_vector_temp_;
+  spv::Id source_rgb = builder_->createRvalueSwizzle(
+      spv::NoPrecision, type_float3_, source, rgb_swizzle);
+  spv::Id source_alpha =
+      builder_->createCompositeExtract(source, type_float_, 3);
+  spv::Id dest_rgb = builder_->createRvalueSwizzle(
+      spv::NoPrecision, type_float3_, dest, rgb_swizzle);
+  spv::Id constant_rgb = builder_->createRvalueSwizzle(
+      spv::NoPrecision, type_float3_, constant, rgb_swizzle);
+  spv::Id constant_alpha =
+      builder_->createCompositeExtract(constant, type_float_, 3);
+  // The destination alpha enters as its 2-bit value.
+  spv::Id dest_alpha = builder_->createNoContractionBinOp(
+      spv::OpFMul, type_float_,
+      builder_->createUnaryBuiltinCall(
+          type_float_, ext_inst_glsl_std_450_, GLSLstd450RoundEven,
+          builder_->createTriBuiltinCall(
+              type_float_, ext_inst_glsl_std_450_, GLSLstd450NClamp,
+              builder_->createNoContractionBinOp(
+                  spv::OpFMul, type_float_,
+                  builder_->createCompositeExtract(dest, type_float_, 3),
+                  builder_->makeFloatConstant(3.0f)),
+              const_float_0_, builder_->makeFloatConstant(3.0f))),
+      builder_->makeFloatConstant(1.0f / 3.0f));
+  // The alpha blending takes the constant alpha rounded to 10 bits.
+  spv::Id constant_alpha_10 = builder_->createNoContractionBinOp(
+      spv::OpFMul, type_float_,
+      builder_->createUnaryBuiltinCall(
+          type_float_, ext_inst_glsl_std_450_, GLSLstd450RoundEven,
+          builder_->createNoContractionBinOp(
+              spv::OpFMul, type_float_, constant_alpha,
+              builder_->makeFloatConstant(1023.0f))),
+      builder_->makeFloatConstant(1.0f / 1023.0f));
+
+  auto field = [this, blend_control](uint32_t offset, uint32_t bits) {
+    return builder_->createTriOp(
+        spv::OpBitFieldUExtract, type_uint_, blend_control,
+        builder_->makeUintConstant(offset), builder_->makeUintConstant(bits));
+  };
+  auto equals = [this](spv::Id value, uint32_t constant) {
+    return builder_->createBinOp(spv::OpIEqual, type_bool_, value,
+                                 builder_->makeUintConstant(constant));
+  };
+  auto select = [this](spv::Id condition, spv::Id type, spv::Id if_true,
+                       spv::Id if_false) {
+    if (type == type_float3_) {
+      condition =
+          builder_->smearScalar(spv::NoPrecision, condition, type_bool3_);
+    }
+    return builder_->createTriOp(spv::OpSelect, type, condition, if_true,
+                                 if_false);
+  };
+  auto splat = [this](spv::Id type, spv::Id scalar) {
+    return type == type_float3_
+               ? builder_->smearScalar(spv::NoPrecision, scalar, type_float3_)
+               : scalar;
+  };
+
+  // A side of the blend equation. The alpha takes the alpha equivalents of the
+  // color factors and 1 for kSrcAlphaSaturate. A zero factor leaves out
+  // infinity and NaN.
+  auto blend_term = [&](spv::Id value, spv::Id factor_code, bool alpha) {
+    spv::Id type = alpha ? type_float_ : type_float3_;
+    spv::Id one = alpha ? const_float_1_ : const_float3_1_;
+    spv::Id pair =
+        builder_->createBinOp(spv::OpShiftRightLogical, type_uint_, factor_code,
+                              builder_->makeUintConstant(1));
+    spv::Id factor = splat(type, alpha ? constant_alpha_10 : constant_alpha);
+    factor =
+        select(equals(pair, uint32_t(xenos::BlendFactor::kConstantColor) >> 1),
+               type, alpha ? constant_alpha_10 : constant_rgb, factor);
+    factor = select(equals(pair, uint32_t(xenos::BlendFactor::kDstAlpha) >> 1),
+                    type, splat(type, dest_alpha), factor);
+    factor = select(equals(pair, uint32_t(xenos::BlendFactor::kDstColor) >> 1),
+                    type, alpha ? dest_alpha : dest_rgb, factor);
+    factor = select(equals(pair, uint32_t(xenos::BlendFactor::kSrcAlpha) >> 1),
+                    type, splat(type, source_alpha), factor);
+    factor = select(equals(pair, uint32_t(xenos::BlendFactor::kSrcColor) >> 1),
+                    type, alpha ? source_alpha : source_rgb, factor);
+    factor = select(
+        builder_->createBinOp(
+            spv::OpINotEqual, type_bool_,
+            builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, factor_code,
+                                  builder_->makeUintConstant(1)),
+            const_uint_0_),
+        type,
+        builder_->createNoContractionBinOp(spv::OpFSub, type, one, factor),
+        factor);
+    factor = select(
+        equals(factor_code, uint32_t(xenos::BlendFactor::kSrcAlphaSaturate)),
+        type,
+        alpha ? const_float_1_
+              : splat(type, builder_->createBinBuiltinCall(
+                                type_float_, ext_inst_glsl_std_450_,
+                                GLSLstd450FMin, source_alpha,
+                                builder_->createNoContractionBinOp(
+                                    spv::OpFSub, type_float_, const_float_1_,
+                                    dest_alpha))),
+        factor);
+    spv::Id term = select(
+        builder_->createBinOp(
+            spv::OpULessThan, type_bool_,
+            builder_->createBinOp(spv::OpISub, type_uint_, factor_code,
+                                  builder_->makeUintConstant(
+                                      uint32_t(xenos::BlendFactor::kSrcColor))),
+            builder_->makeUintConstant(
+                uint32_t(xenos::BlendFactor::kSrcAlphaSaturate) -
+                uint32_t(xenos::BlendFactor::kSrcColor) + 1)),
+        type,
+        builder_->createNoContractionBinOp(spv::OpFMul, type, value, factor),
+        alpha ? const_float_0_ : const_float3_0_);
+    return select(equals(factor_code, uint32_t(xenos::BlendFactor::kOne)), type,
+                  value, term);
+  };
+  // MIN and MAX take the factors too.
+  auto blend = [&](spv::Id source_value, spv::Id dest_value, uint32_t shift,
+                   bool alpha) {
+    spv::Id type = alpha ? type_float_ : type_float3_;
+    spv::Id source_term = blend_term(source_value, field(shift, 5), alpha);
+    spv::Id dest_term = blend_term(dest_value, field(shift + 8, 5), alpha);
+    spv::Id equation = field(shift + 5, 3);
+    spv::Id result = builder_->createNoContractionBinOp(spv::OpFAdd, type,
+                                                        source_term, dest_term);
+    result = select(
+        equals(equation, uint32_t(xenos::BlendOp::kMax)), type,
+        builder_->createBinBuiltinCall(type, ext_inst_glsl_std_450_,
+                                       GLSLstd450FMax, source_term, dest_term),
+        result);
+    result = select(
+        equals(equation, uint32_t(xenos::BlendOp::kMin)), type,
+        builder_->createBinBuiltinCall(type, ext_inst_glsl_std_450_,
+                                       GLSLstd450FMin, source_term, dest_term),
+        result);
+    result =
+        select(equals(equation, uint32_t(xenos::BlendOp::kRevSubtract)), type,
+               builder_->createNoContractionBinOp(spv::OpFSub, type, dest_term,
+                                                  source_term),
+               result);
+    return select(equals(equation, uint32_t(xenos::BlendOp::kSubtract)), type,
+                  builder_->createNoContractionBinOp(spv::OpFSub, type,
+                                                     source_term, dest_term),
+                  result);
+  };
+
+  spv::Id rgb = blend(source_rgb, dest_rgb, 0, false);
+  // The alpha result truncated to 10 bits, then the upper 2 bits of it plus 1.
+  spv::Id alpha_10 = builder_->createUnaryBuiltinCall(
+      type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
+      builder_->createNoContractionBinOp(
+          spv::OpFMul, type_float_,
+          builder_->createTriBuiltinCall(
+              type_float_, ext_inst_glsl_std_450_, GLSLstd450NClamp,
+              blend(source_alpha, dest_alpha, 16, true), const_float_0_,
+              const_float_1_),
+          builder_->makeFloatConstant(1023.0f)));
+  spv::Id alpha_2 = builder_->createBinBuiltinCall(
+      type_float_, ext_inst_glsl_std_450_, GLSLstd450FMin,
+      builder_->createUnaryBuiltinCall(
+          type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
+          builder_->createNoContractionBinOp(
+              spv::OpFMul, type_float_,
+              builder_->createNoContractionBinOp(spv::OpFAdd, type_float_,
+                                                 alpha_10, const_float_1_),
+              builder_->makeFloatConstant(1.0f / 256.0f))),
+      builder_->makeFloatConstant(3.0f));
+  id_vector_temp_.clear();
+  for (unsigned int i = 0; i < 3; ++i) {
+    id_vector_temp_.push_back(
+        builder_->createCompositeExtract(rgb, type_float_, i));
+  }
+  id_vector_temp_.push_back(builder_->createNoContractionBinOp(
+      spv::OpFMul, type_float_, alpha_2,
+      builder_->makeFloatConstant(1.0f / 3.0f)));
+  return builder_->createCompositeConstruct(type_float4_, id_vector_temp_);
 }
 
 spv::Id SpirvShaderTranslator::FSI_Widen8To10(spv::Id value) {

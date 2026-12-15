@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "xenia/base/logging.h"
+#include "xenia/gpu/spirv_shader_translator.h"
 
 #include "spirv2air.h"
 
@@ -59,9 +60,19 @@ bool MetalShader::MetalTranslation::CompileToAir(MTL::Device* device) {
   }
 
   bool is_vertex = shader().type() == xenos::ShaderType::kVertex;
+  spirv2air::Options options;
+  if (!is_vertex) {
+    options.graphics.framebufferFetchMask =
+        SpirvShaderTranslator::Modification(modification())
+            .pixel.alpha_7e3_companions();
+    if (options.graphics.framebufferFetchMask) {
+      options.graphics.functionConstantSet =
+          SpirvShaderTranslator::kDescriptorSetBlendControl;
+    }
+  }
   spirv2air::Result result =
       spirv2air::translate(reinterpret_cast<const uint32_t*>(spirv.data()),
-                           spirv.size() / sizeof(uint32_t));
+                           spirv.size() / sizeof(uint32_t), options);
   if (!result.ok()) {
     XELOGE(
         "MetalShader: spirv2air failed for {} shader {:016X} modification "

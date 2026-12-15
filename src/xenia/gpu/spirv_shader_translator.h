@@ -234,8 +234,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
       void set_fsi_no_blending(bool value) {
         fsi_no_blending_or_zpd_total = uint32_t(value);
       }
-      // Host render target path - the color render targets that also output
-      // their alpha at location 4 + index, to their 2-bit alpha companion.
+      // Host render target path - the 7e3 color render targets with their
+      // alpha rounded to 2 bits after each blend. They also output their alpha
+      // at location 4 + index to their 2-bit alpha companion, or blend in the
+      // shader with Features::alpha_7e3_framebuffer_fetch.
       uint32_t alpha_7e3_companions() const { return fsi_only_bits & 0xF; }
       void set_alpha_7e3_companions(uint32_t mask) {
         assert_zero(mask >> xenos::kMaxColorRenderTargets);
@@ -649,6 +651,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
       "the limit on most GPUs used in Android devices - Arm Mali, Imagination "
       "PowerVR, Qualcomm Adreno 6xx and older, as well as on old PC Nvidia "
       "drivers");
+  // With Features::alpha_7e3_framebuffer_fetch, the RB_BLENDCONTROL of the 4
+  // render targets, a block of one uint4 at binding 0, which the backend sets
+  // per pipeline.
+  static constexpr uint32_t kDescriptorSetBlendControl = kDescriptorSetCount;
 
   // "Xenia Emulator Microcode Translator".
   // https://github.com/KhronosGroup/SPIRV-Headers/blob/c43a43c7cc3af55910b9bec2a71e3e8a622443cf/include/spirv/spir-v.xml#L79
@@ -698,6 +704,13 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // translate the 2D fetches as 3D ones. Not on the FSI path for pixel
     // shaders, which has no modification bit left.
     bool fetch_2d_as_3d = false;
+
+    // The 7e3 render targets in the alpha companion mask of the modification
+    // blend in the pixel shader with their current color read as the input
+    // attachment of the same index instead of writing a companion. The
+    // backend disables fixed-function blending for them and provides
+    // kDescriptorSetBlendControl.
+    bool alpha_7e3_framebuffer_fetch = false;
   };
 
   SpirvShaderTranslator(const Features& features,
@@ -1175,6 +1188,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // A float3 in [0, 31.875] to the nearest 7e3 value as a float, halfway
   // rounding up, or truncated.
   spv::Id RoundTo7e3(spv::Id value, bool truncate);
+  // The source color blended with the current color of a 7e3 render target
+  // read through its input attachment, the alpha rounded to 2 bits.
+  spv::Id Blend7e3WithFramebufferFetch(uint32_t color_target_index,
+                                       spv::Id source);
   // Conditionally discard the current fragment. Changes the build point.
   void KillPixel(spv::Id condition,
                  uint8_t memexport_eM_potentially_written_before);
@@ -1664,6 +1681,11 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // FBO only: the same color for the 2-bit alpha companion of a 7e3 render
   // target, at location 4 + index.
   std::array<spv::Id, xenos::kMaxColorRenderTargets> output_fragment_alpha_7e3_;
+  // FBO only: with Features::alpha_7e3_framebuffer_fetch, the input attachment
+  // reading the current color of a 7e3 render target.
+  std::array<spv::Id, xenos::kMaxColorRenderTargets> input_fragment_data_7e3_;
+  // FBO only: with the input attachments, kDescriptorSetBlendControl.
+  spv::Id uniform_blend_control_;
   // FBO only: RT0's index 1 output for dual-source blending.
   spv::Id output_fragment_data_rt0_blend_source_;
 

@@ -409,6 +409,8 @@ void SpirvShaderTranslator::Reset() {
   var_main_zpd_coverage_ = spv::NoResult;
   std::ranges::fill(output_fragment_data_, spv::NoResult);
   std::ranges::fill(output_fragment_alpha_7e3_, spv::NoResult);
+  std::ranges::fill(input_fragment_data_7e3_, spv::NoResult);
+  uniform_blend_control_ = spv::NoResult;
   output_or_var_fragment_depth_ = spv::NoResult;
   output_fragment_depth_ = spv::NoResult;
   main_fbo_depth_unbiased_ = spv::NoResult;
@@ -3724,6 +3726,8 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
     if (!edram_fragment_shader_interlock_) {
       std::ranges::fill(output_fragment_data_, spv::NoResult);
       std::ranges::fill(output_fragment_alpha_7e3_, spv::NoResult);
+      std::ranges::fill(input_fragment_data_7e3_, spv::NoResult);
+      uniform_blend_control_ = spv::NoResult;
       output_fragment_data_rt0_blend_source_ = spv::NoResult;
       static const char* const kFragmentDataOutputNames[] = {
           "xe_out_fragment_data_0",
@@ -3736,6 +3740,12 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
           "xe_out_fragment_alpha_7e3_1",
           "xe_out_fragment_alpha_7e3_2",
           "xe_out_fragment_alpha_7e3_3",
+      };
+      static const char* const kFragmentData7e3InputNames[] = {
+          "xe_in_fragment_data_7e3_0",
+          "xe_in_fragment_data_7e3_1",
+          "xe_in_fragment_data_7e3_2",
+          "xe_in_fragment_data_7e3_3",
       };
       // Only create outputs for color targets that are both written by the
       // shader and actually bound in the render pass.
@@ -3759,8 +3769,45 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
         builder_->addDecoration(output_fragment_data_rt,
                                 spv::DecorationInvariant);
         main_interface_.push_back(output_fragment_data_rt);
-        if (shader_modification.pixel.alpha_7e3_companions() &
-            (UINT32_C(1) << color_target_index)) {
+        if (!(shader_modification.pixel.alpha_7e3_companions() &
+              (UINT32_C(1) << color_target_index))) {
+          continue;
+        }
+        if (features_.alpha_7e3_framebuffer_fetch) {
+          spv::Id input_data_7e3 = builder_->createVariable(
+              spv::NoPrecision, spv::StorageClassUniformConstant,
+              builder_->makeImageType(type_float_, spv::DimSubpassData, false,
+                                      false, false, 2, spv::ImageFormatUnknown),
+              kFragmentData7e3InputNames[color_target_index]);
+          builder_->addDecoration(input_data_7e3,
+                                  spv::DecorationInputAttachmentIndex,
+                                  int(color_target_index));
+          input_fragment_data_7e3_[color_target_index] = input_data_7e3;
+          if (features_.spirv_version >= spv::Spv_1_4) {
+            main_interface_.push_back(input_data_7e3);
+          }
+          if (uniform_blend_control_ == spv::NoResult) {
+            id_vector_temp_.clear();
+            id_vector_temp_.push_back(type_uint4_);
+            spv::Id type_blend_control =
+                builder_->makeStructType(id_vector_temp_, "XeBlendControl");
+            builder_->addMemberName(type_blend_control, 0, "blend_control");
+            builder_->addMemberDecoration(type_blend_control, 0,
+                                          spv::DecorationOffset, 0);
+            builder_->addDecoration(type_blend_control, spv::DecorationBlock);
+            uniform_blend_control_ = builder_->createVariable(
+                spv::NoPrecision, spv::StorageClassUniform, type_blend_control,
+                "xe_uniform_blend_control");
+            builder_->addDecoration(uniform_blend_control_,
+                                    spv::DecorationDescriptorSet,
+                                    int(kDescriptorSetBlendControl));
+            builder_->addDecoration(uniform_blend_control_,
+                                    spv::DecorationBinding, 0);
+            if (features_.spirv_version >= spv::Spv_1_4) {
+              main_interface_.push_back(uniform_blend_control_);
+            }
+          }
+        } else {
           spv::Id output_alpha_7e3 = builder_->createVariable(
               spv::NoPrecision, spv::StorageClassOutput, type_float4_,
               kFragmentAlpha7e3OutputNames[color_target_index]);
