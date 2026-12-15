@@ -44,7 +44,7 @@ target_link_libraries(xenia-gpu-metal PUBLIC
   "-framework Metal"
   "-framework MetalKit"
 )
-target_link_libraries(xenia-gpu-metal PRIVATE glslang-spirv)
+target_link_libraries(xenia-gpu-metal PRIVATE glslang-spirv spirv2air::spirv2air)
 # The tessellation path feeds the SPIR-V host vertex/hull shaders through Mesa,
 # so it includes their vulkan_spirv headers, which the Vulkan backend generates.
 # Depend on that generation so the headers exist on a clean build.

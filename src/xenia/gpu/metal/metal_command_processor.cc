@@ -71,8 +71,8 @@ DEFINE_int32(
     "Metal");
 DEFINE_bool(
     metal_use_dxil, true,
-    "Translate guest shaders through SPIR-V -> DXIL -> AIR with Apple's Metal "
-    "Shader Converter instead of SPIRV-Cross.",
+    "Compile guest shaders from SPIR-V straight to AIR with spirv2air instead "
+    "of to MSL with SPIRV-Cross.",
     "Metal");
 UPDATE_from_bool(metal_use_dxil, 2026, 8, 21, 12, false);
 DEFINE_int32(
@@ -89,8 +89,8 @@ namespace gpu {
 namespace metal {
 
 namespace {
-// Guest shaders go SPIR-V -> DXIL -> AIR instead of SPIR-V -> MSL. Both start
-// from the same SpirvShaderTranslator output.
+// Guest shaders go SPIR-V -> AIR instead of SPIR-V -> MSL. Both start from the
+// same SpirvShaderTranslator output.
 bool UseDxilPath() { return cvars::metal_use_dxil; }
 
 bool CreateMetalFunction(MTL::Device* device,
@@ -786,7 +786,7 @@ bool MetalCommandProcessor::CompileHostShader(Shader::Translation* translation,
   }
   if (UseDxilPath()) {
     return static_cast<DxilShader::DxilTranslation*>(translation)
-        ->CompileToAir(device_, metal_shader_converter_);
+        ->CompileToAir(device_);
   }
   return static_cast<MslShader::MslTranslation*>(translation)
       ->CompileToMsl(device_, is_ios);

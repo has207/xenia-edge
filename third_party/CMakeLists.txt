@@ -295,6 +295,16 @@ if(APPLE)
 endif()
 
 # ==============================================================================
+# spirv2air (Apple only — compiles xenia-gpu-metal's guest shaders from SPIR-V
+# straight to AIR)
+# ==============================================================================
+if(APPLE)
+  set(SPIRV2AIR_SPIRV_HEADERS_DIR
+      "${CMAKE_CURRENT_SOURCE_DIR}/SPIRV-Headers/include")
+  include("${CMAKE_CURRENT_SOURCE_DIR}/spirv2air/cmake/spirv2air.cmake")
+endif()
+
+# ==============================================================================
 # MoltenVK (Apple only — Vulkan-on-Metal driver, statically linked into
 # xenia-ui-vulkan so the macOS build needs no MoltenVK install at runtime)
 # ==============================================================================

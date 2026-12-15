@@ -13,8 +13,8 @@
 #include <vector>
 
 #include "xenia/base/logging.h"
-#include "xenia/gpu/metal/metal_shader_converter.h"
-#include "xenia/gpu/spirv_to_dxil_compiler.h"
+
+#include "spirv2air.h"
 
 namespace xe {
 namespace gpu {
@@ -42,12 +42,11 @@ DxilShader::DxilTranslation::~DxilTranslation() {
   }
 }
 
-bool DxilShader::DxilTranslation::CompileToAir(
-    MTL::Device* device, const MetalShaderConverter& converter) {
+bool DxilShader::DxilTranslation::CompileToAir(MTL::Device* device) {
   if (metal_function_) {
     return true;
   }
-  if (!device || !converter.is_available()) {
+  if (!device) {
     return false;
   }
 
@@ -59,33 +58,22 @@ bool DxilShader::DxilTranslation::CompileToAir(
   }
 
   bool is_vertex = shader().type() == xenos::ShaderType::kVertex;
-  // Bindless matches the D3D12 guest path: every descriptor set resource
-  // becomes a heap index the shader reads from its per-stage index buffer.
-  std::vector<uint8_t> dxil = SpirvToDxilCompiler::Translate(
-      reinterpret_cast<const uint32_t*>(spirv.data()),
-      spirv.size() / sizeof(uint32_t),
-      is_vertex ? SpirvToDxilCompiler::Stage::kVertex
-                : SpirvToDxilCompiler::Stage::kPixel,
-      /*lower_to_bindless=*/true);
-  if (dxil.empty()) {
-    XELOGE("DxilShader: SPIR-V to DXIL failed for shader {:016X}",
-           shader().ucode_data_hash());
-    return false;
-  }
-
-  MetalShaderConversionResult conversion = converter.Convert(
-      is_vertex ? MetalShaderStage::kVertex : MetalShaderStage::kFragment,
-      dxil);
-  if (!conversion.success) {
-    XELOGE("DxilShader: DXIL to AIR failed for shader {:016X}: {}",
-           shader().ucode_data_hash(), conversion.error_message);
+  spirv2air::Result result =
+      spirv2air::translate(reinterpret_cast<const uint32_t*>(spirv.data()),
+                           spirv.size() / sizeof(uint32_t));
+  if (!result.ok()) {
+    XELOGE(
+        "DxilShader: spirv2air failed for {} shader {:016X} modification "
+        "{:016X}: {}",
+        is_vertex ? "vertex" : "pixel", shader().ucode_data_hash(),
+        modification(), result.error);
     return false;
   }
 
   NS::Error* error = nullptr;
-  dispatch_data_t metallib_data = dispatch_data_create(
-      conversion.metallib.data(), conversion.metallib.size(), nullptr,
-      DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+  dispatch_data_t metallib_data =
+      dispatch_data_create(result.metallib.data(), result.metallib.size(),
+                           nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
   metal_library_ = device->newLibrary(metallib_data, &error);
   dispatch_release(metallib_data);
   if (!metal_library_) {
@@ -96,22 +84,20 @@ bool DxilShader::DxilTranslation::CompileToAir(
     return false;
   }
 
-  NS::String* entry_point_name = NS::String::string(
-      conversion.entry_point_name.c_str(), NS::UTF8StringEncoding);
-  metal_function_ = metal_library_->newFunction(entry_point_name);
+  metal_function_ = metal_library_->newFunction(
+      NS::String::string("main", NS::UTF8StringEncoding));
   if (!metal_function_) {
-    XELOGE("DxilShader: shader {:016X} has no '{}' function in its library",
-           shader().ucode_data_hash(), conversion.entry_point_name);
+    XELOGE("DxilShader: shader {:016X} has no 'main' function in its library",
+           shader().ucode_data_hash());
     metal_library_->release();
     metal_library_ = nullptr;
     return false;
   }
-  entry_point_name_ = std::move(conversion.entry_point_name);
+  entry_point_name_ = "main";
 
-  XELOGI(
-      "DxilShader: compiled {} shader {:016X} ({}B SPIR-V, {}B DXIL, {}B AIR)",
-      is_vertex ? "vertex" : "pixel", shader().ucode_data_hash(), spirv.size(),
-      dxil.size(), conversion.metallib.size());
+  XELOGI("DxilShader: compiled {} shader {:016X} ({}B SPIR-V, {}B AIR)",
+         is_vertex ? "vertex" : "pixel", shader().ucode_data_hash(),
+         spirv.size(), result.metallib.size());
   return true;
 }
 
