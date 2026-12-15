@@ -387,10 +387,13 @@ struct ViewportInfo {
   // returned as integers.
   // The offset may be negative, down to -maxViewportDimensions (Vulkan's
   // viewportBoundsRange always covers twice that), and the extent is at most
-  // maxViewportDimensions. All fractional offsetting, including the half-pixel
-  // offset, and cropping beyond those limits are handled via ndc_scale and
-  // ndc_offset.
+  // maxViewportDimensions. Fractional offsetting, including the half-pixel
+  // offset, goes to xy_offset_fraction with fractional_viewport_origin, and
+  // otherwise, like cropping beyond those limits, to ndc_scale and ndc_offset.
   int32_t xy_offset[2];
+  // Host pixels added to xy_offset in the host viewport, within half a guest
+  // pixel. Zero without fractional_viewport_origin.
+  float xy_offset_fraction[2];
   // Extent can be zero for an empty viewport - host APIs not supporting empty
   // viewports need to use an empty scissor rectangle.
   uint32_t xy_extent[2];
@@ -430,6 +433,9 @@ struct GetViewportInfoArgs {
           // clipped with clip distances (see
           // IsGuardBandClippedWithClipDistances).
           uint32_t xy_unclipped : 1;
+          // The host viewport origin has enough subpixel precision for
+          // fractional guest viewport offsets.
+          uint32_t fractional_viewport_origin : 1;
         };
         uint32_t packed_portions;
       };

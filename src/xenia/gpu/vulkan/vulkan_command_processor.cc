@@ -4205,6 +4205,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
                               pipeline_cache_->raw_clipping_supported());
   // The host clips at the Z planes without depthClamp.
   gviargs.depth_clamped &= uint32_t(device_properties.depthClamp);
+  gviargs.fractional_viewport_origin =
+      uint32_t(device_properties.viewportSubPixelBits >= 8);
 
   if (gviargs == previous_viewport_info_args_) {
     viewport_info = previous_viewport_info_;
@@ -6516,8 +6518,10 @@ void VulkanCommandProcessor::UpdateDynamicState(
   // Viewport.
   VkViewport viewport;
   if (viewport_info.xy_extent[0] && viewport_info.xy_extent[1]) {
-    viewport.x = float(viewport_info.xy_offset[0]);
-    viewport.y = float(viewport_info.xy_offset[1]);
+    viewport.x =
+        float(viewport_info.xy_offset[0]) + viewport_info.xy_offset_fraction[0];
+    viewport.y =
+        float(viewport_info.xy_offset[1]) + viewport_info.xy_offset_fraction[1];
     viewport.width = float(viewport_info.xy_extent[0]);
     viewport.height = float(viewport_info.xy_extent[1]);
   } else {
@@ -7101,7 +7105,9 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
       float half_extent = float(viewport_info.xy_extent[i]) * 0.5f;
       rect_snap_ndc_to_guest_scale[i] = half_extent / axis_scale;
       rect_snap_ndc_to_guest_offset[i] =
-          (float(viewport_info.xy_offset[i]) + half_extent) / axis_scale;
+          (float(viewport_info.xy_offset[i]) +
+           viewport_info.xy_offset_fraction[i] + half_extent) /
+          axis_scale;
     }
     auto pa_su_vtx_cntl = regs.Get<reg::PA_SU_VTX_CNTL>();
     rect_snap_quantization =

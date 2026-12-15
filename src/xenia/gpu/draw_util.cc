@@ -514,6 +514,7 @@ void GetHostViewportInfo(GetViewportInfoArgs* XE_RESTRICT args,
     // XY.
     for (uint32_t i = 0; i < 2; ++i) {
       viewport_info_out.xy_offset[i] = 0;
+      viewport_info_out.xy_offset_fraction[i] = 0.0f;
       uint32_t extent_axis_unscaled =
           std::min(xenos::kTexture2DCubeMaxWidthHeight, xy_max_unscaled[i]);
       viewport_info_out.xy_extent[i] =
@@ -580,7 +581,8 @@ void GetHostViewportInfo(GetViewportInfoArgs* XE_RESTRICT args,
           axis_0_int * int32_t(axis_resolution_scale);
       viewport_info_out.xy_extent[i] = axis_extent_int * axis_resolution_scale;
       float ndc_scale_axis;
-      float ndc_offset_axis;
+      float ndc_offset_axis = 0.0f;
+      float offset_fraction_axis = 0.0f;
       if (axis_extent_int) {
         // Rescale from the old bounds to the new ones, and also apply the sign.
         // If the new bounds are smaller than the old, for instance, we're
@@ -593,14 +595,23 @@ void GetHostViewportInfo(GetViewportInfoArgs* XE_RESTRICT args,
         // Exact division keeps matching guest and host bounds an identity.
         ndc_scale_axis = scale_axis * 2.0f / axis_extent_rounded;
         // Move the origin of the snapped coordinates back to the original one.
-        ndc_offset_axis = (float(offset_axis) -
-                           (float(axis_0_int) + axis_extent_rounded * 0.5f)) *
-                          2.0f / axis_extent_rounded;
+        float origin_delta = float(offset_axis) -
+                             (float(axis_0_int) + axis_extent_rounded * 0.5f);
+        // In the host viewport, draws differing only in the viewport offset get
+        // exactly shifted positions, which multipass rendering at sample
+        // offsets relies on. Rounding in the vertex shader breaks that. The
+        // delta is within half a pixel unless the bounds were cropped.
+        if (args->fractional_viewport_origin &&
+            std::abs(origin_delta) <= 0.5f) {
+          offset_fraction_axis = origin_delta * float(axis_resolution_scale);
+        } else {
+          ndc_offset_axis = origin_delta * 2.0f / axis_extent_rounded;
+        }
       } else {
         // Empty viewport (nothing inside the guard band).
         ndc_scale_axis = 1.0f;
-        ndc_offset_axis = 0.0f;
       }
+      viewport_info_out.xy_offset_fraction[i] = offset_fraction_axis;
       ndc_scale[i] = ndc_scale_axis;
       ndc_offset[i] = ndc_offset_axis;
     }

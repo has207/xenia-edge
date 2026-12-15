@@ -75,6 +75,7 @@ class VulkanDevice {
     // Nanoseconds per timestamp query tick; 0 if the device has no timestamps.
     float timestampPeriod = 0.0f;
     uint32_t maxViewportDimensions[2] = {4096, 4096};
+    uint32_t viewportSubPixelBits = 0;
     VkDeviceSize minUniformBufferOffsetAlignment = 256;
     VkDeviceSize minStorageBufferOffsetAlignment = 256;
     uint32_t maxFramebufferWidth = 4096;
