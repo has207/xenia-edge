@@ -268,14 +268,14 @@ DEFINE_bool(use_fuzzy_alpha_epsilon, false,
 
 DEFINE_bool(
     alu_round_toward_zero, true,
-    "Round vertex shader ALU sums and products toward zero, with unfused "
+    "Round shader ALU sums and products toward zero, with unfused "
     "multiply-adds and overflow saturating, instead of rounding to nearest "
     "even. This is what the Xenos does and fixes bad geometry in several "
-    "Volition Engine titles. Pixel shaders keep rounding to nearest, the "
-    "extra instructions per operation are too slow there. Unless the host "
-    "GPU supports the rounding mode, vertex shaders only round results that "
-    "may reach a vertex fetch index, the address register, a memory export, "
-    "a floor, trunc or frc, or the position's Z or W this way.",
+    "Volition Engine titles. Pixel shaders do this only when the host GPU "
+    "supports the rounding mode, the extra instructions per operation are "
+    "too slow there. Without it, vertex shaders only round results that may "
+    "reach a vertex fetch index, the address register, a memory export, a "
+    "floor, trunc or frc, or the position's Z or W this way.",
     "GPU");
 
 DEFINE_bool(texture_point_snap, false,

@@ -532,13 +532,14 @@ spv::Id SpirvShaderTranslator::RoundTowardZero(spv::Id rounded, spv::Id error,
 }
 
 bool SpirvShaderTranslator::RoundsTowardZero() const {
-  return cvars::alu_round_toward_zero && is_vertex_shader() &&
-         (features_.rounding_mode_rtz_float32 ||
+  return RoundsTowardZeroInHardware() ||
+         (cvars::alu_round_toward_zero && is_vertex_shader() &&
           alu_op_result_rounding_sensitive_);
 }
 
 bool SpirvShaderTranslator::RoundsTowardZeroInHardware() const {
-  return cvars::alu_round_toward_zero && is_vertex_shader() &&
+  return cvars::alu_round_toward_zero &&
+         (is_vertex_shader() || is_pixel_shader()) &&
          features_.rounding_mode_rtz_float32;
 }
 

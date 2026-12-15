@@ -1156,12 +1156,12 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // the extra instructions cost too much.
   spv::Id ScalarEstimate(ScalarEstimateOp op, spv::Id value);
   // Whether alu_round_toward_zero applies to the ALU operation being
-  // translated. Only in vertex shaders since the extra instructions per
-  // operation are too slow per pixel, and unless the rounding mode does it,
-  // only to rounding-sensitive results since they're too slow for all.
+  // translated. Unless the rounding mode does it, only to rounding-sensitive
+  // vertex shader results since the extra instructions per operation are too
+  // slow for all, and per pixel.
   bool RoundsTowardZero() const;
-  // Whether the shader's rounding mode does it for the whole vertex shader,
-  // with no extra instructions.
+  // Whether the shader's rounding mode does it for the whole vertex or pixel
+  // shader, with no extra instructions.
   bool RoundsTowardZeroInHardware() const;
   // Guest ALU sums and products of floats or float vectors, rounded toward
   // zero if RoundsTowardZero.
