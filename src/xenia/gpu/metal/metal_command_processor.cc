@@ -2774,7 +2774,10 @@ bool MetalCommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
     // The window offset stays in the viewport on Metal.
     if (!render_target_cache_->Update(
             is_rasterization_done, normalized_depth_control,
-            normalized_color_mask, *vertex_shader, 0)) {
+            normalized_color_mask,
+            pixel_shader ? pixel_shader->writes_color_targets_on_every_path()
+                         : 0,
+            *vertex_shader, 0)) {
       XELOGE(
           "MetalCommandProcessor::IssueDraw - RenderTargetCache::Update "
           "failed");

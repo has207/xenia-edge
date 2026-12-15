@@ -104,6 +104,8 @@ void Shader::AnalyzeUcode(StringBuffer& ucode_disasm_buffer) {
   std::memset(&previous_vfetch_full, 0, sizeof(previous_vfetch_full));
   uint32_t unique_texture_bindings = 0;
   cf_register_components_written_.assign(cf_pair_index_bound_ * 2, 0);
+  // Execs before any jump, call, loop, return or end run on every path.
+  bool cf_on_every_path = true;
   for (uint32_t i = 0; i < cf_pair_index_bound_; ++i) {
     ControlFlowInstruction cf_ab[2];
     UnpackControlFlowInstructions(ucode_data_.data() + i * 3, cf_ab);
@@ -125,7 +127,7 @@ void Shader::AnalyzeUcode(StringBuffer& ucode_disasm_buffer) {
         case ControlFlowOpcode::kExecEnd: {
           ParsedExecInstruction instr;
           ParseControlFlowExec(cf.exec, cf_index, instr);
-          GatherExecInformation(instr, previous_vfetch_full,
+          GatherExecInformation(instr, cf_on_every_path, previous_vfetch_full,
                                 unique_texture_bindings, ucode_disasm_buffer);
         } break;
         case ControlFlowOpcode::kCondExec:
@@ -135,14 +137,14 @@ void Shader::AnalyzeUcode(StringBuffer& ucode_disasm_buffer) {
           bool_constant_index = cf.cond_exec.bool_address();
           ParsedExecInstruction instr;
           ParseControlFlowCondExec(cf.cond_exec, cf_index, instr);
-          GatherExecInformation(instr, previous_vfetch_full,
+          GatherExecInformation(instr, false, previous_vfetch_full,
                                 unique_texture_bindings, ucode_disasm_buffer);
         } break;
         case ControlFlowOpcode::kCondExecPred:
         case ControlFlowOpcode::kCondExecPredEnd: {
           ParsedExecInstruction instr;
           ParseControlFlowCondExecPred(cf.cond_exec_pred, cf_index, instr);
-          GatherExecInformation(instr, previous_vfetch_full,
+          GatherExecInformation(instr, false, previous_vfetch_full,
                                 unique_texture_bindings, ucode_disasm_buffer);
         } break;
         case ControlFlowOpcode::kLoopStart: {
@@ -195,6 +197,20 @@ void Shader::AnalyzeUcode(StringBuffer& ucode_disasm_buffer) {
       if (bool_constant_index != UINT32_MAX) {
         constant_register_map_.bool_bitmap[bool_constant_index / 32] |=
             uint32_t(1) << (bool_constant_index % 32);
+      }
+      switch (cf.opcode()) {
+        case ControlFlowOpcode::kLoopStart:
+        case ControlFlowOpcode::kLoopEnd:
+        case ControlFlowOpcode::kCondCall:
+        case ControlFlowOpcode::kReturn:
+        case ControlFlowOpcode::kCondJmp:
+          cf_on_every_path = false;
+          break;
+        default:
+          if (DoesControlFlowOpcodeEndShader(cf.opcode())) {
+            cf_on_every_path = false;
+          }
+          break;
       }
     }
   }
@@ -418,7 +434,7 @@ uint32_t Shader::GetInterpolatorInputMask(reg::SQ_PROGRAM_CNTL sq_program_cntl,
 }
 
 void Shader::GatherExecInformation(
-    const ParsedExecInstruction& instr,
+    const ParsedExecInstruction& instr, bool exec_on_every_path,
     ucode::VertexFetchInstruction& previous_vfetch_full,
     uint32_t& unique_texture_bindings, StringBuffer& ucode_disasm_buffer) {
   instr.Disassemble(&ucode_disasm_buffer);
@@ -445,7 +461,7 @@ void Shader::GatherExecInformation(
       }
     } else {
       auto& op = *reinterpret_cast<const AluInstruction*>(op_ptr);
-      GatherAluInstructionInformation(op, instr.dword_index,
+      GatherAluInstructionInformation(op, instr.dword_index, exec_on_every_path,
                                       ucode_disasm_buffer);
     }
   }
@@ -601,7 +617,7 @@ void Shader::GatherTextureFetchInformation(const TextureFetchInstruction& op,
 }
 
 void Shader::GatherAluInstructionInformation(
-    const AluInstruction& op, uint32_t exec_cf_index,
+    const AluInstruction& op, uint32_t exec_cf_index, bool exec_on_every_path,
     StringBuffer& ucode_disasm_buffer) {
   ParsedAluInstruction instr;
   ParseAluInstruction(op, type(), instr);
@@ -614,8 +630,10 @@ void Shader::GatherAluInstructionInformation(
       (ucode::GetAluScalarOpcodeInfo(op.scalar_opcode()).changed_state &
        ucode::kAluOpChangedStatePixelKill);
 
-  GatherAluResultInformation(instr.vector_and_constant_result, exec_cf_index);
-  GatherAluResultInformation(instr.scalar_result, exec_cf_index);
+  bool on_every_path = exec_on_every_path && !instr.is_predicated;
+  GatherAluResultInformation(instr.vector_and_constant_result, exec_cf_index,
+                             on_every_path);
+  GatherAluResultInformation(instr.scalar_result, exec_cf_index, on_every_path);
   for (size_t i = 0; i < instr.vector_operand_count; ++i) {
     GatherOperandInformation(instr.vector_operands[i]);
   }
@@ -714,7 +732,8 @@ void Shader::GatherRegisterWriteInformation(const InstructionResult& result,
 }
 
 void Shader::GatherAluResultInformation(const InstructionResult& result,
-                                        uint32_t exec_cf_index) {
+                                        uint32_t exec_cf_index,
+                                        bool on_every_path) {
   uint32_t used_write_mask = result.GetUsedWriteMask();
   if (!used_write_mask) {
     return;
@@ -746,6 +765,10 @@ void Shader::GatherAluResultInformation(const InstructionResult& result,
       break;
     case InstructionStorageTarget::kColor:
       writes_color_targets_ |= uint32_t(1) << result.storage_index;
+      if (on_every_path) {
+        writes_color_targets_on_every_path_ |= uint32_t(1)
+                                               << result.storage_index;
+      }
       break;
     case InstructionStorageTarget::kDepth:
       writes_depth_ = true;

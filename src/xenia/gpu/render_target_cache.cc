@@ -807,6 +807,7 @@ static bool DoesBlendReadDestination(reg::RB_BLENDCONTROL blend_control,
 bool RenderTargetCache::Update(bool is_rasterization_done,
                                reg::RB_DEPTHCONTROL normalized_depth_control,
                                uint32_t normalized_color_mask,
+                               uint32_t color_targets_written_on_every_path,
                                const Shader& vertex_shader,
                                int32_t window_offset_tiles) {
   const RegisterFile& regs = register_file();
@@ -1000,6 +1001,22 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
       if ((depth_and_color_rts_used_bits & (uint32_t(1) << i)) &&
           guest_bases[i] == depth_base) {
         rts_keep_depth_bits[i] = false;
+      }
+    }
+  }
+
+  // A color render target written on every path overwrites the earlier ones
+  // with the same EDRAM base, the guest writes them in order. 434307D2 restores
+  // a 7e3 render target 0 by writing the bits through a 2_10_10_10 render
+  // target 1 with the same base.
+  uint32_t rts_overwriting = depth_and_color_rts_used_bits &
+                             (color_targets_written_on_every_path << 1);
+  while (xe::bit_scan_forward(rts_overwriting, &rt_index)) {
+    rts_overwriting &= ~(uint32_t(1) << rt_index);
+    for (uint32_t i = 1; i < rt_index; ++i) {
+      if ((depth_and_color_rts_used_bits & (uint32_t(1) << i)) &&
+          guest_bases[i] == guest_bases[rt_index]) {
+        depth_and_color_rts_used_bits &= ~(uint32_t(1) << i);
       }
     }
   }

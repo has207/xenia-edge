@@ -1160,7 +1160,8 @@ void MetalRenderTargetCache::BeginFrame() {
 
 bool MetalRenderTargetCache::Update(
     bool is_rasterization_done, reg::RB_DEPTHCONTROL normalized_depth_control,
-    uint32_t normalized_color_mask, const Shader& vertex_shader,
+    uint32_t normalized_color_mask,
+    uint32_t color_targets_written_on_every_path, const Shader& vertex_shader,
     int32_t window_offset_tiles) {
   SCOPE_profile_cpu_f("gpu");
   // Reaching another update means the command processor never got to encode
@@ -1173,7 +1174,8 @@ bool MetalRenderTargetCache::Update(
   // Use the base class logic to update the current render target setup.
   if (!RenderTargetCache::Update(
           is_rasterization_done, normalized_depth_control,
-          normalized_color_mask, vertex_shader, window_offset_tiles)) {
+          normalized_color_mask, color_targets_written_on_every_path,
+          vertex_shader, window_offset_tiles)) {
     XELOGE("MetalRenderTargetCache::Update - Base class Update failed");
     return false;
   }

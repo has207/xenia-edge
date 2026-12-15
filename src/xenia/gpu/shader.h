@@ -1118,6 +1118,10 @@ class Shader {
   bool writes_color_target(uint32_t i) const {
     return (writes_color_targets() & (uint32_t(1) << i)) != 0;
   }
+  // Whether each color render target is written to on every execution path.
+  uint32_t writes_color_targets_on_every_path() const {
+    return writes_color_targets_on_every_path_;
+  }
 
   // Host translations with the specified modification bits. Not thread-safe
   // with respect to translation creation/destruction.
@@ -1218,6 +1222,7 @@ class Shader {
   uint32_t writes_interpolators_ = 0;
   uint32_t writes_point_size_edge_flag_kill_vertex_ = 0;
   uint32_t writes_color_targets_ = 0b0000;
+  uint32_t writes_color_targets_on_every_path_ = 0b0000;
   bool uses_register_dynamic_addressing_ = false;
   // During the analysis, whether r0.x may have been written by an instruction
   // executed before the current one. Unknown with jumps back or calls.
@@ -1254,7 +1259,7 @@ class Shader {
 
  private:
   void GatherExecInformation(
-      const ParsedExecInstruction& instr,
+      const ParsedExecInstruction& instr, bool exec_on_every_path,
       ucode::VertexFetchInstruction& previous_vfetch_full,
       uint32_t& unique_texture_bindings, StringBuffer& ucode_disasm_buffer);
   void GatherVertexFetchInformation(
@@ -1268,12 +1273,13 @@ class Shader {
                                      StringBuffer& ucode_disasm_buffer);
   void GatherAluInstructionInformation(const ucode::AluInstruction& op,
                                        uint32_t exec_cf_index,
+                                       bool exec_on_every_path,
                                        StringBuffer& ucode_disasm_buffer);
   void GatherOperandInformation(const InstructionOperand& operand);
   void GatherFetchResultInformation(const InstructionResult& result,
                                     uint32_t exec_cf_index);
   void GatherAluResultInformation(const InstructionResult& result,
-                                  uint32_t exec_cf_index);
+                                  uint32_t exec_cf_index, bool on_every_path);
   void GatherRegisterWriteInformation(const InstructionResult& result,
                                       uint32_t exec_cf_index);
   // Components of the register in 4 bits per register.

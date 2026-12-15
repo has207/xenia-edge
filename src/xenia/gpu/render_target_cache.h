@@ -256,9 +256,11 @@ class RenderTargetCache {
                                reg::RB_DEPTHCONTROL normalized_depth_control,
                                uint32_t normalized_color_mask, uint64_t frame);
 
+  // color_targets_written_on_every_path is from the pixel shader.
   virtual bool Update(bool is_rasterization_done,
                       reg::RB_DEPTHCONTROL normalized_depth_control,
                       uint32_t normalized_color_mask,
+                      uint32_t color_targets_written_on_every_path,
                       const Shader& vertex_shader, int32_t window_offset_tiles);
 
   // Returns bits where 0 is whether a depth render target is currently bound on

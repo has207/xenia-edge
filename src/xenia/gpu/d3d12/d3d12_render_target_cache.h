@@ -73,7 +73,9 @@ class D3D12RenderTargetCache final : public RenderTargetCache {
 
   bool Update(bool is_rasterization_done,
               reg::RB_DEPTHCONTROL normalized_depth_control,
-              uint32_t normalized_color_mask, const Shader& vertex_shader,
+              uint32_t normalized_color_mask,
+              uint32_t color_targets_written_on_every_path,
+              const Shader& vertex_shader,
               int32_t window_offset_tiles) override;
 
   void InvalidateCommandListRenderTargets() {

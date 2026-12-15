@@ -3941,7 +3941,9 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   // Set up the render targets - this may perform dispatches and draws.
   if (!render_target_cache_->Update(
           is_rasterization_done, normalized_depth_control,
-          normalized_color_mask, *vertex_shader, window_offset_tiles)) {
+          normalized_color_mask,
+          pixel_shader ? pixel_shader->writes_color_targets_on_every_path() : 0,
+          *vertex_shader, window_offset_tiles)) {
     return false;
   }
   // The update decides whether the depth is converted to float24. The sampler

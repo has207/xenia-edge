@@ -1094,12 +1094,14 @@ void D3D12RenderTargetCache::BeginSubmission() {
 
 bool D3D12RenderTargetCache::Update(
     bool is_rasterization_done, reg::RB_DEPTHCONTROL normalized_depth_control,
-    uint32_t normalized_color_mask, const Shader& vertex_shader,
+    uint32_t normalized_color_mask,
+    uint32_t color_targets_written_on_every_path, const Shader& vertex_shader,
     int32_t window_offset_tiles) {
   SCOPE_profile_cpu_f("gpu");
   if (!RenderTargetCache::Update(
           is_rasterization_done, normalized_depth_control,
-          normalized_color_mask, vertex_shader, window_offset_tiles)) {
+          normalized_color_mask, color_targets_written_on_every_path,
+          vertex_shader, window_offset_tiles)) {
     return false;
   }
   switch (GetPath()) {
