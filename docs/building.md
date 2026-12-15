@@ -178,19 +178,6 @@ In addition, you will need up to date Vulkan libraries and drivers for your hard
   certificates step runs, which `xb`'s downloads need.
   Initialize the submodule along with the others (`git submodule update --init
   third_party/mesa`).
-* Apple's Metal Shader Converter turns that DXIL into the AIR the Metal backend
-  runs. Its headers are vendored in `third_party/metal-shader-converter`, the
-  dylib is downloaded, as the cmake configure step fails without it:
-    ```sh
-    ./xenia-build.py msc
-    ```
-  Apple's own download needs a developer login, so the dylib is mirrored as a
-  release asset and verified against Apple's code signature after download. To
-  move to a newer release, install the [Metal Developer
-  Tools](https://developer.apple.com/metal/), compare its version against
-  `MSC_VERSION` in `xenia-build.py`, then re-mirror
-  `/usr/local/lib/libmetalirconverter.dylib` and refresh the headers with
-  `rsync -a /usr/local/include/metal_irconverter* third_party/metal-shader-converter/include/`.
 
 ```sh
 git clone https://github.com/has207/xenia-edge.git

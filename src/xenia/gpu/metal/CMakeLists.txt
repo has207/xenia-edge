@@ -1,7 +1,6 @@
 add_library(xenia-gpu-metal STATIC
   dxil_shader.cc
   dxil_shader.h
-  ir_runtime_impl.cc
   metal_command_processor.cc
   metal_command_processor.h
   metal_dxil_binder.cc
@@ -14,8 +13,6 @@ add_library(xenia-gpu-metal STATIC
   metal_primitive_processor.h
   metal_render_target_cache.cc
   metal_render_target_cache.h
-  metal_shader_converter.cc
-  metal_shader_converter.h
   metal_shared_memory.cc
   metal_shared_memory.h
   metal_texture_cache.cc
@@ -30,7 +27,6 @@ target_link_libraries(xenia-gpu-metal PUBLIC
   xenia-base
   xenia-gpu
   xenia-ui-metal
-  xenia-third-party-metal-shader-converter
   "-framework Foundation"
   "-framework Metal"
   "-framework MetalKit"

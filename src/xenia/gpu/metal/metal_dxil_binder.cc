@@ -12,25 +12,15 @@
 #include <algorithm>
 #include <cstring>
 
-#include "metal_irconverter_runtime.h"
-
-#include "xenia/base/assert.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/profiling.h"
 #include "xenia/gpu/metal/metal_command_processor.h"
-#include "xenia/gpu/metal/metal_shader_converter.h"
 #include "xenia/gpu/metal/metal_shared_memory.h"
 #include "xenia/gpu/metal/metal_texture_cache.h"
 
 namespace xe {
 namespace gpu {
 namespace metal {
-
-MetalDxilBinder::MetalDxilBinder(MetalCommandProcessor& command_processor,
-                                 const MetalShaderConverter& converter)
-    : command_processor_(command_processor), converter_(converter) {}
-
-MetalDxilBinder::~MetalDxilBinder() = default;
 
 bool MetalDxilBinder::Upload(const void* data, uint32_t size,
                              Slice& slice_out) {
@@ -80,9 +70,9 @@ bool MetalDxilBinder::GatherStage(const SpirvShader* shader,
              uint32_t(binding.fetch_constant));
       return false;
     }
-    IRDescriptorTableEntry entry = {};
-    IRDescriptorTableSetTexture(&entry, texture, 0.0f, 0);
-    texture_heap_entries_.push_back(entry);
+    HeapRecord record;
+    record.texture = texture->gpuResourceID()._impl;
+    texture_heap_entries_.push_back(record);
     resident_textures_.push_back(texture);
   }
   range_out.texture_count =
@@ -100,9 +90,9 @@ bool MetalDxilBinder::GatherStage(const SpirvShader* shader,
              uint32_t(binding.fetch_constant));
       return false;
     }
-    IRDescriptorTableEntry entry = {};
-    IRDescriptorTableSetSampler(&entry, sampler, 0.0f);
-    sampler_heap_entries_.push_back(entry);
+    HeapRecord record;
+    record.sampler = sampler->gpuResourceID()._impl;
+    sampler_heap_entries_.push_back(record);
   }
   range_out.sampler_count =
       uint32_t(sampler_heap_entries_.size()) - range_out.sampler_start;
@@ -114,15 +104,14 @@ bool MetalDxilBinder::Bind(MTL::RenderCommandEncoder* encoder,
                            const SpirvShader* pixel_shader,
                            const Constants& constants, bool memexport_used) {
   SCOPE_profile_cpu_i("gpu", "MetalDxilBinder::Bind");
-  if (!encoder || !converter_.is_available()) {
+  if (!encoder) {
     return false;
   }
   MetalTextureCache* texture_cache = command_processor_.texture_cache();
   MetalSharedMemory* shared_memory = command_processor_.shared_memory();
   MTL::Buffer* shared_memory_buffer =
       shared_memory ? shared_memory->GetBuffer() : nullptr;
-  MTL::Buffer* runtime_data_buffer = command_processor_.null_buffer();
-  if (!texture_cache || !shared_memory_buffer || !runtime_data_buffer) {
+  if (!texture_cache || !shared_memory_buffer) {
     return false;
   }
 
@@ -142,20 +131,18 @@ bool MetalDxilBinder::Bind(MTL::RenderCommandEncoder* encoder,
 
   Slice texture_heap, sampler_heap;
   if (!Upload(texture_heap_entries_.data(),
-              uint32_t(texture_heap_entries_.size() *
-                       sizeof(IRDescriptorTableEntry)),
+              uint32_t(texture_heap_entries_.size() * sizeof(HeapRecord)),
               texture_heap) ||
       !Upload(sampler_heap_entries_.data(),
-              uint32_t(sampler_heap_entries_.size() *
-                       sizeof(IRDescriptorTableEntry)),
+              uint32_t(sampler_heap_entries_.size() * sizeof(HeapRecord)),
               sampler_heap)) {
     XELOGE("MetalDxilBinder: failed to allocate the descriptor heaps");
     return false;
   }
 
-  // The layout the Mesa bindless lowering reads: one two-uint32 entry per
-  // SPIR-V binding, textures then samplers, holding the heap index in the first
-  // uint32 for a texture and in the second for a sampler.
+  // One two-uint32 record per SPIR-V binding, textures then samplers, holding
+  // the heap index in the first uint32 for a texture and in the second for a
+  // sampler.
   Slice stage_index_buffers[kStageCount];
   for (uint32_t stage = 0; stage < kStageCount; ++stage) {
     const StageRange& range = stage_ranges[stage];
@@ -178,28 +165,21 @@ bool MetalDxilBinder::Bind(MTL::RenderCommandEncoder* encoder,
   }
 
   constexpr size_t kConstantCount = 5;
-  const struct {
-    MetalRootParameter parameter;
-    const ConstantBlock& block;
-  } constant_bindings[kConstantCount] = {
-      {MetalRootParameter::kSystemConstants, constants.system},
-      {MetalRootParameter::kFloatConstantsVertex, constants.float_vertex},
-      {MetalRootParameter::kFloatConstantsPixel, constants.float_pixel},
-      {MetalRootParameter::kBoolLoopConstants, constants.bool_loop},
-      {MetalRootParameter::kFetchConstants, constants.fetch},
+  const ConstantBlock* constant_blocks[kConstantCount] = {
+      &constants.system,    &constants.float_vertex, &constants.float_pixel,
+      &constants.bool_loop, &constants.fetch,
   };
   Slice constant_slices[kConstantCount];
   for (size_t i = 0; i < kConstantCount; ++i) {
-    if (!Upload(constant_bindings[i].block.data,
-                constant_bindings[i].block.size, constant_slices[i])) {
+    if (!Upload(constant_blocks[i]->data, constant_blocks[i]->size,
+                constant_slices[i])) {
       XELOGE("MetalDxilBinder: failed to allocate a constant buffer");
       return false;
     }
   }
 
   Slice argument_buffer;
-  uint32_t argument_buffer_size = converter_.argument_buffer_size();
-  if (!Upload(nullptr, argument_buffer_size, argument_buffer)) {
+  if (!Upload(nullptr, kArgumentBufferSize, argument_buffer)) {
     XELOGE("MetalDxilBinder: failed to allocate the argument buffer");
     return false;
   }
@@ -209,42 +189,20 @@ bool MetalDxilBinder::Bind(MTL::RenderCommandEncoder* encoder,
   auto slice_address = [](const Slice& slice) -> uint64_t {
     return uint64_t(slice.buffer->gpuAddress()) + uint64_t(slice.offset);
   };
-  // Initialize resolved every offset and checked it against the layout the
-  // shaders were compiled against, so each one is known to fit here.
-  auto write_root_parameter = [&](MetalRootParameter parameter,
-                                  uint64_t address) {
-    uint32_t offset = converter_.root_parameter_offset(parameter);
-    assert_true(offset != UINT32_MAX &&
-                offset + sizeof(address) <= argument_buffer_size);
+  auto write_address = [&](uint32_t offset, uint64_t address) {
     std::memcpy(argument_buffer_mapping + offset, &address, sizeof(address));
   };
   for (size_t i = 0; i < kConstantCount; ++i) {
-    write_root_parameter(constant_bindings[i].parameter,
-                         slice_address(constant_slices[i]));
+    write_address(uint32_t(sizeof(uint64_t) * i),
+                  slice_address(constant_slices[i]));
   }
-  write_root_parameter(MetalRootParameter::kRuntimeData,
-                       uint64_t(runtime_data_buffer->gpuAddress()));
   uint64_t shared_memory_address = uint64_t(shared_memory_buffer->gpuAddress());
-  write_root_parameter(MetalRootParameter::kSharedMemorySrv,
-                       shared_memory_address);
-  write_root_parameter(MetalRootParameter::kSharedMemoryUav,
-                       shared_memory_address);
-  write_root_parameter(MetalRootParameter::kTextureIndicesVertex,
-                       slice_address(stage_index_buffers[kStageVertex]));
-  write_root_parameter(MetalRootParameter::kTextureIndicesPixel,
-                       slice_address(stage_index_buffers[kStagePixel]));
-  // The lowered shader indexes the heaps directly and never dereferences these
-  // tables, but their slots still have to be valid.
-  uint64_t texture_heap_address = slice_address(texture_heap);
-  uint64_t sampler_heap_address = slice_address(sampler_heap);
-  write_root_parameter(MetalRootParameter::kTextureRangeVertex,
-                       texture_heap_address);
-  write_root_parameter(MetalRootParameter::kTextureRangePixel,
-                       texture_heap_address);
-  write_root_parameter(MetalRootParameter::kSamplerRangeVertex,
-                       sampler_heap_address);
-  write_root_parameter(MetalRootParameter::kSamplerRangePixel,
-                       sampler_heap_address);
+  write_address(kSharedMemoryReadOffset, shared_memory_address);
+  write_address(kSharedMemoryWriteOffset, shared_memory_address);
+  for (uint32_t stage = 0; stage < kStageCount; ++stage) {
+    write_address(kTextureIndicesOffset[stage],
+                  slice_address(stage_index_buffers[stage]));
+  }
 
   // A tessellated draw's domain shader is the post-tessellation vertex
   // function, so it reads them from the vertex stage too.
@@ -254,9 +212,9 @@ bool MetalDxilBinder::Bind(MTL::RenderCommandEncoder* encoder,
     encoder->setFragmentBuffer(slice.buffer, slice.offset,
                                NS::UInteger(bind_point));
   };
-  bind_all_stages(texture_heap, kIRDescriptorHeapBindPoint);
-  bind_all_stages(sampler_heap, kIRSamplerHeapBindPoint);
-  bind_all_stages(argument_buffer, kIRArgumentBufferBindPoint);
+  bind_all_stages(texture_heap, kResourceHeapBufferIndex);
+  bind_all_stages(sampler_heap, kSamplerHeapBufferIndex);
+  bind_all_stages(argument_buffer, kArgumentBufferIndex);
 
   // Binding covers only the three buffers above; everything the shaders reach
   // through a GPU address has to be made resident explicitly.
@@ -273,8 +231,6 @@ bool MetalDxilBinder::Bind(MTL::RenderCommandEncoder* encoder,
   for (const Slice& slice : stage_index_buffers) {
     use_slice(slice);
   }
-  command_processor_.UseRenderEncoderResource(runtime_data_buffer,
-                                              MTL::ResourceUsageRead);
   MTL::ResourceUsage shared_memory_usage = MTL::ResourceUsageRead;
   if (memexport_used) {
     shared_memory_usage |= MTL::ResourceUsageWrite;

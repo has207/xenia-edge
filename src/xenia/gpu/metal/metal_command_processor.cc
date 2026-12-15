@@ -31,8 +31,6 @@
 #include "third_party/metal-cpp/Foundation/NSURL.hpp"
 #include "third_party/metal-cpp/Metal/MTLEvent.hpp"
 
-#include "metal_irconverter_runtime.h"
-
 #include "third_party/fmt/include/fmt/format.h"
 #include "third_party/half/include/half.hpp"
 #include "xenia/base/assert.h"
@@ -494,8 +492,7 @@ MTL::BlendFactor ToMetalBlendFactorAlpha(xenos::BlendFactor blend_factor) {
 
 MetalCommandProcessor::MetalCommandProcessor(
     MetalGraphicsSystem* graphics_system, kernel::KernelState* kernel_state)
-    : CommandProcessor(graphics_system, kernel_state),
-      dxil_binder_(*this, metal_shader_converter_) {}
+    : CommandProcessor(graphics_system, kernel_state), dxil_binder_(*this) {}
 
 std::string MetalCommandProcessor::MakeTitleStateSuffix() const {
   if (!render_target_cache_) {
@@ -1652,14 +1649,6 @@ bool MetalCommandProcessor::SetupContext() {
     return false;
   }
 
-  // Needed on both guest shader paths: the render target cache's internal
-  // compute shaders go through the converter even when the guest shaders don't.
-  if (!metal_shader_converter_.Initialize()) {
-    XELOGE("Metal: the shader converter is unavailable, nothing can render");
-    return false;
-  }
-
-  // After the converter, which the DXIL path's workers compile against.
   InitializeAsyncCompilation();
 
   return true;
@@ -3400,16 +3389,6 @@ bool MetalCommandProcessor::IssueDrawDxil(
     uint32_t normalized_color_mask, const RegisterFile& regs) {
   SCOPE_profile_cpu_f("gpu");
   assert_not_null(vertex_shader);
-  if (!metal_shader_converter_.is_available()) {
-    static bool converter_unavailable_logged = false;
-    if (!converter_unavailable_logged) {
-      converter_unavailable_logged = true;
-      XELOGE(
-          "DXIL: the Metal Shader Converter is unavailable, no draws can be "
-          "issued");
-    }
-    return false;
-  }
   auto* dxil_vertex_shader = static_cast<DxilShader*>(vertex_shader);
   auto* dxil_pixel_shader = static_cast<DxilShader*>(pixel_shader);
 
@@ -3635,17 +3614,16 @@ bool MetalCommandProcessor::IssueDrawDxil(
       return false;
     }
   } else if (draw_index_buffer.indexed) {
-    // The converter's draw helpers also push the draw arguments the compiled
-    // vertex function reads for SV_VertexID and SV_InstanceID.
     UseRenderEncoderResource(draw_index_buffer.buffer, MTL::ResourceUsageRead);
-    IRRuntimeDrawIndexedPrimitives(
-        current_render_encoder_, draw_index_buffer.primitive_type,
-        draw_index_buffer.index_count, draw_index_buffer.index_type,
-        draw_index_buffer.buffer, draw_index_buffer.offset);
+    current_render_encoder_->drawIndexedPrimitives(
+        draw_index_buffer.primitive_type,
+        NS::UInteger(draw_index_buffer.index_count),
+        draw_index_buffer.index_type, draw_index_buffer.buffer,
+        NS::UInteger(draw_index_buffer.offset));
   } else {
-    IRRuntimeDrawPrimitives(current_render_encoder_,
-                            draw_index_buffer.primitive_type, uint64_t(0),
-                            uint64_t(draw_index_buffer.index_count));
+    current_render_encoder_->drawPrimitives(
+        draw_index_buffer.primitive_type, NS::UInteger(0),
+        NS::UInteger(draw_index_buffer.index_count));
   }
 
   if (memexport_used) {

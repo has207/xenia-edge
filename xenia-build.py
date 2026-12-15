@@ -781,82 +781,6 @@ def find_slangc(slang_dir, slangc_relpath):
     return direct
 
 
-# Apple's Metal Shader Converter turns the DXIL that spirv_to_dxil emits into
-# the AIR the Metal backend runs. Apple's own download needs a developer login,
-# so the dylib is mirrored as a release asset (Apache 2.0 permits it), versioned
-# by the label on Apple's download page.
-MSC_VERSION = "4.0-beta2"
-MSC_SHA256 = "4b007174a7d67d7122d4b0230781ce344b6ee5273c8c27cd2b1ab20c0537ea69"
-MSC_RELEASE_URL = ("https://github.com/has207/xenia-edge/releases/download/"
-                   f"deps-metal-shader-converter-{MSC_VERSION}")
-MSC_DYLIB_NAME = "libmetalirconverter.dylib"
-
-
-def download_metal_shader_converter():
-    """Downloads the pinned Metal Shader Converter dylib into
-    .metal-shader-converter/<version>/.
-
-    Skips the download if the pinned version is already present. Any other
-    (stale) version is removed so the tree holds only the pinned one (cmake
-    globs .metal-shader-converter/*/libmetalirconverter.dylib to find it).
-    macOS only - the dylib is the Metal backend's shader compiler.
-    """
-    if sys.platform != "darwin":
-        print("- Metal Shader Converter is macOS only; skipping.")
-        return None
-
-    root = os.path.abspath(".metal-shader-converter")
-    msc_dir = os.path.join(root, MSC_VERSION)
-    dylib_path = os.path.join(msc_dir, MSC_DYLIB_NAME)
-    if os.path.exists(dylib_path):
-        print(f"- Metal Shader Converter {MSC_VERSION} already present: "
-              f"{dylib_path}")
-        return dylib_path
-
-    if os.path.isdir(root):
-        rmtree(root, onerror=remove_readonly)
-    os.makedirs(msc_dir)
-
-    archive_name = f"libmetalirconverter-{MSC_VERSION}-macos.zip"
-    url = f"{MSC_RELEASE_URL}/{archive_name}"
-    print(f"- downloading Metal Shader Converter {MSC_VERSION} "
-          f"({archive_name})...")
-    archive_path = os.path.join(msc_dir, archive_name)
-    try:
-        urllib.request.urlretrieve(url, archive_path)
-        digest = hashlib.sha256()
-        with open(archive_path, "rb") as f:
-            for chunk in iter(lambda: f.read(1024 * 1024), b""):
-                digest.update(chunk)
-        if digest.hexdigest() != MSC_SHA256:
-            print_error(f"{archive_name} sha256 is {digest.hexdigest()}, "
-                        f"expected {MSC_SHA256}.")
-            sys.exit(1)
-        with zipfile.ZipFile(archive_path) as zf:
-            zf.extractall(msc_dir)
-    finally:
-        if os.path.exists(archive_path):
-            os.remove(archive_path)
-
-    if not os.path.exists(dylib_path):
-        print_error(f"The download did not produce {MSC_DYLIB_NAME} under "
-                    f"{msc_dir}.")
-        sys.exit(1)
-
-    # The dylib carries Apple's own signature, so this proves the mirrored copy
-    # is Apple's untampered binary rather than merely the bytes we uploaded.
-    result = subprocess.run(["codesign", "--verify", "--strict", dylib_path],
-                            capture_output=True, text=True)
-    if result.returncode != 0:
-        print_error(f"{MSC_DYLIB_NAME} failed Apple signature verification: "
-                    f"{result.stderr.strip()}")
-        sys.exit(1)
-
-    os.chmod(dylib_path, os.stat(dylib_path).st_mode | stat.S_IEXEC)
-    print(f"- Metal Shader Converter: {dylib_path}")
-    return dylib_path
-
-
 def download_slang():
     """Downloads the pinned Slang release into .slang/<version>/.
 
@@ -1104,7 +1028,6 @@ def discover_commands(subparsers):
         "setup": SetupCommand(subparsers),
         "fetchdata": FetchDataCommand(subparsers),
         "slang": SlangCommand(subparsers),
-        "msc": MetalShaderConverterCommand(subparsers),
         "build": BuildCommand(subparsers),
         "devenv": DevenvCommand(subparsers),
         "gentests": GenTestsCommand(subparsers),
@@ -1224,25 +1147,6 @@ class SlangCommand(Command):
     def execute(self, args, pass_args, cwd):
         print("Downloading the Slang shader compiler...\n")
         download_slang()
-        print("\nSuccess!")
-        return 0
-
-
-class MetalShaderConverterCommand(Command):
-    """'msc' command.
-    """
-
-    def __init__(self, subparsers, *args, **kwargs):
-        super(MetalShaderConverterCommand, self).__init__(
-            subparsers,
-            name="msc",
-            help_short="Downloads Apple's Metal Shader Converter (macOS build "
-                       "dependency).",
-            *args, **kwargs)
-
-    def execute(self, args, pass_args, cwd):
-        print("Downloading Apple's Metal Shader Converter...\n")
-        download_metal_shader_converter()
         print("\nSuccess!")
         return 0
 

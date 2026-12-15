@@ -234,18 +234,6 @@ jobs:
         if: steps.cache-slang.outputs.cache-hit != 'true'
         run: ./xenia-build.py slang
 
-      - name: Cache Metal Shader Converter
-        id: cache-msc
-        uses: actions/cache@v5
-        with:
-          path: .metal-shader-converter
-          # Keep in sync with MSC_VERSION in xenia-build.py.
-          key: ${{ runner.os }}-metal-shader-converter-4.0-beta2
-
-      - name: Download Metal Shader Converter
-        if: steps.cache-msc.outputs.cache-hit != 'true'
-        run: ./xenia-build.py msc
-
       - name: Setup
         # retry.yml re-runs the job when this times out.
         timeout-minutes: 10

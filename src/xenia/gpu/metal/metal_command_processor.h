@@ -35,7 +35,6 @@
 #include "xenia/gpu/metal/metal_dxil_binder.h"
 #include "xenia/gpu/metal/metal_primitive_processor.h"
 #include "xenia/gpu/metal/metal_render_target_cache.h"
-#include "xenia/gpu/metal/metal_shader_converter.h"
 #include "xenia/gpu/metal/metal_shared_memory.h"
 #include "xenia/gpu/metal/metal_texture_cache.h"
 #include "xenia/gpu/metal/metal_zpd_visibility_pool.h"
@@ -143,9 +142,6 @@ class MetalCommandProcessor : public CommandProcessor {
   bool AcquireSpirvArgumentBufferSlice(uint32_t bytes, uint32_t alignment,
                                        MTL::Buffer** buffer_out,
                                        NS::UInteger* offset_out);
-  const MetalShaderConverter& metal_shader_converter() const {
-    return metal_shader_converter_;
-  }
   MTL::Buffer* null_buffer() const { return null_buffer_; }
   MTL::SamplerState* null_sampler() const { return null_sampler_; }
 
@@ -479,8 +475,6 @@ class MetalCommandProcessor : public CommandProcessor {
   uint32_t spirv_translator_resolution_scale_y_ = 1;
   std::unordered_map<uint64_t, std::unique_ptr<SpirvShader>>
       guest_shader_cache_;
-  // Owns the root signature the DXIL shaders are compiled against.
-  MetalShaderConverter metal_shader_converter_;
   MetalDxilBinder dxil_binder_;
   // Includes user clip planes and tessellation constants.
   SpirvShaderTranslator::SystemConstants spirv_system_constants_ = {};
