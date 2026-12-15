@@ -69,8 +69,8 @@ class MetalPrimitiveProcessor : public PrimitiveProcessor {
   MTL::Buffer* builtin_index_buffer_ = nullptr;
   uint64_t builtin_index_buffer_gpu_address_ = 0;
   size_t builtin_index_buffer_size_ = 0;
-  // Fallback index buffer for SPIRV-Cross point/rectangle VS expansion.
-  // Uses triangle-list topology to avoid relying on primitive restart.
+  // Index buffer for point/rectangle VS expansion. Uses triangle-list
+  // topology to avoid relying on primitive restart.
   MTL::Buffer* expansion_triangle_list_index_buffer_ = nullptr;
 
   // Pages are tagged with frame indices.

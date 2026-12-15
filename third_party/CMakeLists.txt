@@ -158,8 +158,7 @@ target_include_directories(fmt PUBLIC fmt/include)
 
 # ==============================================================================
 # glslang-spirv (runtime: SPIR-V emission primitives for Xenia's own
-# SpirvShaderTranslator; used by the Vulkan backend and by the Metal backend's
-# SPIRV-Cross path)
+# SpirvShaderTranslator; used by the Vulkan and Metal backends)
 # ==============================================================================
 file(GLOB _glslang_spirv_cpp "glslang/SPIRV/*.cpp")
 file(GLOB _glslang_spirv_h "glslang/SPIRV/*.h")
@@ -273,8 +272,7 @@ endif()
 endif()  # NOT _xe_use_host_shader_cc (SPIRV-Tools + glslang block)
 
 # ==============================================================================
-# SPIRV-Cross (Apple only — used at runtime by xenia-gpu-metal for SPIR-V → MSL
-# via MslShader, and by MoltenVKShaderConverter below)
+# SPIRV-Cross (Apple only — used by MoltenVKShaderConverter below)
 # ==============================================================================
 if(APPLE)
   add_library(spirv-cross STATIC
@@ -295,8 +293,8 @@ if(APPLE)
 endif()
 
 # ==============================================================================
-# spirv2air (Apple only — compiles xenia-gpu-metal's guest shaders from SPIR-V
-# straight to AIR)
+# spirv2air (Apple only — compiles xenia-gpu-metal's SPIR-V shaders straight to
+# AIR)
 # ==============================================================================
 if(APPLE)
   set(SPIRV2AIR_SPIRV_HEADERS_DIR

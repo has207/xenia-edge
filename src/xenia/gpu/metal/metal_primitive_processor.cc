@@ -33,11 +33,9 @@ MetalPrimitiveProcessor::MetalPrimitiveProcessor(
 MetalPrimitiveProcessor::~MetalPrimitiveProcessor() { Shutdown(true); }
 
 bool MetalPrimitiveProcessor::Initialize() {
-  // When using SPIRV-Cross (no mesh shaders / MSC), point sprites and
-  // rectangle lists must be expanded in the vertex shader because there
-  // are no geometry shaders available.  The SpirvShaderTranslator has
-  // built-in support for kPointListAsTriangleStrip and
-  // kRectangleListAsTriangleStrip host vertex shader types.
+  // Metal has no geometry shaders, so point sprites and rectangle lists are
+  // expanded in the vertex shader (kPointListAsTriangleStrip and
+  // kRectangleListAsTriangleStrip).
   if (!InitializeCommon(true,   // full_32bit_vertex_indices_supported
                         false,  // triangle_fans_supported (will convert)
                         false,  // line_loops_supported (will convert)
@@ -57,8 +55,8 @@ bool MetalPrimitiveProcessor::Initialize() {
 
   {
     // The generic primitive processor emits restart-separated triangle strips
-    // for VS expansion. Keep a no-restart triangle-list fallback for Metal
-    // SPIRV-Cross draws in case strip restart semantics diverge.
+    // for VS expansion. Keep a no-restart triangle-list fallback in case strip
+    // restart semantics diverge.
     constexpr uint32_t kMaxExpandedPrimitiveCount = UINT16_MAX;
     constexpr uint32_t kIndicesPerExpandedPrimitive = 6;
     size_t index_count =

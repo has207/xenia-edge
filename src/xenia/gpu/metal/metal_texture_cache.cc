@@ -3402,7 +3402,7 @@ MTL::Texture* MetalTextureCache::MetalTexture::GetOrCreateView(
   MTL::TextureType view_type = metal_texture_->textureType();
   switch (dimension) {
     case xenos::FetchOpDimension::kCube:
-      // SPIRV-Cross translates cube fetches to non-array cube textures.
+      // Guest shaders sample cubes as non-array cube textures.
       view_type = MTL::TextureTypeCube;
       break;
     case xenos::FetchOpDimension::k3DOrStacked:
