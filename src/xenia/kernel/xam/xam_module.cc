@@ -223,6 +223,21 @@ net::StartupParams XamModule::xnet_startup_params() {
   return xnet_startup_params_;
 }
 
+void XamModule::AddXNetBlock(XNetBlock kind, uint32_t guest_address) {
+  std::lock_guard lock(xnet_blocks_mutex_);
+  xnet_blocks_[guest_address] = kind;
+}
+
+bool XamModule::RemoveXNetBlock(XNetBlock kind, uint32_t guest_address) {
+  std::lock_guard lock(xnet_blocks_mutex_);
+  auto found = xnet_blocks_.find(guest_address);
+  if (found == xnet_blocks_.end() || found->second != kind) {
+    return false;
+  }
+  xnet_blocks_.erase(found);
+  return true;
+}
+
 }  // namespace xam
 }  // namespace kernel
 }  // namespace xe

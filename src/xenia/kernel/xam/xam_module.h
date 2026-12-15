@@ -18,6 +18,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <unordered_map>
 
 #include "xenia/cpu/export_resolver.h"
 #include "xenia/kernel/kernel_module.h"
@@ -87,6 +88,13 @@ class XamModule : public KernelModule {
   void CleanupXNet(bool wsa);
   net::StartupParams xnet_startup_params();
 
+  // Blocks XNet hands the title for it to release.
+  enum class XNetBlock { kQos, kDns };
+  // Records a block of |kind| handed to the title.
+  void AddXNetBlock(XNetBlock kind, uint32_t guest_address);
+  // Forgets a block, false when the title got no block of |kind| there.
+  bool RemoveXNetBlock(XNetBlock kind, uint32_t guest_address);
+
   const std::shared_ptr<XHttpState>& xhttp_state() const {
     return xhttp_state_;
   }
@@ -117,6 +125,9 @@ class XamModule : public KernelModule {
   std::mutex xnet_wsa_startup_mutex_;
   uint32_t xnet_starts_ = 0, wsa_starts_ = 0;
   net::StartupParams xnet_startup_params_ = net::NormalizeStartupParams({});
+
+  std::mutex xnet_blocks_mutex_;
+  std::unordered_map<uint32_t, XNetBlock> xnet_blocks_;
 
   std::shared_ptr<XHttpState> xhttp_state_ = CreateXHttpState();
 

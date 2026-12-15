@@ -912,6 +912,8 @@ dword_result_t NetDll_XNetDnsLookup_entry(dword_t caller, lpstring_t host,
     auto dns_guest = kernel_memory()->SystemHeapAlloc(sizeof(XNDNS));
     std::memcpy(kernel_memory()->TranslateVirtual(dns_guest), &result,
                 sizeof(XNDNS));
+    kernel_state()->GetKernelModule<XamModule>("xam.xex")->AddXNetBlock(
+        XamModule::XNetBlock::kDns, dns_guest);
     *pdns = dns_guest;
   }
   if (event_handle) {
@@ -929,10 +931,15 @@ dword_result_t NetDll_XNetDnsRelease_entry(dword_t caller,
   if (!dns) {
     return X_STATUS_INVALID_PARAMETER;
   }
+  // A block the title did not get from XNet stays the title's.
+  if (!kernel_state()->GetKernelModule<XamModule>("xam.xex")->RemoveXNetBlock(
+          XamModule::XNetBlock::kDns, dns.guest_address())) {
+    return 0;
+  }
   kernel_memory()->SystemHeapFree(dns.guest_address());
   return 0;
 }
-DECLARE_XAM_EXPORT1(NetDll_XNetDnsRelease, kNetworking, kStub);
+DECLARE_XAM_EXPORT1(NetDll_XNetDnsRelease, kNetworking, kImplemented);
 
 // Live's QoS service is probed this many times.
 constexpr uint16_t kQosServiceProbes = 24;
@@ -972,6 +979,8 @@ dword_result_t NetDll_XNetQosServiceLookup_entry(dword_t caller, dword_t flags,
   auto& info = qos->info[0];
   info.flags = XNET_XNQOSINFO_COMPLETE | XNET_XNQOSINFO_TARGET_CONTACTED;
   ReportLanTarget(info, kQosServiceProbes);
+  kernel_state()->GetKernelModule<XamModule>("xam.xex")->AddXNetBlock(
+      XamModule::XNetBlock::kQos, qos_guest);
   *qos_ptr = qos_guest;
   if (event_handle) {
     if (auto event = kernel_state()->object_table()->LookupObject<XEvent>(
@@ -1032,6 +1041,8 @@ dword_result_t NetDll_XNetQosLookup_entry(
   for (uint32_t i = xnaddr_count; i < count; ++i) {
     qos->info[i].flags = XNET_XNQOSINFO_COMPLETE;
   }
+  kernel_state()->GetKernelModule<XamModule>("xam.xex")->AddXNetBlock(
+      XamModule::XNetBlock::kQos, qos_guest);
   *qos_ptr = qos_guest;
   object_ref<XEvent> event;
   if (event_handle) {
@@ -1090,6 +1101,11 @@ dword_result_t NetDll_XNetQosRelease_entry(dword_t caller,
                                            pointer_t<XNQOS> qos) {
   if (!qos) {
     return X_STATUS_INVALID_PARAMETER;
+  }
+  // A block the title did not get from XNet stays the title's.
+  if (!kernel_state()->GetKernelModule<XamModule>("xam.xex")->RemoveXNetBlock(
+          XamModule::XNetBlock::kQos, qos.guest_address())) {
+    return 0;
   }
   if (auto xnet = GetXNet(kernel_state())) {
     xnet->CancelQos(qos.guest_address());
