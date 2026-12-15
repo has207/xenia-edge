@@ -99,6 +99,7 @@ constexpr uint8_t XNET_XNQOSINFO_COMPLETE = 0x01;
 constexpr uint8_t XNET_XNQOSINFO_TARGET_CONTACTED = 0x02;
 constexpr uint8_t XNET_XNQOSINFO_TARGET_DISABLED = 0x04;
 constexpr uint8_t XNET_XNQOSINFO_DATA_RECEIVED = 0x08;
+constexpr uint8_t XNET_XNQOSINFO_PARTIAL_COMPLETE = 0x10;
 
 struct XNQOS {
   xe::be<uint32_t> count;
@@ -977,7 +978,9 @@ dword_result_t NetDll_XNetQosServiceLookup_entry(dword_t caller, dword_t flags,
   std::memset(qos, 0, sizeof(XNQOS));
   qos->count = 1;
   auto& info = qos->info[0];
-  info.flags = XNET_XNQOSINFO_COMPLETE | XNET_XNQOSINFO_TARGET_CONTACTED;
+  // A finished service lookup keeps the partial flag, which titles test for.
+  info.flags = XNET_XNQOSINFO_COMPLETE | XNET_XNQOSINFO_TARGET_CONTACTED |
+               XNET_XNQOSINFO_PARTIAL_COMPLETE;
   ReportLanTarget(info, kQosServiceProbes);
   kernel_state()->GetKernelModule<XamModule>("xam.xex")->AddXNetBlock(
       XamModule::XNetBlock::kQos, qos_guest);
