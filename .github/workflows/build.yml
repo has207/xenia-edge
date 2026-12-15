@@ -238,12 +238,11 @@ jobs:
         # retry.yml re-runs the job when this times out.
         timeout-minutes: 10
         run: |
-          # Update submodules. Skip DirectXShaderCompiler (the DXIL that the
-          # Metal backend converts comes from mesa's spirv_to_dxil, not
-          # dxilconv).
+          # Update submodules. Skip DirectXShaderCompiler and mesa, which only
+          # the Windows D3D12 backend uses.
           git submodule update --init --depth=1 -j$(sysctl -n hw.ncpu) \
             $(grep -oE 'path = .+' .gitmodules | sed 's/path = //' \
-              | grep -v 'DirectXShaderCompiler')
+              | grep -v -e 'DirectXShaderCompiler' -e 'third_party/mesa')
 
           # wxWidgets has nested submodules (pcre, libpng, ...) needed when
           # building from vendored source.
@@ -252,16 +251,6 @@ jobs:
 
           # Fetch data repos (game-patches)
           ./xenia-build.py fetchdata
-
-      # The runner's default python3 is Homebrew's and refuses pip installs
-      # (PEP 668). mesa imports mako from whichever python3 it finds on PATH.
-      - name: Set up Python for Meson
-        uses: actions/setup-python@v7
-        with:
-          python-version: '3.13'
-
-      - name: Install Meson for spirv_to_dxil
-        run: python3 -m pip install --upgrade meson mako pyyaml packaging
 
       - name: Install Metal Toolchain
         # Apple's MobileAsset catalog fetch is flaky; retry with backoff. A

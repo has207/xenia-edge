@@ -17,10 +17,8 @@
 namespace xe {
 namespace gpu {
 
-// Wraps Mesa's spirv_to_dxil (NIR-based SPIR-V to DXIL) for the guest shader
-// paths that consume DXIL. Produces DXIL from the SPIR-V emitted by
-// SpirvShaderTranslator, for D3D12 directly and for Metal by way of Apple's
-// Metal Shader Converter.
+// Wraps Mesa's spirv_to_dxil (NIR-based SPIR-V to DXIL) for the D3D12 backend.
+// Produces DXIL from the SPIR-V emitted by SpirvShaderTranslator.
 //
 // Supports both render target cache paths. The Mesa fork lowers SPIR-V fragment
 // shader interlock to D3D12 rasterizer-ordered views, so the EDRAM ROV path

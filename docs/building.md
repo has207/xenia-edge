@@ -35,7 +35,7 @@ drivers.
     python -m pip install meson mako pyyaml
     ```
   Initialize the submodule along with the others (`git submodule update --init
-  third_party/mesa`). This is Windows/macOS only.
+  third_party/mesa`).
 
 ```
 git clone https://github.com/has207/xenia-edge.git
@@ -164,20 +164,6 @@ In addition, you will need up to date Vulkan libraries and drivers for your hard
   point at an existing install instead, set the `SLANGC_PATH` environment
   variable. See `.github/workflows/build.yml` for the version CI pins and how
   it caches the download.
-* Mesa's `spirv_to_dxil` is built from the `third_party/mesa` submodule using
-  Meson. Its codegen requires Python 3.10+ and Apple ships 3.9, so install a
-  newer one and put Meson and the modules Mesa imports in it:
-    ```sh
-    curl -O https://www.python.org/ftp/python/3.14.6/python-3.14.6-macos11.pkg
-    sudo installer -pkg python-3.14.6-macos11.pkg -target /
-    "/Applications/Python 3.14/Install Certificates.command"
-    python3.14 -m pip install meson mako pyyaml packaging
-    ```
-  The installer puts `python3.14` in `/usr/local/bin`, where Meson finds it. It
-  also becomes the default `python3`, and it ships no CA bundle until that
-  certificates step runs, which `xb`'s downloads need.
-  Initialize the submodule along with the others (`git submodule update --init
-  third_party/mesa`).
 
 ```sh
 git clone https://github.com/has207/xenia-edge.git

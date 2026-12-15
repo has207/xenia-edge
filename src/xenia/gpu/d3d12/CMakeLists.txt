@@ -9,7 +9,7 @@ xe_target_defaults(xenia-gpu-d3d12)
 
 # Guest shaders are sourced exclusively from Mesa spirv_to_dxil (SPIR-V emitted
 # by SpirvShaderTranslator); there is no HLSL guest shader path. The wrapper and
-# the spirv_to_dxil link come from xenia-gpu, which shares them with Metal.
+# the spirv_to_dxil link come from xenia-gpu.
 # spirv_shader_translator.h pulls in glslang's SpvBuilder, like the Vulkan and
 # Metal backends, so it needs glslang's include root and symbols.
 target_include_directories(xenia-gpu-d3d12 PRIVATE
