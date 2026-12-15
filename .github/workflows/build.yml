@@ -131,8 +131,16 @@ jobs:
           fi
           echo "$HOME/linuxdeploy" >> $GITHUB_PATH
 
-          # Update submodules
-          git submodule update --init --depth=1 -j$(getconf _NPROCESSORS_ONLN) $(grep -oP '(?<=path = )(?!third_party\/DirectXShaderCompiler).+' .gitmodules)
+          # Update submodules. Skip DirectXShaderCompiler, mesa and
+          # DirectX-Headers, which only Windows uses. Also skip MoltenVK,
+          # SPIRV-Cross, cereal, spirv2air and metal-cpp, which only macOS uses.
+          git submodule update --init --depth=1 -j$(getconf _NPROCESSORS_ONLN) \
+            $(grep -oE 'path = .+' .gitmodules | sed 's/path = //' \
+              | grep -v -e 'DirectXShaderCompiler' -e 'third_party/mesa' \
+                -e 'third_party/DirectX-Headers' \
+                -e 'third_party/MoltenVK' -e 'third_party/SPIRV-Cross' \
+                -e 'third_party/cereal' -e 'third_party/spirv2air' \
+                -e 'third_party/metal-cpp')
 
           # Fetch data repos (game-patches)
           ./xenia-build.py fetchdata
@@ -238,11 +246,13 @@ jobs:
         # retry.yml re-runs the job when this times out.
         timeout-minutes: 10
         run: |
-          # Update submodules. Skip DirectXShaderCompiler and mesa, which only
-          # the Windows D3D12 backend uses.
+          # Update submodules. Skip DirectXShaderCompiler, mesa and
+          # DirectX-Headers, which only Windows uses. Also skip xbyak, which
+          # only x64 builds use.
           git submodule update --init --depth=1 -j$(sysctl -n hw.ncpu) \
             $(grep -oE 'path = .+' .gitmodules | sed 's/path = //' \
-              | grep -v -e 'DirectXShaderCompiler' -e 'third_party/mesa')
+              | grep -v -e 'DirectXShaderCompiler' -e 'third_party/mesa' \
+                -e 'third_party/DirectX-Headers' -e 'third_party/xbyak$')
 
           # wxWidgets has nested submodules (pcre, libpng, ...) needed when
           # building from vendored source.
@@ -370,7 +380,13 @@ jobs:
             echo "Warning: fxc.exe not found in Windows SDK"
           }
 
-          git submodule update --init --depth=1 -j $env:NUMBER_OF_PROCESSORS (Select-String -CaseSensitive '(?<=path = ).+' .gitmodules).Matches.Value
+          # Update submodules. Skip MoltenVK, SPIRV-Cross, cereal, spirv2air and
+          # metal-cpp, which only macOS uses.
+          $skipped = 'third_party/MoltenVK', 'third_party/SPIRV-Cross',
+            'third_party/cereal', 'third_party/spirv2air', 'third_party/metal-cpp'
+          $submodules = (Select-String -CaseSensitive '(?<=path = ).+' .gitmodules).Matches.Value |
+            Where-Object { $_ -notin $skipped }
+          git submodule update --init --depth=1 -j $env:NUMBER_OF_PROCESSORS $submodules
           # wxWidgets needs its own nested submodules (pcre, libpng, ...) when
           # building from source on Windows.
           git submodule update --init --recursive --depth=1 -j $env:NUMBER_OF_PROCESSORS third_party/wxWidgets
