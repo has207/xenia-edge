@@ -6,18 +6,14 @@ body:
     type: markdown
     attributes:
       value: |
-        **THIS IS NOT A SUPPORT FORUM!** For support, first read the wiki: https://github.com/xenia-canary/xenia-canary/wiki
-        If your question wasn't answered there or you need help, proceed to #help in the Discord server: https://discord.gg/Q9mxZf9
-
-        Only file issues specific to Xenia Edge. If you're using Xenia Master, Canary, Netplay, etc. file the issue on those bug trackers.
+        Before filing an issue make sure to read the FAQ section on the front page of the github repo. Then check the [Known Issues](https://github.com/has207/xenia-edge/wiki/Known-Compatibility-Issues)
+        wiki page as well as search existing issues.
+        
+        Only file issues specific to Xenia Edge that you downloaded from *this* repo. If you're using Xenia Master, Canary, Netplay, etc. or a
+        fork of Xenia Edge you downloaded elsewhere then file the issue on those bug trackers and not here.
 
         DO NOT post issues with the macOS port, it's experimental and many games don't work. Once it reaches higher compatibility it will be better supported, for now it is best effort only.
         
-        If the issue is for a specific game, ONLY file it here if it is a regression in a particular version of Xenia Edge. This means that
-        YOU need to verify it does not occur in some earlier Xenia Edge build or works correctly in Xenia Canary or another Xenia fork.
-        If none of these apply proceed to https://github.com/xenia-canary/game-compatibility#game-compatibility and file the game-specific
-        problem there (chances are someone else already has).
-
         If the issue is graphical in nature screenshots or videos help. Make sure your screenshots include the title bar of the app so that the
         build and main config options are clearly identifiable.
         
@@ -26,38 +22,23 @@ body:
     attributes:
       label: Validation
       options:
-      - label: I've read the [FAQ](https://github.com/xenia-canary/xenia-canary/wiki/FAQ).
+      - label: I've read the [FAQ](https://github.com/has207/xenia-edge).
         required: true
-      - label: The Xenia build used is from a Xenia Edge branch. (not Canary/master/netplay/pull requests, etc)
+      - label: The Xenia build used is from a Xenia Edge branch downloaded from this repo. (not Canary/master/netplay/pull requests, etc)
         required: true
       - label: The issue is on Windows or Linux, and NOT macOS which is currently unsupported.
         required: true
       - label: This issue isn't for tech support (help with Xenia).
         required: true
-      - label: If this issue occurs in a specific game, I've identified an earlier build or Xenia fork where the issue does not occur.
-        required: true
       - label: I've checked if this issue hasn't already been reported.
         required: true
-      - label: 'My device meets the minimum requirements: https://github.com/xenia-canary/xenia-canary/wiki/Quickstart#system-requirements'
-        required: true
-      - label: '(If building) I have read the building doc: https://github.com/xenia-canary/xenia-canary/blob/master/docs/building.md'
   - id: problem
     type: textarea
     attributes:
       label: Describe what's going wrong
     validations:
       required: true
-  - id: what-should-happen
-    type: textarea
-    attributes:
-      label: Describe what should happen
-    validations:
-      required: true
-  - id: callstack
-    type: textarea
-    attributes:
-      label: If applicable, provide a callstack here, especially for crashes
   - id: logfile
     type: textarea
     attributes:
-      label: If applicable, upload a logfile and link it here
+      label: If it's an issue with a game then upload xenia.log here
