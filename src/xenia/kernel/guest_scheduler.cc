@@ -2113,9 +2113,8 @@ void GuestScheduler::LogFiberStates(xe::LogLevel level) {
     }
     // Parked fibers are the interesting half: the cycle is whatever they are
     // all waiting for.
-    int listed = 0;
-    for (XThread* t = cpu.blocked_head; t && listed < 8;
-         t = t->scheduler_links().ready_next, ++listed) {
+    for (XThread* t = cpu.blocked_head; t;
+         t = t->scheduler_links().ready_next) {
       auto& links = t->scheduler_links();
       XObject* obj = t->cooperative_wait_object();
       auto* context = t->thread_state()->context();
