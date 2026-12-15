@@ -98,48 +98,6 @@ const EdramTransferModeInfo
 
 namespace {
 
-// Converts a raw 8-bit gamma-encoded byte (a uint scalar) to the midpoint of
-// its linear range. Used when a non-gamma EDRAM value is reinterpreted as
-// k_8_8_8_8_GAMMA for a linear unorm16 host render target. The midpoint, rather
-// than the exact lower edge produced by PWLGammaToLinear, keeps the value
-// safely inside the byte's range across the unorm16 quantization round-trip, so
-// a later linear -> gamma re-encode reproduces the original byte. Mirrors the
-// piecewise constants in the D3D12 render target cache.
-spv::Id GammaByteToLinearMidpoint(SpirvBuilder& builder, spv::Id byte_uint) {
-  spv::Id type_float = builder.makeFloatType(32);
-  spv::Id type_bool = builder.makeBoolType();
-  // F = float(byte) * recip + offset, with the piece selected by the byte.
-  spv::Id recip = builder.makeFloatConstant(1.0f / 1023.0f);
-  spv::Id offset = builder.makeFloatConstant(0.5f / 1023.0f);
-  struct Piece {
-    uint32_t threshold;
-    float recip;
-    float offset;
-  };
-  static const Piece kPieces[] = {
-      {64, 1.0f / 511.5f, -31.5f / 511.5f},
-      {96, 1.0f / 255.75f, -63.5f / 255.75f},
-      {192, 1.0f / 127.875f, -127.5f / 127.875f},
-  };
-  for (const Piece& piece : kPieces) {
-    spv::Id in_piece =
-        builder.createBinOp(spv::OpUGreaterThanEqual, type_bool, byte_uint,
-                            builder.makeUintConstant(piece.threshold));
-    recip = builder.createTriOp(spv::OpSelect, type_float, in_piece,
-                                builder.makeFloatConstant(piece.recip), recip);
-    offset =
-        builder.createTriOp(spv::OpSelect, type_float, in_piece,
-                            builder.makeFloatConstant(piece.offset), offset);
-  }
-  return builder.createBinOp(
-      spv::OpFAdd, type_float,
-      builder.createBinOp(
-          spv::OpFMul, type_float,
-          builder.createUnaryOp(spv::OpConvertUToF, type_float, byte_uint),
-          recip),
-      offset);
-}
-
 // XeFastDivMod from the Metal transfer shaders: the quotient from a float
 // reciprocal, then one correction step in each direction because the estimate
 // can land either side by one. Cheaper than OpUDiv where the divisor is a push
@@ -1074,39 +1032,14 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
         case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT:
         case xenos::ColorRenderTargetFormat::
             k_2_10_10_10_FLOAT_AS_16_16_16_16: {
-          spv::Id width_rgb = builder.makeUintConstant(10);
-          spv::Id float_0 = builder.makeFloatConstant(0.0f);
-          spv::Id float_1 = builder.makeFloatConstant(1.0f);
-          spv::Id unorm_round_offset = builder.makeFloatConstant(0.5f);
-          spv::Id unorm_scale_a = builder.makeFloatConstant(3.0f);
-          spv::Id offset_a = builder.makeUintConstant(30);
-          spv::Id width_a = builder.makeUintConstant(2);
           for (uint32_t i = 0; i < 2; ++i) {
             // Float16 has a wider range for both color and alpha, also NaNs -
             // clamp and convert.
-            packed[i] = SpirvShaderTranslator::UnclampedFloat32To7e3(
-                builder, source_color[i][0], ext_inst_glsl_std_450);
-            for (uint32_t j = 1; j < 3; ++j) {
-              packed[i] = builder.createQuadOp(
-                  spv::OpBitFieldInsert, type_uint, packed[i],
-                  SpirvShaderTranslator::UnclampedFloat32To7e3(
-                      builder, source_color[i][j], ext_inst_glsl_std_450),
-                  builder.makeUintConstant(10 * j), width_rgb);
-            }
-            // Saturate and convert the alpha.
-            spv::Id alpha_saturated = builder.createTriBuiltinCall(
-                type_float, ext_inst_glsl_std_450, GLSLstd450NClamp,
-                source_color[i][3], float_0, float_1);
-            packed[i] = builder.createQuadOp(
-                spv::OpBitFieldInsert, type_uint, packed[i],
-                builder.createUnaryOp(
-                    spv::OpConvertFToU, type_uint,
-                    builder.createBinOp(
-                        spv::OpFAdd, type_float,
-                        builder.createBinOp(spv::OpFMul, type_float,
-                                            alpha_saturated, unorm_scale_a),
-                        unorm_round_offset)),
-                offset_a, width_a);
+            packed[i] = SpirvShaderTranslator::ColorTo7e3Packed(
+                builder, source_color[i], 4,
+                source_color_format == xenos::ColorRenderTargetFormat::
+                                           k_2_10_10_10_FLOAT_AS_16_16_16_16,
+                ext_inst_glsl_std_450);
           }
         } break;
         // All 64bpp formats, and all 16 bits per component formats, are
@@ -1436,35 +1369,14 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
                                 output_fragment_data);
           } else {
             // Float16 has a wider range for both color and alpha, also NaNs -
-            // clamp and convert.
-            packed = SpirvShaderTranslator::UnclampedFloat32To7e3(
-                builder, source_color[0][0], ext_inst_glsl_std_450);
-            if (mode.output != EdramTransferOutput::kStencilBit) {
-              spv::Id width_rgb = builder.makeUintConstant(10);
-              for (uint32_t i = 1; i < 3; ++i) {
-                packed = builder.createQuadOp(
-                    spv::OpBitFieldInsert, type_uint, packed,
-                    SpirvShaderTranslator::UnclampedFloat32To7e3(
-                        builder, source_color[0][i], ext_inst_glsl_std_450),
-                    builder.makeUintConstant(10 * i), width_rgb);
-              }
-              // Saturate and convert the alpha.
-              spv::Id alpha_saturated = builder.createTriBuiltinCall(
-                  type_float, ext_inst_glsl_std_450, GLSLstd450NClamp,
-                  source_color[0][3], builder.makeFloatConstant(0.0f),
-                  builder.makeFloatConstant(1.0f));
-              packed = builder.createQuadOp(
-                  spv::OpBitFieldInsert, type_uint, packed,
-                  builder.createUnaryOp(
-                      spv::OpConvertFToU, type_uint,
-                      builder.createBinOp(
-                          spv::OpFAdd, type_float,
-                          builder.createBinOp(spv::OpFMul, type_float,
-                                              alpha_saturated,
-                                              builder.makeFloatConstant(3.0f)),
-                          builder.makeFloatConstant(0.5f))),
-                  builder.makeUintConstant(30), builder.makeUintConstant(2));
-            }
+            // clamp and convert. A stencil bit only takes the red, the only
+            // component loaded then.
+            packed = SpirvShaderTranslator::ColorTo7e3Packed(
+                builder, source_color[0],
+                mode.output == EdramTransferOutput::kStencilBit ? 1 : 4,
+                source_color_format == xenos::ColorRenderTargetFormat::
+                                           k_2_10_10_10_FLOAT_AS_16_16_16_16,
+                ext_inst_glsl_std_450);
           }
         } break;
         case xenos::ColorRenderTargetFormat::k_16_16:
@@ -1591,11 +1503,10 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
                 break;
               }
               // For a gamma destination stored as linear in unorm16, the raw
-              // EDRAM bytes are reinterpreted as gamma and decoded to the
-              // midpoint of each byte's linear range (alpha stays linear). The
-              // midpoint survives the unorm16 round-trip so a later re-encode
-              // reproduces the byte. Reaching the gamma format implies
-              // gamma_render_target_as_unorm16.
+              // EDRAM bytes are reinterpreted as gamma and decoded to the lower
+              // end of each byte's linear range (alpha stays linear), which a
+              // later re-encode rounds back to the byte. Reaching the gamma
+              // format implies gamma_render_target_as_unorm16.
               bool is_gamma = dest_color_format ==
                               xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA;
               spv::Id component_width = builder.makeUintConstant(8);
@@ -1605,16 +1516,16 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
                 spv::Id byte_uint = builder.createTriOp(
                     spv::OpBitFieldUExtract, type_uint, packed,
                     builder.makeUintConstant(8 * i), component_width);
+                spv::Id component = builder.createBinOp(
+                    spv::OpFMul, type_float,
+                    builder.createUnaryOp(spv::OpConvertUToF, type_float,
+                                          byte_uint),
+                    unorm_scale);
                 if (is_gamma && i < 3) {
-                  id_vector_temp.push_back(
-                      GammaByteToLinearMidpoint(builder, byte_uint));
-                } else {
-                  id_vector_temp.push_back(builder.createBinOp(
-                      spv::OpFMul, type_float,
-                      builder.createUnaryOp(spv::OpConvertUToF, type_float,
-                                            byte_uint),
-                      unorm_scale));
+                  component = SpirvShaderTranslator::PWLGammaToLinear(
+                      &builder, component, true, ext_inst_glsl_std_450);
                 }
+                id_vector_temp.push_back(component);
               }
               builder.createStore(builder.createCompositeConstruct(
                                       type_fragment_data, id_vector_temp),

@@ -300,9 +300,8 @@ void SpirvShaderTranslator::ProcessVertexFetchInstruction(
 
     case xenos::VertexFormat::k_16_16_FLOAT:
     case xenos::VertexFormat::k_16_16_16_16_FLOAT: {
-      // FIXME(Triang3l): This converts from GLSL float16 with NaNs instead of
-      // Xbox 360 float16 with extended range. However, haven't encountered
-      // games relying on that yet.
+      // Xbox 360 float16 has no infinity or NaN, exponent 31 is a large finite
+      // value.
       spv::Id word_needed_component_values[2] = {};
       for (uint32_t i = 0; i < 2; ++i) {
         uint32_t word_needed_components =
@@ -317,9 +316,7 @@ void SpirvShaderTranslator::ProcessVertexFetchInstruction(
         } else {
           word = words;
         }
-        word = builder_->createUnaryBuiltinCall(type_float2_,
-                                                ext_inst_glsl_std_450_,
-                                                GLSLstd450UnpackHalf2x16, word);
+        word = UnpackFloat16x2ExtendedRange(word);
         if (word_needed_components != 0b11) {
           // If only one of two components is needed, extract it.
           word = builder_->createCompositeExtract(
@@ -3649,14 +3646,16 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
         }
 
         // Apply the exponent bias from the bits 13:18 of the fetch constant
-        // word 3.
+        // word 3. Without a bias the texel passes unchanged, which a
+        // multiplication by 1 doesn't guarantee for NaN.
+        spv::Id result_exponent = builder_->createTriOp(
+            spv::OpBitFieldSExtract, type_int_, fetch_constant_word_3_signed,
+            builder_->makeUintConstant(13), builder_->makeUintConstant(6));
+        spv::Id result_exponent_zero = builder_->createBinOp(
+            spv::OpIEqual, type_bool_, result_exponent, const_int_0_);
         spv::Id result_exponent_bias = builder_->createBinBuiltinCall(
             type_float_, ext_inst_glsl_std_450_, GLSLstd450Ldexp,
-            const_float_1_,
-            builder_->createTriOp(spv::OpBitFieldSExtract, type_int_,
-                                  fetch_constant_word_3_signed,
-                                  builder_->makeUintConstant(13),
-                                  builder_->makeUintConstant(6)));
+            const_float_1_, result_exponent);
         {
           uint32_t result_remaining_components = used_result_nonzero_components;
           uint32_t result_component_index;
@@ -3664,9 +3663,12 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                                       &result_component_index)) {
             result_remaining_components &=
                 ~(UINT32_C(1) << result_component_index);
-            result[result_component_index] = builder_->createNoContractionBinOp(
-                spv::OpFMul, type_float_, result[result_component_index],
-                result_exponent_bias);
+            result[result_component_index] = builder_->createTriOp(
+                spv::OpSelect, type_float_, result_exponent_zero,
+                result[result_component_index],
+                builder_->createNoContractionBinOp(
+                    spv::OpFMul, type_float_, result[result_component_index],
+                    result_exponent_bias));
           }
         }
       }

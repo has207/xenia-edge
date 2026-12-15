@@ -4209,10 +4209,13 @@ bool D3D12CommandProcessor::UpdateBindingsMesa(
   // 7e3 is float16 on the host, which doesn't convert to 7e3 before blending.
   if (!edram_fsi) {
     for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
-      if (regs.Get<reg::RB_COLOR_INFO>(
+      xenos::ColorRenderTargetFormat color_format =
+          regs.Get<reg::RB_COLOR_INFO>(
                   reg::RB_COLOR_INFO::rt_register_indices[i])
-              .color_format ==
-          xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT) {
+              .color_format;
+      if (color_format == xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT ||
+          color_format == xenos::ColorRenderTargetFormat::
+                              k_2_10_10_10_FLOAT_AS_16_16_16_16) {
         flags |= SpirvShaderTranslator::kSysFlag_ConvertColor0To7e3 << i;
       }
     }
@@ -4323,38 +4326,17 @@ bool D3D12CommandProcessor::UpdateBindingsMesa(
     int32_t color_exp_bias = color_info.color_exp_bias;
     float color_exp_bias_scale = xe::memory::Reinterpret<float>(
         int32_t(0x3F800000 + (color_exp_bias << 23)));
-    float color_alpha_exp_bias_scale = color_exp_bias_scale;
-    if ((color_info.color_format == xenos::ColorRenderTargetFormat::k_16_16 ||
-         color_info.color_format ==
-             xenos::ColorRenderTargetFormat::k_16_16_16_16) &&
-        render_target_cache_->GetPath() ==
-            RenderTargetCache::Path::kHostRenderTargets &&
-        !render_target_cache_->IsFixed16TruncatedToMinus1To1()) {
-      // Remap to -1...1 by scaling the output values by 1024/32767, losing
-      // blending correctness, but getting the full range apart from -32,
-      // which SNORM folds into -32767/1024. In the FSI path the EDRAM store
-      // handles the format, so the scale must not be applied.
-      bool color_remapped, alpha_remapped;
-      draw_util::GetFixed16RemappedOutputs(
-          regs.Get<reg::RB_BLENDCONTROL>(
-              reg::RB_BLENDCONTROL::rt_register_indices[i]),
-          color_info.color_format ==
-              xenos::ColorRenderTargetFormat::k_16_16_16_16,
-          (normalized_color_mask >> (4 * i + 3)) & 1, color_remapped,
-          alpha_remapped);
-      if (color_remapped) {
-        color_exp_bias_scale *= 1024.0f / 32767.0f;
-      }
-      if (alpha_remapped) {
-        color_alpha_exp_bias_scale *= 1024.0f / 32767.0f;
-      }
-    }
     sc.color_exp_bias[i] = color_exp_bias_scale;
-    sc.color_alpha_exp_bias[i] = color_alpha_exp_bias_scale;
+    sc.color_alpha_exp_bias[i] = color_exp_bias_scale;
     sc.color_unorm_max[i] =
-        edram_fsi
-            ? 0
-            : SpirvShaderTranslator::GetColorUnormMax(color_info.color_format);
+        edram_fsi ? 0
+                  : SpirvShaderTranslator::GetColorUnormMax(
+                        color_info.color_format,
+                        regs.Get<reg::RB_BLENDCONTROL>(
+                            reg::RB_BLENDCONTROL::rt_register_indices[i]),
+                        (normalized_color_mask >> (4 * i + 3)) & 1,
+                        render_target_cache_->gamma_render_target_as_unorm16(),
+                        render_target_cache_->IsFixed16TruncatedToMinus1To1());
   }
 
   // Host depth polygon offset (applied in the pixel shader when depth is not

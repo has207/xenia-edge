@@ -22,8 +22,53 @@
 namespace xe {
 namespace gpu {
 
+uint32_t SpirvShaderTranslator::GetColorUnormMax(
+    xenos::ColorRenderTargetFormat format, reg::RB_BLENDCONTROL blend_control,
+    bool alpha_written, bool gamma_as_unorm16, bool fixed16_truncated) {
+  // 1 * source + 0 * destination.
+  uint32_t unblended = (blend_control.value & 0x1FFF1FFF) == 0x00010001
+                           ? kColorUnormMaxUnblended
+                           : 0;
+  switch (format) {
+    case xenos::ColorRenderTargetFormat::k_8_8_8_8:
+      return 255 | (255 << 16);
+    case xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA:
+      // The linear color the dump encodes, otherwise the pixel shader encodes
+      // it with kSysFlag_ConvertColor0ToGamma.
+      return gamma_as_unorm16 ? 1023 | (255 << 16) : 0;
+    case xenos::ColorRenderTargetFormat::k_2_10_10_10:
+      return 1023 | (3 << 16);
+    case xenos::ColorRenderTargetFormat::k_2_10_10_10_AS_10_10_10_10:
+      // The format keeps the upper 2 of the 10 bits of the alpha. Blending
+      // takes all 10 so only an unblended alpha is truncated before the host
+      // render target rounds it to 2 bits.
+      return 1023 | (1023 << 16) | unblended;
+    case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT:
+      return unblended;
+    case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16:
+      return kColorUnormMax7e3As16 | unblended;
+    case xenos::ColorRenderTargetFormat::k_16_16:
+    case xenos::ColorRenderTargetFormat::k_16_16_16_16: {
+      if (fixed16_truncated) {
+        return 0;
+      }
+      bool color_remapped, alpha_remapped;
+      draw_util::GetFixed16RemappedOutputs(
+          blend_control,
+          format == xenos::ColorRenderTargetFormat::k_16_16_16_16,
+          alpha_written, color_remapped, alpha_remapped);
+      return kColorUnormMaxFixed16 |
+             (color_remapped ? kColorUnormMaxFixed16RGBRemapped : 0) |
+             (alpha_remapped ? kColorUnormMaxFixed16AlphaRemapped : 0);
+    }
+    default:
+      return 0;
+  }
+}
+
 spv::Id SpirvShaderTranslator::PreClampedFloat32To7e3(
-    SpirvBuilder& builder, spv::Id f32_scalar, spv::Id ext_inst_glsl_std_450) {
+    SpirvBuilder& builder, spv::Id f32_scalar, spv::Id ext_inst_glsl_std_450,
+    bool truncate) {
   // https://github.com/Microsoft/DirectXTex/blob/master/DirectXTex/DirectXTexConvert.cpp
   // Assuming the value is already clamped to [0, 31.875].
 
@@ -92,18 +137,15 @@ spv::Id SpirvShaderTranslator::PreClampedFloat32To7e3(
                           builder.makeUintConstant(0x3E800000)),
       denormal_biased_f32, normal_biased_f32);
 
-  // Build the 7e3 number rounding to the nearest even.
-  // ((biased_f32 + 0x7FFF + ((biased_f32 >> 16) & 1)) >> 16) & 0x3FF
-  return builder.createTriOp(
-      spv::OpBitFieldUExtract, type_uint,
-      builder.createBinOp(
-          spv::OpIAdd, type_uint,
-          builder.createBinOp(spv::OpIAdd, type_uint, biased_f32,
-                              builder.makeUintConstant(0x7FFF)),
-          builder.createTriOp(spv::OpBitFieldUExtract, type_uint, biased_f32,
-                              builder.makeUintConstant(16),
-                              builder.makeUintConstant(1))),
-      builder.makeUintConstant(16), builder.makeUintConstant(10));
+  // Build the 7e3 number rounding half up.
+  // ((biased_f32 + 0x8000) >> 16) & 0x3FF
+  if (!truncate) {
+    biased_f32 = builder.createBinOp(spv::OpIAdd, type_uint, biased_f32,
+                                     builder.makeUintConstant(0x8000));
+  }
+  return builder.createTriOp(spv::OpBitFieldUExtract, type_uint, biased_f32,
+                             builder.makeUintConstant(16),
+                             builder.makeUintConstant(10));
 }
 
 spv::Id SpirvShaderTranslator::UnclampedFloat32To7e3(
@@ -134,6 +176,131 @@ spv::Id SpirvShaderTranslator::UnclampedFloat32To7e3(
   }
 
   return PreClampedFloat32To7e3(builder, f32_scalar, ext_inst_glsl_std_450);
+}
+
+spv::Id SpirvShaderTranslator::ColorTo7e3Packed(SpirvBuilder& builder,
+                                                const spv::Id* color,
+                                                uint32_t component_count,
+                                                bool as_16_16_16_16,
+                                                spv::Id ext_inst_glsl_std_450) {
+  spv::Id type_int = builder.makeIntType(32);
+  spv::Id type_uint = builder.makeUintType(32);
+  spv::Id type_float = builder.makeFloatType(32);
+  spv::Id packed = spv::NoResult;
+  for (uint32_t i = 0; i < component_count; ++i) {
+    spv::Id component;
+    if (as_16_16_16_16) {
+      spv::Id fixed = FloatToFixed16(builder, color[i], ext_inst_glsl_std_450);
+      if (i < 3) {
+        // Below 32, which the truncation keeps within 31.875.
+        component = PreClampedFloat32To7e3(
+            builder,
+            builder.createNoContractionBinOp(
+                spv::OpFMul, type_float,
+                builder.createUnaryOp(
+                    spv::OpConvertSToF, type_float,
+                    builder.createBinBuiltinCall(
+                        type_int, ext_inst_glsl_std_450, GLSLstd450SMax, fixed,
+                        builder.makeIntConstant(0))),
+                builder.makeFloatConstant(1.0f / 1024.0f)),
+            ext_inst_glsl_std_450, true);
+      } else {
+        component = builder.createUnaryOp(
+            spv::OpBitcast, type_uint,
+            builder.createBinOp(
+                spv::OpShiftRightArithmetic, type_int,
+                builder.createTriBuiltinCall(
+                    type_int, ext_inst_glsl_std_450, GLSLstd450SClamp, fixed,
+                    builder.makeIntConstant(0), builder.makeIntConstant(1023)),
+                builder.makeIntConstant(8)));
+      }
+    } else if (i < 3) {
+      component =
+          UnclampedFloat32To7e3(builder, color[i], ext_inst_glsl_std_450);
+    } else {
+      // Saturate and convert the alpha.
+      component = builder.createUnaryOp(
+          spv::OpConvertFToU, type_uint,
+          builder.createBinOp(
+              spv::OpFAdd, type_float,
+              builder.createBinOp(
+                  spv::OpFMul, type_float,
+                  builder.createTriBuiltinCall(
+                      type_float, ext_inst_glsl_std_450, GLSLstd450NClamp,
+                      color[i], builder.makeFloatConstant(0.0f),
+                      builder.makeFloatConstant(1.0f)),
+                  builder.makeFloatConstant(3.0f)),
+              builder.makeFloatConstant(0.5f)));
+    }
+    packed =
+        i ? builder.createQuadOp(spv::OpBitFieldInsert, type_uint, packed,
+                                 component, builder.makeUintConstant(10 * i),
+                                 builder.makeUintConstant(i < 3 ? 10 : 2))
+          : component;
+  }
+  return packed;
+}
+
+spv::Id SpirvShaderTranslator::FloatToFixed16(SpirvBuilder& builder,
+                                              spv::Id value,
+                                              spv::Id ext_inst_glsl_std_450) {
+  spv::Id float_type = builder.getTypeId(value);
+  int component_count = builder.getNumTypeComponents(float_type);
+  spv::Id int_type = builder.makeIntType(32);
+  spv::Id bool_type = builder.makeBoolType();
+  if (component_count > 1) {
+    int_type = builder.makeVectorType(int_type, component_count);
+    bool_type = builder.makeVectorType(bool_type, component_count);
+  }
+  value = builder.createTriOp(
+      spv::OpSelect, float_type,
+      builder.createUnaryOp(spv::OpIsNan, bool_type, value),
+      builder.createTriOp(
+          spv::OpSelect, float_type,
+          builder.createBinOp(
+              spv::OpSLessThan, bool_type,
+              builder.createUnaryOp(spv::OpBitcast, int_type, value),
+              builder.smearIntConstant(0, int_type)),
+          builder.smearFloatConstant(-32.0f, float_type),
+          builder.smearFloatConstant(32.0f, float_type)),
+      value);
+  // x * 1024 is exact.
+  return builder.createUnaryOp(
+      spv::OpConvertFToS, int_type,
+      RoundHalfUp(
+          builder,
+          builder.createTriBuiltinCall(
+              float_type, ext_inst_glsl_std_450, GLSLstd450FClamp,
+              builder.createNoContractionBinOp(
+                  component_count > 1 ? spv::OpVectorTimesScalar : spv::OpFMul,
+                  float_type, value, builder.makeFloatConstant(1024.0f)),
+              builder.smearFloatConstant(-32768.0f, float_type),
+              builder.smearFloatConstant(32767.0f, float_type)),
+          ext_inst_glsl_std_450));
+}
+
+spv::Id SpirvShaderTranslator::RoundHalfUp(SpirvBuilder& builder, spv::Id value,
+                                           spv::Id ext_inst_glsl_std_450) {
+  spv::Id float_type = builder.getTypeId(value);
+  int component_count = builder.getNumTypeComponents(float_type);
+  spv::Id bool_type = builder.makeBoolType();
+  if (component_count > 1) {
+    bool_type = builder.makeVectorType(bool_type, component_count);
+  }
+  // x - floor(x) is exact below one half, while x + 0.5 may round a fraction
+  // just below one half up to the next integer.
+  spv::Id value_floor = builder.createUnaryBuiltinCall(
+      float_type, ext_inst_glsl_std_450, GLSLstd450Floor, value);
+  return builder.createNoContractionBinOp(
+      spv::OpFAdd, float_type, value_floor,
+      builder.createTriOp(
+          spv::OpSelect, float_type,
+          builder.createBinOp(spv::OpFOrdGreaterThanEqual, bool_type,
+                              builder.createNoContractionBinOp(
+                                  spv::OpFSub, float_type, value, value_floor),
+                              builder.smearFloatConstant(0.5f, float_type)),
+          builder.smearFloatConstant(1.0f, float_type),
+          builder.smearFloatConstant(0.0f, float_type)));
 }
 
 spv::Id SpirvShaderTranslator::Float7e3To32(SpirvBuilder& builder,
@@ -832,9 +999,17 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
       id_vector_temp_.clear();
       id_vector_temp_.resize(3, exp_bias_scales[0]);
       id_vector_temp_.push_back(exp_bias_scales[1]);
-      spv::Id color = builder_->createNoContractionBinOp(
-          spv::OpFMul, type_float4_, color_unbiased,
-          builder_->createCompositeConstruct(type_float4_, id_vector_temp_));
+      spv::Id exp_bias_scale =
+          builder_->createCompositeConstruct(type_float4_, id_vector_temp_);
+      // Without a bias the color passes unchanged, which a multiplication by 1
+      // doesn't guarantee for NaN.
+      spv::Id color = builder_->createTriOp(
+          spv::OpSelect, type_float4_,
+          builder_->createBinOp(spv::OpFOrdEqual, type_bool4_, exp_bias_scale,
+                                const_float4_1_),
+          color_unbiased,
+          builder_->createNoContractionBinOp(spv::OpFMul, type_float4_,
+                                             color_unbiased, exp_bias_scale));
 
       if (edram_fragment_shader_interlock_) {
         // Write the color to the target in the EDRAM only it was written on the
@@ -1114,7 +1289,7 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
             spv::Id source_alpha_clamped = spv::NoResult;
             if (blend_fixed10) {
               source_fixed10 = FSI_SourceToFixed10(color, rt_format);
-              constant_fixed10 = FSI_FloatToUnorm(blend_constant_unclamped, 10);
+              constant_fixed10 = FloatToUnorm(blend_constant_unclamped, 10);
             } else {
               // Get various parameters used in blending.
               rt_color_is_fixed_point = builder_->makeBoolConstant(
@@ -1304,9 +1479,50 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
         if_rt_write_mask_not_empty.makeEndIf();
         if_fsi_color_written.makeEndIf();
       } else {
-        // k_2_10_10_10_FLOAT converts the color to 7e3 before blending, so
-        // blends take RGB clamped to 0 to 31.875 and the alpha rounded to 2
-        // bits, as the value and as the factor. NClamp also makes NaN 0.
+        // How the render target stores the color, from GetColorUnormMax.
+        id_vector_temp_.clear();
+        id_vector_temp_.push_back(
+            builder_->makeIntConstant(kSystemConstantColorUnormMax));
+        id_vector_temp_.push_back(
+            builder_->makeIntConstant(int32_t(color_target_index)));
+        spv::Id unorm_max_packed = builder_->createLoad(
+            builder_->createAccessChain(spv::StorageClassUniform,
+                                        uniform_system_constants_,
+                                        id_vector_temp_),
+            spv::NoPrecision);
+        spv::Id unorm_max_rgb = builder_->createBinOp(
+            spv::OpBitwiseAnd, type_uint_, unorm_max_packed,
+            builder_->makeUintConstant(0xFFFF));
+        auto make_uint4 = [this](uint32_t value) {
+          id_vector_temp_.clear();
+          id_vector_temp_.resize(4, builder_->makeUintConstant(value));
+          return builder_->makeCompositeConstant(type_uint4_, id_vector_temp_);
+        };
+        auto make_float4 = [this](float value) {
+          id_vector_temp_.clear();
+          id_vector_temp_.resize(4, builder_->makeFloatConstant(value));
+          return builder_->makeCompositeConstant(type_float4_, id_vector_temp_);
+        };
+        uint_vector_temp_.clear();
+        uint_vector_temp_.push_back(0);
+        uint_vector_temp_.push_back(1);
+        uint_vector_temp_.push_back(2);
+        std::vector<unsigned int> rgb_swizzle = uint_vector_temp_;
+        // A float4 of the RGB of a float3 and an alpha.
+        auto make_rgba = [this](spv::Id rgb, spv::Id alpha) {
+          id_vector_temp_.clear();
+          for (unsigned int i = 0; i < 3; ++i) {
+            id_vector_temp_.push_back(
+                builder_->createCompositeExtract(rgb, type_float_, i));
+          }
+          id_vector_temp_.push_back(alpha);
+          return builder_->createCompositeConstruct(type_float4_,
+                                                    id_vector_temp_);
+        };
+
+        // The 7e3 formats convert the color before blending. Without blending
+        // the shader also converts it the way the render backend stores the
+        // result, which the host float16 render target doesn't.
         spv::Id is_7e3 = builder_->createBinOp(
             spv::OpINotEqual, type_bool_,
             builder_->createBinOp(
@@ -1318,29 +1534,123 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
             is_7e3, spv::SelectionControlDontFlattenMask, *builder_);
         spv::Id color_7e3;
         {
-          id_vector_temp_.clear();
-          id_vector_temp_.resize(3, builder_->makeFloatConstant(31.875f));
-          id_vector_temp_.push_back(const_float_1_);
-          color_7e3 = builder_->createTriBuiltinCall(
-              type_float4_, ext_inst_glsl_std_450_, GLSLstd450NClamp, color,
-              const_float4_0_,
-              builder_->makeCompositeConstant(type_float4_, id_vector_temp_));
-          // floor(alpha * 3 + 0.5) / 3, halfway rounding up.
-          spv::Id alpha_7e3 =
-              builder_->createCompositeExtract(color_7e3, type_float_, 3);
-          alpha_7e3 = builder_->createNoContractionBinOp(
-              spv::OpFMul, type_float_,
-              builder_->createUnaryBuiltinCall(
-                  type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
-                  builder_->createNoContractionBinOp(
-                      spv::OpFAdd, type_float_,
-                      builder_->createNoContractionBinOp(
-                          spv::OpFMul, type_float_, alpha_7e3,
-                          builder_->makeFloatConstant(3.0f)),
-                      builder_->makeFloatConstant(0.5f))),
-              builder_->makeFloatConstant(1.0f / 3.0f));
-          color_7e3 = builder_->createCompositeInsert(alpha_7e3, color_7e3,
-                                                      type_float4_, 3);
+          spv::Id unblended = builder_->createBinOp(
+              spv::OpINotEqual, type_bool_,
+              builder_->createBinOp(
+                  spv::OpBitwiseAnd, type_uint_, unorm_max_packed,
+                  builder_->makeUintConstant(kColorUnormMaxUnblended)),
+              const_uint_0_);
+          // k_2_10_10_10_FLOAT_AS_16_16_16_16 blends in the 16-bit fixed point
+          // and stores the result with the 7e3 mantissa and the alpha
+          // truncated. The host float16 render target rounds the blending
+          // result instead but with the non-negative source RGB truncated to
+          // 7e3 like the destination, MIN, MAX and most sums store exactly.
+          // The alpha is also a blending factor, which takes the fixed point.
+          SpirvBuilder::IfBuilder if_7e3_as_16(
+              builder_->createBinOp(
+                  spv::OpIEqual, type_bool_, unorm_max_rgb,
+                  builder_->makeUintConstant(kColorUnormMax7e3As16)),
+              spv::SelectionControlDontFlattenMask, *builder_);
+          spv::Id color_7e3_as_16;
+          {
+            spv::Id fixed =
+                FloatToFixed16(*builder_, color, ext_inst_glsl_std_450_);
+            spv::Id rgb_fixed = builder_->createRvalueSwizzle(
+                spv::NoPrecision, type_int3_, fixed, rgb_swizzle);
+            spv::Id fixed_scale = builder_->makeFloatConstant(1.0f / 1024.0f);
+            spv::Id rgb = builder_->createTriOp(
+                spv::OpSelect, type_float3_,
+                builder_->createBinOp(
+                    spv::OpLogicalAnd, type_bool3_,
+                    builder_->createBinOp(
+                        spv::OpSLessThan, type_bool3_, rgb_fixed,
+                        builder_->smearIntConstant(0, type_int3_)),
+                    builder_->smearScalar(
+                        spv::NoPrecision,
+                        builder_->createUnaryOp(spv::OpLogicalNot, type_bool_,
+                                                unblended),
+                        type_bool3_)),
+                builder_->createNoContractionBinOp(
+                    spv::OpVectorTimesScalar, type_float3_,
+                    builder_->createUnaryOp(spv::OpConvertSToF, type_float3_,
+                                            rgb_fixed),
+                    fixed_scale),
+                RoundTo7e3(
+                    builder_->createNoContractionBinOp(
+                        spv::OpVectorTimesScalar, type_float3_,
+                        builder_->createUnaryOp(
+                            spv::OpConvertSToF, type_float3_,
+                            builder_->createBinBuiltinCall(
+                                type_int3_, ext_inst_glsl_std_450_,
+                                GLSLstd450SMax, rgb_fixed,
+                                builder_->smearIntConstant(0, type_int3_))),
+                        fixed_scale),
+                    true));
+            // Without blending, the 2-bit alpha as blending reads it back, a *
+            // 1024 / 3 truncated.
+            spv::Id alpha_fixed =
+                builder_->createCompositeExtract(fixed, type_int_, 3);
+            alpha_fixed = builder_->createTriOp(
+                spv::OpSelect, type_int_, unblended,
+                builder_->createBinOp(
+                    spv::OpSDiv, type_int_,
+                    builder_->createBinOp(
+                        spv::OpShiftLeftLogical, type_int_,
+                        builder_->createBinOp(
+                            spv::OpShiftRightArithmetic, type_int_,
+                            builder_->createTriBuiltinCall(
+                                type_int_, ext_inst_glsl_std_450_,
+                                GLSLstd450SClamp, alpha_fixed, const_int_0_,
+                                builder_->makeIntConstant(1023)),
+                            builder_->makeIntConstant(8)),
+                        builder_->makeIntConstant(10)),
+                    builder_->makeIntConstant(3)),
+                alpha_fixed);
+            color_7e3_as_16 = make_rgba(
+                rgb, builder_->createNoContractionBinOp(
+                         spv::OpFMul, type_float_,
+                         builder_->createUnaryOp(spv::OpConvertSToF,
+                                                 type_float_, alpha_fixed),
+                         fixed_scale));
+          }
+          if_7e3_as_16.makeBeginElse();
+          spv::Id color_7e3_plain;
+          {
+            // NaN converts by its sign like infinity.
+            spv::Id rgb = builder_->createRvalueSwizzle(
+                spv::NoPrecision, type_float3_, color, rgb_swizzle);
+            spv::Id rgb_positive_nan = builder_->createBinOp(
+                spv::OpLogicalAnd, type_bool3_,
+                builder_->createUnaryOp(spv::OpIsNan, type_bool3_, rgb),
+                builder_->createBinOp(
+                    spv::OpSGreaterThanEqual, type_bool3_,
+                    builder_->createUnaryOp(spv::OpBitcast, type_int3_, rgb),
+                    builder_->smearIntConstant(0, type_int3_)));
+            spv::Id rgb_max =
+                builder_->smearFloatConstant(31.875f, type_float3_);
+            rgb = builder_->createTriOp(
+                spv::OpSelect, type_float3_, rgb_positive_nan, rgb_max,
+                builder_->createTriBuiltinCall(
+                    type_float3_, ext_inst_glsl_std_450_, GLSLstd450NClamp, rgb,
+                    const_float3_0_, rgb_max));
+            color_7e3_plain =
+                make_rgba(builder_->createTriOp(
+                              spv::OpSelect, type_float3_,
+                              builder_->smearScalar(spv::NoPrecision, unblended,
+                                                    type_bool3_),
+                              RoundTo7e3(rgb, false), rgb),
+                          builder_->createNoContractionBinOp(
+                              spv::OpFMul, type_float_,
+                              builder_->createUnaryOp(
+                                  spv::OpConvertUToF, type_float_,
+                                  FloatToUnorm(builder_->createCompositeExtract(
+                                                   color, type_float_, 3),
+                                               2)),
+                              builder_->makeFloatConstant(1.0f / 3.0f)));
+          }
+          if_7e3_as_16.makeEndIf();
+          color_7e3 =
+              if_7e3_as_16.createMergePhi(color_7e3_as_16, color_7e3_plain);
         }
         if_7e3.makeEndIf();
         color = if_7e3.createMergePhi(color_7e3, color);
@@ -1349,71 +1659,51 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
         // times the format's maximum, rounded half up, NaN as 1 if positive
         // and 0 if negative. The host conversion of the quotient is exact,
         // unlike its own rounding near the halfway points.
-        id_vector_temp_.clear();
-        id_vector_temp_.push_back(
-            builder_->makeIntConstant(kSystemConstantColorUnormMax));
-        id_vector_temp_.push_back(
-            builder_->makeIntConstant(int32_t(color_target_index)));
-        spv::Id unorm_max_packed = builder_->createLoad(
-            builder_->createAccessChain(spv::StorageClassUniform,
-                                        uniform_system_constants_,
-                                        id_vector_temp_),
-            spv::NoPrecision);
-        spv::Id is_float16 = builder_->createBinOp(
-            spv::OpIEqual, type_bool_,
-            builder_->createBinOp(spv::OpBitwiseAnd, type_uint_,
-                                  unorm_max_packed,
-                                  builder_->makeUintConstant(0xFFFF)),
-            builder_->makeUintConstant(kColorUnormMaxFloat16));
         SpirvBuilder::IfBuilder if_unorm(
             builder_->createBinOp(
-                spv::OpLogicalAnd, type_bool_,
-                builder_->createBinOp(spv::OpINotEqual, type_bool_,
-                                      unorm_max_packed, const_uint_0_),
-                builder_->createUnaryOp(spv::OpLogicalNot, type_bool_,
-                                        is_float16)),
+                spv::OpULessThan, type_bool_,
+                builder_->createBinOp(spv::OpISub, type_uint_, unorm_max_rgb,
+                                      builder_->makeUintConstant(1)),
+                builder_->makeUintConstant(0x7FFF)),
             spv::SelectionControlDontFlattenMask, *builder_);
         spv::Id color_unorm;
         {
-          spv::Id unorm_max_rgb = builder_->createBinOp(
-              spv::OpBitwiseAnd, type_uint_, unorm_max_packed,
-              builder_->makeUintConstant(0xFFFF));
-          spv::Id unorm_max_alpha = builder_->createBinOp(
-              spv::OpShiftRightLogical, type_uint_, unorm_max_packed,
-              builder_->makeUintConstant(16));
           id_vector_temp_.clear();
           id_vector_temp_.resize(3, unorm_max_rgb);
-          id_vector_temp_.push_back(unorm_max_alpha);
+          id_vector_temp_.push_back(builder_->createTriOp(
+              spv::OpBitFieldUExtract, type_uint_, unorm_max_packed,
+              builder_->makeUintConstant(16), builder_->makeUintConstant(15)));
           spv::Id unorm_max =
               builder_->createCompositeConstruct(type_uint4_, id_vector_temp_);
-          auto make_uint4 = [this](uint32_t value) {
-            id_vector_temp_.clear();
-            id_vector_temp_.resize(4, builder_->makeUintConstant(value));
-            return builder_->makeCompositeConstant(type_uint4_,
-                                                   id_vector_temp_);
-          };
+          // With kColorUnormMaxUnblended, the shift keeping the upper 2 of the
+          // 10 bits of the alpha.
+          id_vector_temp_.clear();
+          id_vector_temp_.resize(3, const_uint_0_);
+          id_vector_temp_.push_back(builder_->createBinOp(
+              spv::OpIMul, type_uint_,
+              builder_->createBinOp(spv::OpShiftRightLogical, type_uint_,
+                                    unorm_max_packed,
+                                    builder_->makeUintConstant(31)),
+              builder_->makeUintConstant(8)));
+          spv::Id unorm_shift =
+              builder_->createCompositeConstruct(type_uint4_, id_vector_temp_);
           spv::Id color_positive_nan = builder_->createBinOp(
               spv::OpLogicalAnd, type_bool4_,
               builder_->createUnaryOp(spv::OpIsNan, type_bool4_, color),
               builder_->createBinOp(
                   spv::OpSGreaterThanEqual, type_bool4_,
                   builder_->createUnaryOp(spv::OpBitcast, type_int4_, color),
-                  builder_->makeCompositeConstant(
-                      type_int4_,
-                      std::vector<spv::Id>(4, builder_->makeIntConstant(0)))));
+                  const_int4_0_));
           spv::Id color_clamped = builder_->createTriOp(
               spv::OpSelect, type_float4_, color_positive_nan, const_float4_1_,
               builder_->createTriBuiltinCall(
                   type_float4_, ext_inst_glsl_std_450_, GLSLstd450NClamp, color,
                   const_float4_0_, const_float4_1_));
-          id_vector_temp_.clear();
-          id_vector_temp_.resize(4, builder_->makeFloatConstant(8388608.0f));
           spv::Id color_fixed = builder_->createUnaryOp(
               spv::OpConvertFToU, type_uint4_,
-              builder_->createNoContractionBinOp(
-                  spv::OpFMul, type_float4_, color_clamped,
-                  builder_->makeCompositeConstant(type_float4_,
-                                                  id_vector_temp_)));
+              builder_->createNoContractionBinOp(spv::OpFMul, type_float4_,
+                                                 color_clamped,
+                                                 make_float4(8388608.0f)));
           // (fixed * max + 2^22) >> 23 without overflowing 32 bits, from the
           // fixed value's upper 12 and lower 11 bits.
           spv::Id color_quotient = builder_->createBinOp(
@@ -1439,17 +1729,16 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
                           make_uint4(UINT32_C(1) << 22)),
                       make_uint4(11))),
               make_uint4(12));
-          color_quotient = builder_->createBinBuiltinCall(
-              type_uint4_, ext_inst_glsl_std_450_, GLSLstd450UMin,
-              color_quotient, unorm_max);
+          color_quotient = builder_->createBinOp(
+              spv::OpShiftRightLogical, type_uint4_,
+              builder_->createBinBuiltinCall(
+                  type_uint4_, ext_inst_glsl_std_450_, GLSLstd450UMin,
+                  color_quotient, unorm_max),
+              unorm_shift);
+          unorm_max = builder_->createBinOp(
+              spv::OpShiftRightLogical, type_uint4_, unorm_max, unorm_shift);
           // The quotient times the reciprocal of the maximum, which is off by
           // far less than the host conversion's rounding needs.
-          auto make_float4 = [this](float value) {
-            id_vector_temp_.clear();
-            id_vector_temp_.resize(4, builder_->makeFloatConstant(value));
-            return builder_->makeCompositeConstant(type_float4_,
-                                                   id_vector_temp_);
-          };
           spv::Id unorm_max_reciprocal = builder_->createTriOp(
               spv::OpSelect, type_float4_,
               builder_->createBinOp(spv::OpIEqual, type_bool4_, unorm_max,
@@ -1469,11 +1758,65 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
         if_unorm.makeEndIf();
         color = if_unorm.createMergePhi(color_unorm, color);
 
+        // The 16-bit fixed formats take the color in their -32...32 fixed
+        // point. The host render target stores it remapped to -1...1, which
+        // the blend factors reading the source don't take.
+        bool rt_blend_source_used =
+            color_target_index == 0 &&
+            output_fragment_data_rt0_blend_source_ != spv::NoResult;
+        spv::Id color_blend_source = color;
+        SpirvBuilder::IfBuilder if_fixed16(
+            builder_->createBinOp(
+                spv::OpIEqual, type_bool_, unorm_max_rgb,
+                builder_->makeUintConstant(kColorUnormMaxFixed16)),
+            spv::SelectionControlDontFlattenMask, *builder_);
+        spv::Id color_fixed16, color_fixed16_blend_source = spv::NoResult;
+        {
+          spv::Id fixed = builder_->createUnaryOp(
+              spv::OpConvertSToF, type_float4_,
+              FloatToFixed16(*builder_, color, ext_inst_glsl_std_450_));
+          auto remap_scale = [&](uint32_t remapped_bit) {
+            return builder_->createTriOp(
+                spv::OpSelect, type_float_,
+                builder_->createBinOp(
+                    spv::OpINotEqual, type_bool_,
+                    builder_->createBinOp(
+                        spv::OpBitwiseAnd, type_uint_, unorm_max_packed,
+                        builder_->makeUintConstant(remapped_bit)),
+                    const_uint_0_),
+                builder_->makeFloatConstant(1.0f / 32767.0f),
+                builder_->makeFloatConstant(1.0f / 1024.0f));
+          };
+          id_vector_temp_.clear();
+          id_vector_temp_.resize(3,
+                                 remap_scale(kColorUnormMaxFixed16RGBRemapped));
+          id_vector_temp_.push_back(
+              remap_scale(kColorUnormMaxFixed16AlphaRemapped));
+          color_fixed16 = builder_->createNoContractionBinOp(
+              spv::OpFMul, type_float4_, fixed,
+              builder_->createCompositeConstruct(type_float4_,
+                                                 id_vector_temp_));
+          if (rt_blend_source_used) {
+            color_fixed16_blend_source = builder_->createNoContractionBinOp(
+                spv::OpVectorTimesScalar, type_float4_, fixed,
+                builder_->makeFloatConstant(1.0f / 1024.0f));
+          }
+        }
+        if_fixed16.makeEndIf();
+        if (rt_blend_source_used) {
+          color_blend_source =
+              if_fixed16.createMergePhi(color_fixed16_blend_source, color);
+        }
+        color = if_fixed16.createMergePhi(color_fixed16, color);
+
         // 16-bit float render targets drawn through their 16-bit unorm view
         // take the Xenos float16 bits, the host float16 conversion makes
         // infinity or NaN of exponent 31.
         SpirvBuilder::IfBuilder if_float16(
-            is_float16, spv::SelectionControlDontFlattenMask, *builder_);
+            builder_->createBinOp(
+                spv::OpIEqual, type_bool_, unorm_max_rgb,
+                builder_->makeUintConstant(kColorUnormMaxFloat16)),
+            spv::SelectionControlDontFlattenMask, *builder_);
         spv::Id color_float16;
         {
           uint_vector_temp_.clear();
@@ -1528,14 +1871,9 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
 
         // Convert to gamma space - this is incorrect, since it must be done
         // after blending on the Xbox 360, but this is just one of many blending
-        // issues in the host render target path.
+        // issues in the host render target path. The render backend rounds the
+        // linear color to 10 bits first.
         // TODO(Triang3l): Gamma as unorm8 check.
-        uint_vector_temp_.clear();
-        uint_vector_temp_.push_back(0);
-        uint_vector_temp_.push_back(1);
-        uint_vector_temp_.push_back(2);
-        spv::Id color_rgb = builder_->createRvalueSwizzle(
-            spv::NoPrecision, type_float3_, color, uint_vector_temp_);
         spv::Id is_gamma = builder_->createBinOp(
             spv::OpINotEqual, type_bool_,
             builder_->createBinOp(
@@ -1545,36 +1883,33 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
             const_uint_0_);
         SpirvBuilder::IfBuilder if_gamma(
             is_gamma, spv::SelectionControlDontFlattenMask, *builder_);
-        spv::Id color_rgb_gamma = SpirvShaderTranslator::LinearToPWLGamma(
-            builder_.get(), color_rgb, false, ext_inst_glsl_std_450_);
-        if_gamma.makeEndIf();
-        color_rgb = if_gamma.createMergePhi(color_rgb_gamma, color_rgb);
+        spv::Id color_gamma;
         {
-          std::unique_ptr<spv::Instruction> color_rgba_shuffle_op =
-              std::make_unique<spv::Instruction>(
-                  builder_->getUniqueId(), type_float4_, spv::OpVectorShuffle);
-          color_rgba_shuffle_op->addIdOperand(color_rgb);
-          color_rgba_shuffle_op->addIdOperand(color);
-          color_rgba_shuffle_op->addImmediateOperand(0);
-          color_rgba_shuffle_op->addImmediateOperand(1);
-          color_rgba_shuffle_op->addImmediateOperand(2);
-          color_rgba_shuffle_op->addImmediateOperand(3 + 3);
-          color = color_rgba_shuffle_op->getResultId();
-          builder_->getBuildPoint()->addInstruction(
-              std::move(color_rgba_shuffle_op));
+          spv::Id rgb_gamma = Linear10ToPWLGamma8(
+              *builder_, FloatToUnorm(builder_->createRvalueSwizzle(
+                                          spv::NoPrecision, type_float3_, color,
+                                          rgb_swizzle),
+                                      10));
+          id_vector_temp_.clear();
+          for (unsigned int i = 0; i < 3; ++i) {
+            id_vector_temp_.push_back(
+                builder_->createCompositeExtract(rgb_gamma, type_uint_, i));
+          }
+          id_vector_temp_.push_back(FloatToUnorm(
+              builder_->createCompositeExtract(color, type_float_, 3), 8));
+          color_gamma = builder_->createNoContractionBinOp(
+              spv::OpVectorTimesScalar, type_float4_,
+              builder_->createUnaryOp(spv::OpConvertUToF, type_float4_,
+                                      builder_->createCompositeConstruct(
+                                          type_uint4_, id_vector_temp_)),
+              builder_->makeFloatConstant(1.0f / 255.0f));
         }
+        if_gamma.makeEndIf();
+        color = if_gamma.createMergePhi(color_gamma, color);
 
-        if (color_target_index == 0 &&
-            output_fragment_data_rt0_blend_source_ != spv::NoResult) {
-          // The blend factors take the source without the remap to SNORM in
-          // the exponent bias.
-          builder_->createStore(
-              builder_->createNoContractionBinOp(
-                  spv::OpVectorTimesScalar, type_float4_, color_unbiased,
-                  builder_->createNoContractionBinOp(
-                      spv::OpFMul, type_float_, exp_bias_scales[0],
-                      builder_->makeFloatConstant(32767.0f / 1024.0f))),
-              output_fragment_data_rt0_blend_source_);
+        if (rt_blend_source_used) {
+          builder_->createStore(color_blend_source,
+                                output_fragment_data_rt0_blend_source_);
         }
 
         builder_->createStore(color, color_variable);
@@ -3929,7 +4264,7 @@ bool SpirvShaderTranslator::FSI_Fixed10Is8bpc(
          format == xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA;
 }
 
-spv::Id SpirvShaderTranslator::FSI_FloatToUnorm(spv::Id value, uint32_t bits) {
+spv::Id SpirvShaderTranslator::FloatToUnorm(spv::Id value, uint32_t bits) {
   spv::Id float_type = builder_->getTypeId(value);
   uint32_t component_count =
       uint32_t(builder_->getNumTypeConstituents(float_type));
@@ -3987,6 +4322,36 @@ spv::Id SpirvShaderTranslator::FSI_FloatToUnorm(spv::Id value, uint32_t bits) {
       builder_->smearUintConstant(11, uint_type));
 }
 
+spv::Id SpirvShaderTranslator::RoundTo7e3(spv::Id value, bool truncate) {
+  // The denormals below 0.25 are steps of 2^-9, above the mantissa has 7 bits.
+  spv::Id denormal = builder_->createNoContractionBinOp(
+      spv::OpVectorTimesScalar, type_float3_, value,
+      builder_->makeFloatConstant(512.0f));
+  denormal = builder_->createNoContractionBinOp(
+      spv::OpVectorTimesScalar, type_float3_,
+      truncate
+          ? builder_->createUnaryBuiltinCall(
+                type_float3_, ext_inst_glsl_std_450_, GLSLstd450Floor, denormal)
+          : RoundHalfUp(*builder_, denormal, ext_inst_glsl_std_450_),
+      builder_->makeFloatConstant(1.0f / 512.0f));
+  spv::Id normal = builder_->createUnaryOp(spv::OpBitcast, type_uint3_, value);
+  if (!truncate) {
+    normal =
+        builder_->createBinOp(spv::OpIAdd, type_uint3_, normal,
+                              builder_->smearUintConstant(0x8000, type_uint3_));
+  }
+  normal = builder_->createUnaryOp(
+      spv::OpBitcast, type_float3_,
+      builder_->createBinOp(
+          spv::OpBitwiseAnd, type_uint3_, normal,
+          builder_->smearUintConstant(0xFFFF0000, type_uint3_)));
+  return builder_->createTriOp(
+      spv::OpSelect, type_float3_,
+      builder_->createBinOp(spv::OpFOrdLessThan, type_bool3_, value,
+                            builder_->smearFloatConstant(0.25f, type_float3_)),
+      denormal, normal);
+}
+
 spv::Id SpirvShaderTranslator::FSI_Widen8To10(spv::Id value) {
   spv::Id type = builder_->getTypeId(value);
   return builder_->createBinOp(
@@ -3995,28 +4360,6 @@ spv::Id SpirvShaderTranslator::FSI_Widen8To10(spv::Id value) {
                             builder_->smearUintConstant(2, type)),
       builder_->createBinOp(spv::OpShiftRightLogical, type, value,
                             builder_->smearUintConstant(6, type)));
-}
-
-spv::Id SpirvShaderTranslator::FSI_LinearToGamma8(spv::Id linear) {
-  auto segment = [&](uint32_t shift, uint32_t offset) {
-    return builder_->createBinOp(
-        spv::OpIAdd, type_uint3_,
-        builder_->createBinOp(spv::OpShiftRightLogical, type_uint3_, linear,
-                              builder_->smearUintConstant(shift, type_uint3_)),
-        builder_->smearUintConstant(offset, type_uint3_));
-  };
-  auto below = [&](uint32_t threshold) {
-    return builder_->createBinOp(
-        spv::OpULessThan, type_bool3_, linear,
-        builder_->smearUintConstant(threshold, type_uint3_));
-  };
-  spv::Id gamma = segment(3, 128);
-  gamma = builder_->createTriOp(spv::OpSelect, type_uint3_, below(512),
-                                segment(2, 64), gamma);
-  gamma = builder_->createTriOp(spv::OpSelect, type_uint3_, below(128),
-                                segment(1, 32), gamma);
-  return builder_->createTriOp(spv::OpSelect, type_uint3_, below(64), linear,
-                               gamma);
 }
 
 spv::Id SpirvShaderTranslator::FSI_Gamma8ToLinear10(spv::Id gamma) {
@@ -4066,25 +4409,25 @@ spv::Id SpirvShaderTranslator::FSI_SourceToFixed10(
   spv::Id rgb10, alpha10;
   switch (format) {
     case xenos::ColorRenderTargetFormat::k_8_8_8_8:
-      rgb10 = FSI_Widen8To10(FSI_FloatToUnorm(rgb, 8));
-      alpha10 = FSI_Widen8To10(FSI_FloatToUnorm(alpha, 8));
+      rgb10 = FSI_Widen8To10(FloatToUnorm(rgb, 8));
+      alpha10 = FSI_Widen8To10(FloatToUnorm(alpha, 8));
       break;
     case xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA:
       // Through the stored gamma, then back to linear.
-      rgb10 =
-          FSI_Gamma8ToLinear10(FSI_LinearToGamma8(FSI_FloatToUnorm(rgb, 10)));
-      alpha10 = FSI_Widen8To10(FSI_FloatToUnorm(alpha, 8));
+      rgb10 = FSI_Gamma8ToLinear10(
+          Linear10ToPWLGamma8(*builder_, FloatToUnorm(rgb, 10)));
+      alpha10 = FSI_Widen8To10(FloatToUnorm(alpha, 8));
       break;
     case xenos::ColorRenderTargetFormat::k_2_10_10_10:
-      rgb10 = FSI_FloatToUnorm(rgb, 10);
-      alpha10 = builder_->createBinOp(spv::OpIMul, type_uint_,
-                                      FSI_FloatToUnorm(alpha, 2),
-                                      builder_->makeUintConstant(0x155));
+      rgb10 = FloatToUnorm(rgb, 10);
+      alpha10 =
+          builder_->createBinOp(spv::OpIMul, type_uint_, FloatToUnorm(alpha, 2),
+                                builder_->makeUintConstant(0x155));
       break;
     default:
       // AS_10_10_10_10 keeps the source alpha at 10 bits.
-      rgb10 = FSI_FloatToUnorm(rgb, 10);
-      alpha10 = FSI_FloatToUnorm(alpha, 10);
+      rgb10 = FloatToUnorm(rgb, 10);
+      alpha10 = FloatToUnorm(alpha, 10);
       break;
   }
   id_vector_temp_.clear();
@@ -4284,7 +4627,7 @@ spv::Id SpirvShaderTranslator::FSI_BlendFixed10(
   // Narrowed to the stored fields.
   bool is_8bpc = FSI_Fixed10Is8bpc(format);
   if (format == xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA) {
-    rgb = FSI_LinearToGamma8(rgb);
+    rgb = Linear10ToPWLGamma8(*builder_, rgb);
   } else if (is_8bpc) {
     rgb = builder_->createBinOp(spv::OpShiftRightLogical, type_uint3_, rgb,
                                 builder_->smearUintConstant(2, type_uint3_));
@@ -4323,23 +4666,23 @@ spv::Id SpirvShaderTranslator::FSI_PackUnitColor(
   spv::Id alpha = builder_->createCompositeExtract(color, type_float_, 3);
   switch (format) {
     case xenos::ColorRenderTargetFormat::k_8_8_8_8:
-      rgb = FSI_FloatToUnorm(rgb, 8);
-      alpha = FSI_FloatToUnorm(alpha, 8);
+      rgb = FloatToUnorm(rgb, 8);
+      alpha = FloatToUnorm(alpha, 8);
       break;
     case xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA:
       // Rounded to 10-bit linear first, then through the curve.
-      rgb = FSI_LinearToGamma8(FSI_FloatToUnorm(rgb, 10));
-      alpha = FSI_FloatToUnorm(alpha, 8);
+      rgb = Linear10ToPWLGamma8(*builder_, FloatToUnorm(rgb, 10));
+      alpha = FloatToUnorm(alpha, 8);
       break;
     case xenos::ColorRenderTargetFormat::k_2_10_10_10:
-      rgb = FSI_FloatToUnorm(rgb, 10);
-      alpha = FSI_FloatToUnorm(alpha, 2);
+      rgb = FloatToUnorm(rgb, 10);
+      alpha = FloatToUnorm(alpha, 2);
       break;
     default:
       // AS_10_10_10_10 converts the alpha to 10 bits and stores the top 2.
-      rgb = FSI_FloatToUnorm(rgb, 10);
+      rgb = FloatToUnorm(rgb, 10);
       alpha = builder_->createBinOp(spv::OpShiftRightLogical, type_uint_,
-                                    FSI_FloatToUnorm(alpha, 10),
+                                    FloatToUnorm(alpha, 10),
                                     builder_->makeUintConstant(8));
       break;
   }

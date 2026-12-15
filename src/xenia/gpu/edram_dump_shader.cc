@@ -438,36 +438,16 @@ std::vector<uint32_t> BuildEdramDumpShaderSpirv(
             k_2_10_10_10_FLOAT_AS_16_16_16_16: {
           // Float16 has a wider range for both color and alpha, also NaNs -
           // clamp and convert.
-          packed[0] = SpirvShaderTranslator::UnclampedFloat32To7e3(
-              builder,
-              builder.createCompositeExtract(source_vec4, type_float, 0),
-              ext_inst_glsl_std_450);
-          spv::Id width_rgb = builder.makeUintConstant(10);
-          for (uint32_t i = 1; i < 3; ++i) {
-            packed[0] = builder.createQuadOp(
-                spv::OpBitFieldInsert, type_uint, packed[0],
-                SpirvShaderTranslator::UnclampedFloat32To7e3(
-                    builder,
-                    builder.createCompositeExtract(source_vec4, type_float, i),
-                    ext_inst_glsl_std_450),
-                builder.makeUintConstant(10 * i), width_rgb);
+          spv::Id components[4];
+          for (uint32_t i = 0; i < 4; ++i) {
+            components[i] =
+                builder.createCompositeExtract(source_vec4, type_float, i);
           }
-          // Saturate and convert the alpha.
-          spv::Id alpha_saturated = builder.createTriBuiltinCall(
-              type_float, ext_inst_glsl_std_450, GLSLstd450NClamp,
-              builder.createCompositeExtract(source_vec4, type_float, 3),
-              builder.makeFloatConstant(0.0f), builder.makeFloatConstant(1.0f));
-          packed[0] = builder.createQuadOp(
-              spv::OpBitFieldInsert, type_uint, packed[0],
-              builder.createUnaryOp(
-                  spv::OpConvertFToU, type_uint,
-                  builder.createBinOp(
-                      spv::OpFAdd, type_float,
-                      builder.createBinOp(spv::OpFMul, type_float,
-                                          alpha_saturated,
-                                          builder.makeFloatConstant(3.0f)),
-                      builder.makeFloatConstant(0.5f))),
-              builder.makeUintConstant(30), builder.makeUintConstant(2));
+          packed[0] = SpirvShaderTranslator::ColorTo7e3Packed(
+              builder, components, 4,
+              key.GetColorFormat() == xenos::ColorRenderTargetFormat::
+                                          k_2_10_10_10_FLOAT_AS_16_16_16_16,
+              ext_inst_glsl_std_450);
         } break;
         case xenos::ColorRenderTargetFormat::k_16_16:
         case xenos::ColorRenderTargetFormat::k_16_16_16_16:

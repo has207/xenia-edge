@@ -5601,63 +5601,63 @@ spv::Id SpirvShaderTranslator::LinearToPWLGamma(
   assert_true(is_vector || builder_->isFloatType(value_type));
   int num_components = builder_->getNumTypeComponents(value_type);
   assert_true(num_components < 4);
-  spv::Id bool_type = is_vector ? builder_->makeVectorType(
-                                      builder_->makeBoolType(), num_components)
-                                : builder_->makeBoolType();
-
-  spv::Id const_vector_0 = builder_->smearFloatConstant(0.0f, value_type);
+  spv::Id uint_type =
+      is_vector
+          ? builder_->makeVectorType(builder_->makeUintType(32), num_components)
+          : builder_->makeUintType(32);
 
   if (!pre_saturated) {
     // Saturate, flushing NaN to 0.
     linear = builder_->createTriBuiltinCall(
         value_type, ext_inst_glsl_std_450_, GLSLstd450NClamp, linear,
-        const_vector_0, builder_->smearFloatConstant(1.0f, value_type));
+        builder_->smearFloatConstant(0.0f, value_type),
+        builder_->smearFloatConstant(1.0f, value_type));
   }
 
-  spv::Id is_piece_at_least_3 = builder_->createBinOp(
-      spv::OpFOrdGreaterThanEqual, bool_type, linear,
-      builder_->smearFloatConstant(512.0f / 1023.0f, value_type));
-  spv::Id scale_3_or_2 = builder_->createTriOp(
-      spv::OpSelect, value_type, is_piece_at_least_3,
-      builder_->smearFloatConstant(1023.0f / 8.0f, value_type),
-      builder_->smearFloatConstant(1023.0f / 4.0f, value_type));
-  spv::Id offset_3_or_2 = builder_->createTriOp(
-      spv::OpSelect, value_type, is_piece_at_least_3,
-      builder_->smearFloatConstant(128.0f / 255.0f, value_type),
-      builder_->smearFloatConstant(64.0f / 255.0f, value_type));
-
-  spv::Id is_piece_at_least_1 = builder_->createBinOp(
-      spv::OpFOrdGreaterThanEqual, bool_type, linear,
-      builder_->smearFloatConstant(64.0f / 1023.0f, value_type));
-  spv::Id scale_1_or_0 = builder_->createTriOp(
-      spv::OpSelect, value_type, is_piece_at_least_1,
-      builder_->smearFloatConstant(1023.0f / 2.0f, value_type),
-      builder_->smearFloatConstant(1023.0f, value_type));
-  spv::Id offset_1_or_0 = builder_->createTriOp(
-      spv::OpSelect, value_type, is_piece_at_least_1,
-      builder_->smearFloatConstant(32.0f / 255.0f, value_type), const_vector_0);
-
-  spv::Id is_piece_at_least_2 = builder_->createBinOp(
-      spv::OpFOrdGreaterThanEqual, bool_type, linear,
-      builder_->smearFloatConstant(128.0f / 1023.0f, value_type));
-  spv::Id scale =
-      builder_->createTriOp(spv::OpSelect, value_type, is_piece_at_least_2,
-                            scale_3_or_2, scale_1_or_0);
-  spv::Id offset =
-      builder_->createTriOp(spv::OpSelect, value_type, is_piece_at_least_2,
-                            offset_3_or_2, offset_1_or_0);
-
-  // gamma = trunc(linear * scale) * (1.0f / 255.0f) + offset
-  return builder_->createNoContractionBinOp(
-      spv::OpFAdd, value_type,
+  spv::Op value_times_scalar_opcode =
+      is_vector ? spv::OpVectorTimesScalar : spv::OpFMul;
+  // gamma = encode(uint(linear * 1023.0f + 0.5f)) * (1.0f / 255.0f)
+  spv::Id linear10 = builder_->createUnaryOp(
+      spv::OpConvertFToU, uint_type,
       builder_->createNoContractionBinOp(
-          is_vector ? spv::OpVectorTimesScalar : spv::OpFMul, value_type,
-          builder_->createUnaryBuiltinCall(
-              value_type, ext_inst_glsl_std_450_, GLSLstd450Trunc,
-              builder_->createNoContractionBinOp(spv::OpFMul, value_type,
-                                                 linear, scale)),
-          builder_->makeFloatConstant(1.0f / 255.0f)),
-      offset);
+          spv::OpFAdd, value_type,
+          builder_->createNoContractionBinOp(
+              value_times_scalar_opcode, value_type, linear,
+              builder_->makeFloatConstant(1023.0f)),
+          builder_->smearFloatConstant(0.5f, value_type)));
+  return builder_->createNoContractionBinOp(
+      value_times_scalar_opcode, value_type,
+      builder_->createUnaryOp(spv::OpConvertUToF, value_type,
+                              Linear10ToPWLGamma8(*builder_, linear10)),
+      builder_->makeFloatConstant(1.0f / 255.0f));
+}
+
+spv::Id SpirvShaderTranslator::Linear10ToPWLGamma8(SpirvBuilder& builder,
+                                                   spv::Id linear) {
+  spv::Id type = builder.getTypeId(linear);
+  int num_components = builder.getNumTypeComponents(type);
+  spv::Id bool_type =
+      num_components > 1
+          ? builder.makeVectorType(builder.makeBoolType(), num_components)
+          : builder.makeBoolType();
+  // The slope halves at 64, 128 and 512, dropping the fraction.
+  auto segment = [&](uint32_t shift, uint32_t offset) {
+    return builder.createBinOp(
+        spv::OpIAdd, type,
+        builder.createBinOp(spv::OpShiftRightLogical, type, linear,
+                            builder.smearUintConstant(shift, type)),
+        builder.smearUintConstant(offset, type));
+  };
+  auto below = [&](uint32_t threshold) {
+    return builder.createBinOp(spv::OpULessThan, bool_type, linear,
+                               builder.smearUintConstant(threshold, type));
+  };
+  spv::Id gamma = segment(3, 128);
+  gamma = builder.createTriOp(spv::OpSelect, type, below(512), segment(2, 64),
+                              gamma);
+  gamma = builder.createTriOp(spv::OpSelect, type, below(128), segment(1, 32),
+                              gamma);
+  return builder.createTriOp(spv::OpSelect, type, below(64), linear, gamma);
 }
 
 }  // namespace gpu

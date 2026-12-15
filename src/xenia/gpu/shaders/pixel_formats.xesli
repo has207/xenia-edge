@@ -118,9 +118,19 @@ uint XePackFixed(float value, uint bits, uint num_format) {
     packed = uint(int(min(max(value, float(signed_min)), float(signed_max)) +
                       (value >= 0.0f ? 0.5f : -0.5f)));
   } else {
-    // Unsigned fraction, float-on-fixed, or anything unexpected: keep the
-    // usual unsigned-fraction pack.
-    packed = uint(saturate_xe(value) * float(unsigned_max) + 0.5f);
+    // Unsigned fraction, float-on-fixed, or anything unexpected: value * max
+    // rounded half up exactly, which value * max + 0.5 in float32 may round
+    // past. With value = mantissa * 2^-shift, that's
+    // (floor(mantissa * max * 2^(1 - shift)) + 1) / 2, the product split at
+    // mantissa bit 12 to fit 32 bits.
+    uint value_bits = float_bits_to_uint_xe(saturate_xe(value));
+    uint mantissa = (value_bits & 0x7FFFFFu) | 0x800000u;
+    uint shift = 150u - ((value_bits >> 23u) & 0xFFu);
+    packed = ((((mantissa >> 12u) * unsigned_max +
+                (((mantissa & 0xFFFu) * unsigned_max) >> 12u)) >>
+               min(shift - 13u, 31u)) +
+              1u) >>
+             1u;
   }
   return packed & unsigned_max;
 }
