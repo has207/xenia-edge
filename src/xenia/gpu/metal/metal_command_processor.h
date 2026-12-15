@@ -431,60 +431,19 @@ class MetalCommandProcessor : public CommandProcessor {
       SpirvShader& shader, uint64_t modification, bool allow_async,
       ShaderCompileStatus* compile_status_out);
 
-  // One MSC stage of a tessellated draw.
-  struct DxilTessellationStage {
-    MTL::Library* library = nullptr;
-    MTL::Function* function = nullptr;
-    std::string function_name;
-    MetalShaderReflection reflection;
-  };
-  // The host vertex and hull shaders linked with one guest domain shader.
-  // Tessellation emulation links all three together, so they are cached as a
-  // unit rather than per stage.
-  struct DxilTessellationShaders {
-    DxilTessellationShaders() = default;
-    DxilTessellationShaders(const DxilTessellationShaders&) = delete;
-    DxilTessellationShaders& operator=(const DxilTessellationShaders&) = delete;
-    ~DxilTessellationShaders() {
-      for (DxilTessellationStage* stage : {&vertex, &hull, &domain}) {
-        if (stage->function) {
-          stage->function->release();
-        }
-        if (stage->library) {
-          stage->library->release();
-        }
-      }
-    }
-
-    DxilTessellationStage vertex;
-    DxilTessellationStage hull;
-    DxilTessellationStage domain;
-  };
-  // The three linked stages for one guest domain shader. A compile thread
-  // builds them, so this reports kPending until it lands.
-  DxilTessellationShaders* GetDxilTessellationShaders(
-      DxilShader& domain_shader, uint64_t domain_modification,
-      xenos::TessellationMode tessellation_mode,
-      Shader::HostVertexShaderType host_vertex_shader_type, bool allow_async,
-      ShaderCompileStatus* compile_status_out);
+  // The guest vertex shader is the domain shader of a tessellated draw, run
+  // as the post-tessellation vertex function.
   MTL::RenderPipelineState* GetOrCreateDxilTessellationPipelineState(
-      const DxilTessellationShaders& shaders,
-      const Shader::Translation* domain_translation,
+      DxilShader::DxilTranslation* domain_translation,
+      DxilShader::DxilTranslation* pixel_translation,
       xenos::TessellationMode tessellation_mode,
       Shader::HostVertexShaderType host_vertex_shader_type,
-      DxilShader::DxilTranslation* pixel_translation, const RegisterFile& regs,
-      PipelineCompileStatus* compile_status_out);
-  MTL::RenderPipelineState* CreateDxilTessellationPipelineState(
-      const PipelineCompileRequest& request, std::string* error_out);
-  // Builds one linked stage set. Runs on a compile thread, from the domain
-  // SPIR-V the draw thread already produced.
-  bool BuildDxilTessellationShaders(
-      const std::vector<uint8_t>& domain_spirv, uint64_t domain_ucode_hash,
-      xenos::TessellationMode tessellation_mode,
-      Shader::HostVertexShaderType host_vertex_shader_type,
-      DxilTessellationShaders& shaders_out);
-  // MSC's tessellator lookup tables, allocated once and kept resident.
-  bool EnsureTessellatorTablesBuffer();
+      const RegisterFile& regs, PipelineCompileStatus* compile_status_out);
+  // Fills this draw's tessellation factors and the domain shader's control
+  // points on the CPU, binds them and draws the patches.
+  bool DrawDxilTessellatedPatches(
+      const PrimitiveProcessor::ProcessingResult& primitive_processing_result,
+      const DrawIndexBuffer& draw_index_buffer);
 
   // Metal device and command queue (from provider)
   MTL::Device* device_ = nullptr;
@@ -555,12 +514,6 @@ class MetalCommandProcessor : public CommandProcessor {
   // Owns the root signature the DXIL shaders are compiled against.
   MetalShaderConverter metal_shader_converter_;
   MetalDxilBinder dxil_binder_;
-  // Keyed by domain shader hash, modification, tessellation mode and host
-  // vertex shader type, which together pick all three linked stages.
-  std::unordered_map<uint64_t, std::unique_ptr<DxilTessellationShaders>>
-      dxil_tessellation_cache_;
-  MTL::Buffer* tessellator_tables_buffer_ = nullptr;
-  bool mesh_shader_supported_ = false;
   // Includes user clip planes and tessellation constants.
   SpirvShaderTranslator::SystemConstants spirv_system_constants_ = {};
   struct ShaderCompileRequest {
@@ -635,22 +588,6 @@ class MetalCommandProcessor : public CommandProcessor {
     MTL::Function* vertex_function = nullptr;
     MTL::Function* fragment_function = nullptr;
     uint8_t priority = 0;
-    // kDxilTessellation: owned by dxil_tessellation_cache_, which outlives
-    // every compile thread, as does the fragment library's translation.
-    const DxilTessellationShaders* tessellation_shaders = nullptr;
-    MTL::Library* fragment_library = nullptr;
-    std::string fragment_function_name;
-  };
-  // Building one DxilTessellationShaders set, off the draw thread.
-  struct TessellationShadersCompileRequest {
-    uint64_t key = 0;
-    // Points into the domain Translation, which is immutable once translated.
-    const std::vector<uint8_t>* domain_spirv = nullptr;
-    uint64_t domain_ucode_hash = 0;
-    xenos::TessellationMode tessellation_mode =
-        xenos::TessellationMode::kDiscrete;
-    Shader::HostVertexShaderType host_vertex_shader_type =
-        Shader::HostVertexShaderType::kVertex;
   };
   struct ShaderCompileRequestCompare {
     bool operator()(const ShaderCompileRequest& a,
@@ -675,9 +612,6 @@ class MetalCommandProcessor : public CommandProcessor {
   std::unordered_set<Shader::Translation*> async_shader_failed_;
   std::unordered_set<uint64_t> async_pipeline_pending_;
   std::unordered_set<uint64_t> async_pipeline_failed_;
-  std::queue<TessellationShadersCompileRequest> async_tess_shaders_queue_;
-  std::unordered_set<uint64_t> async_tess_shaders_pending_;
-  std::unordered_set<uint64_t> async_tess_shaders_failed_;
   std::mutex async_compile_mutex_;
   std::condition_variable async_compile_cv_;
   // Signalled when the last in-flight task finishes, for AwaitAsyncCompiles.
@@ -729,7 +663,9 @@ class MetalCommandProcessor : public CommandProcessor {
       MslShader::MslTranslation* pixel_translation,
       Shader::HostVertexShaderType host_vertex_shader_type,
       const RegisterFile& regs, PipelineCompileStatus* compile_status_out);
-  MTL::RenderPipelineState* CreateMslTessellationPipelineState(
+  // Both paths' tessellation pipelines: the domain shader is the
+  // post-tessellation vertex function.
+  MTL::RenderPipelineState* CreateTessellationPipelineState(
       const PipelineCompileRequest& request, std::string* error_out);
   bool EnsureTessFactorBuffer(uint32_t patch_count);
 

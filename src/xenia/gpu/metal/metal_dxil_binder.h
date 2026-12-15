@@ -61,7 +61,7 @@ class MetalDxilBinder {
   // cache dropped whenever the transient pool's pages can be recycled.
   bool Bind(MTL::RenderCommandEncoder* encoder,
             const SpirvShader* vertex_shader, const SpirvShader* pixel_shader,
-            const Constants& constants, bool memexport_used, bool tessellated);
+            const Constants& constants, bool memexport_used);
 
  private:
   static constexpr uint32_t kStageVertex = 0;

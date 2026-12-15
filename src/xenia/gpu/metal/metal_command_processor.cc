@@ -35,6 +35,7 @@
 #include "metal_irconverter_runtime.h"
 
 #include "third_party/fmt/include/fmt/format.h"
+#include "third_party/half/include/half.hpp"
 #include "xenia/base/assert.h"
 #include "xenia/base/cvar.h"
 #include "xenia/base/filesystem.h"
@@ -47,10 +48,8 @@
 #include "xenia/gpu/gpu_flags.h"
 #include "xenia/gpu/graphics_system.h"
 #include "xenia/gpu/metal/metal_graphics_system.h"
-#include "xenia/gpu/metal/metal_tessellation_shaders.h"
 #include "xenia/gpu/packet_disassembler.h"
 #include "xenia/gpu/registers.h"
-#include "xenia/gpu/spirv_to_dxil_compiler.h"
 #include "xenia/gpu/texture_util.h"
 #include "xenia/gpu/xenos.h"
 #include "xenia/kernel/kernel_state.h"
@@ -93,60 +92,9 @@ namespace {
 // same SpirvShaderTranslator output.
 bool UseDxilPath() { return cvars::metal_use_dxil; }
 
-bool CreateMetalFunction(MTL::Device* device,
-                         const MetalShaderConversionResult& conversion,
-                         MTL::Library*& library_out,
-                         MTL::Function*& function_out) {
-  NS::Error* error = nullptr;
-  dispatch_data_t metallib_data = dispatch_data_create(
-      conversion.metallib.data(), conversion.metallib.size(), nullptr,
-      DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-  MTL::Library* library = device->newLibrary(metallib_data, &error);
-  dispatch_release(metallib_data);
-  if (!library) {
-    return false;
-  }
-  NS::String* name = NS::String::string(conversion.entry_point_name.c_str(),
-                                        NS::UTF8StringEncoding);
-  MTL::Function* function = library->newFunction(name);
-  if (!function) {
-    library->release();
-    return false;
-  }
-  library_out = library;
-  function_out = function;
-  return true;
-}
-
-const char* StageNameOf(MetalShaderStage stage) {
-  switch (stage) {
-    case MetalShaderStage::kHull:
-      return "hull";
-    case MetalShaderStage::kDomain:
-      return "domain";
-    default:
-      return "vertex";
-  }
-}
-
-IRRuntimeTessellationPipelineConfig BuildTessellationPipelineConfig(
-    const MetalShaderReflection& vertex, const MetalShaderReflection& hull,
-    const MetalShaderReflection& domain) {
-  IRRuntimeTessellationPipelineConfig config = {};
-  config.outputPrimitiveType =
-      IRRuntimeTessellatorOutputPrimitive(hull.hs_tessellator_output_primitive);
-  config.vsOutputSizeInBytes = vertex.vertex_output_size_in_bytes;
-  config.gsMaxInputPrimitivesPerMeshThreadgroup =
-      domain.ds_max_input_prims_per_mesh_threadgroup;
-  config.hsMaxPatchesPerObjectThreadgroup =
-      hull.hs_max_patches_per_object_threadgroup;
-  config.hsInputControlPointCount = hull.hs_input_control_point_count;
-  config.hsMaxObjectThreadsPerThreadgroup =
-      hull.hs_max_object_threads_per_patch;
-  config.hsMaxTessellationFactor = hull.hs_max_tessellation_factor;
-  config.gsInstanceCount = 1;
-  return config;
-}
+// spirv2air's default GraphicsBindings::controlPointBuffer, where a domain
+// shader reads its control point indices.
+constexpr uint32_t kDxilControlPointBufferIndex = 6;
 
 void GetBoundRenderTargetSize(const MetalRenderTargetCache* render_target_cache,
                               uint32_t fallback_width, uint32_t fallback_height,
@@ -733,15 +681,10 @@ void MetalCommandProcessor::ShutdownAsyncCompilation() {
       request.fragment_function = nullptr;
     }
   }
-  while (!async_tess_shaders_queue_.empty()) {
-    async_tess_shaders_queue_.pop();
-  }
   async_shader_pending_.clear();
   async_shader_failed_.clear();
   async_pipeline_pending_.clear();
   async_pipeline_failed_.clear();
-  async_tess_shaders_pending_.clear();
-  async_tess_shaders_failed_.clear();
   async_compile_busy_ = 0;
   async_compile_shutdown_ = false;
 }
@@ -846,11 +789,7 @@ bool MetalCommandProcessor::EnqueuePipelineCompilation(
   if (!cvars::async_shader_compilation || async_compile_threads_.empty()) {
     return false;
   }
-  // A DXIL tessellation pipeline is linked from the MSC stage libraries, not
-  // from Metal functions, so it is the one kind with no vertex function.
-  if (request.description.kind == PipelineKind::kDxilTessellation
-          ? request.tessellation_shaders == nullptr
-          : request.vertex_function == nullptr) {
+  if (!request.vertex_function) {
     return false;
   }
 
@@ -1031,9 +970,8 @@ MTL::RenderPipelineState* MetalCommandProcessor::CreatePipelineState(
   }
   switch (request.description.kind) {
     case PipelineKind::kMslTessellation:
-      return CreateMslTessellationPipelineState(request, error_out);
     case PipelineKind::kDxilTessellation:
-      return CreateDxilTessellationPipelineState(request, error_out);
+      return CreateTessellationPipelineState(request, error_out);
     case PipelineKind::kRender:
       break;
   }
@@ -1076,7 +1014,7 @@ MTL::RenderPipelineState* MetalCommandProcessor::CreatePipelineState(
 }
 
 MTL::RenderPipelineState*
-MetalCommandProcessor::CreateMslTessellationPipelineState(
+MetalCommandProcessor::CreateTessellationPipelineState(
     const PipelineCompileRequest& request, std::string* error_out) {
   if (!request.vertex_function) {
     if (error_out) {
@@ -1114,9 +1052,12 @@ MetalCommandProcessor::CreateMslTessellationPipelineState(
           MTL::TessellationPartitionModeFractionalEven);
       break;
   }
-  // The domain shader reads control points from shared memory.
+  // Patches are drawn without a control point index buffer.
   desc->setTessellationControlPointIndexType(
       MTL::TessellationControlPointIndexTypeNone);
+  // The domain shaders declare VertexOrderCw, like the Direct3D 12 hull
+  // shaders' triangle_cw.
+  desc->setTessellationOutputWindingOrder(MTL::WindingClockwise);
 
   ApplyColorAttachmentState(desc->colorAttachments(), request);
   desc->setDepthAttachmentPixelFormat(
@@ -1140,108 +1081,20 @@ MetalCommandProcessor::CreateMslTessellationPipelineState(
   return pipeline;
 }
 
-MTL::RenderPipelineState*
-MetalCommandProcessor::CreateDxilTessellationPipelineState(
-    const PipelineCompileRequest& request, std::string* error_out) {
-  const DxilTessellationShaders* shaders = request.tessellation_shaders;
-  if (!shaders) {
-    if (error_out) {
-      *error_out = "missing tessellation stages";
-    }
-    return nullptr;
-  }
-  const MetalShaderReflection& hull = shaders->hull.reflection;
-  const MetalShaderReflection& domain = shaders->domain.reflection;
-  auto output_primitive =
-      IRRuntimeTessellatorOutputPrimitive(hull.hs_tessellator_output_primitive);
-  IRRuntimePrimitiveType geometry_primitive = IRRuntimePrimitiveTypeTriangle;
-  const char* geometry_function = kIRTrianglePassthroughGeometryShader;
-  switch (output_primitive) {
-    case IRRuntimeTessellatorOutputPoint:
-      geometry_primitive = IRRuntimePrimitiveTypePoint;
-      geometry_function = kIRPointPassthroughGeometryShader;
-      break;
-    case IRRuntimeTessellatorOutputLine:
-      geometry_primitive = IRRuntimePrimitiveTypeLine;
-      geometry_function = kIRLinePassthroughGeometryShader;
-      break;
-    default:
-      break;
-  }
-  if (!IRRuntimeValidateTessellationPipeline(
-          output_primitive, geometry_primitive,
-          hull.hs_output_control_point_size, domain.ds_input_control_point_size,
-          hull.hs_patch_constants_size, domain.ds_patch_constants_size,
-          hull.hs_output_control_point_count,
-          domain.ds_input_control_point_count)) {
-    if (error_out) {
-      *error_out = "hull and domain stages are not compatible";
-    }
-    return nullptr;
-  }
-
-  MTL::MeshRenderPipelineDescriptor* desc =
-      MTL::MeshRenderPipelineDescriptor::alloc()->init();
-  ApplyColorAttachmentState(desc->colorAttachments(), request);
-  desc->setDepthAttachmentPixelFormat(
-      MTL::PixelFormat(request.description.depth_format));
-  desc->setStencilAttachmentPixelFormat(
-      MTL::PixelFormat(request.description.stencil_format));
-  desc->setRasterSampleCount(request.description.sample_count);
-  // The pixel shader writes the alpha to mask coverage as its sample mask.
-  desc->setAlphaToCoverageEnabled(false);
-
-  IRGeometryTessellationEmulationPipelineDescriptor ir_desc = {};
-  // No stage-in: the guest fetches vertices from shared memory, so the host
-  // vertex shader takes no attributes.
-  ir_desc.stageInLibrary = nullptr;
-  ir_desc.vertexLibrary = shaders->vertex.library;
-  ir_desc.vertexFunctionName = shaders->vertex.function_name.c_str();
-  ir_desc.hullLibrary = shaders->hull.library;
-  ir_desc.hullFunctionName = shaders->hull.function_name.c_str();
-  ir_desc.domainLibrary = shaders->domain.library;
-  ir_desc.domainFunctionName = shaders->domain.function_name.c_str();
-  // MSC synthesizes the passthrough. The guest has no geometry shader.
-  ir_desc.geometryLibrary = nullptr;
-  ir_desc.geometryFunctionName = geometry_function;
-  ir_desc.fragmentLibrary = request.fragment_library;
-  ir_desc.fragmentFunctionName = request.fragment_function_name.empty()
-                                     ? nullptr
-                                     : request.fragment_function_name.c_str();
-  ir_desc.basePipelineDescriptor = desc;
-  ir_desc.pipelineConfig =
-      BuildTessellationPipelineConfig(shaders->vertex.reflection, hull, domain);
-
-  NS::Error* error = nullptr;
-  MTL::RenderPipelineState* pipeline =
-      IRRuntimeNewGeometryTessellationEmulationPipeline(device_, &ir_desc,
-                                                        &error);
-  desc->release();
-  if (!pipeline && error_out && error) {
-    NS::String* description = error->localizedDescription();
-    if (description) {
-      *error_out = description->utf8String();
-    }
-  }
-  return pipeline;
-}
-
 void MetalCommandProcessor::AsyncCompileThread(size_t thread_index) {
   xe::threading::set_name(fmt::format("Metal Shaders {}", thread_index));
   std::unique_ptr<SpirvShaderTranslator> worker_translator =
       CreateSpirvShaderTranslator();
   while (true) {
-    enum class RequestKind { kPipeline, kShader, kTessellationShaders };
+    enum class RequestKind { kPipeline, kShader };
     RequestKind request_kind = RequestKind::kPipeline;
     ShaderCompileRequest shader_request;
     PipelineCompileRequest pipeline_request;
-    TessellationShadersCompileRequest tess_shaders_request;
     {
       std::unique_lock<std::mutex> lock(async_compile_mutex_);
       async_compile_cv_.wait(lock, [this]() {
         return async_compile_shutdown_ || !async_shader_queue_.empty() ||
-               !async_pipeline_queue_.empty() ||
-               !async_tess_shaders_queue_.empty();
+               !async_pipeline_queue_.empty();
       });
       if (async_compile_shutdown_) {
         return;
@@ -1252,38 +1105,16 @@ void MetalCommandProcessor::AsyncCompileThread(size_t thread_index) {
         request_kind = RequestKind::kPipeline;
         pipeline_request = async_pipeline_queue_.top();
         async_pipeline_queue_.pop();
-      } else if (!async_shader_queue_.empty()) {
+      } else {
         request_kind = RequestKind::kShader;
         shader_request = async_shader_queue_.top();
         async_shader_queue_.pop();
-      } else {
-        request_kind = RequestKind::kTessellationShaders;
-        tess_shaders_request = async_tess_shaders_queue_.front();
-        async_tess_shaders_queue_.pop();
       }
       ++async_compile_busy_;
     }
 
     NS::AutoreleasePool* pool = NS::AutoreleasePool::alloc()->init();
-    if (request_kind == RequestKind::kTessellationShaders) {
-      auto shaders = std::make_unique<DxilTessellationShaders>();
-      bool compiled = BuildDxilTessellationShaders(
-          *tess_shaders_request.domain_spirv,
-          tess_shaders_request.domain_ucode_hash,
-          tess_shaders_request.tessellation_mode,
-          tess_shaders_request.host_vertex_shader_type, *shaders);
-      std::lock_guard<std::mutex> lock(async_compile_mutex_);
-      async_tess_shaders_pending_.erase(tess_shaders_request.key);
-      if (compiled) {
-        // The pending set admits one build per key, so this always inserts.
-        // A loser would release its stages through the destructor.
-        dxil_tessellation_cache_.emplace(tess_shaders_request.key,
-                                         std::move(shaders));
-      } else {
-        async_tess_shaders_failed_.insert(tess_shaders_request.key);
-      }
-      FinishAsyncCompileTaskLocked();
-    } else if (request_kind == RequestKind::kPipeline) {
+    if (request_kind == RequestKind::kPipeline) {
       std::string pipeline_error;
       MTL::RenderPipelineState* pipeline =
           CreatePipelineState(pipeline_request, &pipeline_error);
@@ -1711,10 +1542,6 @@ bool MetalCommandProcessor::SetupContext() {
         "MetalCommandProcessor: SharedEvent unavailable; falling back to "
         "waitUntilCompleted");
   }
-
-  // MSC runs tessellation as object and mesh stages.
-  mesh_shader_supported_ = device_->supportsFamily(MTL::GPUFamilyApple7) ||
-                           device_->supportsFamily(MTL::GPUFamilyMac2);
 
   draw_ring_count_ = std::max<int32_t>(1, ::cvars::metal_draw_ring_count);
   if (!UseDxilPath()) {
@@ -2162,11 +1989,6 @@ void MetalCommandProcessor::ShutdownContext() {
     }
   }
   async_pipeline_cache_.clear();
-  dxil_tessellation_cache_.clear();
-  if (tessellator_tables_buffer_) {
-    tessellator_tables_buffer_->release();
-    tessellator_tables_buffer_ = nullptr;
-  }
   guest_shader_cache_.clear();
   spirv_shader_translator_.reset();
 
@@ -2223,15 +2045,6 @@ void MetalCommandProcessor::TranslateShadersForStorage(
     if (!it->second->is_ucode_analyzed()) {
       it->second->AnalyzeUcode(ucode_disasm_buffer_);
     }
-    // A domain modification's SPIR-V is a tessellation evaluation module, which
-    // the DXIL path cannot build as a standalone vertex function.
-    // GetDxilTessellationShaders links it with the host stages instead.
-    if (UseDxilPath() && it->second->type() == xenos::ShaderType::kVertex &&
-        Shader::IsHostVertexShaderTypeDomain(
-            SpirvShaderTranslator::Modification(modification)
-                .vertex.host_vertex_shader_type)) {
-      continue;
-    }
     ShaderCompileStatus status = ShaderCompileStatus::kReady;
     GetOrCreateHostTranslation(*it->second, modification, /*allow_async=*/true,
                                &status);
@@ -2249,32 +2062,6 @@ void MetalCommandProcessor::TranslateShadersForStorage(
 void MetalCommandProcessor::CreateStoredPipelines(
     const std::vector<PipelineStoredDescription>& stored_descriptions) {
   replaying_stored_pipelines_ = true;
-
-  // Ask for every tessellation stage set first, so the one drain below covers
-  // them all rather than one per description.
-  bool tessellation_queued = false;
-  for (const PipelineStoredDescription& stored : stored_descriptions) {
-    const PipelineDescription& description = stored.description;
-    if (!UseDxilPath() ||
-        PipelineKind(description.kind) != PipelineKind::kDxilTessellation) {
-      continue;
-    }
-    auto it = guest_shader_cache_.find(description.vertex_shader_hash);
-    if (it == guest_shader_cache_.end()) {
-      continue;
-    }
-    ShaderCompileStatus status = ShaderCompileStatus::kReady;
-    GetDxilTessellationShaders(*static_cast<DxilShader*>(it->second.get()),
-                               description.vertex_shader_modification,
-                               description.tessellation_mode,
-                               description.host_vertex_shader_type,
-                               /*allow_async=*/true, &status);
-    tessellation_queued |= status == ShaderCompileStatus::kPending;
-  }
-  if (tessellation_queued) {
-    AwaitAsyncCompiles();
-  }
-
   ReplayStoredPipelines(stored_descriptions,
                         [this](const PipelineStoredDescription& stored) {
                           return QueueStoredPipeline(stored);
@@ -2317,33 +2104,14 @@ const char* MetalCommandProcessor::QueueStoredPipeline(
   request.description = description;
   request.pipeline_key = description.GetHash();
   request.priority = pixel_translation ? 2 : 1;
-  if (PipelineKind(description.kind) == PipelineKind::kDxilTessellation) {
-    // The domain modification never becomes a standalone vertex function, so
-    // it is asked for through the linked stages rather than translated here.
-    const DxilTessellationShaders* shaders = GetDxilTessellationShaders(
-        *static_cast<DxilShader*>(vertex_it->second.get()),
-        description.vertex_shader_modification, description.tessellation_mode,
-        description.host_vertex_shader_type, /*allow_async=*/true, &status);
-    if (!shaders) {
-      return "tessellation stages failed";
-    }
-    request.tessellation_shaders = shaders;
-    if (pixel_translation) {
-      auto* dxil_pixel =
-          static_cast<DxilShader::DxilTranslation*>(pixel_translation);
-      request.fragment_library = dxil_pixel->metal_library();
-      request.fragment_function_name = dxil_pixel->entry_point_name();
-    }
-  } else {
-    Shader::Translation* vertex_translation = GetOrCreateHostTranslation(
-        *vertex_it->second, description.vertex_shader_modification,
-        /*allow_async=*/false, &status);
-    if (status != ShaderCompileStatus::kReady) {
-      return "VS not buildable";
-    }
-    request.vertex_function = GetHostShaderFunction(vertex_translation);
-    request.fragment_function = GetHostShaderFunction(pixel_translation);
+  Shader::Translation* vertex_translation = GetOrCreateHostTranslation(
+      *vertex_it->second, description.vertex_shader_modification,
+      /*allow_async=*/false, &status);
+  if (status != ShaderCompileStatus::kReady) {
+    return "VS not buildable";
   }
+  request.vertex_function = GetHostShaderFunction(vertex_translation);
+  request.fragment_function = GetHostShaderFunction(pixel_translation);
 
   PipelineCompileStatus pipeline_status = PipelineCompileStatus::kFailed;
   AcquirePipelineState(request, /*allow_async=*/true, &pipeline_status);
@@ -2671,9 +2439,8 @@ void MetalCommandProcessor::OnPrimaryBufferEnd() {
 
 bool MetalCommandProcessor::IsAsyncCompileIdleLocked() const {
   return async_compile_busy_ == 0 && async_shader_queue_.empty() &&
-         async_pipeline_queue_.empty() && async_tess_shaders_queue_.empty() &&
-         async_shader_pending_.empty() && async_pipeline_pending_.empty() &&
-         async_tess_shaders_pending_.empty();
+         async_pipeline_queue_.empty() && async_shader_pending_.empty() &&
+         async_pipeline_pending_.empty();
 }
 
 void MetalCommandProcessor::FinishAsyncCompileTaskLocked() {
@@ -3097,17 +2864,6 @@ bool MetalCommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
   }
 
   if (primitive_processing_result.IsTessellated()) {
-    // The DXIL path tessellates through MSC's object/mesh emulation.
-    if (UseDxilPath() && !mesh_shader_supported_) {
-      static bool tess_mesh_logged = false;
-      if (!tess_mesh_logged) {
-        tess_mesh_logged = true;
-        XELOGW(
-            "Metal: skipping tessellated draws, mesh shaders are not supported "
-            "on this device");
-      }
-      return true;
-    }
     if (!pixel_shader) {
       static bool tess_no_ps_logged = false;
       if (!tess_no_ps_logged) {
@@ -4656,216 +4412,206 @@ bool MetalCommandProcessor::IssueDrawMsl(
 // SPIR-V -> DXIL -> AIR draw path
 // ==========================================================================
 
-bool MetalCommandProcessor::EnsureTessellatorTablesBuffer() {
-  if (tessellator_tables_buffer_) {
-    return true;
-  }
-  uint64_t size = IRRuntimeTessellatorTablesSize();
-  tessellator_tables_buffer_ =
-      device_->newBuffer(size, MTL::ResourceStorageModeShared);
-  if (!tessellator_tables_buffer_) {
-    XELOGE("DXIL: failed to allocate the tessellator tables buffer ({} bytes)",
-           size);
-    return false;
-  }
-  tessellator_tables_buffer_->setLabel(
-      NS::String::string("XeniaTessellatorTables", NS::UTF8StringEncoding));
-  IRRuntimeLoadTessellatorTables(tessellator_tables_buffer_);
-  return true;
-}
-
-bool MetalCommandProcessor::BuildDxilTessellationShaders(
-    const std::vector<uint8_t>& domain_spirv, uint64_t domain_ucode_hash,
-    xenos::TessellationMode tessellation_mode,
-    Shader::HostVertexShaderType host_vertex_shader_type,
-    DxilTessellationShaders& shaders_out) {
-  MetalTessellationHostShaders host_shaders;
-  if (!GetMetalTessellationHostShaders(tessellation_mode,
-                                       host_vertex_shader_type, host_shaders)) {
-    XELOGE("DXIL: no host tessellation shaders for mode {} domain type {}",
-           uint32_t(tessellation_mode), uint32_t(host_vertex_shader_type));
-    return false;
-  }
-  if (domain_spirv.empty() || (domain_spirv.size() % sizeof(uint32_t)) != 0) {
-    XELOGE("DXIL: domain shader {:016X} has no usable SPIR-V",
-           domain_ucode_hash);
-    return false;
-  }
-
-  // Linked so the hull and domain signatures agree on control point counts and
-  // patch constants, which MSC checks before building the pipeline.
-  std::vector<SpirvToDxilCompiler::LinkedStage> stages = {
-      {host_shaders.vertex_spirv, host_shaders.vertex_word_count,
-       SpirvToDxilCompiler::Stage::kVertex},
-      {host_shaders.hull_spirv, host_shaders.hull_word_count,
-       SpirvToDxilCompiler::Stage::kTessellationControl},
-      {reinterpret_cast<const uint32_t*>(domain_spirv.data()),
-       domain_spirv.size() / sizeof(uint32_t),
-       SpirvToDxilCompiler::Stage::kTessellationEvaluation},
-  };
-  // The emulated draw groups vertices into patches by the hull's input patch
-  // size.
-  std::vector<std::vector<uint8_t>> dxil = SpirvToDxilCompiler::TranslateLinked(
-      stages, /*lower_to_bindless=*/true,
-      host_shaders.hull_input_control_point_count);
-  if (dxil.size() != 3 || dxil[0].empty() || dxil[1].empty() ||
-      dxil[2].empty()) {
-    XELOGE("DXIL: linked tessellation translation failed (domain {:016X})",
-           domain_ucode_hash);
-    return false;
-  }
-
-  const MetalShaderStage kStages[] = {MetalShaderStage::kVertex,
-                                      MetalShaderStage::kHull,
-                                      MetalShaderStage::kDomain};
-  DxilTessellationStage* stage_out[] = {&shaders_out.vertex, &shaders_out.hull,
-                                        &shaders_out.domain};
-  auto release_stages = [&]() {
-    for (DxilTessellationStage* stage : stage_out) {
-      if (stage->function) {
-        stage->function->release();
-        stage->function = nullptr;
-      }
-      if (stage->library) {
-        stage->library->release();
-        stage->library = nullptr;
-      }
-    }
-  };
-  for (size_t i = 0; i < 3; ++i) {
-    const char* stage_name = StageNameOf(kStages[i]);
-    MetalShaderConversionResult conversion = metal_shader_converter_.Convert(
-        kStages[i], dxil[i], /*tessellation_emulation=*/true);
-    if (!conversion.success) {
-      XELOGE("DXIL: DXIL to AIR failed for the {} stage of domain {:016X}: {}",
-             stage_name, domain_ucode_hash, conversion.error_message);
-      release_stages();
-      return false;
-    }
-    if (!CreateMetalFunction(device_, conversion, stage_out[i]->library,
-                             stage_out[i]->function)) {
-      XELOGE("DXIL: could not create the {} function of domain {:016X}",
-             stage_name, domain_ucode_hash);
-      release_stages();
-      return false;
-    }
-    stage_out[i]->function_name = std::move(conversion.entry_point_name);
-    stage_out[i]->reflection = conversion.reflection;
-  }
-
-  XELOGI(
-      "DxilShader: compiled tessellation for domain {:016X} (mode {}, {} "
-      "control points)",
-      domain_ucode_hash, uint32_t(tessellation_mode),
-      shaders_out.hull.reflection.hs_input_control_point_count);
-  return true;
-}
-
-MetalCommandProcessor::DxilTessellationShaders*
-MetalCommandProcessor::GetDxilTessellationShaders(
-    DxilShader& domain_shader, uint64_t domain_modification,
-    xenos::TessellationMode tessellation_mode,
-    Shader::HostVertexShaderType host_vertex_shader_type, bool allow_async,
-    ShaderCompileStatus* compile_status_out) {
-  *compile_status_out = ShaderCompileStatus::kFailed;
-  struct {
-    uint64_t ucode_hash;
-    uint64_t modification;
-    uint32_t tessellation_mode;
-    uint32_t host_vertex_shader_type;
-  } key_data = {domain_shader.ucode_data_hash(), domain_modification,
-                uint32_t(tessellation_mode), uint32_t(host_vertex_shader_type)};
-  uint64_t key = XXH3_64bits(&key_data, sizeof(key_data));
-  {
-    std::lock_guard<std::mutex> lock(async_compile_mutex_);
-    auto it = dxil_tessellation_cache_.find(key);
-    if (it != dxil_tessellation_cache_.end()) {
-      *compile_status_out = ShaderCompileStatus::kReady;
-      return it->second.get();
-    }
-    if (async_tess_shaders_failed_.find(key) !=
-        async_tess_shaders_failed_.end()) {
-      return nullptr;
-    }
-    if (async_tess_shaders_pending_.find(key) !=
-        async_tess_shaders_pending_.end()) {
-      *compile_status_out = ShaderCompileStatus::kPending;
-      return nullptr;
-    }
-  }
-
-  // Only this path uses domain modifications, so the claim is uncontended and
-  // the SPIR-V is produced here. What is queued is the three stages behind it.
-  auto* domain_translation = static_cast<DxilShader::DxilTranslation*>(
-      domain_shader.GetOrCreateTranslation(domain_modification));
-  ShaderCompileStatus spirv_status =
-      EnsureTranslationSpirv(domain_translation, *spirv_shader_translator_);
-  if (spirv_status != ShaderCompileStatus::kReady) {
-    if (spirv_status == ShaderCompileStatus::kFailed) {
-      std::lock_guard<std::mutex> lock(async_compile_mutex_);
-      async_tess_shaders_failed_.insert(key);
-    }
-    *compile_status_out = spirv_status;
-    return nullptr;
-  }
-
-  TessellationShadersCompileRequest request;
-  request.key = key;
-  request.domain_spirv = &domain_translation->translated_binary();
-  request.domain_ucode_hash = domain_shader.ucode_data_hash();
-  request.tessellation_mode = tessellation_mode;
-  request.host_vertex_shader_type = host_vertex_shader_type;
-  if (allow_async && cvars::async_shader_compilation &&
-      !async_compile_threads_.empty()) {
-    {
-      std::lock_guard<std::mutex> lock(async_compile_mutex_);
-      async_tess_shaders_pending_.insert(key);
-      async_tess_shaders_queue_.push(request);
-    }
-    async_compile_cv_.notify_one();
-    *compile_status_out = ShaderCompileStatus::kPending;
-    return nullptr;
-  }
-
-  auto shaders = std::make_unique<DxilTessellationShaders>();
-  if (!BuildDxilTessellationShaders(
-          *request.domain_spirv, request.domain_ucode_hash, tessellation_mode,
-          host_vertex_shader_type, *shaders)) {
-    std::lock_guard<std::mutex> lock(async_compile_mutex_);
-    async_tess_shaders_failed_.insert(key);
-    return nullptr;
-  }
-  std::lock_guard<std::mutex> lock(async_compile_mutex_);
-  auto [it, inserted] =
-      dxil_tessellation_cache_.emplace(key, std::move(shaders));
-  *compile_status_out = ShaderCompileStatus::kReady;
-  return it->second.get();
-}
-
 MTL::RenderPipelineState*
 MetalCommandProcessor::GetOrCreateDxilTessellationPipelineState(
-    const DxilTessellationShaders& shaders,
-    const Shader::Translation* domain_translation,
+    DxilShader::DxilTranslation* domain_translation,
+    DxilShader::DxilTranslation* pixel_translation,
     xenos::TessellationMode tessellation_mode,
     Shader::HostVertexShaderType host_vertex_shader_type,
-    DxilShader::DxilTranslation* pixel_translation, const RegisterFile& regs,
-    PipelineCompileStatus* compile_status_out) {
+    const RegisterFile& regs, PipelineCompileStatus* compile_status_out) {
+  if (compile_status_out) {
+    *compile_status_out = PipelineCompileStatus::kFailed;
+  }
+  MTL::Function* domain_function = GetHostShaderFunction(domain_translation);
+  if (!domain_function) {
+    XELOGE("DXIL: no domain shader function");
+    return nullptr;
+  }
   PipelineCompileRequest request = {};
   PopulatePipelineCompileRequest(regs, domain_translation, pixel_translation,
                                  request);
-  // The linked stage set is identified by the domain shader plus these two, so
-  // the description covers it without naming the stages themselves.
   request.description.kind = PipelineKind::kDxilTessellation;
   request.description.tessellation_mode = tessellation_mode;
   request.description.host_vertex_shader_type = host_vertex_shader_type;
   request.pipeline_key = request.description.GetHash();
-  request.tessellation_shaders = &shaders;
-  if (pixel_translation) {
-    request.fragment_library = pixel_translation->metal_library();
-    request.fragment_function_name = pixel_translation->entry_point_name();
-  }
+  request.vertex_function = domain_function;
+  request.fragment_function = GetHostShaderFunction(pixel_translation);
   return AcquirePipelineState(request, /*allow_async=*/true,
                               compile_status_out);
+}
+
+bool MetalCommandProcessor::DrawDxilTessellatedPatches(
+    const PrimitiveProcessor::ProcessingResult& primitive_processing_result,
+    const DrawIndexBuffer& draw_index_buffer) {
+  bool quad_domain;
+  bool cp_indexed;
+  switch (primitive_processing_result.host_vertex_shader_type) {
+    case Shader::HostVertexShaderType::kTriangleDomainCPIndexed:
+      quad_domain = false;
+      cp_indexed = true;
+      break;
+    case Shader::HostVertexShaderType::kTriangleDomainPatchIndexed:
+      quad_domain = false;
+      cp_indexed = false;
+      break;
+    case Shader::HostVertexShaderType::kQuadDomainCPIndexed:
+      quad_domain = true;
+      cp_indexed = true;
+      break;
+    case Shader::HostVertexShaderType::kQuadDomainPatchIndexed:
+      quad_domain = true;
+      cp_indexed = false;
+      break;
+    default:
+      XELOGE("DXIL: unsupported tessellation domain type {}",
+             uint32_t(primitive_processing_result.host_vertex_shader_type));
+      return false;
+  }
+  const bool adaptive = primitive_processing_result.tessellation_mode ==
+                        xenos::TessellationMode::kAdaptive;
+  const uint32_t corner_count = quad_domain ? 4 : 3;
+  // The length of the domain shader's control point index input.
+  const uint32_t control_point_count = cp_indexed ? corner_count : 1;
+  // Adaptive patches take an edge factor per corner from the index buffer in
+  // place of indices.
+  const uint32_t indices_per_patch =
+      (cp_indexed || adaptive) ? corner_count : 1;
+  const uint32_t patch_count =
+      draw_index_buffer.index_count / indices_per_patch;
+  if (!patch_count) {
+    return true;
+  }
+
+  // The indices the host vertex shader would see. Read on the CPU, so index
+  // data the GPU writes earlier in the same submission is not visible here.
+  const uint8_t* index_data = nullptr;
+  if (draw_index_buffer.indexed) {
+    index_data =
+        static_cast<const uint8_t*>(draw_index_buffer.buffer->contents());
+    if (!index_data) {
+      XELOGE("DXIL: the tessellation index buffer is not CPU-visible");
+      return false;
+    }
+    index_data += draw_index_buffer.offset;
+  }
+  auto load_index = [&](uint32_t i) -> uint32_t {
+    if (!index_data) {
+      return i;
+    }
+    if (draw_index_buffer.index_type == MTL::IndexTypeUInt16) {
+      uint16_t index;
+      std::memcpy(&index, index_data + sizeof(uint16_t) * i, sizeof(index));
+      return index;
+    }
+    uint32_t index;
+    std::memcpy(&index, index_data + sizeof(uint32_t) * i, sizeof(index));
+    return index;
+  };
+  const xenos::Endian index_endian =
+      primitive_processing_result.host_shader_index_endian;
+  const SpirvShaderTranslator::SystemConstants& constants =
+      spirv_system_constants_;
+  // What tessellation_indexed.vs and the adaptive hull shaders pass to the
+  // domain shader as a control point index.
+  auto control_point_value = [&](uint32_t index) -> float {
+    return float(std::clamp(
+        (index + constants.tessellation_vertex_index_offset) & 0xFFFFFFu,
+        constants.vertex_index_min_max[0], constants.vertex_index_min_max[1]));
+  };
+
+  const uint32_t factors_size =
+      quad_domain ? sizeof(MTL::QuadTessellationFactorsHalf)
+                  : sizeof(MTL::TriangleTessellationFactorsHalf);
+  MTL::Buffer* factor_buffer = nullptr;
+  NS::UInteger factor_offset = 0;
+  MTL::Buffer* control_point_buffer = nullptr;
+  NS::UInteger control_point_offset = 0;
+  if (!AcquireSpirvArgumentBufferSlice(patch_count * factors_size, 16,
+                                       &factor_buffer, &factor_offset) ||
+      !AcquireSpirvArgumentBufferSlice(
+          patch_count * control_point_count * sizeof(float), 16,
+          &control_point_buffer, &control_point_offset)) {
+    XELOGE("DXIL: failed to allocate the data for {} tessellated patches",
+           patch_count);
+    return false;
+  }
+  auto* factors =
+      static_cast<uint8_t*>(factor_buffer->contents()) + factor_offset;
+  auto* control_points = reinterpret_cast<float*>(
+      static_cast<uint8_t*>(control_point_buffer->contents()) +
+      control_point_offset);
+
+  auto to_half = [](float value) -> uint16_t {
+    return half_float::detail::float2half<std::round_to_nearest>(value);
+  };
+  const float factor_min = constants.tessellation_factor_range[0];
+  const float factor_max = constants.tessellation_factor_range[1];
+  const uint16_t uniform_factor = to_half(factor_max);
+  for (uint32_t patch = 0; patch < patch_count; ++patch) {
+    // Edge factors in the guest's order, from the adaptive hull shaders.
+    float edges[4];
+    if (adaptive) {
+      for (uint32_t i = 0; i < corner_count; ++i) {
+        uint32_t factor_bits =
+            xenos::GpuSwap(load_index(patch * corner_count + i), index_endian);
+        float factor;
+        std::memcpy(&factor, &factor_bits, sizeof(factor));
+        edges[i] = std::clamp(factor + 1.0f, factor_min, factor_max);
+      }
+      control_points[patch] = control_point_value(patch);
+    } else {
+      for (uint32_t i = 0; i < control_point_count; ++i) {
+        uint32_t index = patch * indices_per_patch + i;
+        control_points[patch * control_point_count + i] = control_point_value(
+            xenos::GpuSwap(load_index(index), index_endian));
+      }
+    }
+    if (quad_domain) {
+      MTL::QuadTessellationFactorsHalf quad;
+      if (adaptive) {
+        quad.edgeTessellationFactor[0] = to_half(edges[3]);
+        quad.edgeTessellationFactor[1] = to_half(edges[0]);
+        quad.edgeTessellationFactor[2] = to_half(edges[1]);
+        quad.edgeTessellationFactor[3] = to_half(edges[2]);
+        quad.insideTessellationFactor[0] =
+            to_half(std::min(edges[0], edges[2]));
+        quad.insideTessellationFactor[1] =
+            to_half(std::min(edges[3], edges[1]));
+      } else {
+        for (uint16_t& factor : quad.edgeTessellationFactor) {
+          factor = uniform_factor;
+        }
+        quad.insideTessellationFactor[0] = uniform_factor;
+        quad.insideTessellationFactor[1] = uniform_factor;
+      }
+      std::memcpy(factors + factors_size * patch, &quad, sizeof(quad));
+    } else {
+      MTL::TriangleTessellationFactorsHalf triangle;
+      if (adaptive) {
+        triangle.edgeTessellationFactor[0] = to_half(edges[1]);
+        triangle.edgeTessellationFactor[1] = to_half(edges[2]);
+        triangle.edgeTessellationFactor[2] = to_half(edges[0]);
+        triangle.insideTessellationFactor =
+            to_half(std::min(std::min(edges[0], edges[1]), edges[2]));
+      } else {
+        for (uint16_t& factor : triangle.edgeTessellationFactor) {
+          factor = uniform_factor;
+        }
+        triangle.insideTessellationFactor = uniform_factor;
+      }
+      std::memcpy(factors + factors_size * patch, &triangle, sizeof(triangle));
+    }
+  }
+
+  current_render_encoder_->setTessellationFactorBuffer(factor_buffer,
+                                                       factor_offset, 0);
+  current_render_encoder_->setVertexBuffer(
+      control_point_buffer, control_point_offset, kDxilControlPointBufferIndex);
+  current_render_encoder_->drawPatches(
+      NS::UInteger(control_point_count), NS::UInteger(0),
+      NS::UInteger(patch_count), nullptr, NS::UInteger(0), NS::UInteger(1),
+      NS::UInteger(0));
+  return true;
 }
 
 bool MetalCommandProcessor::IssueDrawDxil(
@@ -4935,81 +4681,51 @@ bool MetalCommandProcessor::IssueDrawDxil(
     }
   }
 
-  // The guest vertex shader becomes the domain shader of a tessellated draw,
-  // linked with the host vertex and hull shaders. Those three stages are linked
-  // together and built here rather than on the compile threads.
+  // A tessellated draw's guest vertex shader is the domain shader, run as the
+  // post-tessellation vertex function. Nothing can stand in for it, so its
+  // draws wait.
+  auto* vertex_translation =
+      static_cast<DxilShader::DxilTranslation*>(GetOrCreateHostTranslation(
+          *dxil_vertex_shader, vertex_shader_modification.value,
+          !exact_shaders_required && cvars::async_shader_skip_draws,
+          &compile_status));
+  if (compile_status == ShaderCompileStatus::kPending) {
+    LogShaderCompilePending(vertex_translation, "vertex");
+    return true;
+  }
+  if (compile_status != ShaderCompileStatus::kReady) {
+    return false;
+  }
   MTL::RenderPipelineState* pipeline = nullptr;
-  DxilTessellationShaders* tessellation_shaders = nullptr;
   bool bound_placeholder = false;
   if (is_tessellated) {
-    if (!EnsureTessellatorTablesBuffer()) {
-      return false;
-    }
-    // GetDxilTessellationShaders owns this translation. Kept here for the logs.
-    Shader::Translation* domain_translation =
-        dxil_vertex_shader->GetOrCreateTranslation(
-            vertex_shader_modification.value);
-    // A tessellated draw links all three stages into its pipeline, so the
-    // vertex-only placeholder can't stand in for its pixel shader.
+    // The vertex-only placeholder can't stand in for a tessellated draw's
+    // pixel shader.
     if (pixel_status != ShaderCompileStatus::kReady) {
       LogShaderCompilePending(pixel_translation, "pixel");
       return true;
     }
-    tessellation_shaders = GetDxilTessellationShaders(
-        *dxil_vertex_shader, vertex_shader_modification.value,
-        primitive_processing_result.tessellation_mode, host_vertex_shader_type,
-        !exact_shaders_required && cvars::async_shader_skip_draws,
-        &compile_status);
-    if (!tessellation_shaders && exact_shaders_required &&
-        compile_status == ShaderCompileStatus::kPending) {
-      AwaitAsyncCompiles();
-      tessellation_shaders = GetDxilTessellationShaders(
-          *dxil_vertex_shader, vertex_shader_modification.value,
-          primitive_processing_result.tessellation_mode,
-          host_vertex_shader_type, /*allow_async=*/false, &compile_status);
-    }
-    if (!tessellation_shaders) {
-      if (compile_status == ShaderCompileStatus::kPending) {
-        LogShaderCompilePending(domain_translation, "tessellation");
-        return true;
-      }
-      return false;
-    }
     PipelineCompileStatus tess_pipeline_status = PipelineCompileStatus::kReady;
     pipeline = GetOrCreateDxilTessellationPipelineState(
-        *tessellation_shaders, domain_translation,
+        vertex_translation, pixel_translation,
         primitive_processing_result.tessellation_mode, host_vertex_shader_type,
-        pixel_translation, regs, &tess_pipeline_status);
+        regs, &tess_pipeline_status);
     if (!pipeline && exact_shaders_required &&
         tess_pipeline_status == PipelineCompileStatus::kPending) {
       AwaitAsyncCompiles();
       pipeline = GetOrCreateDxilTessellationPipelineState(
-          *tessellation_shaders, domain_translation,
+          vertex_translation, pixel_translation,
           primitive_processing_result.tessellation_mode,
-          host_vertex_shader_type, pixel_translation, regs,
-          &tess_pipeline_status);
+          host_vertex_shader_type, regs, &tess_pipeline_status);
     }
     if (!pipeline) {
       if (tess_pipeline_status == PipelineCompileStatus::kPending) {
-        LogPipelineCompilePending(domain_translation, pixel_translation);
+        LogPipelineCompilePending(vertex_translation, pixel_translation);
         return true;
       }
       return false;
     }
   } else {
-    auto* vertex_translation =
-        static_cast<DxilShader::DxilTranslation*>(GetOrCreateHostTranslation(
-            *dxil_vertex_shader, vertex_shader_modification.value,
-            !exact_shaders_required && cvars::async_shader_skip_draws,
-            &compile_status));
-    // Nothing can stand in for the vertex shader, so its draws wait.
-    if (compile_status == ShaderCompileStatus::kPending) {
-      LogShaderCompilePending(vertex_translation, "vertex");
-      return true;
-    }
-    if (compile_status != ShaderCompileStatus::kReady) {
-      return false;
-    }
     PipelineCompileStatus pipeline_compile_status =
         PipelineCompileStatus::kReady;
     if (pixel_status == ShaderCompileStatus::kReady) {
@@ -5120,8 +4836,7 @@ bool MetalCommandProcessor::IssueDrawDxil(
   constants.fetch = {msl_cached_fetch_constants_.data(),
                      uint32_t(kFetchConstantsSize)};
   if (!dxil_binder_.Bind(current_render_encoder_, dxil_vertex_shader,
-                         bind_pixel_shader, constants, memexport_used,
-                         is_tessellated)) {
+                         bind_pixel_shader, constants, memexport_used)) {
     return false;
   }
 
@@ -5136,31 +4851,9 @@ bool MetalCommandProcessor::IssueDrawDxil(
   OpenQuerySegment(false);
 
   if (is_tessellated) {
-    UseRenderEncoderResource(tessellator_tables_buffer_,
-                             MTL::ResourceUsageRead);
-    IRRuntimeTessellationPipelineConfig config =
-        BuildTessellationPipelineConfig(
-            tessellation_shaders->vertex.reflection,
-            tessellation_shaders->hull.reflection,
-            tessellation_shaders->domain.reflection);
-    // Every patch list lowers to the same runtime primitive type; the control
-    // point count comes from the hull reflection in the config.
-    if (draw_index_buffer.indexed) {
-      UseRenderEncoderResource(draw_index_buffer.buffer,
-                               MTL::ResourceUsageRead);
-      uint32_t index_stride =
-          draw_index_buffer.index_type == MTL::IndexTypeUInt16
-              ? sizeof(uint16_t)
-              : sizeof(uint32_t);
-      IRRuntimeDrawIndexedPatchesTessellationEmulation(
-          current_render_encoder_, IRRuntimePrimitiveTypeTriangle,
-          draw_index_buffer.index_type, draw_index_buffer.buffer, config, 1,
-          draw_index_buffer.index_count, 0, 0,
-          uint32_t(draw_index_buffer.offset / index_stride));
-    } else {
-      IRRuntimeDrawPatchesTessellationEmulation(
-          current_render_encoder_, IRRuntimePrimitiveTypeTriangle, config, 1,
-          draw_index_buffer.index_count, 0, 0);
+    if (!DrawDxilTessellatedPatches(primitive_processing_result,
+                                    draw_index_buffer)) {
+      return false;
     }
   } else if (draw_index_buffer.indexed) {
     // The converter's draw helpers also push the draw arguments the compiled
