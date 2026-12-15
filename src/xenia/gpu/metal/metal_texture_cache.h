@@ -131,8 +131,6 @@ class MetalTextureCache : public TextureCache {
  private:
   // GPU-based texture loading entry point. Returns true on success.
   bool TryGpuLoadTexture(Texture& texture, bool load_base, bool load_mips);
-  MTL::StorageMode GetCacheTextureStorageMode() const;
-  bool ShouldUploadViaBlit() const;
   void BeginUploadCommandBufferBatch();
   // Creates the batch command buffer on the first upload that wants it, so a
   // request that uploads nothing costs none.

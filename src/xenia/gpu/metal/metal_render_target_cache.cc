@@ -64,17 +64,6 @@ DEFINE_bool(
     metal_allow_gamma_unorm16, false,
     "Allow gamma_render_target_as_unorm16 on Metal despite known issues",
     "Metal");
-DEFINE_bool(metal_transfer_fast_divmod, true,
-            "Use fast exact div/mod in Metal transfer shaders", "Metal");
-DEFINE_bool(metal_transfer_sample_mask, true,
-            "Draw a multisampled transfer destination one sample per draw, "
-            "with the sample index in the push constants and the shader "
-            "writing the sample mask, unless the source is multisampled too",
-            "Metal");
-DEFINE_bool(metal_transfer_in_draw_pass, true,
-            "Encode render target ownership transfers at the head of the "
-            "guest's own render pass instead of in passes of their own",
-            "Metal");
 DEFINE_int32(metal_memory_log_rate, 0,
              "Log Metal render target/pipeline/instance buffer sizes every N "
              "frames (0 to disable)",
@@ -1252,55 +1241,50 @@ bool MetalRenderTargetCache::Update(
   // The base class Update() populates last_update_transfers() with the needed
   // transfers based on EDRAM tile overlaps.
   const std::vector<Transfer>* update_transfers = last_update_transfers();
-  if (::cvars::metal_transfer_in_draw_pass) {
-    std::array<std::vector<Transfer>, 1 + xenos::kMaxColorRenderTargets>
-        fallback_transfers;
-    bool fallback_transfer_work = false;
-    for (uint32_t i = 0; i < 1 + xenos::kMaxColorRenderTargets; ++i) {
-      const std::vector<Transfer>& transfers = update_transfers[i];
-      if (transfers.empty()) {
-        continue;
-      }
-      if (!CanQueueDrawPassTransfers(i, accumulated_targets, transfers)) {
-        fallback_transfers[i] = transfers;
-        fallback_transfer_work = true;
-        continue;
-      }
-      pending_draw_pass_render_targets_[i] = accumulated_targets[i];
-      pending_draw_pass_transfers_[i] = transfers;
-      pending_draw_pass_transfer_mask_ |= uint32_t(1) << i;
-      if (PendingDrawPassTransfersFullyOverwriteTarget(
-              i, accumulated_targets[i], transfers)) {
-        pending_draw_pass_full_overwrite_mask_ |= uint32_t(1) << i;
-      }
-      // The transfer draws supersede the clear the descriptor would have done,
-      // matching what the standalone path does with the flag.
-      auto* dest_metal_rt =
-          static_cast<MetalRenderTarget*>(accumulated_targets[i]);
-      if (dest_metal_rt->needs_initial_clear()) {
-        dest_metal_rt->SetNeedsInitialClear(false);
-        render_pass_descriptor_dirty_ = true;
-      }
+  std::array<std::vector<Transfer>, 1 + xenos::kMaxColorRenderTargets>
+      fallback_transfers;
+  bool fallback_transfer_work = false;
+  for (uint32_t i = 0; i < 1 + xenos::kMaxColorRenderTargets; ++i) {
+    const std::vector<Transfer>& transfers = update_transfers[i];
+    if (transfers.empty()) {
+      continue;
     }
-    if (fallback_transfer_work) {
-      PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets,
-                                       accumulated_targets,
-                                       fallback_transfers.data());
+    if (!CanQueueDrawPassTransfers(i, accumulated_targets, transfers)) {
+      fallback_transfers[i] = transfers;
+      fallback_transfer_work = true;
+      continue;
     }
-    // Queue only what the pass the descriptor will describe can actually
-    // encode, so eligibility is not re-decided at encode time.
-    if (HasPendingDrawPassTransfers()) {
-      TransferAttachmentFormats attachment_formats;
-      if (!GetCurrentTransferAttachmentFormats(attachment_formats) ||
-          !PreflightPendingDrawPassTransfers(attachment_formats)) {
-        if (!FlushPendingDrawPassTransfers()) {
-          return false;
-        }
-      }
+    pending_draw_pass_render_targets_[i] = accumulated_targets[i];
+    pending_draw_pass_transfers_[i] = transfers;
+    pending_draw_pass_transfer_mask_ |= uint32_t(1) << i;
+    if (PendingDrawPassTransfersFullyOverwriteTarget(i, accumulated_targets[i],
+                                                     transfers)) {
+      pending_draw_pass_full_overwrite_mask_ |= uint32_t(1) << i;
     }
-  } else {
+    // The transfer draws supersede the clear the descriptor would have done,
+    // matching what the standalone path does with the flag.
+    auto* dest_metal_rt =
+        static_cast<MetalRenderTarget*>(accumulated_targets[i]);
+    if (dest_metal_rt->needs_initial_clear()) {
+      dest_metal_rt->SetNeedsInitialClear(false);
+      render_pass_descriptor_dirty_ = true;
+    }
+  }
+  if (fallback_transfer_work) {
     PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets,
-                                     accumulated_targets, update_transfers);
+                                     accumulated_targets,
+                                     fallback_transfers.data());
+  }
+  // Queue only what the pass the descriptor will describe can actually
+  // encode, so eligibility is not re-decided at encode time.
+  if (HasPendingDrawPassTransfers()) {
+    TransferAttachmentFormats attachment_formats;
+    if (!GetCurrentTransferAttachmentFormats(attachment_formats) ||
+        !PreflightPendingDrawPassTransfers(attachment_formats)) {
+      if (!FlushPendingDrawPassTransfers()) {
+        return false;
+      }
+    }
   }
 
   // Only mark render pass descriptor as dirty if targets actually changed
@@ -5566,9 +5550,6 @@ MTL::Function* MetalRenderTargetCache::GetTransferRectVertexFunction() {
 
 bool MetalRenderTargetCache::TransferDrawsSamplesSeparately(
     EdramTransferShaderKey key) const {
-  if (!cvars::metal_transfer_sample_mask) {
-    return false;
-  }
   if (key.dest_msaa_samples == xenos::MsaaSamples::k1X) {
     return false;
   }
@@ -5620,7 +5601,7 @@ MTL::Function* MetalRenderTargetCache::GetOrCreateTransferFragmentFunction(
       ::cvars::depth_float24_convert_in_pixel_shader;
   options.no_discard_stencil =
       ::cvars::no_discard_stencil_in_transfer_pipelines;
-  options.fast_pitch_divmod = ::cvars::metal_transfer_fast_divmod;
+  options.fast_pitch_divmod = true;
 
   MTL::Function* function = nullptr;
   std::vector<uint32_t> spirv = BuildEdramTransferShaderSpirv(key, options);
