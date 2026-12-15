@@ -51,13 +51,9 @@
 #include "xenia/gpu/shaders/bytecode/metal/resolve_full_8bpp_cs.h"
 #include "xenia/gpu/shaders/bytecode/metal/resolve_full_8bpp_scaled_cs.h"
 
-#include "metal_irconverter_runtime.h"
-
 #include "xenia/gpu/edram_dump_shader.h"
 #include "xenia/gpu/edram_transfer_shader.h"
 #include "xenia/gpu/metal/metal_command_processor.h"
-#include "xenia/gpu/metal/metal_transfer_spirv_cross.h"
-#include "xenia/gpu/spirv_to_dxil_compiler.h"
 #include "xenia/gpu/texture_info.h"
 #include "xenia/gpu/texture_util.h"
 #include "xenia/gpu/xenos.h"
@@ -70,11 +66,6 @@ DEFINE_bool(
     "Metal");
 DEFINE_bool(metal_transfer_fast_divmod, true,
             "Use fast exact div/mod in Metal transfer shaders", "Metal");
-DEFINE_bool(metal_transfer_spirv_cross, true,
-            "Compile the render target ownership transfer shaders with "
-            "SPIRV-Cross to MSL and bind their resources directly, instead of "
-            "taking them through spirv_to_dxil and the Metal Shader Converter",
-            "Metal");
 DEFINE_bool(metal_transfer_sample_mask, true,
             "Draw a multisampled transfer destination one sample per draw, "
             "with the sample index in the push constants and the shader "
@@ -160,21 +151,30 @@ MTL::ComputePipelineState* CreateComputePipelineFromEmbeddedLibrary(
   return pipeline;
 }
 
-// Argument buffers and descriptor heaps are bound at their slice offset,
-// which MSC requires to be aligned the same way MetalDxilBinder aligns the
-// guest path's.
-constexpr uint32_t kInternalComputeSliceAlignment = 256;
-
 // Metal argument indices the dump shaders' resources are compiled to.
 constexpr uint32_t kEdramDumpDestBufferIndex = 0;
 constexpr uint32_t kEdramDumpPushConstantBufferIndex = 1;
 constexpr uint32_t kEdramDumpSourceTextureIndex = 0;
 constexpr uint32_t kEdramDumpStencilTextureIndex = 1;
 
+// The transfer emitter numbers its descriptor sets densely and puts at most two
+// textures in each. The host depth buffer is the only buffer, and it declares
+// the lowest descriptor set, so it is always set 0 binding 0.
+constexpr uint32_t kTransferDescriptorSetCount = 2;
+constexpr uint32_t kTransferBindingsPerSet = 2;
+constexpr uint32_t kTransferTextureCount =
+    kTransferDescriptorSetCount * kTransferBindingsPerSet;
+constexpr uint32_t TransferTextureIndex(uint32_t set, uint32_t binding) {
+  return set * kTransferBindingsPerSet + binding;
+}
+// Metal argument indices the transfer fragment shaders' buffers are compiled
+// to.
+constexpr uint32_t kTransferPushConstantBufferIndex = 0;
+constexpr uint32_t kTransferHostDepthBufferIndex = 1;
+
 // Draws covering a multisampled transfer destination one sample at a time need
-// one push constant set and one argument buffer per sample of the widest
-// destination, each holding the layout's dwords plus the sample index those
-// draws append.
+// one push constant set per sample of the widest destination, each holding the
+// layout's dwords plus the sample index those draws append.
 constexpr uint32_t kTransferSampleDrawMax = 4;
 constexpr uint32_t kTransferPushConstantDwordMax =
     kEdramTransferUsedPushConstantDwordCount + 1;
@@ -4862,8 +4862,6 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
             last_transfer_depth_state = state;
           }
         };
-        const bool transfer_uses_spirv_cross =
-            cvars::metal_transfer_spirv_cross;
         MTL::Texture* set_textures[2][2] = {};
         MTL::Buffer* host_depth_buffer = nullptr;
         auto bind_transfer_source_texture = [&](uint32_t set, uint32_t binding,
@@ -4873,24 +4871,16 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
         auto bind_transfer_host_depth_buffer = [&](MTL::Buffer* buffer) {
           host_depth_buffer = buffer;
         };
-        // A draw reads its heap, push constants and argument buffer when it
-        // runs, so every sample's draw needs its own copy of whatever differs
-        // between them rather than one rewritten between draws already encoded
-        // into this pass. Only the push constants do differ, so they and the
-        // argument buffers pointing at them are laid out for all the samples in
-        // one allocation each, and the heap, the residency and the textures are
-        // bound once for the whole group.
+        // Only the push constants differ between the draws of one sample each,
+        // so the textures are bound once for the whole group.
         uint32_t transfer_push_constants[kTransferSampleDrawMax]
                                         [kTransferPushConstantDwordMax];
         uint32_t transfer_push_constant_count = 0;
-        MTL::Buffer* transfer_argument_buffer = nullptr;
-        NS::UInteger transfer_argument_buffer_offset = 0;
-        uint32_t transfer_argument_buffer_stride = 0;
         auto bind_transfer_fragment_resources =
             [&](const EdramTransferShaderKey& shader_key,
                 const EdramTransferAddressConstant& address,
                 const EdramTransferAddressConstant& host_depth_address,
-                uint32_t stencil_mask, uint32_t sample_draw_count) -> bool {
+                uint32_t stencil_mask, uint32_t sample_draw_count) -> void {
           assert_true(sample_draw_count <= kTransferSampleDrawMax);
           const EdramTransferPipelineLayoutInfo& layout_info =
               kEdramTransferPipelineLayoutInfos[size_t(
@@ -4898,7 +4888,8 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
                       .pipeline_layout)];
 
           // Only the dwords the layout declares are present, in enum order,
-          // with the sample index after them when the shader takes it there.
+          // with the sample index after them when the shader takes it
+          // there.
           uint32_t
               shared_push_constants[kEdramTransferUsedPushConstantDwordCount];
           uint32_t shared_push_constant_count = 0;
@@ -4926,8 +4917,9 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
                         shared_push_constants,
                         sizeof(uint32_t) * shared_push_constant_count);
             if (draws_samples_separately) {
-              // Emulating 2x MSAA as samples 0 and 3 of a 4-sample attachment
-              // when there is no native 2x, the way the addressing expects.
+              // Emulating 2x MSAA as samples 0 and 3 of a 4-sample
+              // attachment when there is no native 2x, the way the
+              // addressing expects.
               bool emulated_2x_upper_sample = sample_draw_count == 2 &&
                                               !msaa_2x_supported_ &&
                                               sample_draw == 1;
@@ -4936,174 +4928,32 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
             }
           }
 
-          if (transfer_uses_spirv_cross) {
-            MTL::Texture* textures[kTransferMslTextureCount] = {};
-            for (uint32_t set = 0; set < kTransferDescriptorSetCount; ++set) {
-              for (uint32_t binding = 0; binding < kTransferBindingsPerSet;
-                   ++binding) {
-                textures[TransferMslTextureIndex(set, binding)] =
-                    set_textures[set][binding];
-              }
-            }
-            encoder->setFragmentTextures(
-                textures, NS::Range::Make(0, kTransferMslTextureCount));
-            if (host_depth_buffer) {
-              encoder->setFragmentBuffer(host_depth_buffer, 0,
-                                         kTransferMslHostDepthBufferIndex);
-            }
-            mark_encoder_mutation(
-                kDrawPassTransferEncoderMutationFragmentTextures |
-                kDrawPassTransferEncoderMutationFragmentSlot0 |
-                kDrawPassTransferEncoderMutationFragmentSlot1);
-            return true;
-          }
-
-          const MetalShaderConverter& converter =
-              command_processor_.metal_shader_converter();
-          const uint32_t push_constant_stride =
-              xe::align(std::max<uint32_t>(
-                            sizeof(uint32_t) * transfer_push_constant_count,
-                            sizeof(uint32_t)),
-                        kInternalComputeSliceAlignment);
-          transfer_argument_buffer_stride =
-              xe::align(converter.internal_graphics_argument_buffer_size(),
-                        kInternalComputeSliceAlignment);
-          MTL::Buffer* push_constant_buffer = nullptr;
-          NS::UInteger push_constant_offset = 0;
-          if (!command_processor_.AcquireSpirvArgumentBufferSlice(
-                  push_constant_stride * sample_draw_count,
-                  kInternalComputeSliceAlignment, &push_constant_buffer,
-                  &push_constant_offset) ||
-              !command_processor_.AcquireSpirvArgumentBufferSlice(
-                  transfer_argument_buffer_stride * sample_draw_count,
-                  kInternalComputeSliceAlignment, &transfer_argument_buffer,
-                  &transfer_argument_buffer_offset)) {
-            return false;
-          }
-
-          // One heap slice per set the layout declares, in the dense order the
-          // emitter numbers them.
-          static const MetalInternalGraphicsRootParameter kTableParameters[2] =
-              {
-                  MetalInternalGraphicsRootParameter::kSourceTable0,
-                  MetalInternalGraphicsRootParameter::kSourceTable1,
-              };
-          MTL::Buffer* heap_buffer = nullptr;
-          NS::UInteger heap_offset = 0;
-          auto set_used = [&](uint32_t set) {
-            return set_textures[set][0] || set_textures[set][1];
-          };
-          uint32_t table_count = 0;
-          for (uint32_t set = 0; set < 2; ++set) {
-            if (set_used(set)) {
-              ++table_count;
+          MTL::Texture* textures[kTransferTextureCount] = {};
+          for (uint32_t set = 0; set < kTransferDescriptorSetCount; ++set) {
+            for (uint32_t binding = 0; binding < kTransferBindingsPerSet;
+                 ++binding) {
+              textures[TransferTextureIndex(set, binding)] =
+                  set_textures[set][binding];
             }
           }
-          uint64_t table_addresses[2] = {};
-          if (table_count) {
-            if (!command_processor_.AcquireSpirvArgumentBufferSlice(
-                    sizeof(IRDescriptorTableEntry) * 2 * table_count,
-                    kInternalComputeSliceAlignment, &heap_buffer,
-                    &heap_offset)) {
-              return false;
-            }
-            auto* heap_entries = reinterpret_cast<IRDescriptorTableEntry*>(
-                static_cast<uint8_t*>(heap_buffer->contents()) + heap_offset);
-            std::memset(heap_entries, 0,
-                        sizeof(IRDescriptorTableEntry) * 2 * table_count);
-            uint32_t table_index = 0;
-            for (uint32_t set = 0; set < 2; ++set) {
-              if (!set_used(set)) {
-                continue;
-              }
-              IRDescriptorTableEntry* entries =
-                  heap_entries + size_t(table_index) * 2;
-              for (uint32_t binding = 0; binding < 2; ++binding) {
-                MTL::Texture* texture = set_textures[set][binding];
-                if (!texture) {
-                  continue;
-                }
-                IRDescriptorTableSetTexture(&entries[binding], texture, 0.0f,
-                                            0);
-                encoder->useResource(texture, MTL::ResourceUsageRead,
-                                     MTL::RenderStageFragment);
-              }
-              table_addresses[table_index] =
-                  uint64_t(heap_buffer->gpuAddress()) + heap_offset +
-                  sizeof(IRDescriptorTableEntry) * 2 * table_index;
-              ++table_index;
-            }
-            encoder->setFragmentBuffer(
-                heap_buffer, heap_offset,
-                NS::UInteger(kIRDescriptorHeapBindPoint));
-          }
+          encoder->setFragmentTextures(
+              textures, NS::Range::Make(0, kTransferTextureCount));
           if (host_depth_buffer) {
-            encoder->useResource(host_depth_buffer, MTL::ResourceUsageRead,
-                                 MTL::RenderStageFragment);
-          }
-
-          for (uint32_t sample_draw = 0; sample_draw < sample_draw_count;
-               ++sample_draw) {
-            NS::UInteger sample_push_constant_offset =
-                push_constant_offset + push_constant_stride * sample_draw;
-            if (transfer_push_constant_count) {
-              std::memcpy(
-                  static_cast<uint8_t*>(push_constant_buffer->contents()) +
-                      sample_push_constant_offset,
-                  transfer_push_constants[sample_draw],
-                  sizeof(uint32_t) * transfer_push_constant_count);
-            }
-            auto* argument_buffer_data =
-                static_cast<uint8_t*>(transfer_argument_buffer->contents()) +
-                transfer_argument_buffer_offset +
-                transfer_argument_buffer_stride * sample_draw;
-            std::memset(argument_buffer_data, 0,
-                        converter.internal_graphics_argument_buffer_size());
-            auto write_root_parameter =
-                [&](MetalInternalGraphicsRootParameter parameter,
-                    uint64_t address_value) {
-                  std::memcpy(
-                      argument_buffer_data +
-                          converter.internal_graphics_root_parameter_offset(
-                              parameter),
-                      &address_value, sizeof(address_value));
-                };
-            for (uint32_t table_index = 0; table_index < table_count;
-                 ++table_index) {
-              write_root_parameter(kTableParameters[table_index],
-                                   table_addresses[table_index]);
-            }
-            if (host_depth_buffer) {
-              write_root_parameter(
-                  MetalInternalGraphicsRootParameter::kHostDepthBufferUav,
-                  uint64_t(host_depth_buffer->gpuAddress()));
-            }
-            write_root_parameter(
-                MetalInternalGraphicsRootParameter::kPushConstants,
-                uint64_t(push_constant_buffer->gpuAddress()) +
-                    sample_push_constant_offset);
+            encoder->setFragmentBuffer(host_depth_buffer, 0,
+                                       kTransferHostDepthBufferIndex);
           }
           mark_encoder_mutation(
               kDrawPassTransferEncoderMutationFragmentTextures |
               kDrawPassTransferEncoderMutationFragmentSlot0 |
               kDrawPassTransferEncoderMutationFragmentSlot1);
-          return true;
         };
         auto bind_transfer_fragment_sample = [&](uint32_t sample_draw) {
-          if (transfer_uses_spirv_cross) {
-            if (transfer_push_constant_count) {
-              encoder->setFragmentBytes(
-                  transfer_push_constants[sample_draw],
-                  sizeof(uint32_t) * transfer_push_constant_count,
-                  kTransferMslPushConstantBufferIndex);
-            }
-            return;
+          if (transfer_push_constant_count) {
+            encoder->setFragmentBytes(
+                transfer_push_constants[sample_draw],
+                sizeof(uint32_t) * transfer_push_constant_count,
+                kTransferPushConstantBufferIndex);
           }
-          encoder->setFragmentBuffer(
-              transfer_argument_buffer,
-              transfer_argument_buffer_offset +
-                  transfer_argument_buffer_stride * sample_draw,
-              NS::UInteger(kIRArgumentBufferBindPoint));
         };
         auto bind_transfer_stencil_reference = [&](uint32_t reference) {
           if (!last_transfer_stencil_reference_valid ||
@@ -5457,18 +5307,15 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
             }
           };
 
-          auto draw_transfer = [&](uint32_t stencil_mask) -> bool {
-            if (!bind_transfer_fragment_resources(
-                    shader_key, address_constant, host_depth_address_constant,
-                    stencil_mask, sample_draw_count)) {
-              return false;
-            }
+          auto draw_transfer = [&](uint32_t stencil_mask) {
+            bind_transfer_fragment_resources(shader_key, address_constant,
+                                             host_depth_address_constant,
+                                             stencil_mask, sample_draw_count);
             for (uint32_t sample_draw = 0; sample_draw < sample_draw_count;
                  ++sample_draw) {
               bind_transfer_fragment_sample(sample_draw);
               draw_transfer_rects();
             }
-            return true;
           };
 
           if (is_stencil_bit) {
@@ -5480,9 +5327,7 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
               }
               bind_transfer_depth_state(stencil_state);
               bind_transfer_stencil_reference(uint32_t(1) << bit);
-              if (!draw_transfer(uint32_t(1) << bit)) {
-                break;
-              }
+              draw_transfer(uint32_t(1) << bit);
             }
           } else {
             draw_transfer(0);
@@ -5783,56 +5628,50 @@ MTL::Function* MetalRenderTargetCache::GetOrCreateTransferFragmentFunction(
     XELOGE(
         "MetalRenderTargetCache: failed to emit the transfer shader 0x{:08X}",
         key.key);
-  } else if (cvars::metal_transfer_spirv_cross) {
-    std::string error;
-    function = CompileTransferFragmentFunctionMsl(device_, spirv, &error);
-    if (!function) {
-      XELOGE(
-          "MetalRenderTargetCache: failed to compile the MSL transfer shader "
-          "0x{:08X}: {}",
-          key.key, error);
-    }
   } else {
-    std::vector<uint8_t> dxil = SpirvToDxilCompiler::Translate(
-        spirv.data(), spirv.size(), SpirvToDxilCompiler::Stage::kPixel);
-    if (dxil.empty()) {
+    spirv2air::Options air_options;
+    air_options.directBindings = true;
+    for (uint32_t set = 0; set < kTransferDescriptorSetCount; ++set) {
+      for (uint32_t binding = 0; binding < kTransferBindingsPerSet; ++binding) {
+        spirv2air::ResourceBinding resource_binding;
+        resource_binding.set = set;
+        resource_binding.binding = binding;
+        resource_binding.buffer = kTransferHostDepthBufferIndex;
+        resource_binding.texture = TransferTextureIndex(set, binding);
+        air_options.bindings.push_back(resource_binding);
+      }
+    }
+    air_options.pushConstantBuffer = int(kTransferPushConstantBufferIndex);
+    spirv2air::Result air =
+        spirv2air::translate(spirv.data(), spirv.size(), air_options);
+    if (!air.ok()) {
       XELOGE(
-          "MetalRenderTargetCache: failed to translate the transfer shader "
-          "0x{:08X}",
-          key.key);
+          "MetalRenderTargetCache: spirv2air failed for the transfer shader "
+          "0x{:08X}: {}",
+          key.key, air.error);
     } else {
-      MetalShaderConversionResult conversion =
-          command_processor_.metal_shader_converter().ConvertInternalGraphics(
-              MetalShaderStage::kFragment, dxil);
-      if (!conversion.success) {
+      NS::Error* error = nullptr;
+      dispatch_data_t data =
+          dispatch_data_create(air.metallib.data(), air.metallib.size(),
+                               nullptr, DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+      MTL::Library* library = device_->newLibrary(data, &error);
+      dispatch_release(data);
+      if (!library) {
         XELOGE(
-            "MetalRenderTargetCache: failed to convert the transfer shader "
-            "0x{:08X}: {}",
-            key.key, conversion.error_message);
+            "MetalRenderTargetCache: transfer shader 0x{:08X} metallib "
+            "rejected: {}",
+            key.key,
+            error ? error->localizedDescription()->utf8String() : "unknown");
       } else {
-        NS::Error* error = nullptr;
-        dispatch_data_t data = dispatch_data_create(
-            conversion.metallib.data(), conversion.metallib.size(), nullptr,
-            DISPATCH_DATA_DESTRUCTOR_DEFAULT);
-        MTL::Library* library = device_->newLibrary(data, &error);
-        dispatch_release(data);
-        if (!library) {
+        function = library->newFunction(
+            NS::String::string("main", NS::UTF8StringEncoding));
+        if (!function) {
           XELOGE(
-              "MetalRenderTargetCache: transfer shader 0x{:08X} metallib "
-              "rejected: {}",
-              key.key,
-              error ? error->localizedDescription()->utf8String() : "unknown");
-        } else {
-          function = library->newFunction(NS::String::string(
-              conversion.entry_point_name.c_str(), NS::UTF8StringEncoding));
-          if (!function) {
-            XELOGE(
-                "MetalRenderTargetCache: transfer shader 0x{:08X} has no "
-                "function named {}",
-                key.key, conversion.entry_point_name);
-          }
-          library->release();
+              "MetalRenderTargetCache: transfer shader 0x{:08X} has no main "
+              "function",
+              key.key);
         }
+        library->release();
       }
     }
   }

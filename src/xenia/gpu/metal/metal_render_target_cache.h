@@ -268,8 +268,7 @@ class MetalRenderTargetCache final : public gpu::RenderTargetCache {
   MTL::Library* edram_load_library_msaa_ = nullptr;
 
   // EDRAM dump compute shaders for host render target -> EDRAM copies, built
-  // on demand from the shared SPIR-V emitter by way of DXIL and the Metal
-  // Shader Converter.
+  // on demand from the shared SPIR-V emitter through spirv2air.
   std::unordered_map<EdramDumpShaderKey, MTL::ComputePipelineState*,
                      EdramDumpShaderKey::Hasher>
       dump_pipelines_;
@@ -412,9 +411,8 @@ class MetalRenderTargetCache final : public gpu::RenderTargetCache {
   std::unordered_map<TransferPipelineKey, MTL::RenderPipelineState*,
                      TransferPipelineKey::Hasher>
       transfer_pipelines_;
-  // The fragment half comes from the shared SPIR-V emitter, through either
-  // spirv_to_dxil and the Metal Shader Converter or SPIRV-Cross. A key that
-  // failed is kept as null so it is not retried on every transfer.
+  // The fragment half comes from the shared SPIR-V emitter through spirv2air.
+  // A key that failed is kept as null so it is not retried on every transfer.
   std::unordered_map<EdramTransferShaderKey, MTL::Function*,
                      EdramTransferShaderKey::Hasher>
       transfer_fragment_functions_;
