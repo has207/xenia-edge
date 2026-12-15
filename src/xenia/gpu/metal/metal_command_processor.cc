@@ -4871,7 +4871,9 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
   // 7e3 is float16 on the host, which doesn't convert to 7e3 before blending.
   for (uint32_t i = 0; i < 4; ++i) {
     if (color_infos[i].color_format ==
-        xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT) {
+            xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT ||
+        color_infos[i].color_format ==
+            xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16) {
       flags |= SpirvShaderTranslator::kSysFlag_ConvertColor0To7e3 << i;
     }
   }
@@ -4999,40 +5001,23 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
     consts.alpha_to_mask = (rb_colorcontrol.value >> 24) | (1 << 8);
   }
 
-  // Color exponent bias (matching Vulkan backend).
   for (uint32_t i = 0; i < 4; ++i) {
-    int32_t color_exp_bias = color_infos[i].color_exp_bias;
+    reg::RB_COLOR_INFO color_info = color_infos[i];
+    int32_t color_exp_bias = color_info.color_exp_bias;
     float color_exp_bias_scale;
     *reinterpret_cast<int32_t*>(&color_exp_bias_scale) =
         UINT32_C(0x3F800000) + (color_exp_bias << 23);
-    float color_alpha_exp_bias_scale = color_exp_bias_scale;
-    if (render_target_cache_->GetPath() ==
-            RenderTargetCache::Path::kHostRenderTargets &&
-        ((color_infos[i].color_format ==
-              xenos::ColorRenderTargetFormat::k_16_16 &&
-          !render_target_cache_->IsFixedRG16TruncatedToMinus1To1()) ||
-         (color_infos[i].color_format ==
-              xenos::ColorRenderTargetFormat::k_16_16_16_16 &&
-          !render_target_cache_->IsFixedRGBA16TruncatedToMinus1To1()))) {
-      // Remap to -1...1 by scaling the output values by 1024/32767, so the
-      // SNORM bits are the EDRAM ones apart from -32.
-      bool color_remapped, alpha_remapped;
-      draw_util::GetFixed16RemappedOutputs(
-          regs.Get<reg::RB_BLENDCONTROL>(
-              reg::RB_BLENDCONTROL::rt_register_indices[i]),
-          color_infos[i].color_format ==
-              xenos::ColorRenderTargetFormat::k_16_16_16_16,
-          (normalized_color_mask >> (4 * i + 3)) & 1, color_remapped,
-          alpha_remapped);
-      if (color_remapped) {
-        color_exp_bias_scale *= 1024.0f / 32767.0f;
-      }
-      if (alpha_remapped) {
-        color_alpha_exp_bias_scale *= 1024.0f / 32767.0f;
-      }
-    }
     consts.color_exp_bias[i] = color_exp_bias_scale;
-    consts.color_alpha_exp_bias[i] = color_alpha_exp_bias_scale;
+    consts.color_alpha_exp_bias[i] = color_exp_bias_scale;
+    consts.color_unorm_max[i] = SpirvShaderTranslator::GetColorUnormMax(
+        color_info.color_format,
+        regs.Get<reg::RB_BLENDCONTROL>(
+            reg::RB_BLENDCONTROL::rt_register_indices[i]),
+        (normalized_color_mask >> (4 * i + 3)) & 1,
+        render_target_cache_->gamma_render_target_as_unorm16(),
+        color_info.color_format == xenos::ColorRenderTargetFormat::k_16_16_16_16
+            ? render_target_cache_->IsFixedRGBA16TruncatedToMinus1To1()
+            : render_target_cache_->IsFixedRG16TruncatedToMinus1To1());
   }
 
   // User clip planes and tessellation constants in the system constants.
