@@ -62,6 +62,8 @@
 #include "xenia/gpu/texture_util.h"
 #include "xenia/gpu/xenos.h"
 
+#include "spirv2air.h"
+
 DEFINE_bool(
     metal_allow_gamma_unorm16, false,
     "Allow gamma_render_target_as_unorm16 on Metal despite known issues",
@@ -162,6 +164,12 @@ MTL::ComputePipelineState* CreateComputePipelineFromEmbeddedLibrary(
 // which MSC requires to be aligned the same way MetalDxilBinder aligns the
 // guest path's.
 constexpr uint32_t kInternalComputeSliceAlignment = 256;
+
+// Metal argument indices the dump shaders' resources are compiled to.
+constexpr uint32_t kEdramDumpDestBufferIndex = 0;
+constexpr uint32_t kEdramDumpPushConstantBufferIndex = 1;
+constexpr uint32_t kEdramDumpSourceTextureIndex = 0;
+constexpr uint32_t kEdramDumpStencilTextureIndex = 1;
 
 // Draws covering a multisampled transfer destination one sample at a time need
 // one push constant set and one argument buffer per sample of the widest
@@ -2701,27 +2709,31 @@ MTL::ComputePipelineState* MetalRenderTargetCache::GetOrCreateDumpPipeline(
     XELOGE("MetalRenderTargetCache: failed to emit the dump shader 0x{:08X}",
            key.key);
   } else {
-    std::vector<uint8_t> dxil = SpirvToDxilCompiler::Translate(
-        spirv.data(), spirv.size(), SpirvToDxilCompiler::Stage::kCompute);
-    if (dxil.empty()) {
+    spirv2air::Options air_options;
+    spirv2air::ResourceBinding binding;
+    binding.set = shader_options.descriptor_set_dest;
+    binding.binding = 0;
+    binding.buffer = kEdramDumpDestBufferIndex;
+    air_options.bindings.push_back(binding);
+    binding.set = shader_options.descriptor_set_source;
+    binding.buffer = 0;
+    binding.texture = kEdramDumpSourceTextureIndex;
+    air_options.bindings.push_back(binding);
+    binding.binding = 1;
+    binding.texture = kEdramDumpStencilTextureIndex;
+    air_options.bindings.push_back(binding);
+    air_options.pushConstantBuffer = int(kEdramDumpPushConstantBufferIndex);
+    spirv2air::Result air =
+        spirv2air::translate(spirv.data(), spirv.size(), air_options);
+    if (!air.ok()) {
       XELOGE(
-          "MetalRenderTargetCache: failed to translate the dump shader "
-          "0x{:08X}",
-          key.key);
+          "MetalRenderTargetCache: spirv2air failed for the dump shader "
+          "0x{:08X}: {}",
+          key.key, air.error);
     } else {
-      MetalShaderConversionResult conversion =
-          command_processor_.metal_shader_converter().ConvertInternalCompute(
-              dxil);
-      if (!conversion.success) {
-        XELOGE(
-            "MetalRenderTargetCache: failed to convert the dump shader "
-            "0x{:08X}: {}",
-            key.key, conversion.error_message);
-      } else {
-        pipeline = CreateComputePipelineFromEmbeddedLibrary(
-            device_, conversion.metallib.data(), conversion.metallib.size(),
-            "edram_dump", conversion.entry_point_name.c_str());
-      }
+      pipeline = CreateComputePipelineFromEmbeddedLibrary(
+          device_, air.metallib.data(), air.metallib.size(), "edram_dump",
+          "main");
     }
   }
   if (!pipeline) {
@@ -2826,9 +2838,7 @@ bool MetalRenderTargetCache::DirectResolveRenderTargets(
   if (!encoder) {
     return false;
   }
-
-  const MetalShaderConverter& converter =
-      command_processor_.metal_shader_converter();
+  encoder->setBuffer(dest_buffer, 0, kEdramDumpDestBufferIndex);
 
   EdramDumpShaderPitches pitches;
   pitches.dest_pitch = dump_pitch;
@@ -2848,42 +2858,17 @@ bool MetalRenderTargetCache::DirectResolveRenderTargets(
   push_constants[kEdramDumpShaderPushConstantResolveHeightDiv8] =
       resolve_info.height_div_8;
 
-  bool encode_failed = false;
-  for (size_t rectangle_index = 0;
-       rectangle_index < rectangles.size() && !encode_failed;
+  for (size_t rectangle_index = 0; rectangle_index < rectangles.size();
        ++rectangle_index) {
     const ResolveCopyDumpRectangle& rect = rectangles[rectangle_index];
     RenderTargetKey rt_key =
         static_cast<MetalRenderTarget*>(rect.render_target)->key();
-    MTL::Texture* source_texture = sources[rectangle_index].texture;
-    MTL::Texture* stencil_texture = sources[rectangle_index].stencil_texture;
-
-    MTL::Buffer* heap_buffer = nullptr;
-    NS::UInteger heap_offset = 0;
-    if (!command_processor_.AcquireSpirvArgumentBufferSlice(
-            sizeof(IRDescriptorTableEntry) * 2, kInternalComputeSliceAlignment,
-            &heap_buffer, &heap_offset)) {
-      encode_failed = true;
-      break;
-    }
-    auto* heap_entries = reinterpret_cast<IRDescriptorTableEntry*>(
-        static_cast<uint8_t*>(heap_buffer->contents()) + heap_offset);
-    std::memset(heap_entries, 0, sizeof(IRDescriptorTableEntry) * 2);
-    IRDescriptorTableSetTexture(&heap_entries[0], source_texture, 0.0f, 0);
-    if (stencil_texture) {
-      IRDescriptorTableSetTexture(&heap_entries[1], stencil_texture, 0.0f, 0);
-    }
 
     encoder->setComputePipelineState(sources[rectangle_index].pipeline);
-    encoder->setBuffer(heap_buffer, heap_offset,
-                       NS::UInteger(kIRDescriptorHeapBindPoint));
-    // Nothing reached by GPU address is resident just from being written into
-    // the argument buffer.
-    encoder->useResource(dest_buffer, MTL::ResourceUsageWrite);
-    encoder->useResource(source_texture, MTL::ResourceUsageRead);
-    if (stencil_texture) {
-      encoder->useResource(stencil_texture, MTL::ResourceUsageRead);
-    }
+    encoder->setTexture(sources[rectangle_index].texture,
+                        kEdramDumpSourceTextureIndex);
+    encoder->setTexture(sources[rectangle_index].stencil_texture,
+                        kEdramDumpStencilTextureIndex);
 
     pitches.source_pitch = rt_key.GetPitchTiles();
     push_constants[kEdramDumpShaderPushConstantPitches] = pitches.pitches;
@@ -2922,49 +2907,8 @@ bool MetalRenderTargetCache::DirectResolveRenderTargets(
       dispatch_tile.tile_y = dispatch_tile_relative / dump_pitch;
       push_constants[kEdramDumpShaderPushConstantResolveDispatchTile] =
           dispatch_tile.packed;
-
-      // A dispatch gets its own push constants and argument buffer: the GPU
-      // reads them when it runs, so rewriting either between dispatches
-      // already encoded into this pass would corrupt them.
-      MTL::Buffer* push_constant_buffer = nullptr;
-      NS::UInteger push_constant_offset = 0;
-      MTL::Buffer* argument_buffer = nullptr;
-      NS::UInteger argument_buffer_offset = 0;
-      if (!command_processor_.AcquireSpirvArgumentBufferSlice(
-              sizeof(push_constants), kInternalComputeSliceAlignment,
-              &push_constant_buffer, &push_constant_offset) ||
-          !command_processor_.AcquireSpirvArgumentBufferSlice(
-              converter.internal_compute_argument_buffer_size(),
-              kInternalComputeSliceAlignment, &argument_buffer,
-              &argument_buffer_offset)) {
-        encode_failed = true;
-        break;
-      }
-      std::memcpy(static_cast<uint8_t*>(push_constant_buffer->contents()) +
-                      push_constant_offset,
-                  push_constants, sizeof(push_constants));
-
-      auto* argument_buffer_data =
-          static_cast<uint8_t*>(argument_buffer->contents()) +
-          argument_buffer_offset;
-      std::memset(argument_buffer_data, 0,
-                  converter.internal_compute_argument_buffer_size());
-      auto write_root_parameter =
-          [&](MetalInternalComputeRootParameter parameter, uint64_t address) {
-            std::memcpy(
-                argument_buffer_data +
-                    converter.internal_compute_root_parameter_offset(parameter),
-                &address, sizeof(address));
-          };
-      write_root_parameter(MetalInternalComputeRootParameter::kDestUav,
-                           uint64_t(dest_buffer->gpuAddress()));
-      write_root_parameter(MetalInternalComputeRootParameter::kSourceTable,
-                           uint64_t(heap_buffer->gpuAddress()) + heap_offset);
-      write_root_parameter(
-          MetalInternalComputeRootParameter::kPushConstants,
-          uint64_t(push_constant_buffer->gpuAddress()) + push_constant_offset);
-      encoder->setBuffer(argument_buffer, argument_buffer_offset,
-                         NS::UInteger(kIRArgumentBufferBindPoint));
+      encoder->setBytes(push_constants, sizeof(push_constants),
+                        kEdramDumpPushConstantBufferIndex);
 
       uint32_t threads_x =
           (dispatch.width_tiles * tile_pixels_x + (pixels_per_thread - 1)) /
@@ -2988,15 +2932,6 @@ bool MetalRenderTargetCache::DirectResolveRenderTargets(
     cmd->waitUntilCompleted();
   }
   // cmd is autoreleased from commandBuffer() - do not release
-  if (encode_failed) {
-    // Whatever was encoded wrote part of the destination, but the round trip
-    // the caller falls back to rewrites all of it, and later encoders in this
-    // command buffer run after these.
-    XELOGE(
-        "MetalRenderTargetCache::DirectResolveRenderTargets: out of shader "
-        "argument space, falling back to the EDRAM round trip");
-    return false;
-  }
   return true;
 }
 
@@ -3098,8 +3033,7 @@ void MetalRenderTargetCache::DumpRenderTargets(
     return;
   }
 
-  const MetalShaderConverter& converter =
-      command_processor_.metal_shader_converter();
+  encoder->setBuffer(edram_buffer_, 0, kEdramDumpDestBufferIndex);
   const uint32_t scale_x = draw_resolution_scale_x();
   const uint32_t scale_y = draw_resolution_scale_y();
 
@@ -3146,36 +3080,9 @@ void MetalRenderTargetCache::DumpRenderTargets(
       continue;
     }
 
-    // The source textures reach the shader through a descriptor heap, and the
-    // EDRAM buffer and push constants through the top-level argument buffer.
-    MTL::Buffer* heap_buffer = nullptr;
-    NS::UInteger heap_offset = 0;
-    if (!command_processor_.AcquireSpirvArgumentBufferSlice(
-            sizeof(IRDescriptorTableEntry) * 2, kInternalComputeSliceAlignment,
-            &heap_buffer, &heap_offset)) {
-      XELOGE(
-          "MetalRenderTargetCache::DumpRenderTargets: failed to allocate the "
-          "descriptor heap");
-      break;
-    }
-    auto* heap_entries = reinterpret_cast<IRDescriptorTableEntry*>(
-        static_cast<uint8_t*>(heap_buffer->contents()) + heap_offset);
-    std::memset(heap_entries, 0, sizeof(IRDescriptorTableEntry) * 2);
-    IRDescriptorTableSetTexture(&heap_entries[0], source_texture, 0.0f, 0);
-    if (stencil_texture) {
-      IRDescriptorTableSetTexture(&heap_entries[1], stencil_texture, 0.0f, 0);
-    }
-
     encoder->setComputePipelineState(dump_pipeline);
-    encoder->setBuffer(heap_buffer, heap_offset,
-                       NS::UInteger(kIRDescriptorHeapBindPoint));
-    // Nothing reached by GPU address is resident just from being written into
-    // the argument buffer.
-    encoder->useResource(edram_buffer_, MTL::ResourceUsageWrite);
-    encoder->useResource(source_texture, MTL::ResourceUsageRead);
-    if (stencil_texture) {
-      encoder->useResource(stencil_texture, MTL::ResourceUsageRead);
-    }
+    encoder->setTexture(source_texture, kEdramDumpSourceTextureIndex);
+    encoder->setTexture(stencil_texture, kEdramDumpStencilTextureIndex);
 
     pitches.source_pitch = rt_key.GetPitchTiles();
 
@@ -3190,54 +3097,12 @@ void MetalRenderTargetCache::DumpRenderTargets(
           rt_key.GetNonWrappedTileIndex(dump_base + dispatch.offset);
       offsets.source_base_tiles = rt_key.base_tiles;
 
-      // A dispatch gets its own push constants and argument buffer: the GPU
-      // reads them when it runs, so rewriting either between dispatches
-      // already encoded into this pass would corrupt them.
-      MTL::Buffer* push_constant_buffer = nullptr;
-      NS::UInteger push_constant_offset = 0;
-      MTL::Buffer* argument_buffer = nullptr;
-      NS::UInteger argument_buffer_offset = 0;
-      if (!command_processor_.AcquireSpirvArgumentBufferSlice(
-              sizeof(uint32_t) * kEdramDumpShaderPushConstantCount,
-              kInternalComputeSliceAlignment, &push_constant_buffer,
-              &push_constant_offset) ||
-          !command_processor_.AcquireSpirvArgumentBufferSlice(
-              converter.internal_compute_argument_buffer_size(),
-              kInternalComputeSliceAlignment, &argument_buffer,
-              &argument_buffer_offset)) {
-        XELOGE(
-            "MetalRenderTargetCache::DumpRenderTargets: failed to allocate the "
-            "shader arguments");
-        break;
-      }
-
-      auto* push_constant_data = reinterpret_cast<uint32_t*>(
-          static_cast<uint8_t*>(push_constant_buffer->contents()) +
-          push_constant_offset);
-      push_constant_data[kEdramDumpShaderPushConstantPitches] = pitches.pitches;
-      push_constant_data[kEdramDumpShaderPushConstantOffsets] = offsets.offsets;
-
-      auto* argument_buffer_data =
-          static_cast<uint8_t*>(argument_buffer->contents()) +
-          argument_buffer_offset;
-      std::memset(argument_buffer_data, 0,
-                  converter.internal_compute_argument_buffer_size());
-      auto write_root_parameter =
-          [&](MetalInternalComputeRootParameter parameter, uint64_t address) {
-            std::memcpy(
-                argument_buffer_data +
-                    converter.internal_compute_root_parameter_offset(parameter),
-                &address, sizeof(address));
-          };
-      write_root_parameter(MetalInternalComputeRootParameter::kDestUav,
-                           uint64_t(edram_buffer_->gpuAddress()));
-      write_root_parameter(MetalInternalComputeRootParameter::kSourceTable,
-                           uint64_t(heap_buffer->gpuAddress()) + heap_offset);
-      write_root_parameter(
-          MetalInternalComputeRootParameter::kPushConstants,
-          uint64_t(push_constant_buffer->gpuAddress()) + push_constant_offset);
-      encoder->setBuffer(argument_buffer, argument_buffer_offset,
-                         NS::UInteger(kIRArgumentBufferBindPoint));
+      // The direct resolve push constants are unreferenced in a dump.
+      uint32_t push_constants[kEdramDumpShaderPushConstantCount] = {};
+      push_constants[kEdramDumpShaderPushConstantPitches] = pitches.pitches;
+      push_constants[kEdramDumpShaderPushConstantOffsets] = offsets.offsets;
+      encoder->setBytes(push_constants, sizeof(push_constants),
+                        kEdramDumpPushConstantBufferIndex);
 
       encoder->dispatchThreadgroups(
           MTL::Size::Make((scale_x *

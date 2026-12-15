@@ -43,20 +43,6 @@ enum class MetalRootParameter : uint32_t {
   kCount,
 };
 
-// Root parameters of the render target cache's internal compute shaders, whose
-// SPIR-V the shared emitters produce: descriptor set 0 is the EDRAM buffer,
-// which Mesa gives u0 space0, set 1 holds the source textures as t0 and t1 of
-// space1, and push constants land in Mesa's push constant CBV at b1 space31.
-enum class MetalInternalComputeRootParameter : uint32_t {
-  // UAV u0, space0 - the EDRAM buffer, or the resolve destination for a
-  // direct resolve.
-  kDestUav,
-  kSourceTable,    // SRV table, space1
-  kPushConstants,  // CBV b1, space31
-
-  kCount,
-};
-
 // Root parameters of the render target cache's ownership transfer fragment
 // shaders. The emitter numbers its descriptor sets densely per mode, so a
 // second source set only exists for the modes that also read a host depth
@@ -146,19 +132,6 @@ class MetalShaderConverter {
       MetalShaderStage stage, const std::vector<uint8_t>& dxil,
       bool tessellation_emulation = false) const;
 
-  // Converts an internal compute shader against the internal root signature
-  // rather than the guest one.
-  MetalShaderConversionResult ConvertInternalCompute(
-      const std::vector<uint8_t>& dxil) const;
-
-  uint32_t internal_compute_argument_buffer_size() const {
-    return internal_compute_argument_buffer_size_;
-  }
-  uint32_t internal_compute_root_parameter_offset(
-      MetalInternalComputeRootParameter parameter) const {
-    return internal_compute_root_parameter_offsets_[uint32_t(parameter)];
-  }
-
   // Converts an internal graphics shader against the internal graphics root
   // signature rather than the guest one.
   MetalShaderConversionResult ConvertInternalGraphics(
@@ -175,7 +148,6 @@ class MetalShaderConverter {
  private:
   // Builds the Mesa-layout root signature. Returns null on failure.
   IRRootSignature* CreateRootSignature() const;
-  IRRootSignature* CreateInternalComputeRootSignature() const;
   IRRootSignature* CreateInternalGraphicsRootSignature() const;
   MetalShaderConversionResult ConvertWithRootSignature(
       MetalShaderStage stage, const std::vector<uint8_t>& dxil,
@@ -185,17 +157,12 @@ class MetalShaderConverter {
   // signature's reflection, failing if it does not describe the layout the
   // shaders were compiled against.
   bool QueryRootParameterOffsets();
-  bool QueryInternalComputeRootParameterOffsets();
   bool QueryInternalGraphicsRootParameterOffsets();
 
   bool is_available_ = false;
   IRRootSignature* root_signature_ = nullptr;
   uint32_t argument_buffer_size_ = 0;
   uint32_t root_parameter_offsets_[uint32_t(MetalRootParameter::kCount)] = {};
-  IRRootSignature* internal_compute_root_signature_ = nullptr;
-  uint32_t internal_compute_argument_buffer_size_ = 0;
-  uint32_t internal_compute_root_parameter_offsets_[uint32_t(
-      MetalInternalComputeRootParameter::kCount)] = {};
   IRRootSignature* internal_graphics_root_signature_ = nullptr;
   uint32_t internal_graphics_argument_buffer_size_ = 0;
   uint32_t internal_graphics_root_parameter_offsets_[uint32_t(
