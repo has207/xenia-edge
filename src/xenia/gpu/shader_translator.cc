@@ -2069,7 +2069,6 @@ bool ParseVertexFetchInstruction(const VertexFetchInstruction& op,
   instr.attributes.is_index_rounded = full_op.is_index_rounded();
   instr.attributes.is_signed = op.is_signed();
   instr.attributes.is_integer = !op.is_normalized();
-  instr.attributes.signed_rf_mode = op.signed_rf_mode();
 
   return !op.is_mini_fetch();
 }

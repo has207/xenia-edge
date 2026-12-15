@@ -1164,6 +1164,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
   spv::Id PackFloat16x2ExtendedRangeLanes(spv::Id float2_value);
   spv::Id PackFloat16x2ExtendedRange(spv::Id float2_value);
   spv::Id UnpackFloat16x2ExtendedRange(spv::Id packed_uint);
+  // Normalized vertex components (uint, or int if signed) of the given widths
+  // to float, truncated toward zero. Signed ones clamp to -1.
+  spv::Id NormalizedToFloat(spv::Id value, bool is_signed, const int* widths,
+                            uint32_t component_count);
   // A float scalar or vector to n-bit unorm (uint) the way the render backend
   // converts it: clamped, truncated to 23 fraction bits, then rounded half up.
   // NaN converts by its sign like infinity.

@@ -68,7 +68,25 @@ float4 Operand(uint reg, uint sel, uint swiz, uint negate, bool const_rel) {
 // vfetch: decode + (hooked) gather + format conversion. Conversion is shared,
 // only the gather (where the dwords come from) differs between front-ends.
 //-----------------------------------------------------------------------------
-float SNorm(int x, float maxv) { return clamp(float(x) / maxv, -1.0, 1.0); }
+// x / (2^bits - 1) truncated toward zero: the bits of x, shifted up to its
+// leading 1, repeat through the mantissa.
+float UNorm(uint x, uint bits) {
+  if (x == 0u) return 0.0;
+  if (x >= (0xFFFFFFFFu >> (32u - bits))) return 1.0;
+  uint msb = firstbithigh(x);
+  uint normalized = x << (bits - 1u - msb);
+  uint mantissa = 0u;
+  for (int shift = 24 - int(bits); shift > -int(bits); shift -= int(bits)) {
+    mantissa |= shift >= 0 ? normalized << uint(shift)
+                           : normalized >> uint(-shift);
+  }
+  return asfloat(((msb + 126u - bits) << 23u) + mantissa);
+}
+// x / (2^(bits - 1) - 1) truncated toward zero, clamped to -1.
+float SNorm(int x, uint bits) {
+  float magnitude = UNorm(uint(abs(x)), bits - 1u);
+  return x < 0 ? -magnitude : magnitude;
+}
 
 // Partial format coverage. Unhandled formats fall through to (0,0,0,1).
 float4 ConvertVertex(uint format, bool is_signed, bool is_integer, uint4 d) {
@@ -89,19 +107,19 @@ float4 ConvertVertex(uint format, bool is_signed, bool is_integer, uint4 d) {
   } else if (format == 25) {     // 16_16
     if (is_signed) {
       int xi = int(d.x << 16) >> 16, yi = int(d.x) >> 16;
-      v.x = is_integer ? float(xi) : SNorm(xi, 32767.0);
-      v.y = is_integer ? float(yi) : SNorm(yi, 32767.0);
+      v.x = is_integer ? float(xi) : SNorm(xi, 16u);
+      v.y = is_integer ? float(yi) : SNorm(yi, 16u);
     } else {
       uint xu = d.x & 0xFFFF, yu = d.x >> 16;
-      v.x = is_integer ? float(xu) : float(xu) / 65535.0;
-      v.y = is_integer ? float(yu) : float(yu) / 65535.0;
+      v.x = is_integer ? float(xu) : UNorm(xu, 16u);
+      v.y = is_integer ? float(yu) : UNorm(yu, 16u);
     }
     v.z = 0;
   } else if (format == 6) {      // 8_8_8_8
     [unroll] for (uint k = 0; k < 4; ++k) {
       uint bu = (d.x >> (8 * k)) & 0xFF;
-      if (is_signed) { int bi = int(bu << 24) >> 24; v[k] = is_integer ? float(bi) : SNorm(bi, 127.0); }
-      else v[k] = is_integer ? float(bu) : float(bu) / 255.0;
+      if (is_signed) { int bi = int(bu << 24) >> 24; v[k] = is_integer ? float(bi) : SNorm(bi, 8u); }
+      else v[k] = is_integer ? float(bu) : UNorm(bu, 8u);
     }
   }
   return v;
