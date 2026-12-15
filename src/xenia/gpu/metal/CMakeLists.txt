@@ -1,10 +1,8 @@
 add_library(xenia-gpu-metal STATIC
-  dxil_shader.cc
-  dxil_shader.h
   metal_command_processor.cc
   metal_command_processor.h
-  metal_dxil_binder.cc
-  metal_dxil_binder.h
+  metal_draw_binder.cc
+  metal_draw_binder.h
   metal_graphics_system.cc
   metal_graphics_system.h
   metal_heap_pool.cc
@@ -13,6 +11,8 @@ add_library(xenia-gpu-metal STATIC
   metal_primitive_processor.h
   metal_render_target_cache.cc
   metal_render_target_cache.h
+  metal_shader.cc
+  metal_shader.h
   metal_shared_memory.cc
   metal_shared_memory.h
   metal_texture_cache.cc

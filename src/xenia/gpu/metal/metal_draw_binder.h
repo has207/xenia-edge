@@ -7,8 +7,8 @@
  ******************************************************************************
  */
 
-#ifndef XENIA_GPU_METAL_METAL_DXIL_BINDER_H_
-#define XENIA_GPU_METAL_METAL_DXIL_BINDER_H_
+#ifndef XENIA_GPU_METAL_METAL_DRAW_BINDER_H_
+#define XENIA_GPU_METAL_METAL_DRAW_BINDER_H_
 
 #include <cstdint>
 #include <vector>
@@ -27,7 +27,7 @@ class MetalCommandProcessor;
 // per-stage texture index buffers are addresses in a top-level argument buffer,
 // and textures and samplers are reached by indexing two descriptor heaps, so
 // nothing lands in a Metal texture or sampler slot.
-class MetalDxilBinder {
+class MetalDrawBinder {
  public:
   // One constant buffer's contents, copied into a transient slice whose GPU
   // address goes into the argument buffer.
@@ -44,7 +44,7 @@ class MetalDxilBinder {
     ConstantBlock fetch;
   };
 
-  explicit MetalDxilBinder(MetalCommandProcessor& command_processor)
+  explicit MetalDrawBinder(MetalCommandProcessor& command_processor)
       : command_processor_(command_processor) {}
 
   // Writes this draw's descriptor heaps, per-stage index buffers and top-level
@@ -114,4 +114,4 @@ class MetalDxilBinder {
 }  // namespace gpu
 }  // namespace xe
 
-#endif  // XENIA_GPU_METAL_METAL_DXIL_BINDER_H_
+#endif  // XENIA_GPU_METAL_METAL_DRAW_BINDER_H_

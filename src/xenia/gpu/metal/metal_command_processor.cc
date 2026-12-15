@@ -76,7 +76,7 @@ namespace metal {
 namespace {
 // spirv2air's default GraphicsBindings::controlPointBuffer, where a domain
 // shader reads its control point indices.
-constexpr uint32_t kDxilControlPointBufferIndex = 6;
+constexpr uint32_t kControlPointBufferIndex = 6;
 
 void GetBoundRenderTargetSize(const MetalRenderTargetCache* render_target_cache,
                               uint32_t fallback_width, uint32_t fallback_height,
@@ -492,7 +492,7 @@ MTL::BlendFactor ToMetalBlendFactorAlpha(xenos::BlendFactor blend_factor) {
 
 MetalCommandProcessor::MetalCommandProcessor(
     MetalGraphicsSystem* graphics_system, kernel::KernelState* kernel_state)
-    : CommandProcessor(graphics_system, kernel_state), dxil_binder_(*this) {}
+    : CommandProcessor(graphics_system, kernel_state), draw_binder_(*this) {}
 
 std::string MetalCommandProcessor::MakeTitleStateSuffix() const {
   if (!render_target_cache_) {
@@ -648,7 +648,7 @@ MTL::Function* MetalCommandProcessor::GetHostShaderFunction(
   if (!translation) {
     return nullptr;
   }
-  return static_cast<const DxilShader::DxilTranslation*>(translation)
+  return static_cast<const MetalShader::MetalTranslation*>(translation)
       ->metal_function();
 }
 
@@ -677,7 +677,7 @@ bool MetalCommandProcessor::CompileHostShader(
   if (!translation) {
     return false;
   }
-  return static_cast<DxilShader::DxilTranslation*>(translation)
+  return static_cast<MetalShader::MetalTranslation*>(translation)
       ->CompileToAir(device_);
 }
 
@@ -907,7 +907,7 @@ MTL::RenderPipelineState* MetalCommandProcessor::CreatePipelineState(
     error_out->clear();
   }
   switch (request.description.kind) {
-    case PipelineKind::kDxilTessellation:
+    case PipelineKind::kTessellation:
       return CreateTessellationPipelineState(request, error_out);
     case PipelineKind::kRender:
       break;
@@ -1131,7 +1131,7 @@ void MetalCommandProcessor::AsyncCompileThread(size_t thread_index) {
   }
 }
 
-MetalCommandProcessor::SpirvArgumentBufferPage::~SpirvArgumentBufferPage() {
+MetalCommandProcessor::TransientBufferPage::~TransientBufferPage() {
   if (buffer) {
     buffer->release();
     buffer = nullptr;
@@ -1470,12 +1470,12 @@ bool MetalCommandProcessor::SetupContext() {
         "waitUntilCompleted");
   }
 
-  msl_current_float_constant_map_vertex_.fill(0);
-  msl_current_float_constant_map_pixel_.fill(0);
-  msl_float_constants_dirty_vertex_ = true;
-  msl_float_constants_dirty_pixel_ = true;
-  msl_bool_loop_constants_dirty_ = true;
-  msl_fetch_constants_dirty_ = true;
+  current_float_constant_map_vertex_.fill(0);
+  current_float_constant_map_pixel_.fill(0);
+  float_constants_dirty_vertex_ = true;
+  float_constants_dirty_pixel_ = true;
+  bool_loop_constants_dirty_ = true;
+  fetch_constants_dirty_ = true;
 
   // Initialize shared memory
   shared_memory_ =
@@ -1683,12 +1683,11 @@ bool MetalCommandProcessor::InitializeShaderTranslation() {
          render_target_cache_->draw_resolution_scale_x(),
          render_target_cache_->draw_resolution_scale_y());
 
-  // Both guest shader paths consume this translator's SPIR-V. Enable all
-  // features as a baseline, then disable what Metal doesn't need.
+  // Enable all features as a baseline, then disable what Metal doesn't need.
   SpirvShaderTranslator::Features spirv_features(true);
   // Not using fragment shader interlock — we use host render targets.
   spirv_features.fragment_shader_sample_interlock = false;
-  // Barycentric interpolation not needed for current Metal path.
+  // Barycentric interpolation isn't needed.
   spirv_features.fragment_shader_barycentric = false;
   // Metal fast-math doesn't guarantee IEEE NaN/Inf preservation.
   spirv_features.signed_zero_inf_nan_preserve_float32 = false;
@@ -1757,7 +1756,7 @@ void MetalCommandProcessor::ShutdownContext() {
       current_command_buffer_->encodeSignalEvent(wait_shared_event_,
                                                  wait_value);
     }
-    ScheduleSpirvArgumentBufferRelease(current_command_buffer_);
+    ScheduleTransientBufferRelease(current_command_buffer_);
     current_command_buffer_->commit();
     if (wait_shared_event_) {
       wait_shared_event_->waitUntilSignaledValue(
@@ -1823,10 +1822,10 @@ void MetalCommandProcessor::ShutdownContext() {
   DrainCommandBufferAutoreleasePool();
 
   {
-    std::lock_guard<std::mutex> lock(spirv_argbuf_mutex_);
-    command_buffer_spirv_argbuf_pages_.clear();
-    pending_spirv_argbuf_releases_.clear();
-    spirv_argbuf_pool_.clear();
+    std::lock_guard<std::mutex> lock(transient_buffer_mutex_);
+    command_buffer_transient_buffer_pages_.clear();
+    pending_transient_buffer_releases_.clear();
+    transient_buffer_pool_.clear();
   }
 
   ShutdownQueryResources();
@@ -1910,7 +1909,7 @@ const char* MetalCommandProcessor::QueueStoredPipeline(
   const PipelineDescription& description = stored.description;
   // Storage written by older builds can hold kinds that no longer exist.
   if (PipelineKind(description.kind) != PipelineKind::kRender &&
-      PipelineKind(description.kind) != PipelineKind::kDxilTessellation) {
+      PipelineKind(description.kind) != PipelineKind::kTessellation) {
     return "of a removed kind";
   }
   auto vertex_it = guest_shader_cache_.find(description.vertex_shader_hash);
@@ -1970,9 +1969,6 @@ void MetalCommandProcessor::InitializeShaderStorage(
     return;
   }
 
-  // One file for both guest shader paths: they share a SpirvShaderTranslator
-  // config, so a description means the same thing to either, and only the
-  // tessellation kinds are path-specific.
   ShaderStorageWriter<PipelineStoredDescription>::PipelineStorageConfig config;
   config.file_suffix = ".metal.xpso";
   config.api_magic = kPipelineStorageAPIMagicMetal;
@@ -2099,7 +2095,7 @@ void MetalCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr,
 
   // Submit and wait for command buffer
   if (current_command_buffer_) {
-    ScheduleSpirvArgumentBufferRelease(current_command_buffer_);
+    ScheduleTransientBufferRelease(current_command_buffer_);
     current_command_buffer_->commit();
     current_command_buffer_->release();
     current_command_buffer_ = nullptr;
@@ -2587,8 +2583,8 @@ SpirvShader* MetalCommandProcessor::LoadShader(xenos::ShaderType shader_type,
     return it->second.get();
   }
   std::unique_ptr<SpirvShader> shader;
-  shader = std::make_unique<DxilShader>(shader_type, hash, host_address,
-                                        dword_count);
+  shader = std::make_unique<MetalShader>(shader_type, hash, host_address,
+                                         dword_count);
   SpirvShader* result = shader.get();
   guest_shader_cache_[hash] = std::move(shader);
   return result;
@@ -2728,9 +2724,9 @@ bool MetalCommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
     return true;
   }
 
-  return IssueDrawDxil(vertex_shader, pixel_shader, primitive_processing_result,
-                       primitive_polygonal, memexport_used,
-                       normalized_color_mask, regs);
+  return EncodeDraw(vertex_shader, pixel_shader, primitive_processing_result,
+                    primitive_polygonal, memexport_used, normalized_color_mask,
+                    regs);
 }
 
 bool MetalCommandProcessor::RequestDrawSharedMemoryRanges(
@@ -2869,11 +2865,11 @@ void MetalCommandProcessor::ApplyViewportAndScissor(
   mtl_viewport.height = static_cast<double>(viewport_info.xy_extent[1]);
   mtl_viewport.znear = viewport_info.z_min;
   mtl_viewport.zfar = viewport_info.z_max;
-  if (!msl_viewport_valid_ ||
-      std::memcmp(&msl_viewport_, &mtl_viewport, sizeof(mtl_viewport)) != 0) {
+  if (!bound_viewport_valid_ ||
+      std::memcmp(&bound_viewport_, &mtl_viewport, sizeof(mtl_viewport)) != 0) {
     current_render_encoder_->setViewport(mtl_viewport);
-    msl_viewport_ = mtl_viewport;
-    msl_viewport_valid_ = true;
+    bound_viewport_ = mtl_viewport;
+    bound_viewport_valid_ = true;
   }
 
   MTL::ScissorRect mtl_scissor;
@@ -2881,13 +2877,13 @@ void MetalCommandProcessor::ApplyViewportAndScissor(
   mtl_scissor.y = scissor.offset[1];
   mtl_scissor.width = scissor.extent[0];
   mtl_scissor.height = scissor.extent[1];
-  if (!msl_scissor_valid_ || msl_scissor_.x != mtl_scissor.x ||
-      msl_scissor_.y != mtl_scissor.y ||
-      msl_scissor_.width != mtl_scissor.width ||
-      msl_scissor_.height != mtl_scissor.height) {
+  if (!bound_scissor_valid_ || bound_scissor_.x != mtl_scissor.x ||
+      bound_scissor_.y != mtl_scissor.y ||
+      bound_scissor_.width != mtl_scissor.width ||
+      bound_scissor_.height != mtl_scissor.height) {
     current_render_encoder_->setScissorRect(mtl_scissor);
-    msl_scissor_ = mtl_scissor;
-    msl_scissor_valid_ = true;
+    bound_scissor_ = mtl_scissor;
+    bound_scissor_valid_ = true;
   }
 }
 
@@ -2962,29 +2958,29 @@ void MetalCommandProcessor::UpdateGuestConstantCaches(
   const Shader::ConstantRegisterMap& float_constant_map_vertex =
       vertex_shader->constant_register_map();
   for (uint32_t i = 0; i < 4; ++i) {
-    if (msl_current_float_constant_map_vertex_[i] !=
+    if (current_float_constant_map_vertex_[i] !=
         float_constant_map_vertex.float_bitmap[i]) {
-      msl_current_float_constant_map_vertex_[i] =
+      current_float_constant_map_vertex_[i] =
           float_constant_map_vertex.float_bitmap[i];
-      msl_float_constants_dirty_vertex_ = true;
+      float_constants_dirty_vertex_ = true;
     }
   }
   if (pixel_shader) {
     const Shader::ConstantRegisterMap& float_constant_map_pixel =
         pixel_shader->constant_register_map();
     for (uint32_t i = 0; i < 4; ++i) {
-      if (msl_current_float_constant_map_pixel_[i] !=
+      if (current_float_constant_map_pixel_[i] !=
           float_constant_map_pixel.float_bitmap[i]) {
-        msl_current_float_constant_map_pixel_[i] =
+        current_float_constant_map_pixel_[i] =
             float_constant_map_pixel.float_bitmap[i];
-        msl_float_constants_dirty_pixel_ = true;
+        float_constants_dirty_pixel_ = true;
       }
     }
   } else {
     for (uint32_t i = 0; i < 4; ++i) {
-      if (msl_current_float_constant_map_pixel_[i] != 0) {
-        msl_current_float_constant_map_pixel_[i] = 0;
-        msl_float_constants_dirty_pixel_ = true;
+      if (current_float_constant_map_pixel_[i] != 0) {
+        current_float_constant_map_pixel_[i] = 0;
+        float_constants_dirty_pixel_ = true;
       }
     }
   }
@@ -3017,30 +3013,29 @@ void MetalCommandProcessor::UpdateGuestConstantCaches(
           }
         }
       };
-  if (msl_float_constants_dirty_vertex_) {
-    rebuild_packed_float_constants(msl_cached_float_constants_vertex_,
+  if (float_constants_dirty_vertex_) {
+    rebuild_packed_float_constants(cached_float_constants_vertex_,
                                    vertex_shader,
                                    XE_GPU_REG_SHADER_CONSTANT_000_X);
-    msl_float_constants_dirty_vertex_ = false;
+    float_constants_dirty_vertex_ = false;
   }
-  if (msl_float_constants_dirty_pixel_) {
-    rebuild_packed_float_constants(msl_cached_float_constants_pixel_,
-                                   pixel_shader,
+  if (float_constants_dirty_pixel_) {
+    rebuild_packed_float_constants(cached_float_constants_pixel_, pixel_shader,
                                    XE_GPU_REG_SHADER_CONSTANT_256_X);
-    msl_float_constants_dirty_pixel_ = false;
+    float_constants_dirty_pixel_ = false;
   }
 
-  if (msl_bool_loop_constants_dirty_) {
-    std::memcpy(msl_cached_bool_loop_constants_.data(),
+  if (bool_loop_constants_dirty_) {
+    std::memcpy(cached_bool_loop_constants_.data(),
                 &regs.values[XE_GPU_REG_SHADER_CONSTANT_BOOL_000_031],
                 kBoolLoopConstantsSize);
-    msl_bool_loop_constants_dirty_ = false;
+    bool_loop_constants_dirty_ = false;
   }
-  if (msl_fetch_constants_dirty_) {
-    std::memcpy(msl_cached_fetch_constants_.data(),
+  if (fetch_constants_dirty_) {
+    std::memcpy(cached_fetch_constants_.data(),
                 &regs.values[XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0],
                 kFetchConstantsSize);
-    msl_fetch_constants_dirty_ = false;
+    fetch_constants_dirty_ = false;
   }
 }
 
@@ -3181,9 +3176,9 @@ bool MetalCommandProcessor::ResolveDrawIndexBuffer(
 }
 
 MTL::RenderPipelineState*
-MetalCommandProcessor::GetOrCreateDxilTessellationPipelineState(
-    DxilShader::DxilTranslation* domain_translation,
-    DxilShader::DxilTranslation* pixel_translation,
+MetalCommandProcessor::GetOrCreateTessellationPipelineState(
+    MetalShader::MetalTranslation* domain_translation,
+    MetalShader::MetalTranslation* pixel_translation,
     xenos::TessellationMode tessellation_mode,
     Shader::HostVertexShaderType host_vertex_shader_type,
     const RegisterFile& regs, PipelineCompileStatus* compile_status_out) {
@@ -3192,13 +3187,13 @@ MetalCommandProcessor::GetOrCreateDxilTessellationPipelineState(
   }
   MTL::Function* domain_function = GetHostShaderFunction(domain_translation);
   if (!domain_function) {
-    XELOGE("DXIL: no domain shader function");
+    XELOGE("Metal: no domain shader function");
     return nullptr;
   }
   PipelineCompileRequest request = {};
   PopulatePipelineCompileRequest(regs, domain_translation, pixel_translation,
                                  request);
-  request.description.kind = PipelineKind::kDxilTessellation;
+  request.description.kind = PipelineKind::kTessellation;
   request.description.tessellation_mode = tessellation_mode;
   request.description.host_vertex_shader_type = host_vertex_shader_type;
   request.pipeline_key = request.description.GetHash();
@@ -3208,7 +3203,7 @@ MetalCommandProcessor::GetOrCreateDxilTessellationPipelineState(
                               compile_status_out);
 }
 
-bool MetalCommandProcessor::DrawDxilTessellatedPatches(
+bool MetalCommandProcessor::DrawTessellatedPatches(
     const PrimitiveProcessor::ProcessingResult& primitive_processing_result,
     const DrawIndexBuffer& draw_index_buffer) {
   bool quad_domain;
@@ -3231,7 +3226,7 @@ bool MetalCommandProcessor::DrawDxilTessellatedPatches(
       cp_indexed = false;
       break;
     default:
-      XELOGE("DXIL: unsupported tessellation domain type {}",
+      XELOGE("Metal: unsupported tessellation domain type {}",
              uint32_t(primitive_processing_result.host_vertex_shader_type));
       return false;
   }
@@ -3257,7 +3252,7 @@ bool MetalCommandProcessor::DrawDxilTessellatedPatches(
     index_data =
         static_cast<const uint8_t*>(draw_index_buffer.buffer->contents());
     if (!index_data) {
-      XELOGE("DXIL: the tessellation index buffer is not CPU-visible");
+      XELOGE("Metal: the tessellation index buffer is not CPU-visible");
       return false;
     }
     index_data += draw_index_buffer.offset;
@@ -3294,12 +3289,12 @@ bool MetalCommandProcessor::DrawDxilTessellatedPatches(
   NS::UInteger factor_offset = 0;
   MTL::Buffer* control_point_buffer = nullptr;
   NS::UInteger control_point_offset = 0;
-  if (!AcquireSpirvArgumentBufferSlice(patch_count * factors_size, 16,
-                                       &factor_buffer, &factor_offset) ||
-      !AcquireSpirvArgumentBufferSlice(
+  if (!AcquireTransientBufferSlice(patch_count * factors_size, 16,
+                                   &factor_buffer, &factor_offset) ||
+      !AcquireTransientBufferSlice(
           patch_count * control_point_count * sizeof(float), 16,
           &control_point_buffer, &control_point_offset)) {
-    XELOGE("DXIL: failed to allocate the data for {} tessellated patches",
+    XELOGE("Metal: failed to allocate the data for {} tessellated patches",
            patch_count);
     return false;
   }
@@ -3374,7 +3369,7 @@ bool MetalCommandProcessor::DrawDxilTessellatedPatches(
   current_render_encoder_->setTessellationFactorBuffer(factor_buffer,
                                                        factor_offset, 0);
   current_render_encoder_->setVertexBuffer(
-      control_point_buffer, control_point_offset, kDxilControlPointBufferIndex);
+      control_point_buffer, control_point_offset, kControlPointBufferIndex);
   current_render_encoder_->drawPatches(
       NS::UInteger(control_point_count), NS::UInteger(0),
       NS::UInteger(patch_count), nullptr, NS::UInteger(0), NS::UInteger(1),
@@ -3382,24 +3377,24 @@ bool MetalCommandProcessor::DrawDxilTessellatedPatches(
   return true;
 }
 
-bool MetalCommandProcessor::IssueDrawDxil(
+bool MetalCommandProcessor::EncodeDraw(
     Shader* vertex_shader, Shader* pixel_shader,
     const PrimitiveProcessor::ProcessingResult& primitive_processing_result,
     bool primitive_polygonal, bool memexport_used,
     uint32_t normalized_color_mask, const RegisterFile& regs) {
   SCOPE_profile_cpu_f("gpu");
   assert_not_null(vertex_shader);
-  auto* dxil_vertex_shader = static_cast<DxilShader*>(vertex_shader);
-  auto* dxil_pixel_shader = static_cast<DxilShader*>(pixel_shader);
+  auto* metal_vertex_shader = static_cast<MetalShader*>(vertex_shader);
+  auto* metal_pixel_shader = static_cast<MetalShader*>(pixel_shader);
 
   Shader::HostVertexShaderType host_vertex_shader_type =
       primitive_processing_result.host_vertex_shader_type;
 
   uint32_t ps_param_gen_pos = UINT32_MAX;
   uint32_t interpolator_mask = 0;
-  if (dxil_pixel_shader) {
-    interpolator_mask = dxil_vertex_shader->writes_interpolators() &
-                        dxil_pixel_shader->GetInterpolatorInputMask(
+  if (metal_pixel_shader) {
+    interpolator_mask = metal_vertex_shader->writes_interpolators() &
+                        metal_pixel_shader->GetInterpolatorInputMask(
                             regs.Get<reg::SQ_PROGRAM_CNTL>(),
                             regs.Get<reg::SQ_CONTEXT_MISC>(), ps_param_gen_pos);
   }
@@ -3408,11 +3403,11 @@ bool MetalCommandProcessor::IssueDrawDxil(
 
   SpirvShaderTranslator::Modification vertex_shader_modification =
       GetCurrentSpirvVertexShaderModification(
-          *dxil_vertex_shader, host_vertex_shader_type, interpolator_mask);
+          *metal_vertex_shader, host_vertex_shader_type, interpolator_mask);
   SpirvShaderTranslator::Modification pixel_shader_modification =
-      dxil_pixel_shader
+      metal_pixel_shader
           ? GetCurrentSpirvPixelShaderModification(
-                *dxil_pixel_shader, interpolator_mask, ps_param_gen_pos,
+                *metal_pixel_shader, interpolator_mask, ps_param_gen_pos,
                 normalized_depth_control, normalized_color_mask)
           : SpirvShaderTranslator::Modification(0);
 
@@ -3426,11 +3421,11 @@ bool MetalCommandProcessor::IssueDrawDxil(
 
   ShaderCompileStatus compile_status = ShaderCompileStatus::kReady;
   ShaderCompileStatus pixel_status = ShaderCompileStatus::kReady;
-  DxilShader::DxilTranslation* pixel_translation = nullptr;
-  if (dxil_pixel_shader) {
+  MetalShader::MetalTranslation* pixel_translation = nullptr;
+  if (metal_pixel_shader) {
     pixel_translation =
-        static_cast<DxilShader::DxilTranslation*>(GetOrCreateHostTranslation(
-            *dxil_pixel_shader, pixel_shader_modification.value,
+        static_cast<MetalShader::MetalTranslation*>(GetOrCreateHostTranslation(
+            *metal_pixel_shader, pixel_shader_modification.value,
             !exact_shaders_required &&
                 (!is_tessellated || cvars::async_shader_skip_draws),
             &pixel_status));
@@ -3443,8 +3438,8 @@ bool MetalCommandProcessor::IssueDrawDxil(
   // post-tessellation vertex function. Nothing can stand in for it, so its
   // draws wait.
   auto* vertex_translation =
-      static_cast<DxilShader::DxilTranslation*>(GetOrCreateHostTranslation(
-          *dxil_vertex_shader, vertex_shader_modification.value,
+      static_cast<MetalShader::MetalTranslation*>(GetOrCreateHostTranslation(
+          *metal_vertex_shader, vertex_shader_modification.value,
           !exact_shaders_required && cvars::async_shader_skip_draws,
           &compile_status));
   if (compile_status == ShaderCompileStatus::kPending) {
@@ -3464,14 +3459,14 @@ bool MetalCommandProcessor::IssueDrawDxil(
       return true;
     }
     PipelineCompileStatus tess_pipeline_status = PipelineCompileStatus::kReady;
-    pipeline = GetOrCreateDxilTessellationPipelineState(
+    pipeline = GetOrCreateTessellationPipelineState(
         vertex_translation, pixel_translation,
         primitive_processing_result.tessellation_mode, host_vertex_shader_type,
         regs, &tess_pipeline_status);
     if (!pipeline && exact_shaders_required &&
         tess_pipeline_status == PipelineCompileStatus::kPending) {
       AwaitAsyncCompiles();
-      pipeline = GetOrCreateDxilTessellationPipelineState(
+      pipeline = GetOrCreateTessellationPipelineState(
           vertex_translation, pixel_translation,
           primitive_processing_result.tessellation_mode,
           host_vertex_shader_type, regs, &tess_pipeline_status);
@@ -3517,13 +3512,13 @@ bool MetalCommandProcessor::IssueDrawDxil(
   }
   // The placeholder has no fragment function, so the pixel stage's resources
   // must not be bound to it.
-  DxilShader* bind_pixel_shader =
-      bound_placeholder ? nullptr : dxil_pixel_shader;
+  MetalShader* bind_pixel_shader =
+      bound_placeholder ? nullptr : metal_pixel_shader;
 
   // A placeholder samples none of the pixel shader's textures, and their
   // binding list may still be being filled.
   uint32_t used_texture_mask =
-      dxil_vertex_shader->GetUsedTextureMaskAfterTranslation();
+      metal_vertex_shader->GetUsedTextureMaskAfterTranslation();
   if (bind_pixel_shader) {
     used_texture_mask |=
         bind_pixel_shader->GetUsedTextureMaskAfterTranslation();
@@ -3533,19 +3528,19 @@ bool MetalCommandProcessor::IssueDrawDxil(
   }
 
   if (!RequestDrawSharedMemoryRanges(
-          *dxil_vertex_shader,
+          *metal_vertex_shader,
           primitive_processing_result.host_vertex_shader_type, regs)) {
     return false;
   }
 
   draw_util::ViewportInfo viewport_info;
-  ComputeDrawViewportInfo(regs, dxil_pixel_shader, normalized_depth_control,
+  ComputeDrawViewportInfo(regs, metal_pixel_shader, normalized_depth_control,
                           viewport_info);
   ApplyViewportAndScissor(regs, viewport_info);
 
-  if (msl_bound_pipeline_state_ != pipeline) {
+  if (bound_pipeline_state_ != pipeline) {
     current_render_encoder_->setRenderPipelineState(pipeline);
-    msl_bound_pipeline_state_ = pipeline;
+    bound_pipeline_state_ = pipeline;
   }
   ApplyRasterizerState(primitive_polygonal);
   ApplyDepthStencilState(primitive_polygonal, normalized_depth_control);
@@ -3571,8 +3566,8 @@ bool MetalCommandProcessor::IssueDrawDxil(
         blend_constants[3]);
   }
 
-  UpdateGuestConstantCaches(dxil_vertex_shader, dxil_pixel_shader, regs);
-  MetalDxilBinder::Constants constants;
+  UpdateGuestConstantCaches(metal_vertex_shader, metal_pixel_shader, regs);
+  MetalDrawBinder::Constants constants;
   constants.system = {&spirv_system_constants_,
                       uint32_t(sizeof(spirv_system_constants_))};
   // The uniform block is declared as float_count vec4s (256 with
@@ -3584,16 +3579,16 @@ bool MetalCommandProcessor::IssueDrawDxil(
     return std::min(uint32_t(shader->constant_register_map().float_count) * 16u,
                     uint32_t(kCbvSizeBytes));
   };
-  constants.float_vertex = {msl_cached_float_constants_vertex_.data(),
-                            declared_float_bytes(dxil_vertex_shader)};
+  constants.float_vertex = {cached_float_constants_vertex_.data(),
+                            declared_float_bytes(metal_vertex_shader)};
   // The placeholder binds no pixel stage, so it declares no float constants.
-  constants.float_pixel = {msl_cached_float_constants_pixel_.data(),
+  constants.float_pixel = {cached_float_constants_pixel_.data(),
                            declared_float_bytes(bind_pixel_shader)};
-  constants.bool_loop = {msl_cached_bool_loop_constants_.data(),
+  constants.bool_loop = {cached_bool_loop_constants_.data(),
                          uint32_t(kBoolLoopConstantsSize)};
-  constants.fetch = {msl_cached_fetch_constants_.data(),
+  constants.fetch = {cached_fetch_constants_.data(),
                      uint32_t(kFetchConstantsSize)};
-  if (!dxil_binder_.Bind(current_render_encoder_, dxil_vertex_shader,
+  if (!draw_binder_.Bind(current_render_encoder_, metal_vertex_shader,
                          bind_pixel_shader, constants, memexport_used)) {
     return false;
   }
@@ -3609,8 +3604,8 @@ bool MetalCommandProcessor::IssueDrawDxil(
   OpenQuerySegment(false);
 
   if (is_tessellated) {
-    if (!DrawDxilTessellatedPatches(primitive_processing_result,
-                                    draw_index_buffer)) {
+    if (!DrawTessellatedPatches(primitive_processing_result,
+                                draw_index_buffer)) {
       return false;
     }
   } else if (draw_index_buffer.indexed) {
@@ -3709,20 +3704,20 @@ void MetalCommandProcessor::WriteRegister(uint32_t index, uint32_t value) {
     const uint32_t map_index = stage_constant_index >> 6;
     const uint64_t map_bit = uint64_t(1) << (stage_constant_index & 63);
     if (float_constant_index >= 256) {
-      if (msl_current_float_constant_map_pixel_[map_index] & map_bit) {
-        msl_float_constants_dirty_pixel_ = true;
+      if (current_float_constant_map_pixel_[map_index] & map_bit) {
+        float_constants_dirty_pixel_ = true;
       }
     } else {
-      if (msl_current_float_constant_map_vertex_[map_index] & map_bit) {
-        msl_float_constants_dirty_vertex_ = true;
+      if (current_float_constant_map_vertex_[map_index] & map_bit) {
+        float_constants_dirty_vertex_ = true;
       }
     }
   } else if (index >= XE_GPU_REG_SHADER_CONSTANT_BOOL_000_031 &&
              index <= XE_GPU_REG_SHADER_CONSTANT_LOOP_31) {
-    msl_bool_loop_constants_dirty_ = true;
+    bool_loop_constants_dirty_ = true;
   } else if (index >= XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0 &&
              index <= XE_GPU_REG_SHADER_CONSTANT_FETCH_31_5) {
-    msl_fetch_constants_dirty_ = true;
+    fetch_constants_dirty_ = true;
     if (texture_cache_) {
       texture_cache_->TextureFetchConstantWritten(
           (index - XE_GPU_REG_SHADER_CONSTANT_FETCH_00_0) / 6);
@@ -3830,10 +3825,10 @@ void MetalCommandProcessor::DrainCommandBufferAutoreleasePool() {
   command_buffer_autorelease_pool_ = nullptr;
 }
 
-void MetalCommandProcessor::ResetMslRenderEncoderStateCache() {
-  msl_bound_pipeline_state_ = nullptr;
-  msl_viewport_valid_ = false;
-  msl_scissor_valid_ = false;
+void MetalCommandProcessor::ResetRenderEncoderStateCache() {
+  bound_pipeline_state_ = nullptr;
+  bound_viewport_valid_ = false;
+  bound_scissor_valid_ = false;
   ff_blend_factor_valid_ = false;
   ResetRenderEncoderResourceUsage();
 }
@@ -3845,13 +3840,13 @@ void MetalCommandProcessor::InvalidateRenderEncoderStateAfterDrawPassTransfers(
   }
   using RTC = MetalRenderTargetCache;
   if (mutations & RTC::kDrawPassTransferEncoderMutationPipeline) {
-    msl_bound_pipeline_state_ = nullptr;
+    bound_pipeline_state_ = nullptr;
   }
   if (mutations & RTC::kDrawPassTransferEncoderMutationViewport) {
-    msl_viewport_valid_ = false;
+    bound_viewport_valid_ = false;
   }
   if (mutations & RTC::kDrawPassTransferEncoderMutationScissor) {
-    msl_scissor_valid_ = false;
+    bound_scissor_valid_ = false;
   }
 }
 
@@ -3872,7 +3867,7 @@ void MetalCommandProcessor::EndRenderEncoder() {
   current_render_encoder_ = nullptr;
   current_render_pass_descriptor_ = nullptr;
   render_encoder_has_zpd_visibility_ = false;
-  ResetMslRenderEncoderStateCache();
+  ResetRenderEncoderStateCache();
 }
 
 void MetalCommandProcessor::ResetRenderEncoderResourceUsage() {
@@ -3997,7 +3992,7 @@ void MetalCommandProcessor::BeginCommandBuffer() {
   if (!current_render_encoder_) {
     // If some path cleared the encoder without going through EndRenderEncoder,
     // avoid leaking cached binding state into the new encoder.
-    ResetMslRenderEncoderStateCache();
+    ResetRenderEncoderStateCache();
     // Note: renderCommandEncoder() returns an autoreleased object, we must
     // retain it.
     current_render_encoder_ =
@@ -4068,7 +4063,7 @@ void MetalCommandProcessor::BeginCommandBuffer() {
   }
 }
 
-bool MetalCommandProcessor::AcquireSpirvArgumentBufferSlice(
+bool MetalCommandProcessor::AcquireTransientBufferSlice(
     uint32_t bytes, uint32_t alignment, MTL::Buffer** buffer_out,
     NS::UInteger* offset_out) {
   if (!buffer_out || !offset_out) {
@@ -4085,8 +4080,8 @@ bool MetalCommandProcessor::AcquireSpirvArgumentBufferSlice(
     return ((value + alignment - 1) / alignment) * alignment;
   };
 
-  if (!command_buffer_spirv_argbuf_pages_.empty()) {
-    auto& page = command_buffer_spirv_argbuf_pages_.back();
+  if (!command_buffer_transient_buffer_pages_.empty()) {
+    auto& page = command_buffer_transient_buffer_pages_.back();
     const size_t aligned_offset = align_up(page->offset, align);
     if (aligned_offset + bytes <= page->bytes) {
       page->offset = aligned_offset + bytes;
@@ -4096,25 +4091,25 @@ bool MetalCommandProcessor::AcquireSpirvArgumentBufferSlice(
     }
   }
 
-  constexpr size_t kDefaultSpirvArgumentBufferPageBytes = 1024 * 1024;
+  constexpr size_t kDefaultTransientBufferPageBytes = 1024 * 1024;
   const size_t required_page_bytes = align_up(bytes, align);
   const size_t page_bytes =
-      std::max(kDefaultSpirvArgumentBufferPageBytes, required_page_bytes);
+      std::max(kDefaultTransientBufferPageBytes, required_page_bytes);
 
-  std::shared_ptr<SpirvArgumentBufferPage> page;
+  std::shared_ptr<TransientBufferPage> page;
   {
-    std::lock_guard<std::mutex> lock(spirv_argbuf_mutex_);
-    for (auto it = spirv_argbuf_pool_.begin(); it != spirv_argbuf_pool_.end();
-         ++it) {
+    std::lock_guard<std::mutex> lock(transient_buffer_mutex_);
+    for (auto it = transient_buffer_pool_.begin();
+         it != transient_buffer_pool_.end(); ++it) {
       if ((*it) && (*it)->bytes >= page_bytes) {
         page = *it;
-        spirv_argbuf_pool_.erase(it);
+        transient_buffer_pool_.erase(it);
         break;
       }
     }
   }
   if (!page) {
-    page = std::make_shared<SpirvArgumentBufferPage>();
+    page = std::make_shared<TransientBufferPage>();
     page->bytes = page_bytes;
     page->buffer =
         device_->newBuffer(page_bytes, MTL::ResourceStorageModeShared);
@@ -4123,7 +4118,7 @@ bool MetalCommandProcessor::AcquireSpirvArgumentBufferSlice(
     }
   }
   page->offset = 0;
-  command_buffer_spirv_argbuf_pages_.push_back(page);
+  command_buffer_transient_buffer_pages_.push_back(page);
 
   const size_t aligned_offset = align_up(page->offset, align);
   if (aligned_offset + bytes > page->bytes) {
@@ -4135,19 +4130,19 @@ bool MetalCommandProcessor::AcquireSpirvArgumentBufferSlice(
   return *buffer_out != nullptr;
 }
 
-void MetalCommandProcessor::ScheduleSpirvArgumentBufferRelease(
+void MetalCommandProcessor::ScheduleTransientBufferRelease(
     MTL::CommandBuffer* command_buffer) {
-  if (!command_buffer || command_buffer_spirv_argbuf_pages_.empty()) {
+  if (!command_buffer || command_buffer_transient_buffer_pages_.empty()) {
     return;
   }
 
-  std::vector<std::shared_ptr<SpirvArgumentBufferPage>> pages;
-  pages.swap(command_buffer_spirv_argbuf_pages_);
+  std::vector<std::shared_ptr<TransientBufferPage>> pages;
+  pages.swap(command_buffer_transient_buffer_pages_);
 
   bool add_handler = false;
   {
-    std::lock_guard<std::mutex> lock(spirv_argbuf_mutex_);
-    auto& pending = pending_spirv_argbuf_releases_[command_buffer];
+    std::lock_guard<std::mutex> lock(transient_buffer_mutex_);
+    auto& pending = pending_transient_buffer_releases_[command_buffer];
     add_handler = pending.empty();
     pending.reserve(pending.size() + pages.size());
     for (auto& page : pages) {
@@ -4160,16 +4155,16 @@ void MetalCommandProcessor::ScheduleSpirvArgumentBufferRelease(
     command_buffer->addCompletedHandler(
         [this](MTL::CommandBuffer* completed_cmd) {
           {
-            std::lock_guard<std::mutex> lock(spirv_argbuf_mutex_);
-            auto it = pending_spirv_argbuf_releases_.find(completed_cmd);
-            if (it != pending_spirv_argbuf_releases_.end()) {
+            std::lock_guard<std::mutex> lock(transient_buffer_mutex_);
+            auto it = pending_transient_buffer_releases_.find(completed_cmd);
+            if (it != pending_transient_buffer_releases_.end()) {
               for (auto& page : it->second) {
                 if (page) {
                   page->offset = 0;
-                  spirv_argbuf_pool_.push_back(std::move(page));
+                  transient_buffer_pool_.push_back(std::move(page));
                 }
               }
-              pending_spirv_argbuf_releases_.erase(it);
+              pending_transient_buffer_releases_.erase(it);
             }
           }
           pending_completion_handlers_.fetch_sub(1, std::memory_order_relaxed);
@@ -4190,7 +4185,7 @@ void MetalCommandProcessor::EndCommandBuffer(CommandBufferKind next_kind) {
   EndRenderEncoder();
 
   if (current_command_buffer_) {
-    ScheduleSpirvArgumentBufferRelease(current_command_buffer_);
+    ScheduleTransientBufferRelease(current_command_buffer_);
     current_command_buffer_->commit();
     current_command_buffer_->release();
     current_command_buffer_ = nullptr;
@@ -4992,7 +4987,7 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
   consts.alpha_test_reference = rb_alpha_ref;
 
   // Alpha to mask — if enabled, bits 0:7 are sample offsets, bit 8 = 1.
-  // (matching Vulkan backend / MSC path).
+  // (matching the Vulkan backend).
   if (rb_colorcontrol.alpha_to_mask_enable) {
     consts.alpha_to_mask = (rb_colorcontrol.value >> 24) | (1 << 8);
   }

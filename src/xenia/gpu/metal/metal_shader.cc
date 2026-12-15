@@ -7,7 +7,7 @@
  ******************************************************************************
  */
 
-#include "xenia/gpu/metal/dxil_shader.h"
+#include "xenia/gpu/metal/metal_shader.h"
 
 #include <cstddef>
 #include <vector>
@@ -20,18 +20,19 @@ namespace xe {
 namespace gpu {
 namespace metal {
 
-DxilShader::DxilShader(xenos::ShaderType shader_type, uint64_t ucode_data_hash,
-                       const uint32_t* ucode_dwords, size_t ucode_dword_count,
-                       std::endian ucode_source_endian)
+MetalShader::MetalShader(xenos::ShaderType shader_type,
+                         uint64_t ucode_data_hash, const uint32_t* ucode_dwords,
+                         size_t ucode_dword_count,
+                         std::endian ucode_source_endian)
     : SpirvShader(shader_type, ucode_data_hash, ucode_dwords, ucode_dword_count,
                   ucode_source_endian) {}
 
-Shader::Translation* DxilShader::CreateTranslationInstance(
+Shader::Translation* MetalShader::CreateTranslationInstance(
     uint64_t modification) {
-  return new DxilTranslation(*this, modification);
+  return new MetalTranslation(*this, modification);
 }
 
-DxilShader::DxilTranslation::~DxilTranslation() {
+MetalShader::MetalTranslation::~MetalTranslation() {
   if (metal_function_) {
     metal_function_->release();
     metal_function_ = nullptr;
@@ -42,7 +43,7 @@ DxilShader::DxilTranslation::~DxilTranslation() {
   }
 }
 
-bool DxilShader::DxilTranslation::CompileToAir(MTL::Device* device) {
+bool MetalShader::MetalTranslation::CompileToAir(MTL::Device* device) {
   if (metal_function_) {
     return true;
   }
@@ -52,7 +53,7 @@ bool DxilShader::DxilTranslation::CompileToAir(MTL::Device* device) {
 
   const std::vector<uint8_t>& spirv = translated_binary();
   if (spirv.empty() || (spirv.size() % sizeof(uint32_t)) != 0) {
-    XELOGE("DxilShader: shader {:016X} has no usable SPIR-V",
+    XELOGE("MetalShader: shader {:016X} has no usable SPIR-V",
            shader().ucode_data_hash());
     return false;
   }
@@ -63,7 +64,7 @@ bool DxilShader::DxilTranslation::CompileToAir(MTL::Device* device) {
                            spirv.size() / sizeof(uint32_t));
   if (!result.ok()) {
     XELOGE(
-        "DxilShader: spirv2air failed for {} shader {:016X} modification "
+        "MetalShader: spirv2air failed for {} shader {:016X} modification "
         "{:016X}: {}",
         is_vertex ? "vertex" : "pixel", shader().ucode_data_hash(),
         modification(), result.error);
@@ -78,7 +79,8 @@ bool DxilShader::DxilTranslation::CompileToAir(MTL::Device* device) {
   dispatch_release(metallib_data);
   if (!metal_library_) {
     XELOGE(
-        "DxilShader: could not create the Metal library for shader {:016X}: {}",
+        "MetalShader: could not create the Metal library for shader {:016X}: "
+        "{}",
         shader().ucode_data_hash(),
         error ? error->localizedDescription()->utf8String() : "unknown");
     return false;
@@ -87,7 +89,7 @@ bool DxilShader::DxilTranslation::CompileToAir(MTL::Device* device) {
   metal_function_ = metal_library_->newFunction(
       NS::String::string("main", NS::UTF8StringEncoding));
   if (!metal_function_) {
-    XELOGE("DxilShader: shader {:016X} has no 'main' function in its library",
+    XELOGE("MetalShader: shader {:016X} has no 'main' function in its library",
            shader().ucode_data_hash());
     metal_library_->release();
     metal_library_ = nullptr;
@@ -95,7 +97,7 @@ bool DxilShader::DxilTranslation::CompileToAir(MTL::Device* device) {
   }
   entry_point_name_ = "main";
 
-  XELOGI("DxilShader: compiled {} shader {:016X} ({}B SPIR-V, {}B AIR)",
+  XELOGI("MetalShader: compiled {} shader {:016X} ({}B SPIR-V, {}B AIR)",
          is_vertex ? "vertex" : "pixel", shader().ucode_data_hash(),
          spirv.size(), result.metallib.size());
   return true;

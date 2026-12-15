@@ -7,7 +7,7 @@
  ******************************************************************************
  */
 
-#include "xenia/gpu/metal/metal_dxil_binder.h"
+#include "xenia/gpu/metal/metal_draw_binder.h"
 
 #include <algorithm>
 #include <cstring>
@@ -22,10 +22,10 @@ namespace xe {
 namespace gpu {
 namespace metal {
 
-bool MetalDxilBinder::Upload(const void* data, uint32_t size,
+bool MetalDrawBinder::Upload(const void* data, uint32_t size,
                              Slice& slice_out) {
   uint32_t bytes = std::max(size, uint32_t(1));
-  if (!command_processor_.AcquireSpirvArgumentBufferSlice(
+  if (!command_processor_.AcquireTransientBufferSlice(
           bytes, kSliceAlignment, &slice_out.buffer, &slice_out.offset)) {
     return false;
   }
@@ -39,7 +39,7 @@ bool MetalDxilBinder::Upload(const void* data, uint32_t size,
   return true;
 }
 
-bool MetalDxilBinder::GatherStage(const SpirvShader* shader,
+bool MetalDrawBinder::GatherStage(const SpirvShader* shader,
                                   StageRange& range_out) {
   range_out.texture_start = uint32_t(texture_heap_entries_.size());
   range_out.sampler_start = uint32_t(sampler_heap_entries_.size());
@@ -66,7 +66,7 @@ bool MetalDxilBinder::GatherStage(const SpirvShader* shader,
       }
     }
     if (!texture) {
-      XELOGE("MetalDxilBinder: no texture for fetch constant {}",
+      XELOGE("MetalDrawBinder: no texture for fetch constant {}",
              uint32_t(binding.fetch_constant));
       return false;
     }
@@ -86,7 +86,7 @@ bool MetalDxilBinder::GatherStage(const SpirvShader* shader,
       sampler = command_processor_.null_sampler();
     }
     if (!sampler) {
-      XELOGE("MetalDxilBinder: no sampler for fetch constant {}",
+      XELOGE("MetalDrawBinder: no sampler for fetch constant {}",
              uint32_t(binding.fetch_constant));
       return false;
     }
@@ -99,11 +99,11 @@ bool MetalDxilBinder::GatherStage(const SpirvShader* shader,
   return true;
 }
 
-bool MetalDxilBinder::Bind(MTL::RenderCommandEncoder* encoder,
+bool MetalDrawBinder::Bind(MTL::RenderCommandEncoder* encoder,
                            const SpirvShader* vertex_shader,
                            const SpirvShader* pixel_shader,
                            const Constants& constants, bool memexport_used) {
-  SCOPE_profile_cpu_i("gpu", "MetalDxilBinder::Bind");
+  SCOPE_profile_cpu_i("gpu", "MetalDrawBinder::Bind");
   if (!encoder) {
     return false;
   }
@@ -136,7 +136,7 @@ bool MetalDxilBinder::Bind(MTL::RenderCommandEncoder* encoder,
       !Upload(sampler_heap_entries_.data(),
               uint32_t(sampler_heap_entries_.size() * sizeof(HeapRecord)),
               sampler_heap)) {
-    XELOGE("MetalDxilBinder: failed to allocate the descriptor heaps");
+    XELOGE("MetalDrawBinder: failed to allocate the descriptor heaps");
     return false;
   }
 
@@ -159,7 +159,7 @@ bool MetalDxilBinder::Bind(MTL::RenderCommandEncoder* encoder,
     if (!Upload(stage_indices_.data(),
                 uint32_t(stage_indices_.size() * sizeof(uint32_t)),
                 stage_index_buffers[stage])) {
-      XELOGE("MetalDxilBinder: failed to allocate a texture index buffer");
+      XELOGE("MetalDrawBinder: failed to allocate a texture index buffer");
       return false;
     }
   }
@@ -173,14 +173,14 @@ bool MetalDxilBinder::Bind(MTL::RenderCommandEncoder* encoder,
   for (size_t i = 0; i < kConstantCount; ++i) {
     if (!Upload(constant_blocks[i]->data, constant_blocks[i]->size,
                 constant_slices[i])) {
-      XELOGE("MetalDxilBinder: failed to allocate a constant buffer");
+      XELOGE("MetalDrawBinder: failed to allocate a constant buffer");
       return false;
     }
   }
 
   Slice argument_buffer;
   if (!Upload(nullptr, kArgumentBufferSize, argument_buffer)) {
-    XELOGE("MetalDxilBinder: failed to allocate the argument buffer");
+    XELOGE("MetalDrawBinder: failed to allocate the argument buffer");
     return false;
   }
   uint8_t* argument_buffer_mapping =
