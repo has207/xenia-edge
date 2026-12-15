@@ -10,9 +10,11 @@
 #include "xenia/kernel/xam/app_manager.h"
 
 #include <algorithm>
+#include <chrono>
 #include <cstring>
 
 #include "xenia/base/logging.h"
+#include "xenia/base/threading.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xam/apps/messenger_app.h"
@@ -26,6 +28,10 @@ namespace kernel {
 namespace xam {
 
 namespace {
+
+// How soon after it's issued an overlapped request may complete. A console
+// takes 8-15 ms even when the handler fails at once.
+constexpr std::chrono::milliseconds kOverlappedRequestLatency(15);
 
 // Logs a failure, which titles only show as an error of their own.
 X_HRESULT Dispatch(App& app, uint32_t message, uint32_t buffer_ptr,
@@ -98,10 +104,10 @@ X_HRESULT AppManager::DispatchMessageAsync(uint32_t app_id, uint32_t message,
     return result;
   }
 
-  // A title can depend on the request staying pending for a while after this
-  // returns: one registers its in-game message handler only in a frame that
-  // sees the session it hosts still being created. The delay before deferred
-  // work runs provides that. The caller's buffer may be gone by then.
+  // Titles depend on the console's timing: one registers its in-game message
+  // handler only in a frame that sees the session it hosts still being
+  // created, another needs its join done by its next update. The caller's
+  // buffer may be gone by the time the request runs.
   // TODO(has207): Give XMsg requests their own worker. The kernel dispatch
   // thread also runs DPCs and XAM dialogs, which hold it until they close.
   Memory* memory = kernel_memory();
@@ -115,6 +121,9 @@ X_HRESULT AppManager::DispatchMessageAsync(uint32_t app_id, uint32_t message,
     std::memcpy(memory->TranslateVirtual(copy_ptr),
                 memory->TranslateVirtual(buffer_ptr), buffer_length);
   }
+  // Counted from here, so requests queued together don't wait in turn.
+  const auto not_before =
+      std::chrono::steady_clock::now() + kOverlappedRequestLatency;
   kernel_state()->CompleteOverlappedDeferredEx(
       [app, message, copy_ptr, buffer_length](uint32_t& extended_error,
                                               uint32_t& length) -> X_RESULT {
@@ -125,7 +134,13 @@ X_HRESULT AppManager::DispatchMessageAsync(uint32_t app_id, uint32_t message,
         length = completion.length;
         return completion.result;
       },
-      overlapped_ptr, nullptr,
+      overlapped_ptr,
+      [not_before]() {
+        const auto left = not_before - std::chrono::steady_clock::now();
+        if (left > std::chrono::steady_clock::duration::zero()) {
+          xe::threading::Sleep(left);
+        }
+      },
       [memory, copy_ptr]() {
         if (copy_ptr) {
           memory->SystemHeapFree(copy_ptr);
