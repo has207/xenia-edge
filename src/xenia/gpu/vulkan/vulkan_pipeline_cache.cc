@@ -96,16 +96,12 @@ std::unique_ptr<SpirvShaderTranslator> VulkanPipelineCache::CreateTranslator()
     const {
   const ui::vulkan::VulkanDevice* const vulkan_device =
       command_processor_.GetVulkanDevice();
-  bool edram_fragment_shader_interlock =
-      render_target_cache_.GetPath() ==
-      RenderTargetCache::Path::kPixelShaderInterlock;
   SpirvShaderTranslator::Features features(vulkan_device);
   features.fetch_2d_as_3d = true;
   return std::make_unique<SpirvShaderTranslator>(
       features, render_target_cache_.msaa_2x_attachments_supported(),
       render_target_cache_.msaa_2x_no_attachments_supported(),
-      edram_fragment_shader_interlock, precise_interpolation_,
-      render_target_cache_.draw_resolution_scale_x(),
+      precise_interpolation_, render_target_cache_.draw_resolution_scale_x(),
       render_target_cache_.draw_resolution_scale_y());
 }
 
@@ -147,10 +143,6 @@ bool VulkanPipelineCache::Initialize() {
   rounding_mode_rte_float32_ = features.rounding_mode_rte_float32 &&
                                !cvars::spirv_disable_rounding_mode_rte;
 
-  bool edram_fragment_shader_interlock =
-      render_target_cache_.GetPath() ==
-      RenderTargetCache::Path::kPixelShaderInterlock;
-
   if (!guest_shader_cache_.Initialize()) {
     return false;
   }
@@ -168,42 +160,6 @@ bool VulkanPipelineCache::Initialize() {
           "VulkanPipelineCache: Failed to create the depth/stencil-only "
           "fragment shader");
       return false;
-    }
-  }
-
-  if (edram_fragment_shader_interlock) {
-    for (size_t i = 0; i < xe::countof(depth_only_fragment_shaders_); ++i) {
-      std::vector<uint8_t> depth_only_fragment_shader_code =
-          guest_shader_cache_.translator().CreateDepthOnlyFragmentShader(
-              xenos::MsaaSamples(i));
-      depth_only_fragment_shaders_[i] = ui::vulkan::util::CreateShaderModule(
-          vulkan_device,
-          reinterpret_cast<const uint32_t*>(
-              depth_only_fragment_shader_code.data()),
-          depth_only_fragment_shader_code.size());
-      if (depth_only_fragment_shaders_[i] == VK_NULL_HANDLE) {
-        XELOGE(
-            "VulkanPipelineCache: Failed to create the {}-sample "
-            "depth/stencil-only fragment shader for the fragment shader "
-            "interlock render backend implementation",
-            UINT32_C(1) << i);
-        return false;
-      }
-      std::vector<uint8_t> viz_survey_fragment_shader_code =
-          guest_shader_cache_.translator().CreateDepthOnlyFragmentShader(
-              xenos::MsaaSamples(i), true);
-      viz_survey_fragment_shaders_[i] = ui::vulkan::util::CreateShaderModule(
-          vulkan_device,
-          reinterpret_cast<const uint32_t*>(
-              viz_survey_fragment_shader_code.data()),
-          viz_survey_fragment_shader_code.size());
-      if (viz_survey_fragment_shaders_[i] == VK_NULL_HANDLE) {
-        XELOGE(
-            "VulkanPipelineCache: Failed to create the {}-sample VIZ survey "
-            "depth-only fragment shader",
-            UINT32_C(1) << i);
-        return false;
-      }
     }
   }
 
@@ -236,10 +192,7 @@ bool VulkanPipelineCache::Initialize() {
   // Substitute fragment shaders for guest depth-only draws converting the
   // depth to float24 - keep the depth buffer's encoding consistent with
   // PS-converted draws.
-  // Not on the FSI path - it converts the depth in the EDRAM ROP itself, and
-  // the modification keeps the sample count where the mode would be.
-  if (!edram_fragment_shader_interlock &&
-      render_target_cache_.depth_float24_conversion_supported()) {
+  if (render_target_cache_.depth_float24_conversion_supported()) {
     using DepthStencilMode =
         SpirvShaderTranslator::Modification::DepthStencilMode;
     auto build = [&](DepthStencilMode mode, VkShaderModule& out) -> bool {
@@ -444,16 +397,6 @@ void VulkanPipelineCache::Shutdown() {
   }
 
   // Destroy all internal shaders.
-  for (VkShaderModule& depth_only_fragment_shader :
-       depth_only_fragment_shaders_) {
-    ui::vulkan::util::DestroyAndNullHandle(dfn.vkDestroyShaderModule, device,
-                                           depth_only_fragment_shader);
-  }
-  for (VkShaderModule& viz_survey_fragment_shader :
-       viz_survey_fragment_shaders_) {
-    ui::vulkan::util::DestroyAndNullHandle(dfn.vkDestroyShaderModule, device,
-                                           viz_survey_fragment_shader);
-  }
   ui::vulkan::util::DestroyAndNullHandle(dfn.vkDestroyShaderModule, device,
                                          depth_only_fragment_shader_);
   ui::vulkan::util::DestroyAndNullHandle(dfn.vkDestroyShaderModule, device,
@@ -649,7 +592,7 @@ bool VulkanPipelineCache::ConfigurePipeline(
     reg::RB_DEPTHCONTROL normalized_depth_control,
     uint32_t normalized_color_mask,
     VulkanRenderTargetCache::RenderPassKey render_pass_key, bool zpd_total,
-    bool viz_survey, const AsyncPipelinePlan& async_plan,
+    const AsyncPipelinePlan& async_plan,
     VulkanPipelineCache::Pipeline** pipeline_out) {
 #if XE_GPU_FINE_GRAINED_DRAW_SCOPES
   SCOPE_profile_cpu_f("gpu");
@@ -659,7 +602,7 @@ bool VulkanPipelineCache::ConfigurePipeline(
   if (!GetCurrentStateDescription(
           vertex_shader, pixel_shader, primitive_processing_result,
           normalized_depth_control, normalized_color_mask, render_pass_key,
-          zpd_total, viz_survey, description)) {
+          zpd_total, description)) {
     return false;
   }
   if (last_pipeline_ && last_pipeline_->first == description) {
@@ -703,11 +646,7 @@ bool VulkanPipelineCache::ConfigurePipeline(
   }
 
   VkRenderPass render_pass =
-      render_target_cache_.GetPath() ==
-              RenderTargetCache::Path::kPixelShaderInterlock
-          ? render_target_cache_.GetFragmentShaderInterlockRenderPass()
-          : render_target_cache_.GetHostRenderTargetsRenderPass(
-                render_pass_key);
+      render_target_cache_.GetHostRenderTargetsRenderPass(render_pass_key);
   if (render_pass == VK_NULL_HANDLE) {
     return false;
   }
@@ -1312,7 +1251,7 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
     reg::RB_DEPTHCONTROL normalized_depth_control,
     uint32_t normalized_color_mask,
     VulkanRenderTargetCache::RenderPassKey render_pass_key, bool zpd_total,
-    bool viz_survey, PipelineDescription& description_out) const {
+    PipelineDescription& description_out) const {
   description_out.Reset();
 
   const ui::vulkan::VulkanDevice::Properties& device_properties =
@@ -1335,9 +1274,6 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
       uint32_t(!pixel_shader &&
                (render_target_cache_.depth_float24_convert_in_pixel_shader() ||
                 render_target_cache_.IsDrawDepthFloat24Converted()));
-  description_out.viz_survey = uint32_t(
-      viz_survey && render_target_cache_.GetPath() ==
-                        RenderTargetCache::Path::kPixelShaderInterlock);
 
   // TODO(Triang3l): Implement primitive types currently using geometry shaders
   // without them.
@@ -1512,73 +1448,69 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
     description_out.polygon_mode = PipelinePolygonMode::kFill;
   }
 
-  if (render_target_cache_.GetPath() ==
-      RenderTargetCache::Path::kHostRenderTargets) {
-    if (render_pass_key.depth_and_color_used & 1) {
-      if (normalized_depth_control.z_enable) {
-        description_out.depth_write_enable =
-            normalized_depth_control.z_write_enable;
-        description_out.depth_compare_op = normalized_depth_control.zfunc;
+  if (render_pass_key.depth_and_color_used & 1) {
+    if (normalized_depth_control.z_enable) {
+      description_out.depth_write_enable =
+          normalized_depth_control.z_write_enable;
+      description_out.depth_compare_op = normalized_depth_control.zfunc;
+    } else {
+      description_out.depth_compare_op = xenos::CompareFunction::kAlways;
+    }
+    if (normalized_depth_control.stencil_enable) {
+      description_out.stencil_test_enable = 1;
+      description_out.stencil_front_fail_op =
+          normalized_depth_control.stencilfail;
+      description_out.stencil_front_pass_op =
+          normalized_depth_control.stencilzpass;
+      description_out.stencil_front_depth_fail_op =
+          normalized_depth_control.stencilzfail;
+      description_out.stencil_front_compare_op =
+          normalized_depth_control.stencilfunc;
+      if (primitive_polygonal && normalized_depth_control.backface_enable) {
+        description_out.stencil_back_fail_op =
+            normalized_depth_control.stencilfail_bf;
+        description_out.stencil_back_pass_op =
+            normalized_depth_control.stencilzpass_bf;
+        description_out.stencil_back_depth_fail_op =
+            normalized_depth_control.stencilzfail_bf;
+        description_out.stencil_back_compare_op =
+            normalized_depth_control.stencilfunc_bf;
       } else {
-        description_out.depth_compare_op = xenos::CompareFunction::kAlways;
-      }
-      if (normalized_depth_control.stencil_enable) {
-        description_out.stencil_test_enable = 1;
-        description_out.stencil_front_fail_op =
-            normalized_depth_control.stencilfail;
-        description_out.stencil_front_pass_op =
-            normalized_depth_control.stencilzpass;
-        description_out.stencil_front_depth_fail_op =
-            normalized_depth_control.stencilzfail;
-        description_out.stencil_front_compare_op =
-            normalized_depth_control.stencilfunc;
-        if (primitive_polygonal && normalized_depth_control.backface_enable) {
-          description_out.stencil_back_fail_op =
-              normalized_depth_control.stencilfail_bf;
-          description_out.stencil_back_pass_op =
-              normalized_depth_control.stencilzpass_bf;
-          description_out.stencil_back_depth_fail_op =
-              normalized_depth_control.stencilzfail_bf;
-          description_out.stencil_back_compare_op =
-              normalized_depth_control.stencilfunc_bf;
-        } else {
-          description_out.stencil_back_fail_op =
-              description_out.stencil_front_fail_op;
-          description_out.stencil_back_pass_op =
-              description_out.stencil_front_pass_op;
-          description_out.stencil_back_depth_fail_op =
-              description_out.stencil_front_depth_fail_op;
-          description_out.stencil_back_compare_op =
-              description_out.stencil_front_compare_op;
-        }
+        description_out.stencil_back_fail_op =
+            description_out.stencil_front_fail_op;
+        description_out.stencil_back_pass_op =
+            description_out.stencil_front_pass_op;
+        description_out.stencil_back_depth_fail_op =
+            description_out.stencil_front_depth_fail_op;
+        description_out.stencil_back_compare_op =
+            description_out.stencil_front_compare_op;
       }
     }
+  }
 
-    // Color blending and write masks (filled only for the attachments present
-    // in the render pass object).
-    uint32_t render_pass_color_rts = render_pass_key.depth_and_color_used >> 1;
-    assert_true(device_properties.independentBlend);
-    // With the second output, the factors that would take the remapped
-    // destination take the source, as the pixel shader modification expects.
-    bool rt0_dual_source_blend = SpirvShaderTranslator::Modification(
-                                     description_out.pixel_shader_modification)
-                                     .pixel.rt0_dual_source_blend != 0;
-    uint32_t render_pass_color_rts_remaining = render_pass_color_rts;
-    uint32_t color_rt_index;
-    while (xe::bit_scan_forward(render_pass_color_rts_remaining,
-                                &color_rt_index)) {
-      render_pass_color_rts_remaining &= ~(uint32_t(1) << color_rt_index);
-      auto blend_control = regs.Get<reg::RB_BLENDCONTROL>(
-          reg::RB_BLENDCONTROL::rt_register_indices[color_rt_index]);
-      if (!color_rt_index && rt0_dual_source_blend) {
-        blend_control =
-            draw_util::GetFixed16DualSourceBlendControl(blend_control);
-      }
-      WritePipelineRenderTargetDescription(
-          blend_control,
-          (normalized_color_mask >> (color_rt_index * 4)) & 0b1111,
-          description_out.render_targets[color_rt_index]);
+  // Color blending and write masks (filled only for the attachments present
+  // in the render pass object).
+  uint32_t render_pass_color_rts = render_pass_key.depth_and_color_used >> 1;
+  assert_true(device_properties.independentBlend);
+  // With the second output, the factors that would take the remapped
+  // destination take the source, as the pixel shader modification expects.
+  bool rt0_dual_source_blend = SpirvShaderTranslator::Modification(
+                                   description_out.pixel_shader_modification)
+                                   .pixel.rt0_dual_source_blend != 0;
+  uint32_t render_pass_color_rts_remaining = render_pass_color_rts;
+  uint32_t color_rt_index;
+  while (
+      xe::bit_scan_forward(render_pass_color_rts_remaining, &color_rt_index)) {
+    render_pass_color_rts_remaining &= ~(uint32_t(1) << color_rt_index);
+    auto blend_control = regs.Get<reg::RB_BLENDCONTROL>(
+        reg::RB_BLENDCONTROL::rt_register_indices[color_rt_index]);
+    if (!color_rt_index && rt0_dual_source_blend) {
+      blend_control =
+          draw_util::GetFixed16DualSourceBlendControl(blend_control);
     }
+    WritePipelineRenderTargetDescription(
+        blend_control, (normalized_color_mask >> (color_rt_index * 4)) & 0b1111,
+        description_out.render_targets[color_rt_index]);
   }
 
   return true;
@@ -1661,11 +1593,6 @@ bool VulkanPipelineCache::ArePipelineRequirementsMet(
   if (description.zpd_total && !zpd_hybrid_supported_) {
     return false;
   }
-  if (description.viz_survey &&
-      viz_survey_fragment_shaders_[size_t(
-          description.render_pass_key.msaa_samples)] == VK_NULL_HANDLE) {
-    return false;
-  }
 
   SpirvShaderTranslator::Modification vertex_shader_modification(
       description.vertex_shader_modification);
@@ -1697,8 +1624,6 @@ bool VulkanPipelineCache::ArePipelineRequirementsMet(
   }
 
   if (!device_properties.dualSrcBlend &&
-      render_target_cache_.GetPath() ==
-          RenderTargetCache::Path::kHostRenderTargets &&
       SpirvShaderTranslator::Modification(description.pixel_shader_modification)
           .pixel.rt0_dual_source_blend) {
     return false;
@@ -1856,19 +1781,6 @@ VkShaderModule VulkanPipelineCache::GetTessellationVertexShader(
 VkShaderModule VulkanPipelineCache::GetPlaceholderFragmentShader(
     const PipelineCreationArguments& creation_arguments,
     bool allow_debug_color) const {
-  if (render_target_cache_.GetPath() ==
-      RenderTargetCache::Path::kPixelShaderInterlock) {
-    // Depth goes through the pixel shader here, so write it like a depth-only
-    // draw rather than drawing nothing.
-    VkShaderModule depth_only_fragment_shader =
-        depth_only_fragment_shaders_[size_t(
-            creation_arguments.pipeline->first.render_pass_key.msaa_samples)];
-    if (depth_only_fragment_shader != VK_NULL_HANDLE) {
-      return depth_only_fragment_shader;
-    }
-    // Not null - creating_placeholder is derived from this being non-null.
-    return placeholder_pixel_shader_;
-  }
   if (allow_debug_color && cvars::async_shader_vs_interpreter_debug_color &&
       placeholder_color_pixel_shader_ != VK_NULL_HANDLE) {
     return placeholder_color_pixel_shader_;
@@ -1940,10 +1852,6 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
 
   const ui::vulkan::VulkanDevice* const vulkan_device =
       command_processor_.GetVulkanDevice();
-
-  bool edram_fragment_shader_interlock =
-      render_target_cache_.GetPath() ==
-      RenderTargetCache::Path::kPixelShaderInterlock;
 
   bool is_tessellated =
       description.tessellation_mode != PipelineTessellationMode::kNone;
@@ -2101,12 +2009,6 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
                 : zpd_total_float24_truncate_fragment_shader_;
         fragment_float24_depth_per_sample = true;
       }
-    } else if (edram_fragment_shader_interlock) {
-      // VIZ surveys only use the ZPass counter.
-      shader_stage_fragment.module =
-          (description.viz_survey ? viz_survey_fragment_shaders_
-                                  : depth_only_fragment_shaders_)[size_t(
-              description.render_pass_key.msaa_samples)];
     } else if (description.depth_float24_convert &&
                (description.depth_write_enable ||
                 description.depth_compare_op !=
@@ -2239,10 +2141,8 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
   // used (the guest shader can't access Z), enabling only when there's a
   // depth / stencil attachment for correctness.
   rasterization_state.depthBiasEnable =
-      (!edram_fragment_shader_interlock &&
-       (description.render_pass_key.depth_and_color_used & 0b1))
-          ? VK_TRUE
-          : VK_FALSE;
+      (description.render_pass_key.depth_and_color_used & 0b1) ? VK_TRUE
+                                                               : VK_FALSE;
   // TODO(Triang3l): Wide lines.
   rasterization_state.lineWidth = 1.0f;
 
@@ -2251,14 +2151,13 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
   multisample_state.sType =
       VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO;
   bool subpass_has_attachments =
-      !edram_fragment_shader_interlock &&
       description.render_pass_key.depth_and_color_used != 0;
   if (description.render_pass_key.msaa_samples == xenos::MsaaSamples::k2X &&
       !render_target_cache_.IsMsaa2xSupported(subpass_has_attachments)) {
     multisample_state.rasterizationSamples = VK_SAMPLE_COUNT_4_BIT;
-    // Using samples 2 and 1 as 0 and 1 for 2x instead with interlock, 0 and 3
-    // otherwise (see GetHostSampleXenosPositions).
-    sample_mask = edram_fragment_shader_interlock ? 0b0110 : 0b1001;
+    // Using samples 0 and 3 as 0 and 1 for 2x (see
+    // GetHostSampleXenosPositions).
+    sample_mask = 0b1001;
     // TODO(Triang3l): Research sample mask behavior without attachments (in
     // Direct3D, it's completely ignored in this case).
     multisample_state.pSampleMask = &sample_mask;
@@ -2291,43 +2190,40 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
   depth_stencil_state.sType =
       VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO;
   depth_stencil_state.pNext = nullptr;
-  if (!edram_fragment_shader_interlock) {
-    if (description.depth_write_enable ||
-        description.depth_compare_op != xenos::CompareFunction::kAlways) {
-      depth_stencil_state.depthTestEnable = VK_TRUE;
-      depth_stencil_state.depthWriteEnable =
-          description.depth_write_enable ? VK_TRUE : VK_FALSE;
-      depth_stencil_state.depthCompareOp =
-          VkCompareOp(uint32_t(VK_COMPARE_OP_NEVER) +
-                      uint32_t(description.depth_compare_op));
-    }
-    if (description.stencil_test_enable) {
-      depth_stencil_state.stencilTestEnable = VK_TRUE;
-      depth_stencil_state.front.failOp =
-          VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
-                      uint32_t(description.stencil_front_fail_op));
-      depth_stencil_state.front.passOp =
-          VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
-                      uint32_t(description.stencil_front_pass_op));
-      depth_stencil_state.front.depthFailOp =
-          VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
-                      uint32_t(description.stencil_front_depth_fail_op));
-      depth_stencil_state.front.compareOp =
-          VkCompareOp(uint32_t(VK_COMPARE_OP_NEVER) +
-                      uint32_t(description.stencil_front_compare_op));
-      depth_stencil_state.back.failOp =
-          VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
-                      uint32_t(description.stencil_back_fail_op));
-      depth_stencil_state.back.passOp =
-          VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
-                      uint32_t(description.stencil_back_pass_op));
-      depth_stencil_state.back.depthFailOp =
-          VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
-                      uint32_t(description.stencil_back_depth_fail_op));
-      depth_stencil_state.back.compareOp =
-          VkCompareOp(uint32_t(VK_COMPARE_OP_NEVER) +
-                      uint32_t(description.stencil_back_compare_op));
-    }
+  if (description.depth_write_enable ||
+      description.depth_compare_op != xenos::CompareFunction::kAlways) {
+    depth_stencil_state.depthTestEnable = VK_TRUE;
+    depth_stencil_state.depthWriteEnable =
+        description.depth_write_enable ? VK_TRUE : VK_FALSE;
+    depth_stencil_state.depthCompareOp = VkCompareOp(
+        uint32_t(VK_COMPARE_OP_NEVER) + uint32_t(description.depth_compare_op));
+  }
+  if (description.stencil_test_enable) {
+    depth_stencil_state.stencilTestEnable = VK_TRUE;
+    depth_stencil_state.front.failOp =
+        VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
+                    uint32_t(description.stencil_front_fail_op));
+    depth_stencil_state.front.passOp =
+        VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
+                    uint32_t(description.stencil_front_pass_op));
+    depth_stencil_state.front.depthFailOp =
+        VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
+                    uint32_t(description.stencil_front_depth_fail_op));
+    depth_stencil_state.front.compareOp =
+        VkCompareOp(uint32_t(VK_COMPARE_OP_NEVER) +
+                    uint32_t(description.stencil_front_compare_op));
+    depth_stencil_state.back.failOp =
+        VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
+                    uint32_t(description.stencil_back_fail_op));
+    depth_stencil_state.back.passOp =
+        VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
+                    uint32_t(description.stencil_back_pass_op));
+    depth_stencil_state.back.depthFailOp =
+        VkStencilOp(uint32_t(VK_STENCIL_OP_KEEP) +
+                    uint32_t(description.stencil_back_depth_fail_op));
+    depth_stencil_state.back.compareOp =
+        VkCompareOp(uint32_t(VK_COMPARE_OP_NEVER) +
+                    uint32_t(description.stencil_back_compare_op));
   }
 
   VkPipelineColorBlendStateCreateInfo color_blend_state = {};
@@ -2335,181 +2231,178 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
       VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO;
   VkPipelineColorBlendAttachmentState
       color_blend_attachments[2 * xenos::kMaxColorRenderTargets] = {};
-  if (!edram_fragment_shader_interlock) {
-    uint32_t color_rts_used =
-        description.render_pass_key.depth_and_color_used >> 1;
-    uint32_t alpha_7e3_companions =
-        VulkanRenderTargetCache::GetAlpha7e3Companions(
-            description.render_pass_key);
-    {
-      static constexpr VkBlendFactor kBlendFactorMap[] = {
-          VK_BLEND_FACTOR_ZERO,
-          VK_BLEND_FACTOR_ONE,
-          VK_BLEND_FACTOR_SRC_COLOR,
-          VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR,
-          VK_BLEND_FACTOR_DST_COLOR,
-          VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR,
-          VK_BLEND_FACTOR_SRC_ALPHA,
-          VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
-          VK_BLEND_FACTOR_DST_ALPHA,
-          VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA,
-          VK_BLEND_FACTOR_CONSTANT_COLOR,
-          VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR,
-          VK_BLEND_FACTOR_CONSTANT_ALPHA,
-          VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA,
-          VK_BLEND_FACTOR_SRC_ALPHA_SATURATE,
-      };
-      // 8 entries for safety since 3 bits from the guest are passed directly.
-      static constexpr VkBlendOp kBlendOpMap[] = {VK_BLEND_OP_ADD,
-                                                  VK_BLEND_OP_SUBTRACT,
-                                                  VK_BLEND_OP_MIN,
-                                                  VK_BLEND_OP_MAX,
-                                                  VK_BLEND_OP_REVERSE_SUBTRACT,
-                                                  VK_BLEND_OP_ADD,
-                                                  VK_BLEND_OP_ADD,
-                                                  VK_BLEND_OP_ADD};
-      // Check if the shader pre-multiplies by blend factors for MIN/MAX.
-      SpirvShaderTranslator::Modification pixel_shader_modification(
-          description.pixel_shader_modification);
-      bool rt0_rgb_premult =
-          pixel_shader_modification.pixel.rt0_rgb_premult_src_alpha != 0;
-      bool rt0_a_premult =
-          pixel_shader_modification.pixel.rt0_a_premult_src_alpha != 0;
-      // The placeholder shader has no second output.
-      bool rt0_dual_source_blend =
-          pixel_shader_modification.pixel.rt0_dual_source_blend &&
-          fragment_shader_override == VK_NULL_HANDLE;
+  uint32_t color_rts_used =
+      description.render_pass_key.depth_and_color_used >> 1;
+  uint32_t alpha_7e3_companions =
+      VulkanRenderTargetCache::GetAlpha7e3Companions(
+          description.render_pass_key);
+  {
+    static constexpr VkBlendFactor kBlendFactorMap[] = {
+        VK_BLEND_FACTOR_ZERO,
+        VK_BLEND_FACTOR_ONE,
+        VK_BLEND_FACTOR_SRC_COLOR,
+        VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR,
+        VK_BLEND_FACTOR_DST_COLOR,
+        VK_BLEND_FACTOR_ONE_MINUS_DST_COLOR,
+        VK_BLEND_FACTOR_SRC_ALPHA,
+        VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA,
+        VK_BLEND_FACTOR_DST_ALPHA,
+        VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA,
+        VK_BLEND_FACTOR_CONSTANT_COLOR,
+        VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_COLOR,
+        VK_BLEND_FACTOR_CONSTANT_ALPHA,
+        VK_BLEND_FACTOR_ONE_MINUS_CONSTANT_ALPHA,
+        VK_BLEND_FACTOR_SRC_ALPHA_SATURATE,
+    };
+    // 8 entries for safety since 3 bits from the guest are passed directly.
+    static constexpr VkBlendOp kBlendOpMap[] = {VK_BLEND_OP_ADD,
+                                                VK_BLEND_OP_SUBTRACT,
+                                                VK_BLEND_OP_MIN,
+                                                VK_BLEND_OP_MAX,
+                                                VK_BLEND_OP_REVERSE_SUBTRACT,
+                                                VK_BLEND_OP_ADD,
+                                                VK_BLEND_OP_ADD,
+                                                VK_BLEND_OP_ADD};
+    // Check if the shader pre-multiplies by blend factors for MIN/MAX.
+    SpirvShaderTranslator::Modification pixel_shader_modification(
+        description.pixel_shader_modification);
+    bool rt0_rgb_premult =
+        pixel_shader_modification.pixel.rt0_rgb_premult_src_alpha != 0;
+    bool rt0_a_premult =
+        pixel_shader_modification.pixel.rt0_a_premult_src_alpha != 0;
+    // The placeholder shader has no second output.
+    bool rt0_dual_source_blend =
+        pixel_shader_modification.pixel.rt0_dual_source_blend &&
+        fragment_shader_override == VK_NULL_HANDLE;
 
-      uint32_t color_rts_remaining = color_rts_used;
-      uint32_t color_rt_index;
-      while (xe::bit_scan_forward(color_rts_remaining, &color_rt_index)) {
-        color_rts_remaining &= ~(uint32_t(1) << color_rt_index);
-        VkPipelineColorBlendAttachmentState& color_blend_attachment =
-            color_blend_attachments[color_rt_index];
-        const PipelineRenderTarget& color_rt =
-            description.render_targets[color_rt_index];
-        if (color_rt.src_color_blend_factor != PipelineBlendFactor::kOne ||
-            color_rt.dst_color_blend_factor != PipelineBlendFactor::kZero ||
-            color_rt.color_blend_op != xenos::BlendOp::kAdd ||
-            color_rt.src_alpha_blend_factor != PipelineBlendFactor::kOne ||
-            color_rt.dst_alpha_blend_factor != PipelineBlendFactor::kZero ||
-            color_rt.alpha_blend_op != xenos::BlendOp::kAdd) {
-          color_blend_attachment.blendEnable = VK_TRUE;
-          color_blend_attachment.srcColorBlendFactor =
-              kBlendFactorMap[uint32_t(color_rt.src_color_blend_factor)];
-          color_blend_attachment.dstColorBlendFactor =
-              kBlendFactorMap[uint32_t(color_rt.dst_color_blend_factor)];
-          color_blend_attachment.colorBlendOp =
-              kBlendOpMap[uint32_t(color_rt.color_blend_op)];
-          color_blend_attachment.srcAlphaBlendFactor =
-              kBlendFactorMap[uint32_t(color_rt.src_alpha_blend_factor)];
-          color_blend_attachment.dstAlphaBlendFactor =
-              kBlendFactorMap[uint32_t(color_rt.dst_alpha_blend_factor)];
-          color_blend_attachment.alphaBlendOp =
-              kBlendOpMap[uint32_t(color_rt.alpha_blend_op)];
+    uint32_t color_rts_remaining = color_rts_used;
+    uint32_t color_rt_index;
+    while (xe::bit_scan_forward(color_rts_remaining, &color_rt_index)) {
+      color_rts_remaining &= ~(uint32_t(1) << color_rt_index);
+      VkPipelineColorBlendAttachmentState& color_blend_attachment =
+          color_blend_attachments[color_rt_index];
+      const PipelineRenderTarget& color_rt =
+          description.render_targets[color_rt_index];
+      if (color_rt.src_color_blend_factor != PipelineBlendFactor::kOne ||
+          color_rt.dst_color_blend_factor != PipelineBlendFactor::kZero ||
+          color_rt.color_blend_op != xenos::BlendOp::kAdd ||
+          color_rt.src_alpha_blend_factor != PipelineBlendFactor::kOne ||
+          color_rt.dst_alpha_blend_factor != PipelineBlendFactor::kZero ||
+          color_rt.alpha_blend_op != xenos::BlendOp::kAdd) {
+        color_blend_attachment.blendEnable = VK_TRUE;
+        color_blend_attachment.srcColorBlendFactor =
+            kBlendFactorMap[uint32_t(color_rt.src_color_blend_factor)];
+        color_blend_attachment.dstColorBlendFactor =
+            kBlendFactorMap[uint32_t(color_rt.dst_color_blend_factor)];
+        color_blend_attachment.colorBlendOp =
+            kBlendOpMap[uint32_t(color_rt.color_blend_op)];
+        color_blend_attachment.srcAlphaBlendFactor =
+            kBlendFactorMap[uint32_t(color_rt.src_alpha_blend_factor)];
+        color_blend_attachment.dstAlphaBlendFactor =
+            kBlendFactorMap[uint32_t(color_rt.dst_alpha_blend_factor)];
+        color_blend_attachment.alphaBlendOp =
+            kBlendOpMap[uint32_t(color_rt.alpha_blend_op)];
 
-          // If the shader pre-multiplies by the source blend factor for RT0
-          // MIN/MAX, set the pipeline source factor to ONE since it's already
-          // applied in the shader.
-          if (color_rt_index == 0) {
-            if (rt0_rgb_premult) {
-              color_blend_attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
-            }
-            if (rt0_a_premult) {
-              color_blend_attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-            }
-            // Source factors from the shader's output without the remap to
-            // SNORM.
-            if (rt0_dual_source_blend) {
-              for (VkBlendFactor* factor :
-                   {&color_blend_attachment.srcColorBlendFactor,
-                    &color_blend_attachment.dstColorBlendFactor,
-                    &color_blend_attachment.srcAlphaBlendFactor,
-                    &color_blend_attachment.dstAlphaBlendFactor}) {
-                switch (*factor) {
-                  case VK_BLEND_FACTOR_SRC_COLOR:
-                    *factor = VK_BLEND_FACTOR_SRC1_COLOR;
-                    break;
-                  case VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR:
-                    *factor = VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
-                    break;
-                  case VK_BLEND_FACTOR_SRC_ALPHA:
-                    *factor = VK_BLEND_FACTOR_SRC1_ALPHA;
-                    break;
-                  case VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA:
-                    *factor = VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
-                    break;
-                  default:
-                    break;
-                }
+        // If the shader pre-multiplies by the source blend factor for RT0
+        // MIN/MAX, set the pipeline source factor to ONE since it's already
+        // applied in the shader.
+        if (color_rt_index == 0) {
+          if (rt0_rgb_premult) {
+            color_blend_attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+          }
+          if (rt0_a_premult) {
+            color_blend_attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+          }
+          // Source factors from the shader's output without the remap to
+          // SNORM.
+          if (rt0_dual_source_blend) {
+            for (VkBlendFactor* factor :
+                 {&color_blend_attachment.srcColorBlendFactor,
+                  &color_blend_attachment.dstColorBlendFactor,
+                  &color_blend_attachment.srcAlphaBlendFactor,
+                  &color_blend_attachment.dstAlphaBlendFactor}) {
+              switch (*factor) {
+                case VK_BLEND_FACTOR_SRC_COLOR:
+                  *factor = VK_BLEND_FACTOR_SRC1_COLOR;
+                  break;
+                case VK_BLEND_FACTOR_ONE_MINUS_SRC_COLOR:
+                  *factor = VK_BLEND_FACTOR_ONE_MINUS_SRC1_COLOR;
+                  break;
+                case VK_BLEND_FACTOR_SRC_ALPHA:
+                  *factor = VK_BLEND_FACTOR_SRC1_ALPHA;
+                  break;
+                case VK_BLEND_FACTOR_ONE_MINUS_SRC_ALPHA:
+                  *factor = VK_BLEND_FACTOR_ONE_MINUS_SRC1_ALPHA;
+                  break;
+                default:
+                  break;
               }
             }
           }
         }
-        // Not writing an output leaves the target undefined, not unchanged.
-        color_blend_attachment.colorWriteMask =
-            fragment_shader_override != VK_NULL_HANDLE &&
-                    fragment_shader_override == placeholder_pixel_shader_
-                ? 0
-                : VkColorComponentFlags(color_rt.color_write_mask);
       }
+      // Not writing an output leaves the target undefined, not unchanged.
+      color_blend_attachment.colorWriteMask =
+          fragment_shader_override != VK_NULL_HANDLE &&
+                  fragment_shader_override == placeholder_pixel_shader_
+              ? 0
+              : VkColorComponentFlags(color_rt.color_write_mask);
     }
-    color_blend_state.attachmentCount = 32 - xe::lzcnt(color_rts_used);
-    // The 2-bit alpha companions blend the alpha like their render targets,
-    // where the shader writes them.
-    uint32_t shader_alpha_7e3_companions =
-        fragment_shader_override == VK_NULL_HANDLE
-            ? SpirvShaderTranslator::Modification(
-                  description.pixel_shader_modification)
-                  .pixel.alpha_7e3_companions()
-            : 0;
-    uint32_t alpha_7e3_companion_blends =
-        GetAlpha7e3CompanionBlends(description);
-    uint32_t alpha_7e3_companions_remaining = alpha_7e3_companions;
-    uint32_t alpha_7e3_companion_index;
-    while (xe::bit_scan_forward(alpha_7e3_companions_remaining,
-                                &alpha_7e3_companion_index)) {
-      alpha_7e3_companions_remaining &=
-          ~(uint32_t(1) << alpha_7e3_companion_index);
-      VkPipelineColorBlendAttachmentState& companion_blend_attachment =
-          color_blend_attachments[xenos::kMaxColorRenderTargets +
-                                  alpha_7e3_companion_index];
-      companion_blend_attachment =
-          color_blend_attachments[alpha_7e3_companion_index];
-      companion_blend_attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
-      companion_blend_attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
-      companion_blend_attachment.colorBlendOp = VK_BLEND_OP_ADD;
-      // The shader writes the source for these.
-      switch (SpirvShaderTranslator::Alpha7e3CompanionBlend(
-          (alpha_7e3_companion_blends >> (alpha_7e3_companion_index * 3)) &
-          0b111)) {
-        case SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlpha:
-        case SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlphaOnly:
-          companion_blend_attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
-          break;
-        case SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlphaConstant:
-          companion_blend_attachment.srcAlphaBlendFactor =
-              VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
-          companion_blend_attachment.dstAlphaBlendFactor =
-              VK_BLEND_FACTOR_CONSTANT_ALPHA;
-          break;
-        case SpirvShaderTranslator::Alpha7e3CompanionBlend::kPremultiplied:
-          companion_blend_attachment.dstAlphaBlendFactor =
-              VK_BLEND_FACTOR_DST_ALPHA;
-          break;
-        default:
-          break;
-      }
-      if (!(shader_alpha_7e3_companions &
-            (uint32_t(1) << alpha_7e3_companion_index))) {
-        companion_blend_attachment.colorWriteMask = 0;
-      }
-      companion_blend_attachment.colorWriteMask &= VK_COLOR_COMPONENT_A_BIT;
-      color_blend_state.attachmentCount =
-          xenos::kMaxColorRenderTargets + alpha_7e3_companion_index + 1;
-    }
-    color_blend_state.pAttachments = color_blend_attachments;
   }
+  color_blend_state.attachmentCount = 32 - xe::lzcnt(color_rts_used);
+  // The 2-bit alpha companions blend the alpha like their render targets,
+  // where the shader writes them.
+  uint32_t shader_alpha_7e3_companions =
+      fragment_shader_override == VK_NULL_HANDLE
+          ? SpirvShaderTranslator::Modification(
+                description.pixel_shader_modification)
+                .pixel.alpha_7e3_companions
+          : 0;
+  uint32_t alpha_7e3_companion_blends = GetAlpha7e3CompanionBlends(description);
+  uint32_t alpha_7e3_companions_remaining = alpha_7e3_companions;
+  uint32_t alpha_7e3_companion_index;
+  while (xe::bit_scan_forward(alpha_7e3_companions_remaining,
+                              &alpha_7e3_companion_index)) {
+    alpha_7e3_companions_remaining &=
+        ~(uint32_t(1) << alpha_7e3_companion_index);
+    VkPipelineColorBlendAttachmentState& companion_blend_attachment =
+        color_blend_attachments[xenos::kMaxColorRenderTargets +
+                                alpha_7e3_companion_index];
+    companion_blend_attachment =
+        color_blend_attachments[alpha_7e3_companion_index];
+    companion_blend_attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
+    companion_blend_attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
+    companion_blend_attachment.colorBlendOp = VK_BLEND_OP_ADD;
+    // The shader writes the source for these.
+    switch (SpirvShaderTranslator::Alpha7e3CompanionBlend(
+        (alpha_7e3_companion_blends >> (alpha_7e3_companion_index * 3)) &
+        0b111)) {
+      case SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlpha:
+      case SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlphaOnly:
+        companion_blend_attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+        break;
+      case SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlphaConstant:
+        companion_blend_attachment.srcAlphaBlendFactor =
+            VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+        companion_blend_attachment.dstAlphaBlendFactor =
+            VK_BLEND_FACTOR_CONSTANT_ALPHA;
+        break;
+      case SpirvShaderTranslator::Alpha7e3CompanionBlend::kPremultiplied:
+        companion_blend_attachment.dstAlphaBlendFactor =
+            VK_BLEND_FACTOR_DST_ALPHA;
+        break;
+      default:
+        break;
+    }
+    if (!(shader_alpha_7e3_companions &
+          (uint32_t(1) << alpha_7e3_companion_index))) {
+      companion_blend_attachment.colorWriteMask = 0;
+    }
+    companion_blend_attachment.colorWriteMask &= VK_COLOR_COMPONENT_A_BIT;
+    color_blend_state.attachmentCount =
+        xenos::kMaxColorRenderTargets + alpha_7e3_companion_index + 1;
+  }
+  color_blend_state.pAttachments = color_blend_attachments;
 
   std::array<VkDynamicState, 7> dynamic_states;
   VkPipelineDynamicStateCreateInfo dynamic_state;
@@ -2524,18 +2417,16 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
   // invalidated (again, even if it has no effect).
   dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_VIEWPORT;
   dynamic_states[dynamic_state.dynamicStateCount++] = VK_DYNAMIC_STATE_SCISSOR;
-  if (!edram_fragment_shader_interlock) {
-    dynamic_states[dynamic_state.dynamicStateCount++] =
-        VK_DYNAMIC_STATE_DEPTH_BIAS;
-    dynamic_states[dynamic_state.dynamicStateCount++] =
-        VK_DYNAMIC_STATE_BLEND_CONSTANTS;
-    dynamic_states[dynamic_state.dynamicStateCount++] =
-        VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK;
-    dynamic_states[dynamic_state.dynamicStateCount++] =
-        VK_DYNAMIC_STATE_STENCIL_WRITE_MASK;
-    dynamic_states[dynamic_state.dynamicStateCount++] =
-        VK_DYNAMIC_STATE_STENCIL_REFERENCE;
-  }
+  dynamic_states[dynamic_state.dynamicStateCount++] =
+      VK_DYNAMIC_STATE_DEPTH_BIAS;
+  dynamic_states[dynamic_state.dynamicStateCount++] =
+      VK_DYNAMIC_STATE_BLEND_CONSTANTS;
+  dynamic_states[dynamic_state.dynamicStateCount++] =
+      VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK;
+  dynamic_states[dynamic_state.dynamicStateCount++] =
+      VK_DYNAMIC_STATE_STENCIL_WRITE_MASK;
+  dynamic_states[dynamic_state.dynamicStateCount++] =
+      VK_DYNAMIC_STATE_STENCIL_REFERENCE;
 
   // Tessellation state (only used when tessellation is active).
   VkPipelineTessellationStateCreateInfo tessellation_state = {};
@@ -2810,16 +2701,9 @@ void VulkanPipelineCache::InitializeShaderStorage(
 
   shader_storage_title_id_ = title_id;
 
-  bool edram_fsi_used = render_target_cache_.GetPath() ==
-                        RenderTargetCache::Path::kPixelShaderInterlock;
-
   ShaderStorageWriter<PipelineStoredDescription>::PipelineStorageConfig
       pipeline_config;
-  // Full ZPD counters change every FSI fragment shader, so they get their own
-  // storage.
-  pipeline_config.file_suffix = fmt::format(
-      ".{}{}.vk.xpso", edram_fsi_used ? "fsi" : "fbo",
-      edram_fsi_used && cvars::occlusion_query_full_counters ? "-fc" : "");
+  pipeline_config.file_suffix = ".fbo.vk.xpso";
   pipeline_config.api_magic = kPipelineStorageAPIMagicVulkan;
   // Sum so a bump of either version invalidates - both only ever move up.
   pipeline_config.version = PipelineDescription::kVersion +
@@ -2969,11 +2853,8 @@ const char* VulkanPipelineCache::QueueStoredPipeline(
 
   // Get render pass.
   VkRenderPass render_pass =
-      render_target_cache_.GetPath() ==
-              RenderTargetCache::Path::kPixelShaderInterlock
-          ? render_target_cache_.GetFragmentShaderInterlockRenderPass()
-          : render_target_cache_.GetHostRenderTargetsRenderPass(
-                pipeline_description.render_pass_key);
+      render_target_cache_.GetHostRenderTargetsRenderPass(
+          pipeline_description.render_pass_key);
   if (render_pass == VK_NULL_HANDLE) {
     return "render pass failed";
   }

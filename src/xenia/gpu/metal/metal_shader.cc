@@ -64,7 +64,7 @@ bool MetalShader::MetalTranslation::CompileToAir(MTL::Device* device) {
   if (!is_vertex) {
     options.graphics.framebufferFetchMask =
         SpirvShaderTranslator::Modification(modification())
-            .pixel.alpha_7e3_companions();
+            .pixel.alpha_7e3_companions;
     if (options.graphics.framebufferFetchMask) {
       options.graphics.functionConstantSet =
           SpirvShaderTranslator::kDescriptorSetBlendControl;

@@ -271,8 +271,7 @@ uint32_t DrawExtentEstimator::EstimateVertexMaxY(const Shader& vertex_shader,
          8;
 }
 
-uint32_t DrawExtentEstimator::EstimateMaxY(bool try_to_estimate_vertex_max_y,
-                                           const Shader& vertex_shader,
+uint32_t DrawExtentEstimator::EstimateMaxY(const Shader& vertex_shader,
                                            bool window_offset_in_edram) {
   SCOPE_profile_cpu_f("gpu");
 
@@ -299,8 +298,7 @@ uint32_t DrawExtentEstimator::EstimateMaxY(bool try_to_estimate_vertex_max_y,
 
   if (!draw_util::ArePrimitivesClipped(regs)) {
     // Actual extent from the vertices.
-    if (try_to_estimate_vertex_max_y &&
-        cvars::execute_unclipped_draw_vs_on_cpu) {
+    if (cvars::execute_unclipped_draw_vs_on_cpu) {
       bool estimate_vertex_max_y;
       if (cvars::execute_unclipped_draw_vs_on_cpu_with_scissor) {
         estimate_vertex_max_y = true;

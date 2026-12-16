@@ -79,12 +79,11 @@ UPDATE_from_string(occlusion_query, 2026, 11, 23, 6, "fast");
 
 DEFINE_bool(
     occlusion_query_full_counters, false,
-    "Controls in-shader emulation of the ZFail, StencilFail and Total ZPD "
-    "counters to supplement both native and counter-based ZPass testing.\n"
+    "Counts the samples reaching the depth/stencil test in-shader to "
+    "approximate the Total and ZFail ZPD counters on top of the native ZPass "
+    "count. StencilFail can't be told apart and is counted as ZFail.\n"
     "Most titles only use the ZPass counter, so this is off by default since "
-    "it's typically slow and rife with readback sync.\n"
-    "FBO approximates Total and ZFail, whereas FSI uses depth/stencil "
-    "tests in-shader to count everything like Xenos does.",
+    "it's typically slow and rife with readback sync.",
     "GPU");
 
 DEFINE_bool(
@@ -95,9 +94,7 @@ DEFINE_bool(
     "post-process effects like lens flares. When enabled, coarse occlusion "
     "queries feed predicates which, when available, can skip draws that "
     "aren't visible.\n"
-    "Since VIZ is primarily a GPU mechanism, most readback sync is avoided. "
-    "With that said, VIZ and standard occlusion queries can both cause a "
-    "noticeable penalty with FSI, especially when combined.",
+    "Since VIZ is primarily a GPU mechanism, most readback sync is avoided.",
     "GPU");
 UPDATE_from_bool(occlusion_query_viz, 2026, 12, 14, 5, false);
 

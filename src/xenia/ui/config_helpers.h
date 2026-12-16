@@ -38,10 +38,6 @@ inline const std::vector<CvarAlias>& GetCvarAliases() {
       {"readback_resolve", "fast", "readback_resolve", "true"},
       {"readback_resolve", "all", "readback_resolve", "true"},
       {"readback_resolve", "none", "readback_resolve", "false"},
-      {"render_target_path_d3d12", "rtv", "render_target_path", "performance"},
-      {"render_target_path_d3d12", "rov", "render_target_path", "accuracy"},
-      {"render_target_path_vulkan", "fbo", "render_target_path", "performance"},
-      {"render_target_path_vulkan", "fsi", "render_target_path", "accuracy"},
       {"disable_doubleclick_fullscreen", "true", "disable_game_window_mouse",
        "true"},
       {"d3d12_submit_on_primary_buffer_end", "true",
@@ -341,7 +337,6 @@ GetKnownEnumOptions() {
 #endif
         {"media_type", {"auto", "hdd", "odd"}},
         {"occlusion_query", {"fake", "fast", "fast-alt", "strict"}},
-        {"render_target_path", {"performance", "accuracy"}},
         {"postprocess_antialiasing", {"off", "fxaa", "fxaa_extreme"}},
         {"postprocess_scaling_and_sharpening", {"none", "cas", "fsr"}},
         {"spirv_version_override", {"auto", "1.0", "1.3", "1.4", "1.5", "1.6"}},

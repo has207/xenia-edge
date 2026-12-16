@@ -23,7 +23,6 @@
 #include "xenia/gpu/packet_disassembler.h"
 #include "xenia/gpu/registers.h"
 #include "xenia/gpu/shader.h"
-#include "xenia/gpu/spirv_fsi_system_constants.h"
 #include "xenia/gpu/spirv_shader_translator.h"
 #include "xenia/gpu/vulkan/vulkan_pipeline_cache.h"
 #include "xenia/gpu/vulkan/vulkan_query_pool.h"
@@ -243,16 +242,6 @@ std::string VulkanCommandProcessor::MakeTitleStateSuffix() const {
     return {};
   }
   std::ostringstream suffix;
-  switch (render_target_cache_->GetPath()) {
-    case RenderTargetCache::Path::kHostRenderTargets:
-      suffix << " - FBO";
-      break;
-    case RenderTargetCache::Path::kPixelShaderInterlock:
-      suffix << " - FSI";
-      break;
-    default:
-      break;
-  }
   uint32_t draw_resolution_scale_x =
       texture_cache_ ? texture_cache_->draw_resolution_scale_x() : 1;
   uint32_t draw_resolution_scale_y =
@@ -476,26 +465,21 @@ bool VulkanCommandProcessor::SetupContext() {
   render_target_cache_ = std::make_unique<VulkanRenderTargetCache>(
       *register_file_, *memory_, trace_writer_, draw_resolution_scale_x,
       draw_resolution_scale_y, *this);
-  if (!render_target_cache_->Initialize(shared_memory_binding_count)) {
+  if (!render_target_cache_->Initialize()) {
     XELOGE("Failed to initialize the render target cache");
     return false;
   }
 
-  // Shared memory, EDRAM, and ZPD counter descriptor set layout.
-  bool edram_fragment_shader_interlock =
-      render_target_cache_->GetPath() ==
-      RenderTargetCache::Path::kPixelShaderInterlock;
+  // Shared memory and ZPD counter descriptor set layout.
   zpd_hybrid_supported_ =
       cvars::occlusion_query_full_counters &&
-      !edram_fragment_shader_interlock &&
       device_properties.fragmentStoresAndAtomics &&
       device_properties.sampleRateShading &&
       shared_memory_binding_count <
           device_properties.maxPerStageDescriptorStorageBuffers;
-  bool zpd_counter_binding_used =
-      edram_fragment_shader_interlock || zpd_hybrid_supported_;
+  bool zpd_counter_binding_used = zpd_hybrid_supported_;
   VkDescriptorSetLayoutBinding
-      shared_memory_and_edram_descriptor_set_layout_bindings[3];
+      shared_memory_and_edram_descriptor_set_layout_bindings[2];
   shared_memory_and_edram_descriptor_set_layout_bindings[0].binding = 0;
   shared_memory_and_edram_descriptor_set_layout_bindings[0].descriptorType =
       VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
@@ -514,7 +498,7 @@ bool VulkanCommandProcessor::SetupContext() {
   shared_memory_and_edram_descriptor_set_layout_create_info.pBindings =
       shared_memory_and_edram_descriptor_set_layout_bindings;
   if (zpd_counter_binding_used) {
-    // ZPD counter, used by FSI and hybrid queries.
+    // ZPD counter, used by hybrid queries.
     VkDescriptorSetLayoutBinding& zpd_counter_binding =
         shared_memory_and_edram_descriptor_set_layout_bindings[1];
     zpd_counter_binding.binding = 1;
@@ -523,19 +507,8 @@ bool VulkanCommandProcessor::SetupContext() {
     zpd_counter_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
     zpd_counter_binding.pImmutableSamplers = nullptr;
   }
-  if (edram_fragment_shader_interlock) {
-    // EDRAM.
-    VkDescriptorSetLayoutBinding& edram_binding =
-        shared_memory_and_edram_descriptor_set_layout_bindings[2];
-    edram_binding.binding = 2;
-    edram_binding.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-    edram_binding.descriptorCount = 1;
-    edram_binding.stageFlags = VK_SHADER_STAGE_FRAGMENT_BIT;
-    edram_binding.pImmutableSamplers = nullptr;
-  }
   shared_memory_and_edram_descriptor_set_layout_create_info.bindingCount =
-      1 + uint32_t(zpd_counter_binding_used) +
-      uint32_t(edram_fragment_shader_interlock);
+      1 + uint32_t(zpd_counter_binding_used);
   if (dfn.vkCreateDescriptorSetLayout(
           device, &shared_memory_and_edram_descriptor_set_layout_create_info,
           nullptr,
@@ -570,7 +543,7 @@ bool VulkanCommandProcessor::SetupContext() {
 
   // Holds the counter binding until the counter buffer replaces it. Queries
   // only open after that so shaders never index it and one slot is enough.
-  const VkDeviceSize zpd_counter_sink_range = XenosZPDReport::kCounterSizeBytes;
+  const VkDeviceSize zpd_counter_sink_range = sizeof(uint32_t);
   if (zpd_counter_binding_used &&
       !ui::vulkan::util::CreateDedicatedAllocationBuffer(
           vulkan_device, zpd_counter_sink_range,
@@ -592,8 +565,7 @@ bool VulkanCommandProcessor::SetupContext() {
   descriptor_pool_sizes[0].type = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
   descriptor_pool_sizes[0].descriptorCount =
       shared_memory_set_count *
-      (shared_memory_binding_count + uint32_t(edram_fragment_shader_interlock) +
-       uint32_t(zpd_counter_binding_used));
+      (shared_memory_binding_count + uint32_t(zpd_counter_binding_used));
   VkDescriptorPoolCreateInfo descriptor_pool_create_info;
   descriptor_pool_create_info.sType =
       VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO;
@@ -638,8 +610,8 @@ bool VulkanCommandProcessor::SetupContext() {
     }
   }
   // Writes binding 0 (shared memory, split across shared_memory_binding_count
-  // sub-ranges) and, when used, binding 1 (ZPD counter placeholder) and
-  // binding 2 (EDRAM, FSI only) of one shared-memory/EDRAM set.
+  // sub-ranges) and, when used, binding 1 (ZPD counter placeholder) of one
+  // shared memory set.
   // shared_memory_buffer selects the device-local buffer or the host-imported
   // buffer.
   auto write_shared_memory_and_edram_set = [&](VkDescriptorSet set,
@@ -655,7 +627,7 @@ bool VulkanCommandProcessor::SetupContext() {
       info.offset = shared_memory_binding_range * i;
       info.range = shared_memory_binding_range;
     }
-    VkWriteDescriptorSet write_descriptor_sets[3];
+    VkWriteDescriptorSet write_descriptor_sets[2];
     VkWriteDescriptorSet& write_shared_memory = write_descriptor_sets[0];
     write_shared_memory.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
     write_shared_memory.pNext = nullptr;
@@ -686,24 +658,6 @@ bool VulkanCommandProcessor::SetupContext() {
       write_zpd_counter.pImageInfo = nullptr;
       write_zpd_counter.pBufferInfo = &zpd_counter_descriptor_buffer_info;
       write_zpd_counter.pTexelBufferView = nullptr;
-    }
-    VkDescriptorBufferInfo edram_descriptor_buffer_info;
-    if (edram_fragment_shader_interlock) {
-      edram_descriptor_buffer_info.buffer =
-          render_target_cache_->edram_buffer();
-      edram_descriptor_buffer_info.offset = 0;
-      edram_descriptor_buffer_info.range = VK_WHOLE_SIZE;
-      VkWriteDescriptorSet& write_edram = write_descriptor_sets[write_count++];
-      write_edram.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
-      write_edram.pNext = nullptr;
-      write_edram.dstSet = set;
-      write_edram.dstBinding = 2;
-      write_edram.dstArrayElement = 0;
-      write_edram.descriptorCount = 1;
-      write_edram.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
-      write_edram.pImageInfo = nullptr;
-      write_edram.pBufferInfo = &edram_descriptor_buffer_info;
-      write_edram.pTexelBufferView = nullptr;
     }
     dfn.vkUpdateDescriptorSets(device, write_count, write_descriptor_sets, 0,
                                nullptr);
@@ -1448,7 +1402,7 @@ bool VulkanCommandProcessor::SetupContext() {
   // Just not to expose uninitialized memory.
   std::memset(&system_constants_, 0, sizeof(system_constants_));
   // ZPD counter uses UINT32_MAX as its skip sentinel outside query draws.
-  system_constants_.zpd_fsi_counter_index = UINT32_MAX;
+  system_constants_.zpd_counter_index = UINT32_MAX;
   zpd_counter_index_force_update_ = true;
 
   return true;
@@ -2955,27 +2909,20 @@ void VulkanCommandProcessor::SubmitBarriersAndEnterRenderTargetCacheRenderPass(
 
   if (use_dynamic_rendering) {
     // Use dynamic rendering - construct VkRenderingInfo from render targets.
-    // The PSI ("accuracy") path emulates EDRAM via SSBOs and uses no real
-    // attachments (mirrors the zero-attachment fsi_render_pass_). The 7e3
-    // alpha companions are at 4 + index.
+    // The 7e3 alpha companions are at 4 + index.
     VkRenderingAttachmentInfo
         color_attachments[2 * xenos::kMaxColorRenderTargets];
     VkRenderingAttachmentInfo depth_attachment = {};
     VkRenderingAttachmentInfo stencil_attachment = {};
     uint32_t color_attachment_count = 0;
 
-    bool has_depth = false;
-    bool has_stencil = false;
-    if (render_target_cache_->GetPath() ==
-        RenderTargetCache::Path::kHostRenderTargets) {
-      render_target_cache_->GetLastUpdateRenderingAttachments(
-          color_attachments, &color_attachment_count, &depth_attachment,
-          &stencil_attachment);
-      has_depth =
-          depth_attachment.sType == VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-      has_stencil = stencil_attachment.sType ==
-                    VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-    }
+    render_target_cache_->GetLastUpdateRenderingAttachments(
+        color_attachments, &color_attachment_count, &depth_attachment,
+        &stencil_attachment);
+    bool has_depth =
+        depth_attachment.sType == VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
+    bool has_stencil =
+        stencil_attachment.sType == VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
 
     VkRenderingInfo rendering_info = {};
     rendering_info.sType = VK_STRUCTURE_TYPE_RENDERING_INFO;
@@ -3136,10 +3083,8 @@ void VulkanCommandProcessor::EndRenderPass() {
   if (!in_render_pass_) {
     return;
   }
-  // Close native Vulkan occlusion queries before ending the pass. FSI counter
-  // segments don't use vkCmdBeginQuery / vkCmdEndQuery and can stay logically
-  // open across render passes.
-  if (active_segment_.segment_active && !active_query_is_fsi_) {
+  // Close native Vulkan occlusion queries before ending the pass.
+  if (active_segment_.segment_active) {
     CloseQuerySegment();
   }
   // Use current_render_pass_ to determine which end command to use.
@@ -3728,7 +3673,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
             normalized_depth_control, normalized_color_mask,
             apply_host_depth_polygon_offset);
     if (zpd_hybrid) {
-      modification.pixel.set_zpd_total(true);
+      modification.pixel.zpd_total = 1;
       // The counter buffer write disables early depth/stencil anyway.
       if (modification.pixel.depth_stencil_mode ==
           SpirvShaderTranslator::Modification::DepthStencilMode::kEarlyHint) {
@@ -3785,8 +3730,6 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
                      : 0;
     apply_host_depth_polygon_offset =
         pixel_shader && !pixel_shader->writes_depth() &&
-        render_target_cache_->GetPath() ==
-            RenderTargetCache::Path::kHostRenderTargets &&
         draw_util::GetHostDepthPolygonOffsetIfNeeded(
             regs, primitive_polygonal, normalized_depth_control,
             normalized_color_mask, host_depth_polygon_offset);
@@ -3975,8 +3918,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   if (!pipeline_cache_->ConfigurePipeline(
           vertex_shader_translation, pixel_shader_translation,
           primitive_processing_result, normalized_depth_control,
-          normalized_color_mask, render_pass_key, zpd_hybrid, viz_survey,
-          async_plan, &pipeline)) {
+          normalized_color_mask, render_pass_key, zpd_hybrid, async_plan,
+          &pipeline)) {
     XELOGE("IssueDraw: ConfigurePipeline failed for VS={:016X} PS={:016X}",
            vertex_shader->ucode_data_hash(),
            pixel_shader ? pixel_shader->ucode_data_hash() : 0);
@@ -4145,9 +4088,6 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
     current_guest_graphics_pipeline_layout_ = pipeline_layout;
   }
 
-  bool host_render_targets_used = render_target_cache_->GetPath() ==
-                                  RenderTargetCache::Path::kHostRenderTargets;
-
   // Get dynamic rasterizer state.
   draw_util::ViewportInfo viewport_info;
 
@@ -4158,15 +4098,6 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   // offset and is between maxViewportDimensions and viewportBoundsRange[1],
   // GetHostViewportInfo will adjust ndc_scale/ndc_offset to clamp it, and the
   // clamped range will be outside the largest possible framebuffer anyway.
-  // FIXME(Triang3l): Possibly handle maxViewportDimensions and
-  // viewportBoundsRange separately because when using fragment shader
-  // interlocks, framebuffers are not used, while the range may be wider than
-  // dimensions? Though viewport bigger than 4096 - the smallest possible
-  // maximum dimension (which is below the 8192 texture size limit on the Xbox
-  // 360) - and with offset, is probably a situation that never happens in real
-  // life. Or even disregard the viewport bounds range in the fragment shader
-  // interlocks case completely - apply the viewport and the scissor offset
-  // directly to pixel address and to things like ps_param_gen.
 
   // Resolution scale of this draw, which may be 1x1 because of
   // draw_resolution_scale_threshold or a learned native pitch class, which the
@@ -4184,25 +4115,22 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   UpdateQuerySegment(draw_resolution_scale_x * draw_resolution_scale_y,
                      zpd_hybrid, viz_survey);
   draw_util::GetViewportInfoArgs gviargs{};
-  gviargs.Setup(
-      draw_resolution_scale_x, draw_resolution_scale_y,
-      draw_resolution_scale_x > 1
-          ? texture_cache_->draw_resolution_scale_x_divisor()
-          : divisors::MagicDiv(1),
-      draw_resolution_scale_y > 1
-          ? texture_cache_->draw_resolution_scale_y_divisor()
-          : divisors::MagicDiv(1),
-      false, device_properties.maxViewportDimensions[0],
-      device_properties.maxViewportDimensions[1], true,
-      normalized_depth_control,
-      host_render_targets_used &&
-          (render_target_cache_->depth_float24_convert_in_pixel_shader() ||
-           render_target_cache_->IsDrawDepthFloat24Converted()),
-      host_render_targets_used, pixel_shader && pixel_shader->writes_depth(),
-      !host_render_targets_used ||
-          render_target_cache_->GetSampleLocationsInfo(
-              render_pass_key.msaa_samples,
-              render_pass_key.depth_and_color_used) != nullptr);
+  gviargs.Setup(draw_resolution_scale_x, draw_resolution_scale_y,
+                draw_resolution_scale_x > 1
+                    ? texture_cache_->draw_resolution_scale_x_divisor()
+                    : divisors::MagicDiv(1),
+                draw_resolution_scale_y > 1
+                    ? texture_cache_->draw_resolution_scale_y_divisor()
+                    : divisors::MagicDiv(1),
+                false, device_properties.maxViewportDimensions[0],
+                device_properties.maxViewportDimensions[1], true,
+                normalized_depth_control,
+                render_target_cache_->depth_float24_convert_in_pixel_shader() ||
+                    render_target_cache_->IsDrawDepthFloat24Converted(),
+                pixel_shader && pixel_shader->writes_depth(),
+                render_target_cache_->GetSampleLocationsInfo(
+                    render_pass_key.msaa_samples,
+                    render_pass_key.depth_and_color_used) != nullptr);
   gviargs.SetupRegisterValues(regs, window_offset_tiles != 0,
                               pipeline_cache_->raw_clipping_supported());
   // The host clips at the Z planes without depthClamp.
@@ -5227,25 +5155,20 @@ void VulkanCommandProcessor::EnsureQueryResources() {
     return;
   }
 
-  bool can_recreate =
-      zpd_current_report_.handle == kInvalidReportHandle &&
-      !active_segment_.segment_active && active_query_index_ == UINT32_MAX &&
-      !active_query_is_fsi_ && !host_query_pool_->has_pending_resolve_batch() &&
-      query_resolves_in_flight_.empty();
-
-  bool fsi_path = render_target_cache_ &&
-                  render_target_cache_->GetPath() ==
-                      RenderTargetCache::Path::kPixelShaderInterlock;
-  zpd_fsi_path_ = fsi_path;
+  bool can_recreate = zpd_current_report_.handle == kInvalidReportHandle &&
+                      !active_segment_.segment_active &&
+                      active_query_index_ == UINT32_MAX &&
+                      !host_query_pool_->has_pending_resolve_batch() &&
+                      query_resolves_in_flight_.empty();
 
   // Hybrid queries need the counter too.
   if (host_query_pool_->EnsureInitialized(GetVulkanDevice(), kQueryPoolCapacity,
                                           can_recreate,
-                                          fsi_path || zpd_hybrid_supported_) &&
+                                          zpd_hybrid_supported_) &&
       host_query_pool_->counter_initialized()) {
     VkBuffer counter_buffer = host_query_pool_->counter_buffer();
     VkDeviceSize counter_range =
-        XenosZPDReport::kCounterSizeBytes * host_query_pool_->capacity();
+        sizeof(uint32_t) * host_query_pool_->capacity();
     if (zpd_counter_descriptor_buffer_ != counter_buffer ||
         zpd_counter_descriptor_range_ != counter_range) {
       VkDescriptorBufferInfo counter_descriptor_buffer_info;
@@ -5287,47 +5210,25 @@ void VulkanCommandProcessor::EnsureQueryResources() {
       zpd_counter_descriptor_buffer_ = counter_buffer;
       zpd_counter_descriptor_range_ = counter_range;
     }
-  } else if (fsi_path && !IsQueryPoolReady()) {
-    XELOGW(
-        "ZPD/Vulkan: Counter resources unavailable; keeping counter "
-        "index sentinel active");
   }
   zpd_counter_index_force_update_ = true;
 }
 
 bool VulkanCommandProcessor::IsQueryPoolReady() const {
-  if (!host_query_pool_ || !host_query_pool_->fbo_initialized()) {
-    return false;
-  }
-  if (!zpd_fsi_path_) {
-    return true;
-  }
-  VkDeviceSize counter_range =
-      XenosZPDReport::kCounterSizeBytes * host_query_pool_->capacity();
-  return host_query_pool_->counter_initialized() &&
-         zpd_counter_descriptor_buffer_ == host_query_pool_->counter_buffer() &&
-         zpd_counter_descriptor_range_ == counter_range;
+  return host_query_pool_ && host_query_pool_->fbo_initialized();
 }
 
 bool VulkanCommandProcessor::CanOpenQuery() const {
-  if (!submission_open_) {
-    return false;
-  }
-  return (render_target_cache_ &&
-          render_target_cache_->GetPath() ==
-              RenderTargetCache::Path::kPixelShaderInterlock) ||
-         in_render_pass_;
+  return submission_open_ && in_render_pass_;
 }
 
 CommandProcessor::QueryOpenResult VulkanCommandProcessor::OpenQuery(
     bool can_close_submission) {
-  bool use_fsi_path = zpd_fsi_path_ && host_query_pool_->counter_initialized();
-
   if (!BeginSubmission(true)) {
     return QueryOpenResult::kFailed;
   }
 
-  if (!use_fsi_path && !in_render_pass_) {
+  if (!in_render_pass_) {
     return QueryOpenResult::kDeferred;
   }
 
@@ -5401,7 +5302,7 @@ CommandProcessor::QueryOpenResult VulkanCommandProcessor::OpenQuery(
     break;
   }
 
-  if (!use_fsi_path && !in_render_pass_) {
+  if (!in_render_pass_) {
     return QueryOpenResult::kDeferred;
   }
 
@@ -5410,35 +5311,9 @@ CommandProcessor::QueryOpenResult VulkanCommandProcessor::OpenQuery(
     return QueryOpenResult::kFailed;
   }
 
-  active_query_is_fsi_ = use_fsi_path;
-  active_segment_.hybrid = !use_fsi_path && zpd_hybrid_supported_ &&
+  active_segment_.hybrid = zpd_hybrid_supported_ &&
                            active_segment_.count_total &&
                            host_query_pool_->counter_initialized();
-
-  // FSI queries don't use Vulkan occlusion queries at all.
-  // While the segment is open, the translated pixel shader accumulates depth/
-  // stencil outcomes into one counter slot selected via zpd_counter_index.
-  // Clear the slot here if it's still dirty so a recycled index never inherits
-  // old counts.
-  if (active_query_is_fsi_) {
-    if (host_query_pool_->IsCounterDirty(active_query_index_)) {
-      if (in_render_pass_) {
-        VkRenderPass saved_render_pass = current_render_pass_;
-        const VulkanRenderTargetCache::Framebuffer* saved_framebuffer =
-            current_framebuffer_;
-        EndRenderPass();
-        host_query_pool_->ClearCounter(deferred_command_buffer_,
-                                       active_query_index_);
-        SubmitBarriersAndEnterRenderTargetCacheRenderPass(saved_render_pass,
-                                                          saved_framebuffer);
-      } else {
-        host_query_pool_->ClearCounter(deferred_command_buffer_,
-                                       active_query_index_);
-      }
-    }
-    zpd_counter_index_force_update_ = true;
-    return QueryOpenResult::kOpened;
-  }
 
   if (active_segment_.hybrid) {
     // Dirty slots are cleared in bulk before the next render pass begins, so
@@ -5462,19 +5337,15 @@ CommandProcessor::QueryOpenResult VulkanCommandProcessor::OpenQuery(
 bool VulkanCommandProcessor::CloseQuery(ReportHandle report_handle,
                                         const VIZQueryHandle& viz,
                                         uint64_t& out_submission) {
-  if (!active_query_is_fsi_ && !in_render_pass_) {
+  if (!in_render_pass_) {
     XELOGW("ZPD: Split segment requested outside render pass");
     return false;
   }
 
-  if (active_query_is_fsi_) {
+  host_query_pool_->EndQuery(deferred_command_buffer_, active_query_index_);
+  host_query_pool_->QueueQueryResolve(active_query_index_, false);
+  if (active_segment_.hybrid) {
     host_query_pool_->QueueQueryResolve(active_query_index_, true);
-  } else {
-    host_query_pool_->EndQuery(deferred_command_buffer_, active_query_index_);
-    host_query_pool_->QueueQueryResolve(active_query_index_, false);
-    if (active_segment_.hybrid) {
-      host_query_pool_->QueueQueryResolve(active_query_index_, true);
-    }
   }
 
   if (viz.generation != kInvalidVIZGeneration) {
@@ -5495,7 +5366,6 @@ bool VulkanCommandProcessor::CloseQuery(ReportHandle report_handle,
         queued->id = viz.id;
       }
       queued->query_index = active_query_index_;
-      queued->fsi = active_query_is_fsi_;
       ArmVIZPredicate(viz.id, viz.generation);
     } else {
       BlockVIZPredicate(viz.id, viz.generation);
@@ -5507,7 +5377,6 @@ bool VulkanCommandProcessor::CloseQuery(ReportHandle report_handle,
   resolve.query_index = active_query_index_;
   resolve.query_generation = active_query_generation_;
   resolve.scale_area = GetZPDScaleArea();
-  resolve.fsi = active_query_is_fsi_;
   resolve.hybrid = active_segment_.hybrid;
   resolve.report_handle = report_handle;
   resolve.viz = viz;
@@ -5517,10 +5386,9 @@ bool VulkanCommandProcessor::CloseQuery(ReportHandle report_handle,
 
   active_query_index_ = UINT32_MAX;
   active_query_generation_ = 0;
-  if (active_query_is_fsi_ || active_segment_.hybrid) {
+  if (active_segment_.hybrid) {
     zpd_counter_index_force_update_ = true;
   }
-  active_query_is_fsi_ = false;
   return true;
 }
 
@@ -5547,11 +5415,11 @@ void VulkanCommandProcessor::PumpQueryResolves() {
       continue;
     }
     XenosZPDReport raw_counts = host_query_pool_->GetQueryReadbackValue(
-        resolve.query_index, resolve.fsi, resolve.hybrid);
+        resolve.query_index, resolve.hybrid);
     if (cvars::occlusion_query_log) {
       XELOGI("ZPD/Vulkan: Resolved {} segment index={} z_pass={}",
-             resolve.fsi ? "FSI" : (resolve.hybrid ? "hybrid" : "native"),
-             resolve.query_index, raw_counts.z_pass);
+             resolve.hybrid ? "hybrid" : "native", resolve.query_index,
+             raw_counts.z_pass);
     }
     host_query_pool_->ReleaseQueryIndex(resolve.query_index,
                                         resolve.query_generation);
@@ -5633,54 +5501,28 @@ void VulkanCommandProcessor::RecordVIZPredicateCopies() {
     return;
   }
 
-  bool counter_copies = false;
-  for (const PendingVIZCopy& copy : viz_pending_copies_) {
-    counter_copies |= copy.fsi;
-  }
-
-  const VkBuffer counter_buffer =
-      counter_copies ? host_query_pool_->counter_buffer() : VK_NULL_HANDLE;
   // We might still be reading predicates, and earlier copies might still be
   // writing them. Both have to settle first.
-  VkBufferMemoryBarrier barriers[2];
-  barriers[0].sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-  barriers[0].pNext = nullptr;
-  barriers[0].srcAccessMask = VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT |
-                              VK_ACCESS_TRANSFER_WRITE_BIT;
-  barriers[0].dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-  barriers[0].srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  barriers[0].dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  barriers[0].buffer = viz_predicate_buffer_;
-  barriers[0].offset = 0;
-  barriers[0].size = VK_WHOLE_SIZE;
-  barriers[1] = barriers[0];
-  barriers[1].srcAccessMask = VK_ACCESS_SHADER_WRITE_BIT;
-  barriers[1].dstAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-  barriers[1].buffer = counter_buffer;
-  const VkPipelineStageFlags counter_stage_mask =
-      counter_copies ? VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT : 0;
-  const uint32_t barrier_count = counter_copies ? 2 : 1;
+  VkBufferMemoryBarrier barrier;
+  barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
+  barrier.pNext = nullptr;
+  barrier.srcAccessMask = VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT |
+                          VK_ACCESS_TRANSFER_WRITE_BIT;
+  barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
+  barrier.buffer = viz_predicate_buffer_;
+  barrier.offset = 0;
+  barrier.size = VK_WHOLE_SIZE;
   deferred_command_buffer_.CmdVkPipelineBarrier(
       VK_PIPELINE_STAGE_CONDITIONAL_RENDERING_BIT_EXT |
-          VK_PIPELINE_STAGE_TRANSFER_BIT | counter_stage_mask,
-      VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, barrier_count, barriers, 0,
-      nullptr);
+          VK_PIPELINE_STAGE_TRANSFER_BIT,
+      VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &barrier, 0, nullptr);
 
   // 32 bit results with the query wait folded into the copy. Non-zero draws.
   for (const PendingVIZCopy& copy : viz_pending_copies_) {
     const VkDeviceSize predicate_offset =
         VkDeviceSize(copy.id) * sizeof(uint32_t);
-    if (copy.fsi) {
-      VkBufferCopy region;
-      region.srcOffset =
-          VkDeviceSize(copy.query_index) * XenosZPDReport::kCounterSizeBytes +
-          XenosZPDReport::kZPass * sizeof(uint32_t);
-      region.dstOffset = predicate_offset;
-      region.size = sizeof(uint32_t);
-      deferred_command_buffer_.CmdVkCopyBuffer(
-          counter_buffer, viz_predicate_buffer_, 1, &region);
-      continue;
-    }
     deferred_command_buffer_.CmdVkCopyQueryPoolResults(
         host_query_pool_->query_pool(), copy.query_index, 1,
         viz_predicate_buffer_, predicate_offset, sizeof(uint32_t),
@@ -5690,16 +5532,12 @@ void VulkanCommandProcessor::RecordVIZPredicateCopies() {
   viz_pending_copies_.clear();
 
   // Make the values visible to conditional rendering.
-  // Hand the counter back to the fragment shaders.
-  barriers[0].srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-  barriers[0].dstAccessMask = VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT;
-  barriers[1].srcAccessMask = VK_ACCESS_TRANSFER_READ_BIT;
-  barriers[1].dstAccessMask =
-      VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
+  barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
+  barrier.dstAccessMask = VK_ACCESS_CONDITIONAL_RENDERING_READ_BIT_EXT;
   deferred_command_buffer_.CmdVkPipelineBarrier(
       VK_PIPELINE_STAGE_TRANSFER_BIT,
-      VK_PIPELINE_STAGE_CONDITIONAL_RENDERING_BIT_EXT | counter_stage_mask, 0,
-      0, nullptr, barrier_count, barriers, 0, nullptr);
+      VK_PIPELINE_STAGE_CONDITIONAL_RENDERING_BIT_EXT, 0, 0, nullptr, 1,
+      &barrier, 0, nullptr);
 }
 
 VkBuffer VulkanCommandProcessor::BindVIZPredicate(VkDeviceSize& offset_out) {
@@ -6556,210 +6394,203 @@ void VulkanCommandProcessor::UpdateDynamicState(
   scissor_rect.extent.height = scissor.extent[1];
   SetScissor(scissor_rect);
 
-  if (render_target_cache_->GetPath() ==
-      RenderTargetCache::Path::kHostRenderTargets) {
-    // Depth bias.
-    const ui::vulkan::VulkanDevice::Properties& device_properties =
-        GetVulkanDevice()->properties();
-    const bool depth_bias_force_unorm =
-        cvars::vulkan_depth_bias_force_unorm &&
-        device_properties.depthBiasControl &&
-        device_properties.leastRepresentableValueForceUnormRepresentation &&
-        device_properties.depthBiasExact;
-    float depth_bias_constant_factor, depth_bias_slope_factor;
-    if (depth_bias_in_pixel_shader) {
-      depth_bias_constant_factor = 0.0f;
-      depth_bias_slope_factor = 0.0f;
+  // Depth bias.
+  const ui::vulkan::VulkanDevice::Properties& device_properties =
+      GetVulkanDevice()->properties();
+  const bool depth_bias_force_unorm =
+      cvars::vulkan_depth_bias_force_unorm &&
+      device_properties.depthBiasControl &&
+      device_properties.leastRepresentableValueForceUnormRepresentation &&
+      device_properties.depthBiasExact;
+  float depth_bias_constant_factor, depth_bias_slope_factor;
+  if (depth_bias_in_pixel_shader) {
+    depth_bias_constant_factor = 0.0f;
+    depth_bias_slope_factor = 0.0f;
+  } else {
+    draw_util::GetPreferredFacePolygonOffset(regs, primitive_polygonal,
+                                             depth_bias_slope_factor,
+                                             depth_bias_constant_factor);
+    const bool depth_float24 = regs.Get<reg::RB_DEPTH_INFO>().depth_format ==
+                               xenos::DepthRenderTargetFormat::kD24FS8;
+    depth_bias_constant_factor *=
+        depth_float24 ? draw_util::kD3D10PolygonOffsetFactorFloat24
+                      : draw_util::kD3D10PolygonOffsetFactorUnorm24;
+    if (depth_bias_force_unorm && depth_float24) {
+      // With a constant bias unit, the host 0...0.5 depth range no longer
+      // lowers the exponent (see kD3D10PolygonOffsetFactorFloat24).
+      depth_bias_constant_factor *= 0.5f;
+    }
+    // With non-square resolution scaling, make sure the worst-case impact is
+    // reverted (slope only along the scaled axis), thus max. Per-draw scale
+    // so native draws get the guest bias as is. More bias is better than less
+    // bias; less bias means Z fighting with the background is more likely.
+    depth_bias_slope_factor *=
+        xenos::kPolygonOffsetScaleSubpixelUnit *
+        float(std::max(draw_resolution_scale_x, draw_resolution_scale_y));
+  }
+  // std::memcmp instead of != so in case of NaN, every draw won't be
+  // invalidating it.
+  dynamic_depth_bias_update_needed_ |=
+      std::memcmp(&dynamic_depth_bias_constant_factor_,
+                  &depth_bias_constant_factor, sizeof(float)) != 0;
+  dynamic_depth_bias_update_needed_ |=
+      std::memcmp(&dynamic_depth_bias_slope_factor_, &depth_bias_slope_factor,
+                  sizeof(float)) != 0;
+  if (dynamic_depth_bias_update_needed_) {
+    dynamic_depth_bias_constant_factor_ = depth_bias_constant_factor;
+    dynamic_depth_bias_slope_factor_ = depth_bias_slope_factor;
+    if (depth_bias_force_unorm) {
+      deferred_command_buffer_.CmdVkSetDepthBias2EXT(
+          dynamic_depth_bias_constant_factor_, 0.0f,
+          dynamic_depth_bias_slope_factor_,
+          VK_DEPTH_BIAS_REPRESENTATION_LEAST_REPRESENTABLE_VALUE_FORCE_UNORM_EXT,
+          true);
     } else {
-      draw_util::GetPreferredFacePolygonOffset(regs, primitive_polygonal,
-                                               depth_bias_slope_factor,
-                                               depth_bias_constant_factor);
-      const bool depth_float24 = regs.Get<reg::RB_DEPTH_INFO>().depth_format ==
-                                 xenos::DepthRenderTargetFormat::kD24FS8;
-      depth_bias_constant_factor *=
-          depth_float24 ? draw_util::kD3D10PolygonOffsetFactorFloat24
-                        : draw_util::kD3D10PolygonOffsetFactorUnorm24;
-      if (depth_bias_force_unorm && depth_float24) {
-        // With a constant bias unit, the host 0...0.5 depth range no longer
-        // lowers the exponent (see kD3D10PolygonOffsetFactorFloat24).
-        depth_bias_constant_factor *= 0.5f;
-      }
-      // With non-square resolution scaling, make sure the worst-case impact is
-      // reverted (slope only along the scaled axis), thus max. Per-draw scale
-      // so native draws get the guest bias as is. More bias is better than less
-      // bias; less bias means Z fighting with the background is more likely.
-      depth_bias_slope_factor *=
-          xenos::kPolygonOffsetScaleSubpixelUnit *
-          float(std::max(draw_resolution_scale_x, draw_resolution_scale_y));
+      deferred_command_buffer_.CmdVkSetDepthBias(
+          dynamic_depth_bias_constant_factor_, 0.0f,
+          dynamic_depth_bias_slope_factor_);
     }
-    // std::memcmp instead of != so in case of NaN, every draw won't be
-    // invalidating it.
-    dynamic_depth_bias_update_needed_ |=
-        std::memcmp(&dynamic_depth_bias_constant_factor_,
-                    &depth_bias_constant_factor, sizeof(float)) != 0;
-    dynamic_depth_bias_update_needed_ |=
-        std::memcmp(&dynamic_depth_bias_slope_factor_, &depth_bias_slope_factor,
-                    sizeof(float)) != 0;
-    if (dynamic_depth_bias_update_needed_) {
-      dynamic_depth_bias_constant_factor_ = depth_bias_constant_factor;
-      dynamic_depth_bias_slope_factor_ = depth_bias_slope_factor;
-      if (depth_bias_force_unorm) {
-        deferred_command_buffer_.CmdVkSetDepthBias2EXT(
-            dynamic_depth_bias_constant_factor_, 0.0f,
-            dynamic_depth_bias_slope_factor_,
-            VK_DEPTH_BIAS_REPRESENTATION_LEAST_REPRESENTABLE_VALUE_FORCE_UNORM_EXT,
-            true);
-      } else {
-        deferred_command_buffer_.CmdVkSetDepthBias(
-            dynamic_depth_bias_constant_factor_, 0.0f,
-            dynamic_depth_bias_slope_factor_);
-      }
-      dynamic_depth_bias_update_needed_ = false;
-    }
+    dynamic_depth_bias_update_needed_ = false;
+  }
 
-    // Blend constants.
-    float blend_constants[] = {
-        regs.Get<float>(XE_GPU_REG_RB_BLEND_RED),
-        regs.Get<float>(XE_GPU_REG_RB_BLEND_GREEN),
-        regs.Get<float>(XE_GPU_REG_RB_BLEND_BLUE),
-        regs.Get<float>(XE_GPU_REG_RB_BLEND_ALPHA),
-    };
-    // No render target of the draw blends with the constant where a 2-bit
-    // alpha companion does.
-    for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
-      if (SpirvShaderTranslator::Alpha7e3CompanionBlend(
-              (alpha_7e3_companion_blends >> (i * 3)) & 0b111) ==
-          SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlphaConstant) {
-        blend_constants[3] =
-            SpirvShaderTranslator::kAlpha7e3CompanionBlendConstant;
-      }
+  // Blend constants.
+  float blend_constants[] = {
+      regs.Get<float>(XE_GPU_REG_RB_BLEND_RED),
+      regs.Get<float>(XE_GPU_REG_RB_BLEND_GREEN),
+      regs.Get<float>(XE_GPU_REG_RB_BLEND_BLUE),
+      regs.Get<float>(XE_GPU_REG_RB_BLEND_ALPHA),
+  };
+  // No render target of the draw blends with the constant where a 2-bit
+  // alpha companion does.
+  for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+    if (SpirvShaderTranslator::Alpha7e3CompanionBlend(
+            (alpha_7e3_companion_blends >> (i * 3)) & 0b111) ==
+        SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlphaConstant) {
+      blend_constants[3] =
+          SpirvShaderTranslator::kAlpha7e3CompanionBlendConstant;
     }
-    dynamic_blend_constants_update_needed_ |=
-        std::memcmp(dynamic_blend_constants_, blend_constants,
-                    sizeof(float) * 4) != 0;
-    if (dynamic_blend_constants_update_needed_) {
-      std::memcpy(dynamic_blend_constants_, blend_constants, sizeof(float) * 4);
-      deferred_command_buffer_.CmdVkSetBlendConstants(dynamic_blend_constants_);
-      dynamic_blend_constants_update_needed_ = false;
-    }
+  }
+  dynamic_blend_constants_update_needed_ |=
+      std::memcmp(dynamic_blend_constants_, blend_constants,
+                  sizeof(float) * 4) != 0;
+  if (dynamic_blend_constants_update_needed_) {
+    std::memcpy(dynamic_blend_constants_, blend_constants, sizeof(float) * 4);
+    deferred_command_buffer_.CmdVkSetBlendConstants(dynamic_blend_constants_);
+    dynamic_blend_constants_update_needed_ = false;
+  }
 
-    // Stencil masks and references.
-    // Due to pretty complex conditions involving registers not directly related
-    // to stencil (primitive type, culling), changing the values only when
-    // stencil is actually needed. However, due to the way dynamic state needs
-    // to be set in Vulkan, which doesn't take into account whether the state
-    // actually has effect on drawing, and because the masks and the references
-    // are always dynamic in Xenia guest pipelines, they must be set in the
-    // command buffer before any draw.
-    if (normalized_depth_control.stencil_enable) {
-      Register stencil_ref_mask_front_reg, stencil_ref_mask_back_reg;
-      if (primitive_polygonal && normalized_depth_control.backface_enable) {
-        if (GetVulkanDevice()->properties().separateStencilMaskRef) {
-          stencil_ref_mask_front_reg = XE_GPU_REG_RB_STENCILREFMASK;
-          stencil_ref_mask_back_reg = XE_GPU_REG_RB_STENCILREFMASK_BF;
-        } else {
-          // Choose the back face values only if drawing only back faces.
-          auto pa_su_sc_mode_cntl = regs.Get<reg::PA_SU_SC_MODE_CNTL>();
-          stencil_ref_mask_front_reg =
-              (pa_su_sc_mode_cntl.cull_front && !pa_su_sc_mode_cntl.cull_back)
-                  ? XE_GPU_REG_RB_STENCILREFMASK_BF
-                  : XE_GPU_REG_RB_STENCILREFMASK;
-          stencil_ref_mask_back_reg = stencil_ref_mask_front_reg;
-        }
-      } else {
+  // Stencil masks and references.
+  // Due to pretty complex conditions involving registers not directly related
+  // to stencil (primitive type, culling), changing the values only when
+  // stencil is actually needed. However, due to the way dynamic state needs
+  // to be set in Vulkan, which doesn't take into account whether the state
+  // actually has effect on drawing, and because the masks and the references
+  // are always dynamic in Xenia guest pipelines, they must be set in the
+  // command buffer before any draw.
+  if (normalized_depth_control.stencil_enable) {
+    Register stencil_ref_mask_front_reg, stencil_ref_mask_back_reg;
+    if (primitive_polygonal && normalized_depth_control.backface_enable) {
+      if (GetVulkanDevice()->properties().separateStencilMaskRef) {
         stencil_ref_mask_front_reg = XE_GPU_REG_RB_STENCILREFMASK;
-        stencil_ref_mask_back_reg = XE_GPU_REG_RB_STENCILREFMASK;
+        stencil_ref_mask_back_reg = XE_GPU_REG_RB_STENCILREFMASK_BF;
+      } else {
+        // Choose the back face values only if drawing only back faces.
+        auto pa_su_sc_mode_cntl = regs.Get<reg::PA_SU_SC_MODE_CNTL>();
+        stencil_ref_mask_front_reg =
+            (pa_su_sc_mode_cntl.cull_front && !pa_su_sc_mode_cntl.cull_back)
+                ? XE_GPU_REG_RB_STENCILREFMASK_BF
+                : XE_GPU_REG_RB_STENCILREFMASK;
+        stencil_ref_mask_back_reg = stencil_ref_mask_front_reg;
       }
-      auto stencil_ref_mask_front =
-          regs.Get<reg::RB_STENCILREFMASK>(stencil_ref_mask_front_reg);
-      auto stencil_ref_mask_back =
-          regs.Get<reg::RB_STENCILREFMASK>(stencil_ref_mask_back_reg);
-      // Compare mask.
-      dynamic_stencil_compare_mask_front_update_needed_ |=
-          dynamic_stencil_compare_mask_front_ !=
-          stencil_ref_mask_front.stencilmask;
-      dynamic_stencil_compare_mask_front_ = stencil_ref_mask_front.stencilmask;
-      dynamic_stencil_compare_mask_back_update_needed_ |=
-          dynamic_stencil_compare_mask_back_ !=
-          stencil_ref_mask_back.stencilmask;
-      dynamic_stencil_compare_mask_back_ = stencil_ref_mask_back.stencilmask;
-      // Write mask.
-      dynamic_stencil_write_mask_front_update_needed_ |=
-          dynamic_stencil_write_mask_front_ !=
-          stencil_ref_mask_front.stencilwritemask;
-      dynamic_stencil_write_mask_front_ =
-          stencil_ref_mask_front.stencilwritemask;
-      dynamic_stencil_write_mask_back_update_needed_ |=
-          dynamic_stencil_write_mask_back_ !=
-          stencil_ref_mask_back.stencilwritemask;
-      dynamic_stencil_write_mask_back_ = stencil_ref_mask_back.stencilwritemask;
-      // Reference.
-      dynamic_stencil_reference_front_update_needed_ |=
-          dynamic_stencil_reference_front_ != stencil_ref_mask_front.stencilref;
-      dynamic_stencil_reference_front_ = stencil_ref_mask_front.stencilref;
-      dynamic_stencil_reference_back_update_needed_ |=
-          dynamic_stencil_reference_back_ != stencil_ref_mask_back.stencilref;
-      dynamic_stencil_reference_back_ = stencil_ref_mask_back.stencilref;
+    } else {
+      stencil_ref_mask_front_reg = XE_GPU_REG_RB_STENCILREFMASK;
+      stencil_ref_mask_back_reg = XE_GPU_REG_RB_STENCILREFMASK;
     }
-    // Using VK_STENCIL_FACE_FRONT_AND_BACK for higher safety when running on
-    // the Vulkan portability subset without separateStencilMaskRef.
-    if (dynamic_stencil_compare_mask_front_update_needed_ ||
-        dynamic_stencil_compare_mask_back_update_needed_) {
-      if (dynamic_stencil_compare_mask_front_ ==
-          dynamic_stencil_compare_mask_back_) {
+    auto stencil_ref_mask_front =
+        regs.Get<reg::RB_STENCILREFMASK>(stencil_ref_mask_front_reg);
+    auto stencil_ref_mask_back =
+        regs.Get<reg::RB_STENCILREFMASK>(stencil_ref_mask_back_reg);
+    // Compare mask.
+    dynamic_stencil_compare_mask_front_update_needed_ |=
+        dynamic_stencil_compare_mask_front_ !=
+        stencil_ref_mask_front.stencilmask;
+    dynamic_stencil_compare_mask_front_ = stencil_ref_mask_front.stencilmask;
+    dynamic_stencil_compare_mask_back_update_needed_ |=
+        dynamic_stencil_compare_mask_back_ != stencil_ref_mask_back.stencilmask;
+    dynamic_stencil_compare_mask_back_ = stencil_ref_mask_back.stencilmask;
+    // Write mask.
+    dynamic_stencil_write_mask_front_update_needed_ |=
+        dynamic_stencil_write_mask_front_ !=
+        stencil_ref_mask_front.stencilwritemask;
+    dynamic_stencil_write_mask_front_ = stencil_ref_mask_front.stencilwritemask;
+    dynamic_stencil_write_mask_back_update_needed_ |=
+        dynamic_stencil_write_mask_back_ !=
+        stencil_ref_mask_back.stencilwritemask;
+    dynamic_stencil_write_mask_back_ = stencil_ref_mask_back.stencilwritemask;
+    // Reference.
+    dynamic_stencil_reference_front_update_needed_ |=
+        dynamic_stencil_reference_front_ != stencil_ref_mask_front.stencilref;
+    dynamic_stencil_reference_front_ = stencil_ref_mask_front.stencilref;
+    dynamic_stencil_reference_back_update_needed_ |=
+        dynamic_stencil_reference_back_ != stencil_ref_mask_back.stencilref;
+    dynamic_stencil_reference_back_ = stencil_ref_mask_back.stencilref;
+  }
+  // Using VK_STENCIL_FACE_FRONT_AND_BACK for higher safety when running on
+  // the Vulkan portability subset without separateStencilMaskRef.
+  if (dynamic_stencil_compare_mask_front_update_needed_ ||
+      dynamic_stencil_compare_mask_back_update_needed_) {
+    if (dynamic_stencil_compare_mask_front_ ==
+        dynamic_stencil_compare_mask_back_) {
+      deferred_command_buffer_.CmdVkSetStencilCompareMask(
+          VK_STENCIL_FACE_FRONT_AND_BACK, dynamic_stencil_compare_mask_front_);
+    } else {
+      if (dynamic_stencil_compare_mask_front_update_needed_) {
         deferred_command_buffer_.CmdVkSetStencilCompareMask(
-            VK_STENCIL_FACE_FRONT_AND_BACK,
-            dynamic_stencil_compare_mask_front_);
-      } else {
-        if (dynamic_stencil_compare_mask_front_update_needed_) {
-          deferred_command_buffer_.CmdVkSetStencilCompareMask(
-              VK_STENCIL_FACE_FRONT_BIT, dynamic_stencil_compare_mask_front_);
-        }
-        if (dynamic_stencil_compare_mask_back_update_needed_) {
-          deferred_command_buffer_.CmdVkSetStencilCompareMask(
-              VK_STENCIL_FACE_BACK_BIT, dynamic_stencil_compare_mask_back_);
-        }
+            VK_STENCIL_FACE_FRONT_BIT, dynamic_stencil_compare_mask_front_);
       }
-      dynamic_stencil_compare_mask_front_update_needed_ = false;
-      dynamic_stencil_compare_mask_back_update_needed_ = false;
+      if (dynamic_stencil_compare_mask_back_update_needed_) {
+        deferred_command_buffer_.CmdVkSetStencilCompareMask(
+            VK_STENCIL_FACE_BACK_BIT, dynamic_stencil_compare_mask_back_);
+      }
     }
-    if (dynamic_stencil_write_mask_front_update_needed_ ||
-        dynamic_stencil_write_mask_back_update_needed_) {
-      if (dynamic_stencil_write_mask_front_ ==
-          dynamic_stencil_write_mask_back_) {
+    dynamic_stencil_compare_mask_front_update_needed_ = false;
+    dynamic_stencil_compare_mask_back_update_needed_ = false;
+  }
+  if (dynamic_stencil_write_mask_front_update_needed_ ||
+      dynamic_stencil_write_mask_back_update_needed_) {
+    if (dynamic_stencil_write_mask_front_ == dynamic_stencil_write_mask_back_) {
+      deferred_command_buffer_.CmdVkSetStencilWriteMask(
+          VK_STENCIL_FACE_FRONT_AND_BACK, dynamic_stencil_write_mask_front_);
+    } else {
+      if (dynamic_stencil_write_mask_front_update_needed_) {
         deferred_command_buffer_.CmdVkSetStencilWriteMask(
-            VK_STENCIL_FACE_FRONT_AND_BACK, dynamic_stencil_write_mask_front_);
-      } else {
-        if (dynamic_stencil_write_mask_front_update_needed_) {
-          deferred_command_buffer_.CmdVkSetStencilWriteMask(
-              VK_STENCIL_FACE_FRONT_BIT, dynamic_stencil_write_mask_front_);
-        }
-        if (dynamic_stencil_write_mask_back_update_needed_) {
-          deferred_command_buffer_.CmdVkSetStencilWriteMask(
-              VK_STENCIL_FACE_BACK_BIT, dynamic_stencil_write_mask_back_);
-        }
+            VK_STENCIL_FACE_FRONT_BIT, dynamic_stencil_write_mask_front_);
       }
-      dynamic_stencil_write_mask_front_update_needed_ = false;
-      dynamic_stencil_write_mask_back_update_needed_ = false;
+      if (dynamic_stencil_write_mask_back_update_needed_) {
+        deferred_command_buffer_.CmdVkSetStencilWriteMask(
+            VK_STENCIL_FACE_BACK_BIT, dynamic_stencil_write_mask_back_);
+      }
     }
-    if (dynamic_stencil_reference_front_update_needed_ ||
-        dynamic_stencil_reference_back_update_needed_) {
-      if (dynamic_stencil_reference_front_ == dynamic_stencil_reference_back_) {
+    dynamic_stencil_write_mask_front_update_needed_ = false;
+    dynamic_stencil_write_mask_back_update_needed_ = false;
+  }
+  if (dynamic_stencil_reference_front_update_needed_ ||
+      dynamic_stencil_reference_back_update_needed_) {
+    if (dynamic_stencil_reference_front_ == dynamic_stencil_reference_back_) {
+      deferred_command_buffer_.CmdVkSetStencilReference(
+          VK_STENCIL_FACE_FRONT_AND_BACK, dynamic_stencil_reference_front_);
+    } else {
+      if (dynamic_stencil_reference_front_update_needed_) {
         deferred_command_buffer_.CmdVkSetStencilReference(
-            VK_STENCIL_FACE_FRONT_AND_BACK, dynamic_stencil_reference_front_);
-      } else {
-        if (dynamic_stencil_reference_front_update_needed_) {
-          deferred_command_buffer_.CmdVkSetStencilReference(
-              VK_STENCIL_FACE_FRONT_BIT, dynamic_stencil_reference_front_);
-        }
-        if (dynamic_stencil_reference_back_update_needed_) {
-          deferred_command_buffer_.CmdVkSetStencilReference(
-              VK_STENCIL_FACE_BACK_BIT, dynamic_stencil_reference_back_);
-        }
+            VK_STENCIL_FACE_FRONT_BIT, dynamic_stencil_reference_front_);
       }
-      dynamic_stencil_reference_front_update_needed_ = false;
-      dynamic_stencil_reference_back_update_needed_ = false;
+      if (dynamic_stencil_reference_back_update_needed_) {
+        deferred_command_buffer_.CmdVkSetStencilReference(
+            VK_STENCIL_FACE_BACK_BIT, dynamic_stencil_reference_back_);
+      }
     }
+    dynamic_stencil_reference_front_update_needed_ = false;
+    dynamic_stencil_reference_back_update_needed_ = false;
   }
 
   // TODO(Triang3l): VK_EXT_extended_dynamic_state and
@@ -6787,22 +6618,12 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
   auto vgt_draw_initiator = regs.Get<reg::VGT_DRAW_INITIATOR>();
   auto vgt_indx_offset = regs.Get<int32_t>(XE_GPU_REG_VGT_INDX_OFFSET);
 
-  bool edram_fragment_shader_interlock =
-      render_target_cache_->GetPath() ==
-      RenderTargetCache::Path::kPixelShaderInterlock;
   // Resolution scale of this draw.
-  // 1x1 with draw_resolution_scale_threshold (FSI only).
   uint32_t draw_resolution_scale_x = render_target_cache_->GetDrawScaleX();
   uint32_t draw_resolution_scale_y = render_target_cache_->GetDrawScaleY();
 
-  // Get the color info register values for each render target. Also, for FSI,
-  // exclude components that don't exist in the format from the write mask.
-  // Don't exclude fully overlapping render targets, however - two render
-  // targets with the same base address are used in the lighting pass of
-  // 4D5307E6, for example, with the needed one picked with dynamic control
-  // flow.
-  // The color info registers are also read by the non-FSI gamma flag and color
-  // exponent bias below.
+  // Get the color info register values for each render target, read by the
+  // gamma flag and color exponent bias below.
   reg::RB_COLOR_INFO color_infos[xenos::kMaxColorRenderTargets];
   for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
     color_infos[i] = regs.Get<reg::RB_COLOR_INFO>(
@@ -6866,8 +6687,7 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
   // Gamma writing. When gamma is stored as unorm16, the host render target
   // holds linear values (blended in linear space) and the linear -> gamma
   // encode happens on the EDRAM store, so the pixel shader must not pre-encode.
-  if (!edram_fragment_shader_interlock &&
-      !render_target_cache_->gamma_render_target_as_unorm16()) {
+  if (!render_target_cache_->gamma_render_target_as_unorm16()) {
     for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
       if (color_infos[i].color_format ==
           xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA) {
@@ -6876,15 +6696,12 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
     }
   }
   // 7e3 is float16 on the host, which doesn't convert to 7e3 before blending.
-  if (!edram_fragment_shader_interlock) {
-    for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
-      if (color_infos[i].color_format ==
-              xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT ||
-          color_infos[i].color_format ==
-              xenos::ColorRenderTargetFormat::
-                  k_2_10_10_10_FLOAT_AS_16_16_16_16) {
-        flags |= SpirvShaderTranslator::kSysFlag_ConvertColor0To7e3 << i;
-      }
+  for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+    if (color_infos[i].color_format ==
+            xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT ||
+        color_infos[i].color_format ==
+            xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16) {
+      flags |= SpirvShaderTranslator::kSysFlag_ConvertColor0To7e3 << i;
     }
   }
   // Toggleable at run time.
@@ -6894,38 +6711,17 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
   if (cvars::draw_resolution_native_distortion_lod) {
     flags |= SpirvShaderTranslator::kSysFlag_NativeDistortionLod;
   }
-  if (edram_fragment_shader_interlock) {
-    // Fragment shader interlock (EDRAM ROP) flag bits and EDRAM constants. The
-    // ZPD occlusion counter slot is selected here from Vulkan-specific query
-    // state and passed into the shared helper.
-    uint32_t zpd_fsi_counter_index = UINT32_MAX;
-    if (active_query_index_ != UINT32_MAX && active_query_is_fsi_ &&
-        host_query_pool_->counter_initialized()) {
-      zpd_fsi_counter_index = active_query_index_;
-      if (active_segment_.viz.generation != kInvalidVIZGeneration) {
-        zpd_fsi_counter_index |= XenosZPDReport::kCounterIndexFirstCopyOnly;
-      }
-    }
-    dirty |= zpd_counter_index_force_update_;
-    zpd_counter_index_force_update_ = false;
-    WriteFragmentShaderInterlockSystemConstants(
-        system_constants_, flags, dirty, regs, primitive_polygonal,
-        normalized_depth_control, normalized_color_mask,
-        draw_resolution_scale_x, draw_resolution_scale_y, zpd_fsi_counter_index,
-        window_offset_tiles);
-  } else {
-    // Hybrid queries on the host render target path count pre-test coverage
-    // into the same counter slot from the pixel shader.
-    uint32_t zpd_counter_index = UINT32_MAX;
-    if (active_query_index_ != UINT32_MAX && active_segment_.hybrid &&
-        host_query_pool_->counter_initialized()) {
-      zpd_counter_index = active_query_index_;
-    }
-    dirty |= zpd_counter_index_force_update_ ||
-             system_constants_.zpd_fsi_counter_index != zpd_counter_index;
-    system_constants_.zpd_fsi_counter_index = zpd_counter_index;
-    zpd_counter_index_force_update_ = false;
+  // Hybrid queries count pre-test coverage into the counter slot from the pixel
+  // shader.
+  uint32_t zpd_counter_index = UINT32_MAX;
+  if (active_query_index_ != UINT32_MAX && active_segment_.hybrid &&
+      host_query_pool_->counter_initialized()) {
+    zpd_counter_index = active_query_index_;
   }
+  dirty |= zpd_counter_index_force_update_ ||
+           system_constants_.zpd_counter_index != zpd_counter_index;
+  system_constants_.zpd_counter_index = zpd_counter_index;
+  zpd_counter_index_force_update_ = false;
   dirty |= system_constants_.flags != flags;
   system_constants_.flags = flags;
 
@@ -7247,10 +7043,8 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
 
   // Color exponent bias.
   uint32_t color_float16_as_unorm16 =
-      edram_fragment_shader_interlock
-          ? 0
-          : render_target_cache_->last_update_render_pass_key()
-                .color_float16_as_unorm16;
+      render_target_cache_->last_update_render_pass_key()
+          .color_float16_as_unorm16;
   for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
     reg::RB_COLOR_INFO color_info = color_infos[i];
     // Exponent bias is in bits 20:25 of RB_COLOR_INFO.
@@ -7269,7 +7063,7 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
           xenos::ColorRenderTargetFormat::k_16_16_16_16_FLOAT) {
         color_unorm_max |= SpirvShaderTranslator::kColorUnormMaxFloat16 << 16;
       }
-    } else if (!edram_fragment_shader_interlock) {
+    } else {
       color_unorm_max = SpirvShaderTranslator::GetColorUnormMax(
           color_info.color_format,
           regs.Get<reg::RB_BLENDCONTROL>(
@@ -7288,7 +7082,7 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
     system_constants_.color_unorm_max[i] = color_unorm_max;
   }
 
-  if (!edram_fragment_shader_interlock && host_depth_polygon_offset) {
+  if (host_depth_polygon_offset) {
     draw_util::HostDepthPolygonOffset polygon_offset =
         *host_depth_polygon_offset;
     float scale_factor =

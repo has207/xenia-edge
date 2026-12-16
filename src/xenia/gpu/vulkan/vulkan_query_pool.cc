@@ -180,8 +180,7 @@ bool VulkanQueryPool::EnsureInitialized(
     counter_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     counter_buffer_info.pNext = nullptr;
     counter_buffer_info.flags = 0;
-    counter_buffer_info.size =
-        XenosZPDReport::kCounterSizeBytes * requested_capacity;
+    counter_buffer_info.size = sizeof(uint32_t) * requested_capacity;
     counter_buffer_info.usage = VK_BUFFER_USAGE_STORAGE_BUFFER_BIT |
                                 VK_BUFFER_USAGE_TRANSFER_SRC_BIT |
                                 VK_BUFFER_USAGE_TRANSFER_DST_BIT;
@@ -235,8 +234,7 @@ bool VulkanQueryPool::EnsureInitialized(
     readback_buffer_info.sType = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     readback_buffer_info.pNext = nullptr;
     readback_buffer_info.flags = 0;
-    readback_buffer_info.size =
-        XenosZPDReport::kCounterSizeBytes * requested_capacity;
+    readback_buffer_info.size = sizeof(uint32_t) * requested_capacity;
     readback_buffer_info.usage = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
     readback_buffer_info.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
     readback_buffer_info.queueFamilyIndexCount = 0;
@@ -505,50 +503,6 @@ void VulkanQueryPool::QueueQueryResolve(uint32_t query_index, bool counter) {
   resolve_batch_indices_.push_back(query_index);
 }
 
-void VulkanQueryPool::ClearCounter(
-    DeferredCommandBuffer& deferred_command_buffer, uint32_t query_index) {
-  assert_true(counter_initialized() && query_index < capacity_);
-  counter_dirty_[query_index] = 0;
-
-  VkDeviceSize offset = static_cast<VkDeviceSize>(query_index) *
-                        XenosZPDReport::kCounterSizeBytes;
-
-  VkBufferMemoryBarrier drain_barrier;
-  drain_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-  drain_barrier.pNext = nullptr;
-  drain_barrier.srcAccessMask =
-      VK_ACCESS_SHADER_WRITE_BIT | VK_ACCESS_TRANSFER_WRITE_BIT;
-  drain_barrier.dstAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-  drain_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  drain_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  drain_barrier.buffer = counter_buffer_;
-  drain_barrier.offset = offset;
-  drain_barrier.size = XenosZPDReport::kCounterSizeBytes;
-  deferred_command_buffer.CmdVkPipelineBarrier(
-      VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT | VK_PIPELINE_STAGE_TRANSFER_BIT,
-      VK_PIPELINE_STAGE_TRANSFER_BIT, 0, 0, nullptr, 1, &drain_barrier, 0,
-      nullptr);
-
-  deferred_command_buffer.CmdVkFillBuffer(counter_buffer_, offset,
-                                          XenosZPDReport::kCounterSizeBytes, 0);
-
-  VkBufferMemoryBarrier ready_barrier;
-  ready_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
-  ready_barrier.pNext = nullptr;
-  ready_barrier.srcAccessMask = VK_ACCESS_TRANSFER_WRITE_BIT;
-  ready_barrier.dstAccessMask =
-      VK_ACCESS_SHADER_READ_BIT | VK_ACCESS_SHADER_WRITE_BIT;
-  ready_barrier.srcQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  ready_barrier.dstQueueFamilyIndex = VK_QUEUE_FAMILY_IGNORED;
-  ready_barrier.buffer = counter_buffer_;
-  ready_barrier.offset = offset;
-  ready_barrier.size = XenosZPDReport::kCounterSizeBytes;
-
-  deferred_command_buffer.CmdVkPipelineBarrier(
-      VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_FRAGMENT_SHADER_BIT, 0,
-      0, nullptr, 1, &ready_barrier, 0, nullptr);
-}
-
 void VulkanQueryPool::FlushCounterClears(
     DeferredCommandBuffer& deferred_command_buffer) {
   if (counter_dirty_indices_.empty()) {
@@ -582,11 +536,8 @@ void VulkanQueryPool::FlushCounterClears(
   auto fill_range = [&]() {
     deferred_command_buffer.CmdVkFillBuffer(
         counter_buffer_,
-        static_cast<VkDeviceSize>(range_start) *
-            XenosZPDReport::kCounterSizeBytes,
-        static_cast<VkDeviceSize>(range_count) *
-            XenosZPDReport::kCounterSizeBytes,
-        0);
+        static_cast<VkDeviceSize>(range_start) * sizeof(uint32_t),
+        static_cast<VkDeviceSize>(range_count) * sizeof(uint32_t), 0);
   };
   for (uint32_t index : counter_dirty_indices_) {
     counter_dirty_[index] = 0;
@@ -709,10 +660,10 @@ void VulkanQueryPool::RecordResolveBatch(VkCommandBuffer command_buffer) {
   counter_resolve_barrier_scratch_.reserve(resolve_batch_ranges_.size());
   counter_resolve_copy_scratch_.reserve(resolve_batch_ranges_.size());
   for (const ResolveRange& range : resolve_batch_ranges_) {
-    VkDeviceSize offset = static_cast<VkDeviceSize>(range.start) *
-                          XenosZPDReport::kCounterSizeBytes;
-    VkDeviceSize size = static_cast<VkDeviceSize>(range.count) *
-                        XenosZPDReport::kCounterSizeBytes;
+    VkDeviceSize offset =
+        static_cast<VkDeviceSize>(range.start) * sizeof(uint32_t);
+    VkDeviceSize size =
+        static_cast<VkDeviceSize>(range.count) * sizeof(uint32_t);
 
     VkBufferMemoryBarrier counter_barrier;
     counter_barrier.sType = VK_STRUCTURE_TYPE_BUFFER_MEMORY_BARRIER;
@@ -800,24 +751,13 @@ void VulkanQueryPool::InvalidateReadback() {
 }
 
 XenosZPDReport VulkanQueryPool::GetQueryReadbackValue(uint32_t query_index,
-                                                      bool counter,
                                                       bool hybrid) const {
   assert_true(query_index < capacity_ && readback_mapping_);
-  const uint32_t* counter_slot =
-      counter_readback_mapping_
-          ? counter_readback_mapping_ +
-                query_index * XenosZPDReport::kCounterSizeWords
-          : nullptr;
-  if (counter) {
-    assert_not_null(counter_slot);
-    return XenosZPDReport::FromCounterSlot(counter_slot);
-  }
   uint64_t passed = readback_mapping_[query_index];
   if (hybrid) {
-    assert_not_null(counter_slot);
+    assert_not_null(counter_readback_mapping_);
     return XenosZPDReport::FromNativeQueryAndTotal(
-        passed,
-        XenosZPDReport::SumCounter(counter_slot, XenosZPDReport::kTotal));
+        passed, counter_readback_mapping_[query_index]);
   }
   return XenosZPDReport::FromNativeQuery(passed);
 }

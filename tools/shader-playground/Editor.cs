@@ -257,9 +257,6 @@ namespace shader_playground {
         "--shader_output_type=spirvtext",
         "--vertex_shader_output_type=" + vertexShaderType,
       };
-      if (translationComboBox.SelectedIndex == 1) {
-        startArguments.Add("--shader_output_pixel_shader_interlock=true");
-      }
 
       startInfo = new ProcessStartInfo(compilerPath_);
       startInfo.Arguments = string.Join(" ", startArguments.ToArray());

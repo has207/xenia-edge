@@ -65,8 +65,6 @@ DECLARE_bool(gpu_debug_markers);
 // Result is cached after first call for efficiency.
 bool IsGpuDebugMarkersEnabled();
 
-DECLARE_string(render_target_path);
-
 DECLARE_bool(no_discard_stencil_in_transfer_pipelines);
 
 DECLARE_bool(submit_on_primary_buffer_end);

@@ -1806,9 +1806,8 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_VIZ_QUERY(
   // actually pretty similar to modern D3D12 predication or Vulkan conditional
   // rendering, except geometry can be killed by hi-Z before any later tests.
   //
-  // As a close-enough approximation, native occlusion queries are used for host
-  // RT and ZPass-like counting in-shader for interlock, and any passing sample
-  // is treated like a visible result.
+  // As a close-enough approximation, native occlusion queries are used, and any
+  // passing sample is treated like a visible result.
   assert_true(count == 1);
 
   uint32_t dword0 = reader_.ReadAndSwap<uint32_t>();

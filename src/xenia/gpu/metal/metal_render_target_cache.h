@@ -97,9 +97,6 @@ class MetalRenderTargetCache final : public gpu::RenderTargetCache {
   bool Initialize();
   void Shutdown(bool from_destructor = false);
 
-  // RenderTargetCache implementation
-  Path GetPath() const override;
-
   // Fixed-point render targets (k_16_16 / k_16_16_16_16) are backed by *_SNORM
   // formats in the host render targets path, which are -1...1 rather than the
   // Xbox 360's -32...32 range. When this is true, resolve/copy must compensate

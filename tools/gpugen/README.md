@@ -17,8 +17,6 @@ python3 tools/gpugen/gpugen.py build tools/gpugen/suites/smoke.py OUT \
     --microcode IMAGE
 python3 tools/gpugen/run.py console OUT
 python3 tools/gpugen/run.py xenia OUT
-python3 tools/gpugen/run.py xenia OUT \
-    --xenia-arg=--render_target_path=accuracy
 python3 tools/gpugen/run.py diff OUT/console_results.json \
     OUT/xenia_results.json
 ```

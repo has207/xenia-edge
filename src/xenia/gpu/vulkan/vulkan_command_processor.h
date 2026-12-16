@@ -600,16 +600,12 @@ class VulkanCommandProcessor final : public CommandProcessor {
   //
   // vkCmdBeginQuery is only valid inside a render pass, so segments split at
   // pass end and resume at the next pass begin. If a report or survey starts
-  // outside a pass, the segment waits for the next. FSI queries clear a
-  // dedicated counter with vkCmdFillBuffer, so they may need to open before a
-  // pass begins or split an active pass around the clear.
+  // outside a pass, the segment waits for the next.
   void EnsureQueryResources() override;
   void ShutdownQueryResources() override {
     query_resolves_in_flight_.clear();
     active_query_index_ = UINT32_MAX;
     active_query_generation_ = 0;
-    active_query_is_fsi_ = false;
-    zpd_fsi_path_ = false;
     zpd_counter_index_force_update_ = true;
     if (host_query_pool_) {
       host_query_pool_->Shutdown();
@@ -716,15 +712,12 @@ class VulkanCommandProcessor final : public CommandProcessor {
     uint32_t query_index = UINT32_MAX;
     uint32_t query_generation = 0;
     uint32_t scale_area = 1;
-    bool fsi = false;
     bool hybrid = false;
     ReportHandle report_handle = kInvalidReportHandle;
     VIZQueryHandle viz;
   };
   uint32_t active_query_index_ = UINT32_MAX;
   uint32_t active_query_generation_ = 0;
-  bool active_query_is_fsi_ = false;
-  bool zpd_fsi_path_ = false;
   bool zpd_hybrid_supported_ = false;
   bool zpd_counter_index_force_update_ = true;
   std::deque<PendingQueryResolve> query_resolves_in_flight_;
@@ -870,7 +863,6 @@ class VulkanCommandProcessor final : public CommandProcessor {
   struct PendingVIZCopy {
     uint32_t id;
     uint32_t query_index;
-    bool fsi;
   };
   std::vector<PendingVIZCopy> viz_pending_copies_;
 

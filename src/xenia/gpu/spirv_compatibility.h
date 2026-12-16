@@ -379,10 +379,6 @@ namespace spv {
 #define CapabilitySignedZeroInfNanPreserve Capability::SignedZeroInfNanPreserve
 #define CapabilityRoundingModeRTE Capability::RoundingModeRTE
 #define CapabilityRoundingModeRTZ Capability::RoundingModeRTZ
-#define CapabilityFragmentShaderSampleInterlockEXT \
-  Capability::FragmentShaderSampleInterlockEXT
-#define CapabilityFragmentShaderPixelInterlockEXT \
-  Capability::FragmentShaderPixelInterlockEXT
 #define CapabilitySampleRateShading Capability::SampleRateShading
 #define CapabilityDemoteToHelperInvocationEXT \
   Capability::DemoteToHelperInvocationEXT
@@ -414,10 +410,6 @@ namespace spv {
   ExecutionMode::SignedZeroInfNanPreserve
 #define ExecutionModeRoundingModeRTE ExecutionMode::RoundingModeRTE
 #define ExecutionModeRoundingModeRTZ ExecutionMode::RoundingModeRTZ
-#define ExecutionModePixelInterlockOrderedEXT \
-  ExecutionMode::PixelInterlockOrderedEXT
-#define ExecutionModeSampleInterlockOrderedEXT \
-  ExecutionMode::SampleInterlockOrderedEXT
 #define ExecutionModeInputPoints ExecutionMode::InputPoints
 #define ExecutionModeInputLines ExecutionMode::InputLines
 #define ExecutionModeTriangles ExecutionMode::Triangles
@@ -468,8 +460,6 @@ namespace spv {
 
 // Backward compatibility for OpDemoteToHelperInvocationEXT
 #define OpDemoteToHelperInvocationEXT Op::OpDemoteToHelperInvocationEXT
-#define OpBeginInvocationInterlockEXT Op::OpBeginInvocationInterlockEXT
-#define OpEndInvocationInterlockEXT Op::OpEndInvocationInterlockEXT
 #define OpIsHelperInvocationEXT Op::OpIsHelperInvocationEXT
 
 // Backward compatibility for Scope

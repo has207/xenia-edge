@@ -51,43 +51,10 @@ namespace gpu {
 //    or hi-stencil aren't included in ZFail or StencilFail respectively.
 //
 // Modern PC GPUs can only count ZPass. For finicky titles that need the other
-// counts, FSI can count them all in shader at the cost of heavy atomics
-// (see occlusion_query_full_counters) and FBO can supplement ZPass with
-// pre-test coverage for an approximate Total, but can't distinguish ZFail from
-// StencilFail.
+// counts, occlusion_query_full_counters supplements ZPass with pre-test
+// coverage counted in the pixel shader for an approximate Total, but can't
+// distinguish ZFail from StencilFail.
 struct XenosZPDReport {
-  // Counters in each copy within a host counter buffer slot, one slot per pool
-  // query index.
-  enum CounterIndex : uint32_t {
-    kTotal,
-    kZFail,
-    kZPass,
-    kStencilFail,
-    kCount,
-  };
-  // Shaders add to one of the copies picked by pixel position, each in its own
-  // cache line so the atomics of a query don't all contend for one address.
-  static constexpr uint32_t kCounterSpread = 16;
-  static constexpr uint32_t kCounterSpreadStrideBytes = 128;
-  static_assert(kCount * sizeof(uint32_t) <= kCounterSpreadStrideBytes);
-  static constexpr uint32_t kCounterSpreadStrideWords =
-      kCounterSpreadStrideBytes / sizeof(uint32_t);
-  static constexpr uint32_t kCounterSizeBytes =
-      kCounterSpread * kCounterSpreadStrideBytes;
-  static constexpr uint32_t kCounterSizeWords =
-      kCounterSizeBytes / sizeof(uint32_t);
-  // Set in the interlock shaders' slot index to add to the first copy only,
-  // for VIZ segments since the GPU predicate is copied from it alone.
-  static constexpr uint32_t kCounterIndexFirstCopyOnly = UINT32_C(1) << 31;
-
-  static uint64_t SumCounter(const uint32_t* slot, CounterIndex counter) {
-    uint64_t sum = 0;
-    for (uint32_t i = 0; i < kCounterSpread; ++i) {
-      sum += slot[i * kCounterSpreadStrideWords + counter];
-    }
-    return sum;
-  }
-
   uint64_t z_fail = 0;
   uint64_t z_pass = 0;
   uint64_t stencil_fail = 0;
@@ -116,15 +83,6 @@ struct XenosZPDReport {
     XenosZPDReport report;
     report.z_pass = passed;
     report.z_fail = std::max(coverage, passed) - passed;
-    return report;
-  }
-
-  // Counter slot filled by the interlock shaders.
-  static XenosZPDReport FromCounterSlot(const uint32_t* slot) {
-    XenosZPDReport report;
-    report.z_fail = SumCounter(slot, kZFail);
-    report.z_pass = SumCounter(slot, kZPass);
-    report.stencil_fail = SumCounter(slot, kStencilFail);
     return report;
   }
 

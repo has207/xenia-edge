@@ -145,151 +145,112 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
     modification.pixel.param_gen_point = 0;
   }
 
-  // Depth/stencil mode, blend pre-multiply and the color target mask are host
-  // render target path state, left at their defaults on the FSI path.
-  if (render_target_cache_.GetPath() ==
-      RenderTargetCache::Path::kHostRenderTargets) {
-    // Whether this draw is native res due to a scale threshold.
-    modification.pixel.resolution_scale_native =
-        uint32_t(render_target_cache_.IsDrawScaleNative());
+  // Whether this draw is native res due to a scale threshold.
+  modification.pixel.resolution_scale_native =
+      uint32_t(render_target_cache_.IsDrawScaleNative());
 
-    using DepthStencilMode =
-        SpirvShaderTranslator::Modification::DepthStencilMode;
-    if ((host_.depth_float24_convert_in_pixel_shader() ||
-         render_target_cache_.IsDrawDepthFloat24Converted()) &&
-        normalized_depth_control.z_enable &&
-        regs.Get<reg::RB_DEPTH_INFO>().depth_format ==
-            xenos::DepthRenderTargetFormat::kD24FS8) {
-      modification.pixel.depth_stencil_mode =
-          apply_polygon_offset_in_shader
-              ? (host_.depth_float24_round()
-                     ? DepthStencilMode::kFloat24RoundingPolygonOffset
-                     : DepthStencilMode::kFloat24TruncatingPolygonOffset)
-              : (host_.depth_float24_round()
-                     ? DepthStencilMode::kFloat24Rounding
-                     : DepthStencilMode::kFloat24Truncating);
-    } else {
-      if (apply_polygon_offset_in_shader) {
-        modification.pixel.depth_stencil_mode =
-            DepthStencilMode::kPolygonOffset;
-      } else {
-        // kEarlyHint triggers a GPU fault on nvidia (Alan Wake gameplay), so
-        // use the safe alternative.
-        modification.pixel.depth_stencil_mode = DepthStencilMode::kNoModifiers;
-      }
-    }
-
-    // MIN/MAX blend ignores fixed-function factors on the host, but the Xbox
-    // 360 applies them. When the destination factor is ONE we pre-multiply the
-    // shader output by the source alpha. Only RT0 is supported for now.
-    if (shader.writes_color_target(0)) {
-      auto blend_control = regs.Get<reg::RB_BLENDCONTROL>(
-          reg::RB_BLENDCONTROL::rt_register_indices[0]);
-      bool color_min_max =
-          blend_control.color_comb_fcn == xenos::BlendOp::kMin ||
-          blend_control.color_comb_fcn == xenos::BlendOp::kMax;
-      bool alpha_min_max =
-          blend_control.alpha_comb_fcn == xenos::BlendOp::kMin ||
-          blend_control.alpha_comb_fcn == xenos::BlendOp::kMax;
-      modification.pixel.rt0_rgb_premult_src_alpha = uint32_t(
-          color_min_max &&
-          blend_control.color_srcblend == xenos::BlendFactor::kSrcAlpha &&
-          blend_control.color_destblend == xenos::BlendFactor::kOne);
-      modification.pixel.rt0_a_premult_src_alpha = uint32_t(
-          alpha_min_max &&
-          blend_control.alpha_srcblend == xenos::BlendFactor::kSrcAlpha &&
-          blend_control.alpha_destblend == xenos::BlendFactor::kOne);
-
-      // The remap to SNORM scales the source the blend factors take, and only
-      // a single target can have a second output for them. It's needed where
-      // a source factor reads a remapped channel, and derived from the remap
-      // of the color.
-      xenos::ColorRenderTargetFormat rt0_format =
-          regs.Get<reg::RB_COLOR_INFO>(
-                  reg::RB_COLOR_INFO::rt_register_indices[0])
-              .color_format;
-      if ((normalized_color_mask & 0xF) && !(normalized_color_mask >> 4) &&
-          host_.CanUndoFixed16RemapForBlending(rt0_format)) {
-        bool color_remapped, alpha_remapped;
-        draw_util::GetFixed16RemappedOutputs(
-            blend_control,
-            rt0_format == xenos::ColorRenderTargetFormat::k_16_16_16_16,
-            (normalized_color_mask >> 3) & 1, color_remapped, alpha_remapped);
-        auto is_source_color = [](xenos::BlendFactor factor) {
-          return factor == xenos::BlendFactor::kSrcColor ||
-                 factor == xenos::BlendFactor::kOneMinusSrcColor;
-        };
-        auto is_source_alpha = [](xenos::BlendFactor factor) {
-          return factor == xenos::BlendFactor::kSrcAlpha ||
-                 factor == xenos::BlendFactor::kOneMinusSrcAlpha;
-        };
-        // The pipeline blends with these factors when the second output is
-        // enabled.
-        reg::RB_BLENDCONTROL dual_source_blend_control =
-            draw_util::GetFixed16DualSourceBlendControl(blend_control);
-        bool reads_color =
-            !color_min_max &&
-            (is_source_color(dual_source_blend_control.color_srcblend) ||
-             is_source_color(dual_source_blend_control.color_destblend));
-        // In the alpha control a color factor is the alpha one.
-        bool reads_alpha =
-            (!color_min_max &&
-             (is_source_alpha(dual_source_blend_control.color_srcblend) ||
-              is_source_alpha(dual_source_blend_control.color_destblend))) ||
-            (!alpha_min_max &&
-             (is_source_color(dual_source_blend_control.alpha_srcblend) ||
-              is_source_alpha(dual_source_blend_control.alpha_srcblend) ||
-              is_source_color(dual_source_blend_control.alpha_destblend) ||
-              is_source_alpha(dual_source_blend_control.alpha_destblend)));
-        modification.pixel.rt0_dual_source_blend = uint32_t(
-            color_remapped && (reads_color || (reads_alpha && alpha_remapped)));
-      }
-    }
-
-    modification.pixel.color_targets_used =
-        (((normalized_color_mask >> 0) & 0xF) ? 1 : 0) |
-        (((normalized_color_mask >> 4) & 0xF) ? 2 : 0) |
-        (((normalized_color_mask >> 8) & 0xF) ? 4 : 0) |
-        (((normalized_color_mask >> 12) & 0xF) ? 8 : 0);
-    modification.pixel.set_alpha_7e3_companions(
-        host_.alpha_7e3_companions() & shader.writes_color_targets() &
-        modification.pixel.color_targets_used);
-    // The FSI path has no bit for these.
-    modification.pixel.set_fetch_2d_as_3d(IsFetch2DFrom3D(shader));
-    // A clear param_shade bit makes the interpolator flat.
-    modification.pixel.set_interpolators_flat(
-        (interpolator_mask &
-         ~regs.Get<reg::SQ_INTERPOLATOR_CNTL>().param_shade) != 0);
+  using DepthStencilMode =
+      SpirvShaderTranslator::Modification::DepthStencilMode;
+  if ((host_.depth_float24_convert_in_pixel_shader() ||
+       render_target_cache_.IsDrawDepthFloat24Converted()) &&
+      normalized_depth_control.z_enable &&
+      regs.Get<reg::RB_DEPTH_INFO>().depth_format ==
+          xenos::DepthRenderTargetFormat::kD24FS8) {
+    modification.pixel.depth_stencil_mode =
+        apply_polygon_offset_in_shader
+            ? (host_.depth_float24_round()
+                   ? DepthStencilMode::kFloat24RoundingPolygonOffset
+                   : DepthStencilMode::kFloat24TruncatingPolygonOffset)
+            : (host_.depth_float24_round()
+                   ? DepthStencilMode::kFloat24Rounding
+                   : DepthStencilMode::kFloat24Truncating);
   } else {
-    // The FSI shader runs the EDRAM ROP itself, so specialize it for the
-    // sample count. No new pipeline permutations, they already vary by it.
-    modification.pixel.set_fsi_msaa_samples(
-        regs.Get<reg::RB_SURFACE_INFO>().msaa_samples);
-    // Per render target, the format that drives the pack and unpack trees
-    // and whether it blends. Unlike the sample count these add pipeline
-    // permutations - the FSI render pass has no attachments to vary by - so
-    // skip render targets the draw masks off, which the shader skips anyway.
-    bool any_blending = false;
-    for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
-      if (!shader.writes_color_target(i) ||
-          !((normalized_color_mask >> (i * 4)) & 0xF)) {
-        continue;
-      }
-      modification.pixel.set_fsi_rt_format(
-          i, regs.Get<reg::RB_COLOR_INFO>(
-                     reg::RB_COLOR_INFO::rt_register_indices[i])
-                 .color_format);
-      // The shader treats 1 * source + 0 * destination as no blending.
-      if ((regs.Get<reg::RB_BLENDCONTROL>(
-                   reg::RB_BLENDCONTROL::rt_register_indices[i])
-               .value &
-           0x1FFF1FFF) != 0x00010001) {
-        any_blending = true;
-      }
+    if (apply_polygon_offset_in_shader) {
+      modification.pixel.depth_stencil_mode = DepthStencilMode::kPolygonOffset;
+    } else {
+      // kEarlyHint triggers a GPU fault on nvidia (Alan Wake gameplay), so
+      // use the safe alternative.
+      modification.pixel.depth_stencil_mode = DepthStencilMode::kNoModifiers;
     }
-    // With no blending anywhere, the whole blending path can be left out.
-    modification.pixel.set_fsi_no_blending(!any_blending);
   }
+
+  // MIN/MAX blend ignores fixed-function factors on the host, but the Xbox
+  // 360 applies them. When the destination factor is ONE we pre-multiply the
+  // shader output by the source alpha. Only RT0 is supported for now.
+  if (shader.writes_color_target(0)) {
+    auto blend_control = regs.Get<reg::RB_BLENDCONTROL>(
+        reg::RB_BLENDCONTROL::rt_register_indices[0]);
+    bool color_min_max = blend_control.color_comb_fcn == xenos::BlendOp::kMin ||
+                         blend_control.color_comb_fcn == xenos::BlendOp::kMax;
+    bool alpha_min_max = blend_control.alpha_comb_fcn == xenos::BlendOp::kMin ||
+                         blend_control.alpha_comb_fcn == xenos::BlendOp::kMax;
+    modification.pixel.rt0_rgb_premult_src_alpha = uint32_t(
+        color_min_max &&
+        blend_control.color_srcblend == xenos::BlendFactor::kSrcAlpha &&
+        blend_control.color_destblend == xenos::BlendFactor::kOne);
+    modification.pixel.rt0_a_premult_src_alpha = uint32_t(
+        alpha_min_max &&
+        blend_control.alpha_srcblend == xenos::BlendFactor::kSrcAlpha &&
+        blend_control.alpha_destblend == xenos::BlendFactor::kOne);
+
+    // The remap to SNORM scales the source the blend factors take, and only
+    // a single target can have a second output for them. It's needed where
+    // a source factor reads a remapped channel, and derived from the remap
+    // of the color.
+    xenos::ColorRenderTargetFormat rt0_format =
+        regs.Get<reg::RB_COLOR_INFO>(reg::RB_COLOR_INFO::rt_register_indices[0])
+            .color_format;
+    if ((normalized_color_mask & 0xF) && !(normalized_color_mask >> 4) &&
+        host_.CanUndoFixed16RemapForBlending(rt0_format)) {
+      bool color_remapped, alpha_remapped;
+      draw_util::GetFixed16RemappedOutputs(
+          blend_control,
+          rt0_format == xenos::ColorRenderTargetFormat::k_16_16_16_16,
+          (normalized_color_mask >> 3) & 1, color_remapped, alpha_remapped);
+      auto is_source_color = [](xenos::BlendFactor factor) {
+        return factor == xenos::BlendFactor::kSrcColor ||
+               factor == xenos::BlendFactor::kOneMinusSrcColor;
+      };
+      auto is_source_alpha = [](xenos::BlendFactor factor) {
+        return factor == xenos::BlendFactor::kSrcAlpha ||
+               factor == xenos::BlendFactor::kOneMinusSrcAlpha;
+      };
+      // The pipeline blends with these factors when the second output is
+      // enabled.
+      reg::RB_BLENDCONTROL dual_source_blend_control =
+          draw_util::GetFixed16DualSourceBlendControl(blend_control);
+      bool reads_color =
+          !color_min_max &&
+          (is_source_color(dual_source_blend_control.color_srcblend) ||
+           is_source_color(dual_source_blend_control.color_destblend));
+      // In the alpha control a color factor is the alpha one.
+      bool reads_alpha =
+          (!color_min_max &&
+           (is_source_alpha(dual_source_blend_control.color_srcblend) ||
+            is_source_alpha(dual_source_blend_control.color_destblend))) ||
+          (!alpha_min_max &&
+           (is_source_color(dual_source_blend_control.alpha_srcblend) ||
+            is_source_alpha(dual_source_blend_control.alpha_srcblend) ||
+            is_source_color(dual_source_blend_control.alpha_destblend) ||
+            is_source_alpha(dual_source_blend_control.alpha_destblend)));
+      modification.pixel.rt0_dual_source_blend = uint32_t(
+          color_remapped && (reads_color || (reads_alpha && alpha_remapped)));
+    }
+  }
+
+  modification.pixel.color_targets_used =
+      (((normalized_color_mask >> 0) & 0xF) ? 1 : 0) |
+      (((normalized_color_mask >> 4) & 0xF) ? 2 : 0) |
+      (((normalized_color_mask >> 8) & 0xF) ? 4 : 0) |
+      (((normalized_color_mask >> 12) & 0xF) ? 8 : 0);
+  modification.pixel.alpha_7e3_companions =
+      host_.alpha_7e3_companions() & shader.writes_color_targets() &
+      modification.pixel.color_targets_used;
+  modification.pixel.fetch_2d_as_3d = uint32_t(IsFetch2DFrom3D(shader));
+  // A clear param_shade bit makes the interpolator flat.
+  modification.pixel.interpolators_flat =
+      uint32_t((interpolator_mask &
+                ~regs.Get<reg::SQ_INTERPOLATOR_CNTL>().param_shade) != 0);
 
   return modification.value;
 }

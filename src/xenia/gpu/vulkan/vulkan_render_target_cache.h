@@ -116,14 +116,12 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
 
   // Transient descriptor set layouts must be initialized in the command
   // processor.
-  bool Initialize(uint32_t shared_memory_binding_count);
+  bool Initialize();
   void Shutdown(bool from_destructor = false);
   void ClearCache() override;
 
   void CompletedSubmissionUpdated();
   void EndSubmission();
-
-  Path GetPath() const override { return path_; }
 
   VkBuffer edram_buffer() const { return edram_buffer_; }
 
@@ -178,13 +176,11 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   // configuration.
   bool IsFixedRG16TruncatedToMinus1To1() const {
     // TODO(Triang3l): Not float16 condition.
-    return GetPath() == Path::kHostRenderTargets &&
-           !cvars::snorm16_render_target_full_range;
+    return !cvars::snorm16_render_target_full_range;
   }
   bool IsFixedRGBA16TruncatedToMinus1To1() const {
     // TODO(Triang3l): Not float16 condition.
-    return GetPath() == Path::kHostRenderTargets &&
-           !cvars::snorm16_render_target_full_range;
+    return !cvars::snorm16_render_target_full_range;
   }
 
   bool depth_unorm24_vulkan_format_supported() const {
@@ -237,10 +233,6 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   // A render pass managed by the render target cache may be ended and resumed
   // at any time (to allow for things like copying and texture loading).
   VkRenderPass GetHostRenderTargetsRenderPass(RenderPassKey key);
-  VkRenderPass GetFragmentShaderInterlockRenderPass() const {
-    assert_true(GetPath() == Path::kPixelShaderInterlock);
-    return fsi_render_pass_;
-  }
 
   VkFormat GetDepthVulkanFormat(xenos::DepthRenderTargetFormat format) const;
   VkFormat GetColorVulkanFormat(xenos::ColorRenderTargetFormat format) const;
@@ -269,30 +261,19 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
     return depth_float24_conversion_supported();
   }
 
-  void RequestPixelShaderInterlockBarrier() override;
-
  private:
   enum class EdramBufferUsage {
     // There's no need for combined fragment and compute usages.
-    // With host render targets, the usual usage sequence is as follows:
+    // The usual usage sequence is as follows:
     // - Optionally compute writes - host depth copy storing for EDRAM range
     //   ownership transfers.
     // - Optionally fragment reads - host depth copy storing for EDRAM range
     //   ownership transfers.
     // - Compute writes - copying from host render targets during resolving.
     // - Compute reads - writing to the shared memory during resolving.
-    // With the render backend implementation based on fragment shader
-    // interlocks, it's:
-    // - Fragment reads and writes - depth / stencil and color operations.
-    // - Compute reads - writing to the shared memory during resolving.
-    // So, fragment reads and compute reads normally don't follow each other,
-    // and there's no need to amortize the cost of a read > read barrier in an
-    // exceptional situation by using a wider barrier in the normal scenario.
 
     // Host depth copy storing.
     kFragmentRead,
-    // Fragment shader interlock depth / stencil and color operations.
-    kFragmentReadWrite,
     // Resolve - copying to the shared memory.
     kComputeRead,
     // Resolve - copying from host render targets.
@@ -301,17 +282,6 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
     kTransferRead,
     // Trace playback.
     kTransferWrite,
-  };
-
-  enum class EdramBufferModificationStatus {
-    // The values are ordered by how strong the barrier conditions are.
-    // No uncommitted shader writes.
-    kUnmodified,
-    // Need to commit before the next fragment shader interlock usage with
-    // overlap.
-    kViaFragmentShaderInterlock,
-    // Need to commit before any next fragment shader interlock usage.
-    kViaUnordered,
   };
 
   enum ResolveCopyDescriptorSet : uint32_t {
@@ -334,17 +304,9 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
                                        VkPipelineStageFlags& stage_mask_out,
                                        VkAccessFlags& access_mask_out);
   void UseEdramBuffer(EdramBufferUsage new_usage);
-  void MarkEdramBufferModified(
-      EdramBufferModificationStatus modification_status =
-          EdramBufferModificationStatus::kViaUnordered);
-  void CommitEdramBufferShaderWrites(
-      EdramBufferModificationStatus commit_status =
-          EdramBufferModificationStatus::kViaFragmentShaderInterlock);
 
   VulkanCommandProcessor& command_processor_;
   TraceWriter& trace_writer_;
-
-  Path path_ = Path::kHostRenderTargets;
 
   // Cached SPIR-V version based on device capabilities.
   unsigned int spirv_version_;
@@ -370,8 +332,6 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   // happens once per replay.
   VkBuffer edram_snapshot_restore_buffer_ = VK_NULL_HANDLE;
   VkDeviceMemory edram_snapshot_restore_buffer_memory_ = VK_NULL_HANDLE;
-  EdramBufferModificationStatus edram_buffer_modification_status_ =
-      EdramBufferModificationStatus::kUnmodified;
   VkDescriptorPool edram_storage_buffer_descriptor_pool_ = VK_NULL_HANDLE;
   VkDescriptorSet edram_storage_buffer_descriptor_set_;
 
@@ -388,20 +348,13 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   std::array<VkPipeline, size_t(draw_util::ResolveCopyShaderIndex::kCount)>
       resolve_copy_native_pipelines_{};
 
-  // On the fragment shader interlock path, the render pass key is used purely
-  // for passing parameters to pipeline setup - there's always only one render
-  // pass.
   RenderPassKey last_update_render_pass_key_;
   VkRenderPass last_update_render_pass_ = VK_NULL_HANDLE;
-  // The pitch is not used on the fragment shader interlock path.
   uint32_t last_update_framebuffer_pitch_tiles_at_32bpp_ = 0;
-  // The attachments are not used on the fragment shader interlock path.
   const RenderTarget* const*
       last_update_framebuffer_attachments_[1 + xenos::kMaxColorRenderTargets] =
           {};
   const Framebuffer* last_update_framebuffer_ = VK_NULL_HANDLE;
-
-  // For host render targets.
 
   // Can only be destroyed when framebuffers referencing it are destroyed!
   class VulkanRenderTarget final : public RenderTarget {
@@ -874,15 +827,6 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   // Temporary storage for DumpRenderTargets.
   std::vector<ResolveCopyDumpRectangle> dump_rectangles_;
   std::vector<DumpInvocation> dump_invocations_;
-
-  // For pixel (fragment) shader interlock.
-
-  VkRenderPass fsi_render_pass_ = VK_NULL_HANDLE;
-  Framebuffer fsi_framebuffer_;
-
-  VkPipelineLayout resolve_fsi_clear_pipeline_layout_ = VK_NULL_HANDLE;
-  VkPipeline resolve_fsi_clear_32bpp_pipeline_ = VK_NULL_HANDLE;
-  VkPipeline resolve_fsi_clear_64bpp_pipeline_ = VK_NULL_HANDLE;
 };
 
 }  // namespace vulkan

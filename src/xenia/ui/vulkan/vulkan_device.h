@@ -161,11 +161,6 @@ class VulkanDevice {
     bool shaderRoundingModeRTEFloat32 = false;
     bool shaderRoundingModeRTZFloat32 = false;
 
-    // VK_EXT_fragment_shader_interlock (#252)
-
-    bool fragmentShaderSampleInterlock = false;
-    bool fragmentShaderPixelInterlock = false;
-
     // VK_EXT_sample_locations (#144)
 
     VkSampleCountFlags sampleLocationSampleCounts = 0;

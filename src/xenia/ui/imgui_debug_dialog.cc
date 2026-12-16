@@ -48,7 +48,6 @@ DECLARE_bool(resolve_resolution_scale_fill_half_pixel_offset);
 DECLARE_bool(use_fuzzy_alpha_epsilon);
 DECLARE_bool(precise_interpolation);
 DECLARE_bool(execute_unclipped_draw_vs_on_cpu);
-DECLARE_bool(execute_unclipped_draw_vs_on_cpu_for_psi_render_backend);
 DECLARE_bool(execute_unclipped_draw_vs_on_cpu_with_scissor);
 DECLARE_bool(mrt_edram_used_range_clamp_to_min);
 DECLARE_bool(depth_float24_convert_in_pixel_shader);
@@ -317,8 +316,6 @@ void ImGuiDebugDialog::LoadCurrentSettings() {
   precise_interpolation_ = cvars::precise_interpolation;
 
   execute_unclipped_draw_vs_on_cpu_ = cvars::execute_unclipped_draw_vs_on_cpu;
-  execute_unclipped_draw_vs_on_cpu_for_psi_render_backend_ =
-      cvars::execute_unclipped_draw_vs_on_cpu_for_psi_render_backend;
   execute_unclipped_draw_vs_on_cpu_with_scissor_ =
       cvars::execute_unclipped_draw_vs_on_cpu_with_scissor;
   mrt_edram_used_range_clamp_to_min_ = cvars::mrt_edram_used_range_clamp_to_min;
@@ -623,7 +620,6 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
   });
   bool show_edram = AnyMatchesFilter({
       "execute_unclipped_draw_vs_on_cpu",
-      "execute_unclipped_draw_vs_on_cpu_for_psi_render_backend",
       "execute_unclipped_draw_vs_on_cpu_with_scissor",
       "mrt_edram_used_range_clamp_to_min",
   });
@@ -946,22 +942,6 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
                                      &execute_unclipped_draw_vs_on_cpu_)) {
               ApplyBoolSetting("execute_unclipped_draw_vs_on_cpu",
                                execute_unclipped_draw_vs_on_cpu_);
-            }
-          }
-
-          if (MatchesFilter(
-                  "execute_unclipped_draw_vs_on_cpu_for_psi_render_backend")) {
-            ImGui::TableNextRow();
-            ImGui::TableSetColumnIndex(0);
-            DrawLabelCell(
-                "execute_unclipped_draw_vs_on_cpu_for_psi_render_backend");
-            ImGui::TableSetColumnIndex(1);
-            if (RightAlignedCheckbox(
-                    "##execute_unclipped_draw_vs_on_cpu_for_psi_render_backend",
-                    &execute_unclipped_draw_vs_on_cpu_for_psi_render_backend_)) {
-              ApplyBoolSetting(
-                  "execute_unclipped_draw_vs_on_cpu_for_psi_render_backend",
-                  execute_unclipped_draw_vs_on_cpu_for_psi_render_backend_);
             }
           }
 

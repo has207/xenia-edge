@@ -215,12 +215,11 @@ constexpr int8_t kXenosSamplePositions4x[4][2] = {
 // Writes the Xenos position paired with each host sample and returns the
 // sample count. Uses the same mapping as render target loads/stores, choosing
 // the closest host samples where possible:
-// - 4x: guest sample order for host RT; 0, 3, 2, 1 for interlock.
+// - 4x: guest sample order.
 // - Native 2x: guest sample XOR 1; both host samples are equally close.
-// - 2x as 4x: samples 0 and 3 for host RT; 2 and 1 for interlock.
-//   The unused samples repeat these positions.
+// - 2x as 4x: samples 0 and 3. The unused samples repeat these positions.
 uint32_t GetHostSampleXenosPositions(xenos::MsaaSamples msaa_samples,
-                                     bool native_2x, bool interlock,
+                                     bool native_2x,
                                      int8_t (*positions_out)[2]);
 
 reg::RB_DEPTHCONTROL GetNormalizedDepthControl(const RegisterFile& regs);
@@ -422,7 +421,6 @@ struct GetViewportInfoArgs {
           uint32_t origin_bottom_left : 1;
           uint32_t allow_reverse_z : 1;
           uint32_t convert_z_to_float24 : 1;
-          uint32_t full_float24_in_0_to_1 : 1;
           uint32_t pixel_shader_writes_depth : 1;
           xenos::DepthRenderTargetFormat depth_format : 1;
           // Compared since with a scale threshold the scale can differ per draw
@@ -491,8 +489,8 @@ struct GetViewportInfoArgs {
              bool _origin_bottom_left, uint32_t _x_max, uint32_t _y_max,
              bool _allow_reverse_z,
              reg::RB_DEPTHCONTROL _normalized_depth_control,
-             bool _convert_z_to_float24, bool _full_float24_in_0_to_1,
-             bool _pixel_shader_writes_depth, bool _xenos_sample_positions) {
+             bool _convert_z_to_float24, bool _pixel_shader_writes_depth,
+             bool _xenos_sample_positions) {
     packed_portions = 0;
     padding_set_to_0 = 0;  // important to zero this
     padding_2_set_to_0[0] = 0;
@@ -507,7 +505,6 @@ struct GetViewportInfoArgs {
     allow_reverse_z = _allow_reverse_z;
     normalized_depth_control = _normalized_depth_control;
     convert_z_to_float24 = _convert_z_to_float24;
-    full_float24_in_0_to_1 = _full_float24_in_0_to_1;
     pixel_shader_writes_depth = _pixel_shader_writes_depth;
     xenos_sample_positions = _xenos_sample_positions;
   }
@@ -612,9 +609,9 @@ void GetScissor(const RegisterFile& XE_RESTRICT regs,
 // use window offset 0, with PsParamGen getting the original offset back in the
 // shader.
 //
-// Only whole tile negative offsets can be moved. For host render targets,
-// x offsets stay in the viewport because the target is only pitch-wide.
-// Negative EDRAM bases wrap normally.
+// Only whole tile negative y offsets can be moved. x offsets stay in the
+// viewport because the render target is only pitch-wide. Negative EDRAM bases
+// wrap normally.
 //
 // kept_in_viewport_out is set when the offset could be moved, but has to stay
 // in the viewport. RenderTargetCache uses this to keep the tile's subsequent
@@ -622,7 +619,6 @@ void GetScissor(const RegisterFile& XE_RESTRICT regs,
 int32_t GetWindowOffsetTiles(const RegisterFile& XE_RESTRICT regs,
                              reg::RB_DEPTHCONTROL normalized_depth_control,
                              uint32_t normalized_color_mask,
-                             bool host_render_targets_used,
                              bool& kept_in_viewport_out);
 
 // The base with the GetWindowOffsetTiles offset added and wrapped.
@@ -888,17 +884,6 @@ struct ResolveCopyShaderConstants {
   uint32_t copy_mask;
 };
 
-struct ResolveClearShaderConstants {
-  // rt_specific is different for color and depth, the rest is the same and can
-  // be preserved in the root bindings when going from depth to color.
-  struct RenderTargetSpecific {
-    uint32_t clear_value[2];
-    ResolveEdramInfo edram_info;
-  };
-  RenderTargetSpecific rt_specific;
-  ResolveCoordinateInfo coordinate_info;
-};
-
 struct ResolveInfo {
   reg::RB_COPY_CONTROL rb_copy_control;
 
@@ -971,59 +956,6 @@ struct ResolveInfo {
 
   bool IsClearingColor() const {
     return !IsCopyingDepth() && rb_copy_control.color_clear_enable != 0;
-  }
-
-  void GetDepthClearShaderConstants(
-      ResolveClearShaderConstants& constants_out) const {
-    assert_true(IsClearingDepth());
-    constants_out.rt_specific.clear_value[0] = rb_depth_clear;
-    constants_out.rt_specific.clear_value[1] = rb_depth_clear;
-    constants_out.rt_specific.edram_info = depth_edram_info;
-    constants_out.coordinate_info = coordinate_info;
-  }
-
-  void GetColorClearShaderConstants(
-      ResolveClearShaderConstants& constants_out) const {
-    assert_true(IsClearingColor());
-    // Not doing -32...32 to -1...1 clamping here as a hack for k_16_16 and
-    // k_16_16_16_16 blending emulation when using host render targets as it
-    // would be inconsistent with the usual way of clearing with a depth quad.
-    if (color_edram_info.format_is_64bpp) {
-      // RB_COLOR_CLEAR_LO holds the lower 32 bits.
-      // Red | green << 16 for 16_16_16_16, red for 32_32_FLOAT.
-      // RB_COLOR_CLEAR holds the upper 32 bits.
-      // D3D builds the low dword as R | G << 16 and the high as B | A << 16,
-      // and writes to the _LO and base register respectively.
-      constants_out.rt_specific.clear_value[0] = rb_color_clear_lo;
-      constants_out.rt_specific.clear_value[1] = rb_color_clear;
-    } else {
-      // 32bpp clear values are only taken from RB_COLOR_CLEAR.
-      constants_out.rt_specific.clear_value[0] = rb_color_clear;
-      constants_out.rt_specific.clear_value[1] = rb_color_clear;
-    }
-    constants_out.rt_specific.edram_info = color_edram_info;
-    constants_out.coordinate_info = coordinate_info;
-  }
-
-  std::pair<uint32_t, uint32_t> GetClearShaderGroupCount(
-      uint32_t draw_resolution_scale_x,
-      uint32_t draw_resolution_scale_y) const {
-    // 8 guest MSAA samples per invocation.
-    uint32_t width_samples_div_8 = coordinate_info.width_div_8;
-    uint32_t height_samples_div_8 = height_div_8;
-    xenos::MsaaSamples samples = IsCopyingDepth()
-                                     ? depth_edram_info.msaa_samples
-                                     : color_edram_info.msaa_samples;
-    if (samples >= xenos::MsaaSamples::k2X) {
-      height_samples_div_8 <<= 1;
-      if (samples >= xenos::MsaaSamples::k4X) {
-        width_samples_div_8 <<= 1;
-      }
-    }
-    width_samples_div_8 *= draw_resolution_scale_x;
-    height_samples_div_8 *= draw_resolution_scale_y;
-    return std::make_pair((width_samples_div_8 + uint32_t(7)) >> 3,
-                          height_samples_div_8);
   }
 };
 

@@ -45,11 +45,6 @@ DEFINE_string(
     "GPU");
 DEFINE_bool(shader_output_bindless_resources, false,
             "Output host shader with bindless resources used.", "GPU");
-DEFINE_bool(
-    shader_output_pixel_shader_interlock, false,
-    "Output host shader with a render backend implementation based on pixel "
-    "shader interlock.",
-    "GPU");
 
 namespace xe {
 namespace gpu {
@@ -116,8 +111,8 @@ int shader_compiler_main(const std::vector<std::string>& args) {
   if (cvars::shader_output_type == "spirv" ||
       cvars::shader_output_type == "spirvtext") {
     translator = std::make_unique<SpirvShaderTranslator>(
-        spirv_features, true, true, cvars::shader_output_pixel_shader_interlock,
-        cvars::precise_interpolation, /*draw_resolution_scale_x=*/1,
+        spirv_features, true, true, cvars::precise_interpolation,
+        /*draw_resolution_scale_x=*/1,
         /*draw_resolution_scale_y=*/1);
   } else {
     // Just output microcode disassembly generated during microcode information

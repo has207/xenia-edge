@@ -95,9 +95,6 @@ class VulkanQueryPool {
     return query_index < counter_dirty_.size() &&
            counter_dirty_[query_index] != 0;
   }
-  // Clears one acquired slot. Must be recorded outside a render pass.
-  void ClearCounter(DeferredCommandBuffer& deferred_command_buffer,
-                    uint32_t query_index);
   // Clears every dirty free slot with as few fills as possible. Must be
   // recorded outside a render pass.
   void FlushCounterClears(DeferredCommandBuffer& deferred_command_buffer);
@@ -105,8 +102,7 @@ class VulkanQueryPool {
 
   void InvalidateReadback();
 
-  XenosZPDReport GetQueryReadbackValue(uint32_t query_index, bool counter,
-                                       bool hybrid) const;
+  XenosZPDReport GetQueryReadbackValue(uint32_t query_index, bool hybrid) const;
 
  private:
   const ui::vulkan::VulkanDevice* vulkan_device_ = nullptr;

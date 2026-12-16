@@ -595,10 +595,6 @@ MetalRenderTargetCache::MetalRenderTargetCache(
 
 MetalRenderTargetCache::~MetalRenderTargetCache() { Shutdown(true); }
 
-RenderTargetCache::Path MetalRenderTargetCache::GetPath() const {
-  return Path::kHostRenderTargets;
-}
-
 bool MetalRenderTargetCache::Initialize() {
   device_ = command_processor_.GetMetalDevice();
   if (!device_) {

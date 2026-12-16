@@ -663,7 +663,7 @@ void MetalCommandProcessor::SetPipelineFragmentShader(
   request.fragment_library =
       request.fragment_function && SpirvShaderTranslator::Modification(
                                        pixel_translation->modification())
-                                       .pixel.alpha_7e3_companions()
+                                       .pixel.alpha_7e3_companions
           ? static_cast<const MetalShader::MetalTranslation*>(pixel_translation)
                 ->metal_library()
           : nullptr;
@@ -905,7 +905,7 @@ void MetalCommandProcessor::ApplyColorAttachmentState(
     const PipelineCompileRequest& request) {
   uint32_t shader_blended = SpirvShaderTranslator::Modification(
                                 request.description.pixel_shader_modification)
-                                .pixel.alpha_7e3_companions();
+                                .pixel.alpha_7e3_companions;
   for (uint32_t i = 0; i < 4; ++i) {
     auto* color_attachment = attachments->object(i);
     MTL::PixelFormat color_format =
@@ -1727,7 +1727,6 @@ MetalCommandProcessor::CreateSpirvShaderTranslator() const {
       spirv_translator_features_,
       spirv_translator_native_2x_msaa_,  // native_2x_msaa_with_att
       false,                             // native_2x_msaa_no_att
-      false,  // edram_fragment_shader_interlock (host RT path)
       cvars::precise_interpolation, spirv_translator_resolution_scale_x_,
       spirv_translator_resolution_scale_y_);
 }
@@ -1749,8 +1748,6 @@ bool MetalCommandProcessor::InitializeShaderTranslation() {
 
   // Enable all features as a baseline, then disable what Metal doesn't need.
   SpirvShaderTranslator::Features spirv_features(true);
-  // Not using fragment shader interlock — we use host render targets.
-  spirv_features.fragment_shader_sample_interlock = false;
   // Barycentric interpolation isn't needed.
   spirv_features.fragment_shader_barycentric = false;
   // Metal fast-math doesn't guarantee IEEE NaN/Inf preservation.
@@ -2892,7 +2889,7 @@ void MetalCommandProcessor::ComputeDrawViewportInfo(
       texture_cache_ ? texture_cache_->draw_resolution_scale_y_divisor()
                      : divisors::MagicDiv(1),
       true, kViewportBoundsMax, kViewportBoundsMax, false,
-      normalized_depth_control, convert_z_to_float24, true,
+      normalized_depth_control, convert_z_to_float24,
       pixel_shader && pixel_shader->writes_depth(), false);
   gviargs.SetupRegisterValues(regs, false,
                               /*raw_clipping_supported=*/true);
@@ -4615,7 +4612,7 @@ MetalCommandProcessor::GetCurrentSpirvPixelShaderModification(
       alpha_7e3_blended |= UINT32_C(1) << i;
     }
   }
-  modification.pixel.set_alpha_7e3_companions(alpha_7e3_blended);
+  modification.pixel.alpha_7e3_companions = alpha_7e3_blended;
 
   bool rt0_minmax_premult_rgb_expected = false;
   bool rt0_minmax_premult_a_expected = false;
@@ -4656,8 +4653,8 @@ MetalCommandProcessor::GetCurrentSpirvPixelShaderModification(
       (((normalized_color_mask >> 8) & 0xF) ? 4 : 0) |
       (((normalized_color_mask >> 12) & 0xF) ? 8 : 0);
 
-  modification.pixel.set_fetch_2d_as_3d(
-      draw_util::IsFetch2DFrom3D(shader, regs));
+  modification.pixel.fetch_2d_as_3d =
+      uint32_t(draw_util::IsFetch2DFrom3D(shader, regs));
 
   return modification;
 }

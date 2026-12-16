@@ -186,7 +186,6 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
   bool ext_1_2_KHR_shader_float16_int8 = false;
   bool ext_1_1_KHR_maintenance1 = false;
   bool ext_1_2_KHR_shader_float_controls = false;
-  bool ext_EXT_fragment_shader_interlock = false;
   bool ext_1_3_EXT_shader_demote_to_helper_invocation = false;
   bool ext_1_3_KHR_dynamic_rendering = false;
   bool ext_EXT_non_seamless_cube_map = false;
@@ -220,8 +219,6 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
       XE_UI_VULKAN_LOCAL_PROMOTED_EXTENSION(KHR_shader_float16_int8, 1, 2)
       // #284.
       XE_UI_VULKAN_STRUCT_EXTENSION(EXT_depth_bias_control)
-      // #252.
-      XE_UI_VULKAN_LOCAL_EXTENSION(EXT_fragment_shader_interlock)
       // #55.
       XE_UI_VULKAN_LOCAL_PROMOTED_EXTENSION(KHR_dynamic_rendering, 1, 3)
       // #277.
@@ -356,10 +353,6 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
       properties_1_2_KHR_shader_float_controls = {
           VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FLOAT_CONTROLS_PROPERTIES};
   VulkanFeatures<
-      VkPhysicalDeviceFragmentShaderInterlockFeaturesEXT,
-      VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FRAGMENT_SHADER_INTERLOCK_FEATURES_EXT>
-      features_EXT_fragment_shader_interlock;
-  VulkanFeatures<
       VkPhysicalDeviceShaderDemoteToHelperInvocationFeaturesEXT,
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_SHADER_DEMOTE_TO_HELPER_INVOCATION_FEATURES_EXT>
       features_1_3_EXT_shader_demote_to_helper_invocation;
@@ -452,10 +445,6 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
     if (device->extensions_.ext_EXT_sample_locations) {
       properties_EXT_sample_locations.pNext = properties_2.pNext;
       properties_2.pNext = &properties_EXT_sample_locations;
-    }
-    if (ext_EXT_fragment_shader_interlock) {
-      features_EXT_fragment_shader_interlock.Link(supported_features_2,
-                                                  device_create_info);
     }
     if (ext_EXT_non_seamless_cube_map) {
       features_EXT_non_seamless_cube_map.Link(supported_features_2,
@@ -920,15 +909,6 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
                             shaderRoundingModeRTEFloat32);
     XE_UI_VULKAN_PROPERTY_2(properties_1_2_KHR_shader_float_controls,
                             shaderRoundingModeRTZFloat32);
-  }
-
-  if (ext_EXT_fragment_shader_interlock) {
-    if (with_gpu_emulation) {
-      XE_UI_VULKAN_FEATURE_2(features_EXT_fragment_shader_interlock,
-                             fragmentShaderSampleInterlock)
-      XE_UI_VULKAN_FEATURE_2(features_EXT_fragment_shader_interlock,
-                             fragmentShaderPixelInterlock)
-    }
   }
 
   if (device->extensions_.ext_EXT_sample_locations) {

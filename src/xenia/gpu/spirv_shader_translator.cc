@@ -38,7 +38,6 @@ DEFINE_string(spirv_version_override, "1.0",
               " 1.6: SPIR-V 1.6 (Vulkan 1.3+)\n"
               " auto: Test for SPIR-V 1.5 support, fall back to 1.0",
               "GPU");
-#include "xenia/gpu/xenos_zpd_report.h"
 
 DEFINE_bool(
     spirv_disable_rounding_mode_rte, false,
@@ -78,13 +77,6 @@ DEFINE_bool(shader_bisect_cut, false,
             "register there. Cutting also drops the shader's own color and "
             "depth exports, which changes what the render backend does with "
             "the pixel.",
-            "GPU.Debug");
-
-DEFINE_bool(spirv_pixel_interlock_only, false,
-            "Use PixelInterlockOrderedEXT even where the device offers sample "
-            "interlock. Sample granularity asks for the shader to be invoked "
-            "per sample, which changes what every position-dependent value in "
-            "it sees.",
             "GPU.Debug");
 
 DEFINE_bool(spirv_disable_signed_zero_inf_nan_preserve, false,
@@ -190,7 +182,6 @@ SpirvShaderTranslator::Features::Features(bool all)
       signed_zero_inf_nan_preserve_float32(all),
       denorm_flush_to_zero_float32(all),
       rounding_mode_rte_float32(all),
-      fragment_shader_sample_interlock(all),
       demote_to_helper_invocation(all),
       fragment_shader_barycentric(all) {}
 
@@ -215,8 +206,6 @@ SpirvShaderTranslator::Features::Features(
           vulkan_device->properties().shaderRoundingModeRTEFloat32),
       rounding_mode_rtz_float32(
           vulkan_device->properties().shaderRoundingModeRTZFloat32),
-      fragment_shader_sample_interlock(
-          vulkan_device->properties().fragmentShaderSampleInterlock),
       demote_to_helper_invocation(
           vulkan_device->properties().shaderDemoteToHelperInvocation),
       fragment_shader_barycentric(
@@ -302,9 +291,8 @@ uint64_t SpirvShaderTranslator::GetDefaultPixelShaderModification(
 
 std::vector<uint8_t> SpirvShaderTranslator::CreateDepthOnlyFragmentShader(
     Modification::DepthStencilMode depth_stencil_mode, bool zpd_total,
-    bool viz_survey, uint64_t input_modification) {
+    uint64_t input_modification) {
   is_depth_only_fragment_shader_ = true;
-  is_viz_survey_fragment_shader_ = viz_survey;
   // TODO(Triang3l): Handle in a nicer way (is_depth_only_fragment_shader_ is a
   // leftover from when a Shader object wasn't used during translation).
   Shader shader(xenos::ShaderType::kPixel, 0, nullptr, 0);
@@ -313,23 +301,12 @@ std::vector<uint8_t> SpirvShaderTranslator::CreateDepthOnlyFragmentShader(
   Modification modification(
       GetPixelShaderInputModification(input_modification));
   modification.pixel.depth_stencil_mode = depth_stencil_mode;
-  modification.pixel.set_zpd_total(zpd_total);
+  modification.pixel.zpd_total = uint32_t(zpd_total);
   Shader::Translation& translation =
       *shader.GetOrCreateTranslation(modification.value);
   TranslateAnalyzedShader(translation);
   is_depth_only_fragment_shader_ = false;
-  is_viz_survey_fragment_shader_ = false;
   return translation.translated_binary();
-}
-
-std::vector<uint8_t> SpirvShaderTranslator::CreateDepthOnlyFragmentShader(
-    xenos::MsaaSamples fsi_msaa_samples, bool viz_survey,
-    uint64_t input_modification) {
-  // The sample count lives in depth_stencil_mode's bits on the FSI path.
-  Modification modification(0);
-  modification.pixel.set_fsi_msaa_samples(fsi_msaa_samples);
-  return CreateDepthOnlyFragmentShader(modification.pixel.depth_stencil_mode,
-                                       false, viz_survey, input_modification);
 }
 
 uint64_t SpirvShaderTranslator::GetPixelShaderInputModification(
@@ -403,8 +380,7 @@ void SpirvShaderTranslator::Reset() {
   main_rect_list_loop_vertex_index_ = spv::NoResult;
   main_rect_list_loop_vertex_index_next_ = spv::NoResult;
   var_main_kill_pixel_ = spv::NoResult;
-  var_main_fsi_color_written_ = spv::NoResult;
-  var_main_fsi_zpd_samples_.fill(spv::NoResult);
+  var_main_color_written_ = spv::NoResult;
   var_main_zpd_coverage_ = spv::NoResult;
   std::ranges::fill(output_fragment_data_, spv::NoResult);
   std::ranges::fill(output_fragment_alpha_7e3_, spv::NoResult);
@@ -510,14 +486,14 @@ void SpirvShaderTranslator::BisectOverrideColorOutput() {
                                   const_float4_1_, const_float4_0_);
   }
   builder_->createStore(value, output_or_var_fragment_data_[0]);
-  // The FSI path writes only the colors the shader marked as written.
-  if (var_main_fsi_color_written_ != spv::NoResult) {
+  // Only the colors the shader marked as written are output.
+  if (var_main_color_written_ != spv::NoResult) {
     builder_->createStore(
         builder_->createBinOp(
             spv::OpBitwiseOr, type_uint_,
-            builder_->createLoad(var_main_fsi_color_written_, spv::NoPrecision),
+            builder_->createLoad(var_main_color_written_, spv::NoPrecision),
             builder_->makeUintConstant(uint32_t(1))),
-        var_main_fsi_color_written_);
+        var_main_color_written_);
   }
   XELOGI("shader_bisect: shader {:016X} {} instruction {} of {}, r{} to oC0",
          current_shader().ucode_data_hash(),
@@ -606,10 +582,6 @@ void SpirvShaderTranslator::StartTranslation() {
     size_t offset;
     spv::Id type;
   };
-  spv::Id type_float4_array_4 = builder_->makeArrayType(
-      type_float4_, builder_->makeUintConstant(4), sizeof(float) * 4);
-  builder_->addDecoration(type_float4_array_4, spv::DecorationArrayStride,
-                          sizeof(float) * 4);
   spv::Id type_uint4_array_2 = builder_->makeArrayType(
       type_uint4_, builder_->makeUintConstant(2), sizeof(uint32_t) * 4);
   builder_->addDecoration(type_uint4_array_2, spv::DecorationArrayStride,
@@ -660,13 +632,8 @@ void SpirvShaderTranslator::StartTranslation() {
       {"alpha_test_reference", offsetof(SystemConstants, alpha_test_reference),
        type_float_},
       {"alpha_to_mask", offsetof(SystemConstants, alpha_to_mask), type_uint_},
-      {"zpd_fsi_counter_index",
-       offsetof(SystemConstants, zpd_fsi_counter_index), type_uint_},
-      {"edram_32bpp_tile_pitch_dwords_scaled",
-       offsetof(SystemConstants, edram_32bpp_tile_pitch_dwords_scaled),
+      {"zpd_counter_index", offsetof(SystemConstants, zpd_counter_index),
        type_uint_},
-      {"edram_depth_base_dwords_scaled",
-       offsetof(SystemConstants, edram_depth_base_dwords_scaled), type_uint_},
       {"guard_band_discard_adj",
        offsetof(SystemConstants, guard_band_discard_adj), type_float2_},
       {"color_exp_bias", offsetof(SystemConstants, color_exp_bias),
@@ -679,18 +646,6 @@ void SpirvShaderTranslator::StartTranslation() {
        offsetof(SystemConstants, edram_poly_offset_front_offset), type_float_},
       {"edram_poly_offset_back_offset",
        offsetof(SystemConstants, edram_poly_offset_back_offset), type_float_},
-      {"edram_stencil_front", offsetof(SystemConstants, edram_stencil_front),
-       type_uint2_},
-      {"edram_stencil_back", offsetof(SystemConstants, edram_stencil_back),
-       type_uint2_},
-      {"edram_rt_base_dwords_scaled",
-       offsetof(SystemConstants, edram_rt_base_dwords_scaled), type_uint4_},
-      {"edram_rt_blend_factors_ops",
-       offsetof(SystemConstants, edram_rt_blend_factors_ops), type_uint4_},
-      {"edram_rt_keep_mask", offsetof(SystemConstants, edram_rt_keep_mask),
-       type_uint4_array_2},
-      {"edram_rt_clamp", offsetof(SystemConstants, edram_rt_clamp),
-       type_float4_array_4},
       {"edram_blend_constant", offsetof(SystemConstants, edram_blend_constant),
        type_float4_},
       {"user_clip_planes", offsetof(SystemConstants, user_clip_planes),
@@ -1287,34 +1242,17 @@ std::vector<uint8_t> SpirvShaderTranslator::CompleteTranslation() {
       builder_->addExecutionMode(function_main_,
                                  spv::ExecutionModeEarlyFragmentTests);
     }
-    // FSI handles depth manually.
-    if (!edram_fragment_shader_interlock_ &&
-        (current_shader().writes_depth() || DSV_IsWritingFloat24Depth() ||
-         DSV_IsApplyingPolygonOffset())) {
+    if (current_shader().writes_depth() || DSV_IsWritingFloat24Depth() ||
+        DSV_IsApplyingPolygonOffset()) {
       builder_->addExecutionMode(function_main_,
                                  spv::ExecutionModeDepthReplacing);
       // Truncating float24 conversion of the rasterizer's own depth rounds
       // towards zero, so the output is always <= the original - announce that
       // to keep coarse early-Z culling possible.
       if (!current_shader().writes_depth() && !DSV_IsApplyingPolygonOffset() &&
-          GetHostRtShaderModification().pixel.depth_stencil_mode ==
+          GetSpirvShaderModification().pixel.depth_stencil_mode ==
               Modification::DepthStencilMode::kFloat24Truncating) {
         builder_->addExecutionMode(function_main_, spv::ExecutionModeDepthLess);
-      }
-    }
-    if (edram_fragment_shader_interlock_) {
-      // Accessing per-sample values, so interlocking just when there's common
-      // coverage is enough if the device exposes that.
-      if (features_.fragment_shader_sample_interlock &&
-          !cvars::spirv_pixel_interlock_only) {
-        builder_->addCapability(
-            spv::CapabilityFragmentShaderSampleInterlockEXT);
-        builder_->addExecutionMode(function_main_,
-                                   spv::ExecutionModeSampleInterlockOrderedEXT);
-      } else {
-        builder_->addCapability(spv::CapabilityFragmentShaderPixelInterlockEXT);
-        builder_->addExecutionMode(function_main_,
-                                   spv::ExecutionModePixelInterlockOrderedEXT);
       }
     }
   } else {
@@ -3474,38 +3412,8 @@ void SpirvShaderTranslator::CompleteVertexOrTessEvalShaderInMain() {
 void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
   Modification shader_modification = GetSpirvShaderModification();
 
-  if (edram_fragment_shader_interlock_) {
-    builder_->addExtension("SPV_EXT_fragment_shader_interlock");
-
-    // EDRAM buffer uint[].
-    id_vector_temp_.clear();
-    id_vector_temp_.push_back(builder_->makeRuntimeArray(type_uint_));
-    // Storage buffers have std430 packing, no padding to 4-component vectors.
-    builder_->addDecoration(id_vector_temp_.back(), spv::DecorationArrayStride,
-                            sizeof(uint32_t));
-    spv::Id type_edram = builder_->makeStructType(id_vector_temp_, "XeEdram");
-    builder_->addMemberName(type_edram, 0, "edram");
-    builder_->addMemberDecoration(type_edram, 0, spv::DecorationCoherent);
-    builder_->addMemberDecoration(type_edram, 0, spv::DecorationRestrict);
-    builder_->addMemberDecoration(type_edram, 0, spv::DecorationOffset, 0);
-    builder_->addDecoration(type_edram, features_.spirv_version >= spv::Spv_1_3
-                                            ? spv::DecorationBlock
-                                            : spv::DecorationBufferBlock);
-    buffer_edram_ = builder_->createVariable(
-        spv::NoPrecision,
-        features_.spirv_version >= spv::Spv_1_3 ? spv::StorageClassStorageBuffer
-                                                : spv::StorageClassUniform,
-        type_edram, "xe_edram");
-    builder_->addDecoration(buffer_edram_, spv::DecorationDescriptorSet,
-                            int(kDescriptorSetSharedMemoryAndEdram));
-    builder_->addDecoration(buffer_edram_, spv::DecorationBinding, 2);
-    if (features_.spirv_version >= spv::Spv_1_4) {
-      main_interface_.push_back(buffer_edram_);
-    }
-  }
-
-  if (edram_fragment_shader_interlock_ || IsZpdTotal()) {
-    // ZPD counter buffer uint[], for FSI and hybrid queries.
+  if (IsZpdTotal()) {
+    // ZPD counter buffer uint[], for hybrid queries.
     id_vector_temp_.clear();
     id_vector_temp_.push_back(builder_->makeRuntimeArray(type_uint_));
     builder_->addDecoration(id_vector_temp_.back(), spv::DecorationArrayStride,
@@ -3655,20 +3563,18 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
   }
 
   // Fragment coordinates.
-  // FSI: Always needed for EDRAM offset calculation and depth derivatives.
   // param_gen: Needed for PsParamGen calculation.
-  // FBO alpha-to-coverage: Needed for dithering pattern, but only when
+  // Alpha-to-coverage: Needed for dithering pattern, but only when
   // alpha-to-coverage can actually run (no early fragment tests).
-  // FBO float24 in-PS conversion of the rasterizer's depth: reads
-  // gl_FragCoord.z
+  // Float24 in-PS conversion of the rasterizer's depth: reads gl_FragCoord.z
   // - and must do so per-sample for MSAA antialiasing of intersections.
-  bool need_frag_coord =
-      edram_fragment_shader_interlock_ || param_gen_needed || IsSampleRate() ||
-      DSV_IsApplyingPolygonOffset() || IsGuestPixelCenterFetchNeeded() ||
-      IsGuestPixelCenterVertexFetchNeeded() ||
-      (!edram_fragment_shader_interlock_ && !is_depth_only_fragment_shader_ &&
-       current_shader().writes_color_target(0) &&
-       !IsExecutionModeEarlyFragmentTests());
+  bool need_frag_coord = param_gen_needed || IsSampleRate() ||
+                         DSV_IsApplyingPolygonOffset() ||
+                         IsGuestPixelCenterFetchNeeded() ||
+                         IsGuestPixelCenterVertexFetchNeeded() ||
+                         (!is_depth_only_fragment_shader_ &&
+                          current_shader().writes_color_target(0) &&
+                          !IsExecutionModeEarlyFragmentTests());
   if (need_frag_coord) {
     input_fragment_coordinates_ = builder_->createVariable(
         spv::NoPrecision, spv::StorageClassInput, type_float4_, "gl_FragCoord");
@@ -3685,7 +3591,7 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
   }
 
   // Is front facing.
-  if (edram_fragment_shader_interlock_ || DSV_IsApplyingPolygonOffset() ||
+  if (DSV_IsApplyingPolygonOffset() ||
       (param_gen_needed &&
        !GetSpirvShaderModification().pixel.param_gen_point)) {
     input_front_facing_ = builder_->createVariable(
@@ -3696,7 +3602,7 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
   }
 
   // Sample mask input.
-  if (edram_fragment_shader_interlock_ || IsZpdTotal()) {
+  if (IsZpdTotal()) {
     // SampleMask depends on SampleRateShading in some SPIR-V revisions.
     builder_->addCapability(spv::CapabilitySampleRateShading);
     input_sample_mask_ = builder_->createVariable(
@@ -3710,128 +3616,122 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
   }
 
   if (!is_depth_only_fragment_shader_) {
-    // Framebuffer color attachment outputs (FBO path only).
-    // For FBO, we create Output variables here and Function-scoped variables
-    // in StartFragmentShaderInMain. The Function-scoped variables are used
-    // throughout the shader (so we can read them for alpha test), and copied
-    // to the Output variables at the end.
-    if (!edram_fragment_shader_interlock_) {
-      std::ranges::fill(output_fragment_data_, spv::NoResult);
-      std::ranges::fill(output_fragment_alpha_7e3_, spv::NoResult);
-      std::ranges::fill(input_fragment_data_7e3_, spv::NoResult);
-      uniform_blend_control_ = spv::NoResult;
-      output_fragment_data_rt0_blend_source_ = spv::NoResult;
-      static const char* const kFragmentDataOutputNames[] = {
-          "xe_out_fragment_data_0",
-          "xe_out_fragment_data_1",
-          "xe_out_fragment_data_2",
-          "xe_out_fragment_data_3",
-      };
-      static const char* const kFragmentAlpha7e3OutputNames[] = {
-          "xe_out_fragment_alpha_7e3_0",
-          "xe_out_fragment_alpha_7e3_1",
-          "xe_out_fragment_alpha_7e3_2",
-          "xe_out_fragment_alpha_7e3_3",
-      };
-      static const char* const kFragmentData7e3InputNames[] = {
-          "xe_in_fragment_data_7e3_0",
-          "xe_in_fragment_data_7e3_1",
-          "xe_in_fragment_data_7e3_2",
-          "xe_in_fragment_data_7e3_3",
-      };
-      // Only create outputs for color targets that are both written by the
-      // shader and actually bound in the render pass.
-      Modification shader_modification = GetHostRtShaderModification();
-      uint32_t color_targets_remaining =
-          current_shader().writes_color_targets() &
-          shader_modification.pixel.color_targets_used;
-      uint32_t color_target_index;
-      while (
-          xe::bit_scan_forward(color_targets_remaining, &color_target_index)) {
-        color_targets_remaining &= ~(UINT32_C(1) << color_target_index);
-        spv::Id output_fragment_data_rt = builder_->createVariable(
-            spv::NoPrecision, spv::StorageClassOutput, type_float4_,
-            kFragmentDataOutputNames[color_target_index]);
-        output_fragment_data_[color_target_index] = output_fragment_data_rt;
-        builder_->addDecoration(output_fragment_data_rt,
-                                spv::DecorationLocation,
+    // Framebuffer color attachment outputs. Output variables are created
+    // here and Function-scoped variables in StartFragmentShaderInMain. The
+    // Function-scoped variables are used throughout the shader (so we can read
+    // them for alpha test), and copied to the Output variables at the end.
+    std::ranges::fill(output_fragment_data_, spv::NoResult);
+    std::ranges::fill(output_fragment_alpha_7e3_, spv::NoResult);
+    std::ranges::fill(input_fragment_data_7e3_, spv::NoResult);
+    uniform_blend_control_ = spv::NoResult;
+    output_fragment_data_rt0_blend_source_ = spv::NoResult;
+    static const char* const kFragmentDataOutputNames[] = {
+        "xe_out_fragment_data_0",
+        "xe_out_fragment_data_1",
+        "xe_out_fragment_data_2",
+        "xe_out_fragment_data_3",
+    };
+    static const char* const kFragmentAlpha7e3OutputNames[] = {
+        "xe_out_fragment_alpha_7e3_0",
+        "xe_out_fragment_alpha_7e3_1",
+        "xe_out_fragment_alpha_7e3_2",
+        "xe_out_fragment_alpha_7e3_3",
+    };
+    static const char* const kFragmentData7e3InputNames[] = {
+        "xe_in_fragment_data_7e3_0",
+        "xe_in_fragment_data_7e3_1",
+        "xe_in_fragment_data_7e3_2",
+        "xe_in_fragment_data_7e3_3",
+    };
+    // Only create outputs for color targets that are both written by the
+    // shader and actually bound in the render pass.
+    Modification shader_modification = GetSpirvShaderModification();
+    uint32_t color_targets_remaining =
+        current_shader().writes_color_targets() &
+        shader_modification.pixel.color_targets_used;
+    uint32_t color_target_index;
+    while (xe::bit_scan_forward(color_targets_remaining, &color_target_index)) {
+      color_targets_remaining &= ~(UINT32_C(1) << color_target_index);
+      spv::Id output_fragment_data_rt = builder_->createVariable(
+          spv::NoPrecision, spv::StorageClassOutput, type_float4_,
+          kFragmentDataOutputNames[color_target_index]);
+      output_fragment_data_[color_target_index] = output_fragment_data_rt;
+      builder_->addDecoration(output_fragment_data_rt, spv::DecorationLocation,
+                              int(color_target_index));
+      // Make invariant as pixel shaders may be used for various precise
+      // computations.
+      builder_->addDecoration(output_fragment_data_rt,
+                              spv::DecorationInvariant);
+      main_interface_.push_back(output_fragment_data_rt);
+      if (!(shader_modification.pixel.alpha_7e3_companions &
+            (UINT32_C(1) << color_target_index))) {
+        continue;
+      }
+      if (features_.alpha_7e3_framebuffer_fetch) {
+        spv::Id input_data_7e3 = builder_->createVariable(
+            spv::NoPrecision, spv::StorageClassUniformConstant,
+            builder_->makeImageType(type_float_, spv::DimSubpassData, false,
+                                    false, false, 2, spv::ImageFormatUnknown),
+            kFragmentData7e3InputNames[color_target_index]);
+        builder_->addDecoration(input_data_7e3,
+                                spv::DecorationInputAttachmentIndex,
                                 int(color_target_index));
-        // Make invariant as pixel shaders may be used for various precise
-        // computations.
-        builder_->addDecoration(output_fragment_data_rt,
-                                spv::DecorationInvariant);
-        main_interface_.push_back(output_fragment_data_rt);
-        if (!(shader_modification.pixel.alpha_7e3_companions() &
-              (UINT32_C(1) << color_target_index))) {
-          continue;
+        input_fragment_data_7e3_[color_target_index] = input_data_7e3;
+        if (features_.spirv_version >= spv::Spv_1_4) {
+          main_interface_.push_back(input_data_7e3);
         }
-        if (features_.alpha_7e3_framebuffer_fetch) {
-          spv::Id input_data_7e3 = builder_->createVariable(
-              spv::NoPrecision, spv::StorageClassUniformConstant,
-              builder_->makeImageType(type_float_, spv::DimSubpassData, false,
-                                      false, false, 2, spv::ImageFormatUnknown),
-              kFragmentData7e3InputNames[color_target_index]);
-          builder_->addDecoration(input_data_7e3,
-                                  spv::DecorationInputAttachmentIndex,
-                                  int(color_target_index));
-          input_fragment_data_7e3_[color_target_index] = input_data_7e3;
+        if (uniform_blend_control_ == spv::NoResult) {
+          id_vector_temp_.clear();
+          id_vector_temp_.push_back(type_uint4_);
+          spv::Id type_blend_control =
+              builder_->makeStructType(id_vector_temp_, "XeBlendControl");
+          builder_->addMemberName(type_blend_control, 0, "blend_control");
+          builder_->addMemberDecoration(type_blend_control, 0,
+                                        spv::DecorationOffset, 0);
+          builder_->addDecoration(type_blend_control, spv::DecorationBlock);
+          uniform_blend_control_ = builder_->createVariable(
+              spv::NoPrecision, spv::StorageClassUniform, type_blend_control,
+              "xe_uniform_blend_control");
+          builder_->addDecoration(uniform_blend_control_,
+                                  spv::DecorationDescriptorSet,
+                                  int(kDescriptorSetBlendControl));
+          builder_->addDecoration(uniform_blend_control_,
+                                  spv::DecorationBinding, 0);
           if (features_.spirv_version >= spv::Spv_1_4) {
-            main_interface_.push_back(input_data_7e3);
+            main_interface_.push_back(uniform_blend_control_);
           }
-          if (uniform_blend_control_ == spv::NoResult) {
-            id_vector_temp_.clear();
-            id_vector_temp_.push_back(type_uint4_);
-            spv::Id type_blend_control =
-                builder_->makeStructType(id_vector_temp_, "XeBlendControl");
-            builder_->addMemberName(type_blend_control, 0, "blend_control");
-            builder_->addMemberDecoration(type_blend_control, 0,
-                                          spv::DecorationOffset, 0);
-            builder_->addDecoration(type_blend_control, spv::DecorationBlock);
-            uniform_blend_control_ = builder_->createVariable(
-                spv::NoPrecision, spv::StorageClassUniform, type_blend_control,
-                "xe_uniform_blend_control");
-            builder_->addDecoration(uniform_blend_control_,
-                                    spv::DecorationDescriptorSet,
-                                    int(kDescriptorSetBlendControl));
-            builder_->addDecoration(uniform_blend_control_,
-                                    spv::DecorationBinding, 0);
-            if (features_.spirv_version >= spv::Spv_1_4) {
-              main_interface_.push_back(uniform_blend_control_);
-            }
-          }
-        } else {
-          spv::Id output_alpha_7e3 = builder_->createVariable(
-              spv::NoPrecision, spv::StorageClassOutput, type_float4_,
-              kFragmentAlpha7e3OutputNames[color_target_index]);
-          output_fragment_alpha_7e3_[color_target_index] = output_alpha_7e3;
-          builder_->addDecoration(
-              output_alpha_7e3, spv::DecorationLocation,
-              int(xenos::kMaxColorRenderTargets + color_target_index));
-          builder_->addDecoration(output_alpha_7e3, spv::DecorationInvariant);
-          main_interface_.push_back(output_alpha_7e3);
         }
-      }
-      if (shader_modification.pixel.rt0_dual_source_blend &&
-          output_fragment_data_[0] != spv::NoResult) {
-        output_fragment_data_rt0_blend_source_ = builder_->createVariable(
+      } else {
+        spv::Id output_alpha_7e3 = builder_->createVariable(
             spv::NoPrecision, spv::StorageClassOutput, type_float4_,
-            "xe_out_fragment_data_0_blend_source");
-        builder_->addDecoration(output_fragment_data_rt0_blend_source_,
-                                spv::DecorationLocation, 0);
-        builder_->addDecoration(output_fragment_data_rt0_blend_source_,
-                                spv::DecorationIndex, 1);
-        builder_->addDecoration(output_fragment_data_rt0_blend_source_,
-                                spv::DecorationInvariant);
-        main_interface_.push_back(output_fragment_data_rt0_blend_source_);
+            kFragmentAlpha7e3OutputNames[color_target_index]);
+        output_fragment_alpha_7e3_[color_target_index] = output_alpha_7e3;
+        builder_->addDecoration(
+            output_alpha_7e3, spv::DecorationLocation,
+            int(xenos::kMaxColorRenderTargets + color_target_index));
+        builder_->addDecoration(output_alpha_7e3, spv::DecorationInvariant);
+        main_interface_.push_back(output_alpha_7e3);
       }
+    }
+    if (shader_modification.pixel.rt0_dual_source_blend &&
+        output_fragment_data_[0] != spv::NoResult) {
+      output_fragment_data_rt0_blend_source_ = builder_->createVariable(
+          spv::NoPrecision, spv::StorageClassOutput, type_float4_,
+          "xe_out_fragment_data_0_blend_source");
+      builder_->addDecoration(output_fragment_data_rt0_blend_source_,
+                              spv::DecorationLocation, 0);
+      builder_->addDecoration(output_fragment_data_rt0_blend_source_,
+                              spv::DecorationIndex, 1);
+      builder_->addDecoration(output_fragment_data_rt0_blend_source_,
+                              spv::DecorationInvariant);
+      main_interface_.push_back(output_fragment_data_rt0_blend_source_);
     }
   }
 
-  // FBO fragment depth output. Used for guest oDepth, float24 conversion, and
-  // the narrow host RT decal path. FSI manages depth in EDRAM instead.
-  if (!edram_fragment_shader_interlock_ &&
-      (current_shader().writes_depth() || DSV_IsWritingFloat24Depth() ||
-       DSV_IsApplyingPolygonOffset())) {
+  // Fragment depth output. Used for guest oDepth, float24 conversion, and the
+  // narrow host RT decal path.
+  if (current_shader().writes_depth() || DSV_IsWritingFloat24Depth() ||
+      DSV_IsApplyingPolygonOffset()) {
     output_fragment_depth_ = builder_->createVariable(
         spv::NoPrecision, spv::StorageClassOutput, type_float_, "gl_FragDepth");
     builder_->addDecoration(output_fragment_depth_, spv::DecorationBuiltIn,
@@ -3841,9 +3741,8 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
   }
 
   // Sample mask output for alpha-to-coverage.
-  // Only needed for non-FSI mode. FSI uses main_fsi_sample_mask_ instead.
   output_fragment_sample_mask_ = spv::NoResult;
-  if (!edram_fragment_shader_interlock_ && !is_depth_only_fragment_shader_) {
+  if (!is_depth_only_fragment_shader_) {
     // gl_SampleMask is an array of int in SPIR-V.
     spv::Id type_sample_mask_array =
         builder_->makeArrayType(type_int_, builder_->makeUintConstant(1), 0);
@@ -3889,9 +3788,7 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
 
   // Set up pixel killing from within the translated shader without affecting
   // the control flow (unlike with OpKill), similarly to how pixel killing works
-  // on the Xenos, and also keeping a single critical section exit and return
-  // for safety across different Vulkan implementations with fragment shader
-  // interlock.
+  // on the Xenos.
   if (current_shader().kills_pixels()) {
     if (features_.demote_to_helper_invocation) {
       // TODO(Triang3l): Promoted to SPIR-V 1.6 - don't add the extension there.
@@ -3902,17 +3799,14 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
           spv::NoPrecision, spv::StorageClassFunction, type_bool_,
           "xe_var_kill_pixel", builder_->makeBoolConstant(false));
     }
-    // For killing with fragment shader interlock when demotion is supported,
-    // using OpIsHelperInvocationEXT to avoid allocating a variable in addition
-    // to the execution mask GPUs naturally have.
   }
 
-  // Initialize color output variables as Function-scoped for both FSI and FBO.
-  // For FBO, this allows reading the color values back (e.g., for alpha test),
-  // which isn't possible with Output storage class. The values are copied to
-  // the actual Output variables at the end of the shader for FBO.
+  // Initialize color output variables as Function-scoped. This allows reading
+  // the color values back (e.g., for alpha test), which isn't possible with
+  // Output storage class. The values are copied to the actual Output variables
+  // at the end of the shader.
   std::ranges::fill(output_or_var_fragment_data_, spv::NoResult);
-  var_main_fsi_color_written_ = spv::NoResult;
+  var_main_color_written_ = spv::NoResult;
   uint32_t color_targets_written = current_shader().writes_color_targets();
   if (color_targets_written && !is_depth_only_fragment_shader_) {
     static const char* const kFragmentDataVariableNames[] = {
@@ -3930,30 +3824,24 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
               spv::NoPrecision, spv::StorageClassFunction, type_float4_,
               kFragmentDataVariableNames[color_target_index], const_float4_0_);
     }
-    // Color write tracking for both FSI and FBO paths.
-    // This is used to conditionally skip alpha test / alpha-to-coverage if
-    // render target 0 wasn't written on the execution path.
-    var_main_fsi_color_written_ = builder_->createVariable(
+    // Color write tracking, to skip alpha test / alpha-to-coverage if render
+    // target 0 wasn't written on the execution path.
+    var_main_color_written_ = builder_->createVariable(
         spv::NoPrecision, spv::StorageClassFunction, type_uint_,
         "xe_var_color_written", const_uint_0_);
   }
 
-  // Staging variable for guest oDepth writes.
-  // Created whenever the shader uses oDepth:
-  //   * FSI reads it during its EDRAM depth write inside the interlock.
-  //   * FBO copies it to gl_FragDepth at the end of the shader.
+  // Staging variable for guest oDepth writes, copied to gl_FragDepth at the end
+  // of the shader.
   if (current_shader().writes_depth()) {
     output_or_var_fragment_depth_ = builder_->createVariable(
         spv::NoPrecision, spv::StorageClassFunction, type_float_,
         "xe_var_fragment_depth", const_float_0_);
   }
 
-  if (DSV_IsApplyingPolygonOffset() ||
-      (edram_fragment_shader_interlock_ && !current_shader().writes_depth())) {
+  if (DSV_IsApplyingPolygonOffset()) {
     // The decal path needs the original triangle depth slope, not the slope of
-    // whichever lanes survive guest control flow or kill. The late FSI depth /
-    // stencil test may run in the branch on main_fsi_sample_mask_ != 0, where
-    // the lanes outside the coverage are inactive, so take it here for FSI too.
+    // whichever lanes survive guest control flow or kill.
     assert_true(input_fragment_coordinates_ != spv::NoResult);
     id_vector_temp_.clear();
     id_vector_temp_.push_back(builder_->makeIntConstant(2));
@@ -3967,67 +3855,6 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
         spv::OpDPdxCoarse, type_float_, main_fbo_depth_unbiased_);
     main_fbo_depth_derivatives_[1] = builder_->createUnaryOp(
         spv::OpDPdyCoarse, type_float_, main_fbo_depth_unbiased_);
-  }
-
-  if (edram_fragment_shader_interlock_ && FSI_IsDepthStencilEarly()) {
-    FSI_LoadSampleMask();
-    FSI_LoadEdramOffsets();
-    builder_->createNoResultOp(spv::OpBeginInvocationInterlockEXT);
-    FSI_DepthStencilTest(false);
-    if (zpd_full_counters_) {
-      // Failed samples never reach the end of an early-tested shader, so
-      // they're counted here before the quad can be discarded. Not deferred,
-      // as a guest kill may still demote the invocation to a helper, whose
-      // atomics have no effect.
-      FSI_AddMSAASamplesToZPD(false, true, false);
-    }
-    if (!is_depth_only_fragment_shader_) {
-      // Skip the rest of the shader if the whole quad (due to derivatives) has
-      // failed the depth / stencil test, and there are no depth and stencil
-      // values to conditionally write after running the shader to check if
-      // samples don't additionally need to be discarded.
-      spv::Id quad_needs_execution = builder_->createBinOp(
-          spv::OpINotEqual, type_bool_, main_fsi_sample_mask_, const_uint_0_);
-      // TODO(Triang3l): Use GroupNonUniformQuad operations where supported.
-      // If none of the pixels in the quad passed the depth / stencil test, the
-      // value of (any samples covered ? 1.0f : 0.0f) for the current pixel will
-      // be 0.0f, and since it will be 0.0f in other pixels too, the derivatives
-      // will be zero as well.
-      builder_->addCapability(spv::CapabilityDerivativeControl);
-      // Query the horizontally adjacent pixel.
-      quad_needs_execution = builder_->createBinOp(
-          spv::OpLogicalOr, type_bool_, quad_needs_execution,
-          builder_->createBinOp(
-              spv::OpFOrdNotEqual, type_bool_,
-              builder_->createUnaryOp(
-                  spv::OpDPdxFine, type_float_,
-                  builder_->createTriOp(spv::OpSelect, type_float_,
-                                        quad_needs_execution, const_float_1_,
-                                        const_float_0_)),
-              const_float_0_));
-      // Query the vertically adjacent pair of pixels.
-      quad_needs_execution = builder_->createBinOp(
-          spv::OpLogicalOr, type_bool_, quad_needs_execution,
-          builder_->createBinOp(
-              spv::OpFOrdNotEqual, type_bool_,
-              builder_->createUnaryOp(
-                  spv::OpDPdyCoarse, type_float_,
-                  builder_->createTriOp(spv::OpSelect, type_float_,
-                                        quad_needs_execution, const_float_1_,
-                                        const_float_0_)),
-              const_float_0_));
-      spv::Block& main_fsi_early_depth_stencil_execute_quad =
-          builder_->makeNewBlock();
-      main_fsi_early_depth_stencil_execute_quad_merge_ =
-          &builder_->makeNewBlock();
-      builder_->createSelectionMerge(
-          main_fsi_early_depth_stencil_execute_quad_merge_,
-          spv::SelectionControlDontFlattenMask);
-      builder_->createConditionalBranch(
-          quad_needs_execution, &main_fsi_early_depth_stencil_execute_quad,
-          main_fsi_early_depth_stencil_execute_quad_merge_);
-      builder_->setBuildPoint(&main_fsi_early_depth_stencil_execute_quad);
-    }
   }
 
   if (is_depth_only_fragment_shader_) {
@@ -4951,15 +4778,14 @@ void SpirvShaderTranslator::StoreResult(const InstructionResult& result,
       assert_not_zero(used_write_mask);
       assert_true(current_shader().writes_color_target(result.storage_index));
       target_pointer = output_or_var_fragment_data_[result.storage_index];
-      if (var_main_fsi_color_written_ != spv::NoResult) {
+      if (var_main_color_written_ != spv::NoResult) {
         builder_->createStore(
             builder_->createBinOp(
                 spv::OpBitwiseOr, type_uint_,
-                builder_->createLoad(var_main_fsi_color_written_,
-                                     spv::NoPrecision),
+                builder_->createLoad(var_main_color_written_, spv::NoPrecision),
                 builder_->makeUintConstant(uint32_t(1)
                                            << result.storage_index)),
-            var_main_fsi_color_written_);
+            var_main_color_written_);
       }
     } break;
     case InstructionStorageTarget::kExportAddress: {
@@ -4983,9 +4809,8 @@ void SpirvShaderTranslator::StoreResult(const InstructionResult& result,
       }
     } break;
     case InstructionStorageTarget::kDepth: {
-      // oDepth is scalar. The FBO path copies it to gl_FragDepth (in
-      // CompleteFragmentShader_DSV_DepthTo24Bit), while FSI writes it to a
-      // depth variable consumed by FSI_DepthStencilTest.
+      // oDepth is scalar. Copied to gl_FragDepth in
+      // CompleteFragmentShader_DSV_DepthTo24Bit.
       assert_true(is_pixel_shader());
       assert_true(used_write_mask == 0b0001);
       assert_true(current_shader().writes_depth());

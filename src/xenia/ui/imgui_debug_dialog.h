@@ -97,7 +97,6 @@ class ImGuiDebugDialog : public ImGuiGamepadDialog {
   bool precise_interpolation_;
   // EDRAM / Draw Heuristics
   bool execute_unclipped_draw_vs_on_cpu_;
-  bool execute_unclipped_draw_vs_on_cpu_for_psi_render_backend_;
   bool execute_unclipped_draw_vs_on_cpu_with_scissor_;
   bool mrt_edram_used_range_clamp_to_min_;
   // Depth / Precision

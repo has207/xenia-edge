@@ -190,7 +190,7 @@ class ShaderStorageWriter {
  public:
   // Configuration for pipeline storage files.
   struct PipelineStorageConfig {
-    std::string file_suffix;  // e.g., ".fsi.vk.xpso"
+    std::string file_suffix;  // e.g., ".fbo.vk.xpso"
     uint32_t api_magic;       // e.g., 'VKPS'
     uint32_t version;         // Pipeline description version
   };

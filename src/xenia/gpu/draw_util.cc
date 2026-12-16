@@ -215,7 +215,7 @@ constexpr int8_t kD3D10StandardSamplePositions4x[4][2] = {
     {-2, -6}, {6, -2}, {-6, 2}, {2, 6}};
 
 uint32_t GetHostSampleXenosPositions(xenos::MsaaSamples msaa_samples,
-                                     bool native_2x, bool interlock,
+                                     bool native_2x,
                                      int8_t (*positions_out)[2]) {
   assert_true(msaa_samples == xenos::MsaaSamples::k2X ||
               msaa_samples == xenos::MsaaSamples::k4X);
@@ -223,7 +223,6 @@ uint32_t GetHostSampleXenosPositions(xenos::MsaaSamples msaa_samples,
   static constexpr uint32_t kSampleRemap2x[2] = {1, 0};
   static constexpr uint32_t kSampleRemap2xAs4x[4] = {0, 1, 0, 1};
   static constexpr uint32_t kSampleRemap4x[4] = {0, 1, 2, 3};
-  static constexpr uint32_t kSampleRemap4xInterlock[4] = {0, 3, 2, 1};
 
   const int8_t (*xenos_positions)[2];
   const uint32_t* sample_remap;
@@ -231,7 +230,7 @@ uint32_t GetHostSampleXenosPositions(xenos::MsaaSamples msaa_samples,
 
   if (msaa_samples == xenos::MsaaSamples::k4X) {
     xenos_positions = kXenosSamplePositions4x;
-    sample_remap = interlock ? kSampleRemap4xInterlock : kSampleRemap4x;
+    sample_remap = kSampleRemap4x;
     host_sample_count = 4;
   } else {
     xenos_positions = kXenosSamplePositions2x;
@@ -767,13 +766,11 @@ void GetHostViewportInfo(GetViewportInfoArgs* XE_RESTRICT args,
       z_min = xenos::Float20e4To32(xenos::Float32To20e4(z_min, true));
       z_max = xenos::Float20e4To32(xenos::Float32To20e4(z_max, true));
     }
-    if (args->full_float24_in_0_to_1) {
-      // Remap the full [0...2) float24 range to [0...1) support data round-trip
-      // during render target ownership transfer of EDRAM tiles through depth
-      // input without unrestricted depth range.
-      z_min *= 0.5f;
-      z_max *= 0.5f;
-    }
+    // Remap the full [0...2) float24 range to [0...1) support data round-trip
+    // during render target ownership transfer of EDRAM tiles through depth
+    // input without unrestricted depth range.
+    z_min *= 0.5f;
+    z_max *= 0.5f;
   }
   viewport_info_out.z_min = z_min;
   viewport_info_out.z_max = z_max;
@@ -923,10 +920,7 @@ static inline void GetScissorTmpl(const RegisterFile& XE_RESTRICT regs,
     // Clamp the horizontal scissor to surface_pitch for safety, in case that's
     // not done by the guest for some reason (it's not when doing draws without
     // clipping in Direct3D 9, for instance), to prevent overflow - this is
-    // important for host implementations, both based on target-indepedent
-    // rasterization without render target width at all (pixel shader
-    // interlock-based custom RB implementations) and using conventional render
-    // targets, but padded to EDRAM tiles.
+    // important for host render targets padded to EDRAM tiles.
     tmp1 = _mm_blend_epi16(
         tmp1, _mm_min_epi32(tmp1, _mm_set1_epi32(surface_pitch)), 0b00110011);
   }
@@ -1003,10 +997,7 @@ static inline void GetScissorTmpl(const RegisterFile& XE_RESTRICT regs,
     // Clamp the horizontal scissor to surface_pitch for safety, in case that's
     // not done by the guest for some reason (it's not when doing draws without
     // clipping in Direct3D 9, for instance), to prevent overflow - this is
-    // important for host implementations, both based on target-indepedent
-    // rasterization without render target width at all (pixel shader
-    // interlock-based custom RB implementations) and using conventional render
-    // targets, but padded to EDRAM tiles.
+    // important for host render targets padded to EDRAM tiles.
 
     tl_x = std::min(tl_x, int32_t(surface_pitch));
     br_x = std::min(br_x, int32_t(surface_pitch));
@@ -1047,7 +1038,6 @@ void GetScissor(const RegisterFile& XE_RESTRICT regs,
 int32_t GetWindowOffsetTiles(const RegisterFile& XE_RESTRICT regs,
                              reg::RB_DEPTHCONTROL normalized_depth_control,
                              uint32_t normalized_color_mask,
-                             bool host_render_targets_used,
                              bool& kept_in_viewport_out) {
   kept_in_viewport_out = false;
 
@@ -1071,9 +1061,9 @@ int32_t GetWindowOffsetTiles(const RegisterFile& XE_RESTRICT regs,
   // From here on a 0 keeps the window offset in the viewport.
   kept_in_viewport_out = true;
 
-  // Keep x offsets in the viewport on the host render target path since the
-  // render target is only the pitch wide.
-  if (window_x_offset && host_render_targets_used) {
+  // Keep x offsets in the viewport since the render target is only the pitch
+  // wide.
+  if (window_x_offset) {
     return 0;
   }
 
@@ -1093,12 +1083,9 @@ int32_t GetWindowOffsetTiles(const RegisterFile& XE_RESTRICT regs,
       uint32_t(rb_surface_info.msaa_samples >= xenos::MsaaSamples::k4X);
   uint32_t msaa_samples_y_log2 =
       uint32_t(rb_surface_info.msaa_samples >= xenos::MsaaSamples::k2X);
-  int32_t tile_width_pixels =
-      int32_t(xenos::kEdramTileWidthSamples >> msaa_samples_x_log2);
   int32_t tile_height_pixels =
       int32_t(xenos::kEdramTileHeightSamples >> msaa_samples_y_log2);
-  if (window_x_offset % tile_width_pixels ||
-      window_y_offset % tile_height_pixels) {
+  if (window_y_offset % tile_height_pixels) {
     return 0;
   }
 
@@ -1106,46 +1093,41 @@ int32_t GetWindowOffsetTiles(const RegisterFile& XE_RESTRICT regs,
                                    (xenos::kEdramTileWidthSamples - 1)) /
                                   xenos::kEdramTileWidthSamples;
   int32_t window_offset_tiles =
-      (window_y_offset / tile_height_pixels) * int32_t(pitch_tiles_at_32bpp) +
-      window_x_offset / tile_width_pixels;
-  if (host_render_targets_used) {
-    // Keep the offset in the viewport when the rows at offset 0 reach past the
-    // host render target, it holds one EDRAM addressing period of rows past
-    // its base and a wrapped base can put them there.
-    int32_t scissor_bottom =
-        std::min(int32_t(regs.Get<reg::PA_SC_WINDOW_SCISSOR_BR>().br_y),
-                 int32_t(regs.Get<reg::PA_SC_SCREEN_SCISSOR_BR>().br_y) -
-                     window_y_offset);
-    uint32_t rows_end_tiles_at_32bpp =
-        uint32_t((scissor_bottom + tile_height_pixels - 1) /
-                 tile_height_pixels) *
-        pitch_tiles_at_32bpp;
-    if (rows_end_tiles_at_32bpp > xenos::kEdramTileCount) {
-      return 0;
-    }
+      (window_y_offset / tile_height_pixels) * int32_t(pitch_tiles_at_32bpp);
+  // Keep the offset in the viewport when the rows at offset 0 reach past the
+  // host render target, it holds one EDRAM addressing period of rows past
+  // its base and a wrapped base can put them there.
+  int32_t scissor_bottom = std::min(
+      int32_t(regs.Get<reg::PA_SC_WINDOW_SCISSOR_BR>().br_y),
+      int32_t(regs.Get<reg::PA_SC_SCREEN_SCISSOR_BR>().br_y) - window_y_offset);
+  uint32_t rows_end_tiles_at_32bpp =
+      uint32_t((scissor_bottom + tile_height_pixels - 1) / tile_height_pixels) *
+      pitch_tiles_at_32bpp;
+  if (rows_end_tiles_at_32bpp > xenos::kEdramTileCount) {
+    return 0;
+  }
 
-    // Keep the offset in the viewport when 64bpp rows cross into the next
-    // period, the draw is bound to the period its scissor top is in.
-    uint32_t rows_end_tiles_at_64bpp = rows_end_tiles_at_32bpp * 2;
-    if (rows_end_tiles_at_64bpp > xenos::kEdramTileCount) {
-      int32_t scissor_top =
-          std::max(int32_t(regs.Get<reg::PA_SC_WINDOW_SCISSOR_TL>().tl_y),
-                   int32_t(regs.Get<reg::PA_SC_SCREEN_SCISSOR_TL>().tl_y) -
-                       window_y_offset);
-      uint32_t rows_start_tiles_at_64bpp =
-          uint32_t(scissor_top / tile_height_pixels) * pitch_tiles_at_32bpp * 2;
-      if (rows_end_tiles_at_64bpp > xenos::kEdramTileCount * 2 ||
-          rows_start_tiles_at_64bpp < xenos::kEdramTileCount) {
-        for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
-          if (!(normalized_color_mask & (uint32_t(0b1111) << (4 * i)))) {
-            continue;
-          }
-          if (xenos::IsColorRenderTargetFormat64bpp(
-                  regs.Get<reg::RB_COLOR_INFO>(
-                          reg::RB_COLOR_INFO::rt_register_indices[i])
-                      .color_format)) {
-            return 0;
-          }
+  // Keep the offset in the viewport when 64bpp rows cross into the next
+  // period, the draw is bound to the period its scissor top is in.
+  uint32_t rows_end_tiles_at_64bpp = rows_end_tiles_at_32bpp * 2;
+  if (rows_end_tiles_at_64bpp > xenos::kEdramTileCount) {
+    int32_t scissor_top =
+        std::max(int32_t(regs.Get<reg::PA_SC_WINDOW_SCISSOR_TL>().tl_y),
+                 int32_t(regs.Get<reg::PA_SC_SCREEN_SCISSOR_TL>().tl_y) -
+                     window_y_offset);
+    uint32_t rows_start_tiles_at_64bpp =
+        uint32_t(scissor_top / tile_height_pixels) * pitch_tiles_at_32bpp * 2;
+    if (rows_end_tiles_at_64bpp > xenos::kEdramTileCount * 2 ||
+        rows_start_tiles_at_64bpp < xenos::kEdramTileCount) {
+      for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+        if (!(normalized_color_mask & (uint32_t(0b1111) << (4 * i)))) {
+          continue;
+        }
+        if (xenos::IsColorRenderTargetFormat64bpp(
+                regs.Get<reg::RB_COLOR_INFO>(
+                        reg::RB_COLOR_INFO::rt_register_indices[i])
+                    .color_format)) {
+          return 0;
         }
       }
     }

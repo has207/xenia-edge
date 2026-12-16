@@ -27,8 +27,8 @@ uint XeEdramOffsetBytes(uint2_xe pixel_index, uint base_tiles, bool wrap,
   // Map the pixel and its sample index to canonical sample coordinates.
   // Views with 1x/2x/4x samples of a single EDRAM allocation have the same
   // physical samples, just arranged differently in 4x4 sample blocks. This
-  // function, ownership transfer shaders, render target dumping shaders, and
-  // the interlock output code use the following equations.
+  // function, ownership transfer shaders and render target dumping shaders use
+  // the following equations.
   //
   // u and v as the sample coordinates in the single sampled view:
   // 4x: u = ((x & ~1) << 1) | (x & 1) | ((s & 1) << 1)

@@ -45,115 +45,7 @@ namespace gpu {
 
 class RenderTargetCache {
  public:
-  // High-level emulation logic implementation path.
-  enum class Path {
-    // Approximate method using conventional host render targets and copying
-    // ("transferring ownership" of tiles) between render targets to support
-    // aliasing.
-    //
-    // May be irreparably inaccurate, completely at the mercy of the host API's
-    // fixed-function output-merger, primarily because it has to perform
-    // blending - and when using a different pixel format, it will behave
-    // differently (the most important factor here is the range - it's clamped
-    // for normalized formats, but not for floating-point ones).
-    //
-    // On a Direct3D 11-level device, formats which can be mapped directly
-    // (disregarding things like blending internal precision details):
-    // - 8_8_8_8
-    // - 2_10_10_10
-    // - 32_FLOAT
-    // - 32_32_FLOAT
-    // - D24S8
-    // Can be mapped directly, but require handling in shaders:
-    // - D24FS8 with truncated SV_DepthLessEqual output (or SV_Depth, which is
-    //   suboptimal, as it prevents early depth / stencil from working). To
-    //   support bit-exact reinterpretation to and from D24F for unmodified
-    //   areas using pixel shader depth output without unrestricted depth range,
-    //   0...1 of the guest depth should be mapped to 0...0.5 on the host in the
-    //   viewport and conversion.
-    // Can be mapped directly, but not supporting rare edge cases:
-    // - 16_16_FLOAT, k_16_16_16_16_FLOAT - the Xenos float16 doesn't have
-    //   special values.
-    // Significant differences:
-    // - 8_8_8_8_GAMMA - the piecewise linear gamma precision distribution
-    //   encoding is very different from sRGB. Linear space blending can be
-    //   obtained by promoting to R16G16B16A16_UNORM, but for compact storage,
-    //   conversion in pixel shader output may be done, though it results in
-    //   incorrect blending, especially visible on decals in 4D5307E6. Emulating
-    //   by replacing the encoding with sRGB for render target writes and
-    //   resolved texture reads could work for some games, but certain games,
-    //   such as 4541080F, perform piecewise gamma encoding calculations in
-    //   their code, and that produces noticeably incorrect results if the
-    //   encoding is changed in guest texture memory.
-    // - 2_10_10_10_FLOAT - ranges significantly different than in float16, much
-    //   smaller RGB range, and alpha is fixed-point and has only 2 bits.
-    // - 16_16, 16_16_16_16 - has -32 to 32 range, not -1 to 1 - need either to
-    //   truncate the range for blending to work correctly, or divide by 32 in
-    //   shaders breaking multiplication in blending.
-    kHostRenderTargets,
-
-    // Custom output-merger implementation, with full per-pixel and per-sample
-    // control, however, only available on hosts with raster-ordered writes from
-    // pixel shaders.
-    kPixelShaderInterlock,
-  };
-
-  // Pixel shader interlock implementation helpers.
-
-  // Appended to the format in the format constant via bitwise OR.
-  enum : uint32_t {
-    kPSIColorFormatFlag_64bpp_Shift = xenos::kColorRenderTargetFormatBits,
-    // Requires clamping of blending sources and factors.
-    kPSIColorFormatFlag_FixedPointColor_Shift,
-    kPSIColorFormatFlag_FixedPointAlpha_Shift,
-
-    kPSIColorFormatFlag_64bpp = uint32_t(1) << kPSIColorFormatFlag_64bpp_Shift,
-    kPSIColorFormatFlag_FixedPointColor =
-        uint32_t(1) << kPSIColorFormatFlag_FixedPointColor_Shift,
-    kPSIColorFormatFlag_FixedPointAlpha =
-        uint32_t(1) << kPSIColorFormatFlag_FixedPointAlpha_Shift,
-  };
-
-  static constexpr uint32_t AddPSIColorFormatFlags(
-      xenos::ColorRenderTargetFormat format) {
-    uint32_t format_flags = uint32_t(format);
-    if (format == xenos::ColorRenderTargetFormat::k_16_16_16_16 ||
-        format == xenos::ColorRenderTargetFormat::k_16_16_16_16_FLOAT ||
-        format == xenos::ColorRenderTargetFormat::k_32_32_FLOAT) {
-      format_flags |= kPSIColorFormatFlag_64bpp;
-    }
-    if (format == xenos::ColorRenderTargetFormat::k_8_8_8_8 ||
-        format == xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA ||
-        format == xenos::ColorRenderTargetFormat::k_2_10_10_10 ||
-        format == xenos::ColorRenderTargetFormat::k_16_16 ||
-        format == xenos::ColorRenderTargetFormat::k_16_16_16_16 ||
-        format == xenos::ColorRenderTargetFormat::k_2_10_10_10_AS_10_10_10_10) {
-      format_flags |= kPSIColorFormatFlag_FixedPointColor |
-                      kPSIColorFormatFlag_FixedPointAlpha;
-    } else if (format == xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT ||
-               format == xenos::ColorRenderTargetFormat::
-                             k_2_10_10_10_FLOAT_AS_16_16_16_16) {
-      format_flags |= kPSIColorFormatFlag_FixedPointAlpha;
-    }
-    return format_flags;
-  }
-
-  static void GetPSIColorFormatInfo(xenos::ColorRenderTargetFormat format,
-                                    uint32_t write_mask, float& clamp_rgb_low,
-                                    float& clamp_alpha_low,
-                                    float& clamp_rgb_high,
-                                    float& clamp_alpha_high,
-                                    uint32_t& keep_mask_low,
-                                    uint32_t& keep_mask_high);
-  // Whether an aliased color write touches enabled depth or stencil bits.
-  static bool ColorOverlapsDepthStencil(
-      xenos::ColorRenderTargetFormat color_format, uint32_t color_keep_mask_low,
-      uint32_t color_keep_mask_high,
-      reg::RB_DEPTHCONTROL normalized_depth_control);
-
   virtual ~RenderTargetCache();
-
-  virtual Path GetPath() const = 0;
 
   // Resolution scaling on the EDRAM side is performed by multiplying the EDRAM
   // tile size by the resolution scale.
@@ -325,21 +217,20 @@ class RenderTargetCache {
   // destructor.
   void ShutdownCommon();
 
-  // For host render targets, implemented via transfer of ownership of EDRAM
-  // 80x16-sample tiles between host render targets. When a range is
-  // transferred, its data is copied, bit-exactly from the guest's perspective
-  // (when dangerous, such as because of non-propagated NaN, primarily in the
-  // float16 case, by drawing to an integer view of the render target texture),
-  // from the previous host render target to the new one, by drawing rectangles
-  // with a pixel shader converting the previous host render target to a guest
-  // bit pattern, reinterpreting it in the new format. If depth is emulated with
-  // float32, this may lead to loss of data - specifically for depth, both guest
-  // format ownership and float32 ownership are tracked, and to let color data
-  // overwrite depth data, loading during ownership transfer is done from
-  // intersections of the current guest ownership ranges and float32 ownership
-  // ranges. Ownership transfer happens when a render target is needed - based
-  // on the current viewport; or, if no viewport is available, ownership of the
-  // rest of the EDRAM is transferred.
+  // Implemented via transfer of ownership of EDRAM 80x16-sample tiles between
+  // host render targets. When a range is transferred, its data is copied,
+  // bit-exactly from the guest's perspective (when dangerous, such as because
+  // of non-propagated NaN, primarily in the float16 case, by drawing to an
+  // integer view of the render target texture), from the previous host render
+  // target to the new one, by drawing rectangles with a pixel shader converting
+  // the previous host render target to a guest bit pattern, reinterpreting it
+  // in the new format. If depth is emulated with float32, this may lead to loss
+  // of data - specifically for depth, both guest format ownership and float32
+  // ownership are tracked, and to let color data overwrite depth data, loading
+  // during ownership transfer is done from intersections of the current guest
+  // ownership ranges and float32 ownership ranges. Ownership transfer happens
+  // when a render target is needed - based on the current viewport; or, if no
+  // viewport is available, ownership of the rest of the EDRAM is transferred.
 
   union RenderTargetKey {
     uint32_t key;
@@ -648,8 +539,6 @@ class RenderTargetCache {
   // and if not, what stands in the way.
   enum class DirectResolveEligibility : uint32_t {
     kEligible,
-    // The EDRAM buffer holds the real data rather than being resolve scratch.
-    kNotHostRenderTargets,
     // The copy converts formats, which the direct shaders don't reproduce.
     kConvertingCopyShader,
     // No render target owns any of the source tiles.
@@ -706,12 +595,10 @@ class RenderTargetCache {
     are_accumulated_render_targets_valid_ = false;
   }
   RenderTarget* const* last_update_accumulated_render_targets() const {
-    assert_true(GetPath() == Path::kHostRenderTargets);
     return last_update_accumulated_render_targets_;
   }
 
   const std::vector<Transfer>* last_update_transfers() const {
-    assert_true(GetPath() == Path::kHostRenderTargets);
     return last_update_transfers_;
   }
 
@@ -795,14 +682,6 @@ class RenderTargetCache {
   // Unmaps and releases what BeginEdramSnapshotReadback allocated.
   virtual void EndEdramSnapshotReadback() {}
 
-  // For pixel shader interlock.
-
-  virtual void RequestPixelShaderInterlockBarrier() {}
-
-  // To be called by the implementation when interlocked writes to all of the
-  // EDRAM memory are committed with a memory barrier.
-  void PixelShaderInterlockFullEdramBarrierPlaced();
-
   // Logs one round of EDRAM ownership transfers.
   void LogTransfers(uint32_t render_target_count,
                     RenderTarget* const* render_targets,
@@ -817,14 +696,8 @@ class RenderTargetCache {
 
   DrawExtentEstimator draw_extent_estimator_;
 
-  // For host render targets.
-
   struct OwnershipRange {
     uint32_t end_tiles;
-    // Need to store keys, not pointers to render targets themselves, because
-    // ownership transfer is also what's used to determine when to place
-    // barriers with pixel shader interlock, and in this case there are no host
-    // render targets.
     // Render target this range is last used by.
     RenderTargetKey render_target;
     // Host target containing the current depth bits (8:31).
@@ -918,15 +791,6 @@ class RenderTargetCache {
   // last few frames. Returns nullptr if there's none.
   RenderTarget* ReuseRenderTarget(RenderTargetKey key);
 
-  // Checks if changing ownership of the range to the specified render target
-  // would require transferring data - primarily for barrier placement on the
-  // pixel shader interlock path (where transfers do not involve copying, but
-  // barriers are still needed before accessing ranges written before the
-  // barrier and addressed by different target-independent rasterization pixel
-  // positions.
-  bool WouldOwnershipChangeRequireTransfers(RenderTargetKey dest,
-                                            uint32_t start_tiles_base_relative,
-                                            uint32_t length_tiles) const;
   bool IsHostDepthCurrent(RenderTargetKey depth_target,
                           uint32_t start_tiles_base_relative,
                           uint32_t length_tiles) const;
@@ -985,10 +849,6 @@ class RenderTargetCache {
   // since standard containers use dynamic allocation for elements, though
   // changes to this throughout a frame are pretty rare.
   std::map<uint32_t, OwnershipRange> ownership_ranges_;
-  // PA_SC_WINDOW_OFFSET of the last interlock draw with the offset in the
-  // EDRAM bases, 0 for one with it in the viewport, UINT32_MAX after a full
-  // barrier. Bits 15 and 31 aren't used.
-  uint32_t interlock_last_window_offset_ = UINT32_MAX;
   // Tiles with the window offset kept in the viewport, the offset with the
   // surface pitch and MSAA, with the last frame a draw was at them.
   struct WindowOffsetKeptInViewport {
@@ -1001,7 +861,6 @@ class RenderTargetCache {
 
   // Render targets actually used by the draw call with the last successful
   // update. 0 is depth, color starting from 1, nullptr if not bound.
-  // Only valid for non-pixel-shader-interlock paths.
   RenderTarget*
       last_update_used_render_targets_[1 + xenos::kMaxColorRenderTargets] = {};
   // Bit (pitch_tiles_at_32bpp * 3 + MSAA samples log2) of the pitch classes
@@ -1049,7 +908,6 @@ class RenderTargetCache {
   // (58410954 does this often with color). Must also be used to determine
   // whether it's safe to enable depth / stencil or writing to a specific color
   // render target in the pipeline for this draw call.
-  // Only valid for non-pixel-shader-interlock paths.
   RenderTarget* last_update_accumulated_render_targets_
       [1 + xenos::kMaxColorRenderTargets] = {};
   // If false, the next update must copy last_update_used_render_targets_ to

@@ -240,8 +240,7 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
       reg::RB_DEPTHCONTROL normalized_depth_control,
       uint32_t normalized_color_mask,
       VulkanRenderTargetCache::RenderPassKey render_pass_key, bool zpd_total,
-      bool viz_survey, const AsyncPipelinePlan& async_plan,
-      Pipeline** pipeline_out);
+      const AsyncPipelinePlan& async_plan, Pipeline** pipeline_out);
 
   // True while this draw must be fed the ucode interpreter's inputs (full float
   // constants + ucode location). False once hot-swapped to the real VS.
@@ -363,9 +362,8 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
     // Selects counting the depth-only fragment shader
     // when there's no guest PS.
     uint32_t zpd_total : 1;  // 10
-    // Survey draw for conditional rendering (FSI + occlusion_query_viz).
-    // Selects the depth-only fragment shader. Surveys don't have a guest PS.
-    uint32_t viz_survey : 1;  // 11
+    // Unused, keeps the stored description layout.
+    uint32_t unused_11 : 1;  // 11
     // Converts the depth to float24 in the depth-only fragment shader when
     // there's no guest PS.
     uint32_t depth_float24_convert : 1;  // 12
@@ -453,7 +451,7 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
       reg::RB_DEPTHCONTROL normalized_depth_control,
       uint32_t normalized_color_mask,
       VulkanRenderTargetCache::RenderPassKey render_pass_key, bool zpd_total,
-      bool viz_survey, PipelineDescription& description_out) const;
+      PipelineDescription& description_out) const;
 
   // Whether the pipeline for the given description is supported by the device.
   bool ArePipelineRequirementsMet(const PipelineDescription& description) const;
@@ -509,8 +507,7 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
   void StoreCreatedPipeline(const PipelineCreationArguments& creation_arguments,
                             VkPipeline pipeline, bool creating_placeholder);
 
-  // The pixel shader a placeholder pipeline rasterizes with. The no-op one
-  // draws nothing on the FSI path, where depth goes through the pixel shader.
+  // The pixel shader a placeholder pipeline rasterizes with.
   VkShaderModule GetPlaceholderFragmentShader(
       const PipelineCreationArguments& creation_arguments,
       bool allow_debug_color) const;
@@ -577,16 +574,7 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
                      GeometryShaderKey::Hasher>
       geometry_shaders_;
 
-  // Empty depth-only pixel shader for writing to depth buffer using fragment
-  // shader interlock when no Xenos pixel shader provided.
-  // One per guest sample count - FSI shaders are specialized for it.
-  VkShaderModule
-      depth_only_fragment_shaders_[size_t(xenos::MsaaSamples::k4X) + 1] = {};
-  // VIZ survey variants of the above, counting only ZPass as a flag.
-  VkShaderModule
-      viz_survey_fragment_shaders_[size_t(xenos::MsaaSamples::k4X) + 1] = {};
-  // Host render target path - keeps FBO draws that write nothing rasterized
-  // for occlusion queries.
+  // Keeps draws that write nothing rasterized for occlusion queries.
   VkShaderModule depth_only_fragment_shader_ = VK_NULL_HANDLE;
 
   // Substitute depth-only pixel shaders that perform float24 conversion of the

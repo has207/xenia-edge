@@ -169,12 +169,6 @@ void QuickSettingsDialog::Build() {
     remember_label("gpu", gpu_label);
     add_form_row(grid, gpu_label, gpu);
 
-    auto* rt = add_combo(box, "render_target_path",
-                         find_options("render_target_path"));
-    auto* rt_label = add_label(box, _("Rendering:"));
-    remember_label("render_target_path", rt_label);
-    add_form_row(grid, rt_label, rt);
-
     auto* scale = new wxChoice(box, wxID_ANY);
     for (const auto& option : kResolutionScales) {
       if (option.x == 1 && option.y == 1) {
@@ -198,10 +192,7 @@ void QuickSettingsDialog::Build() {
     add_form_row(grid, scale_label, scale);
 
 #if XE_PLATFORM_MAC
-    // Metal and the null backend don't implement render target path
-    // selection or resolution scaling.
-    rt->Disable();
-    rt_label->Disable();
+    // Metal and the null backend don't implement resolution scaling.
     scale->Disable();
     scale_label->Disable();
 #endif
