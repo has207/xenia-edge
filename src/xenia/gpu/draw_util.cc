@@ -129,8 +129,32 @@ reg::RB_DEPTHCONTROL GetNormalizedDepthControl(const RegisterFile& regs) {
       depthcontrol.zfunc == xenos::CompareFunction::kAlways) {
     depthcontrol.z_enable = 0;
   }
-  // Stencil is more complex and is expected to be usually enabled explicitly
-  // when needed.
+  // Same for stencil that always passes and writes nothing on either face.
+  // 425307D9 binds such a stencil buffer at 0 for its upscale to a 1280x720
+  // target at 630, and as a used render target it clamped the color range to
+  // the 630 tiles between the bases.
+  if (depthcontrol.stencil_enable) {
+    auto stencil_inert = [&depthcontrol](xenos::CompareFunction func,
+                                         xenos::StencilOp zpass,
+                                         xenos::StencilOp zfail,
+                                         reg::RB_STENCILREFMASK ref_mask) {
+      return func == xenos::CompareFunction::kAlways &&
+             (!ref_mask.stencilwritemask ||
+              (zpass == xenos::StencilOp::kKeep &&
+               (!depthcontrol.z_enable || zfail == xenos::StencilOp::kKeep)));
+    };
+    if (stencil_inert(depthcontrol.stencilfunc, depthcontrol.stencilzpass,
+                      depthcontrol.stencilzfail,
+                      regs.Get<reg::RB_STENCILREFMASK>()) &&
+        (!depthcontrol.backface_enable ||
+         stencil_inert(depthcontrol.stencilfunc_bf,
+                       depthcontrol.stencilzpass_bf,
+                       depthcontrol.stencilzfail_bf,
+                       regs.Get<reg::RB_STENCILREFMASK>(
+                           XE_GPU_REG_RB_STENCILREFMASK_BF)))) {
+      depthcontrol.stencil_enable = 0;
+    }
+  }
   return depthcontrol;
 }
 
