@@ -9,6 +9,7 @@
 
 #include "xenia/gpu/shader_translator.h"
 
+#include <algorithm>
 #include <cstdarg>
 
 #include "xenia/base/logging.h"
@@ -1236,17 +1237,68 @@ void GatherEntryRoundingSensitivity(
     uint64_t (&entry_registers)[xenos::kMaxShaderTempRegisters / 16],
     std::vector<uint8_t>& alu_results) {
   uint32_t cf_index_count = uint32_t(execs.size());
+
+  // Consecutive execs conditional on the same bool constant, with only
+  // instructionless control flow between them, either all run or all are
+  // skipped. Whether control flow goes on within such a run after each, and
+  // where the run ends.
+  auto goes_only_to_next = [&](uint32_t cf_index) {
+    return successors[cf_index].size() == 1 &&
+           successors[cf_index][0] == cf_index + 1;
+  };
+  std::vector<uint8_t> runs_into_next(cf_index_count, 0);
+  for (uint32_t cf_index = 0; cf_index < cf_index_count; ++cf_index) {
+    const ParsedExecInstruction& exec = execs[cf_index];
+    if (exec.type != ParsedExecInstruction::Type::kConditional ||
+        !goes_only_to_next(cf_index)) {
+      continue;
+    }
+    uint32_t next = cf_index + 1;
+    while (next < cf_index_count &&
+           execs[next].type == ParsedExecInstruction::Type::kUnconditional &&
+           !execs[next].instruction_count && goes_only_to_next(next)) {
+      ++next;
+    }
+    if (next < cf_index_count &&
+        execs[next].type == ParsedExecInstruction::Type::kConditional &&
+        execs[next].bool_constant_index == exec.bool_constant_index &&
+        execs[next].condition == exec.condition) {
+      std::fill(runs_into_next.begin() + cf_index,
+                runs_into_next.begin() + next, uint8_t(1));
+    }
+  }
+  std::vector<uint32_t> run_ends(cf_index_count);
+  for (uint32_t cf_index = cf_index_count; cf_index-- > 0;) {
+    run_ends[cf_index] =
+        runs_into_next[cf_index] ? run_ends[cf_index + 1] : cf_index;
+  }
+
   std::vector<RoundingSensitiveValues> values_before(cf_index_count);
+  // If the exec runs, for the one before it in its run.
+  std::vector<RoundingSensitiveValues> values_before_if_run(cf_index_count);
   bool values_changed;
   do {
     values_changed = false;
     for (uint32_t cf_index = cf_index_count; cf_index-- > 0;) {
       RoundingSensitiveValues values;
-      for (uint32_t successor : successors[cf_index]) {
-        values.Merge(values_before[successor]);
+      if (runs_into_next[cf_index]) {
+        values = values_before_if_run[cf_index + 1];
+      } else {
+        for (uint32_t successor : successors[cf_index]) {
+          values.Merge(values_before[successor]);
+        }
       }
       const ParsedExecInstruction& exec = execs[cf_index];
-      RoundingSensitiveValues values_if_skipped = values;
+      bool may_skip =
+          exec.type != ParsedExecInstruction::Type::kUnconditional ||
+          runs_into_next[cf_index];
+      // Skipping also skips the rest of the run.
+      RoundingSensitiveValues values_if_skipped;
+      if (may_skip) {
+        for (uint32_t successor : successors[run_ends[cf_index]]) {
+          values_if_skipped.Merge(values_before[successor]);
+        }
+      }
       for (uint32_t i = exec.instruction_count; i-- > 0;) {
         uint32_t address = exec.instruction_address + i;
         if (address >= alu_results.size()) {
@@ -1257,7 +1309,11 @@ void GatherEntryRoundingSensitivity(
             ((exec.sequence >> (i * 2)) & 0b01) != 0, shader_type,
             vertex_fetch_addresses_only, values, alu_results[address]);
       }
-      if (exec.type != ParsedExecInstruction::Type::kUnconditional) {
+      if (!(values == values_before_if_run[cf_index])) {
+        values_before_if_run[cf_index] = values;
+        values_changed = true;
+      }
+      if (may_skip) {
         values.Merge(values_if_skipped);
       }
       if (!(values == values_before[cf_index])) {
