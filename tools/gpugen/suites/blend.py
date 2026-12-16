@@ -8,7 +8,11 @@ in each channel, the rest random 24-bit fractions; 'src wide'/'dst wide' in
 [-4, 40) for the float formats.
 
 The 7e3 formats also blend 'src' over 'dst' LAYERS times in a row, which
-shows their 2-bit alpha being rounded after each blend.
+shows their 2-bit alpha being rounded after each blend, and 'alpha ramp',
+the source alpha i / 1024 or (i - 1023) / 1024 from texel 1024 up, over
+'dst alpha 0 1' and 'dst alpha 2 3', the alpha (i // 1024) / 3 and
+(2 + i // 1024) / 3, which shows every source alpha the fixed point holds
+over every destination alpha.
 """
 
 import os
@@ -24,6 +28,7 @@ ZERO, ONE, SRC_COLOR, INV_SRC_COLOR = 0, 1, 4, 5
 SRC_ALPHA, INV_SRC_ALPHA = 6, 7
 DST_COLOR, DST_ALPHA = 8, 10
 CONSTANT_COLOR, INV_CONSTANT_COLOR, SRC_ALPHA_SATURATE = 12, 13, 16
+CONSTANT_ALPHA, INV_CONSTANT_ALPHA = 14, 15
 ADD, SUBTRACT, MIN, MAX, REV_SUBTRACT = 0, 1, 2, 3, 4
 NO_BLEND = 0x00010001
 CONSTANT = (0.3, 0.6, 0.9, 0.1)
@@ -68,6 +73,19 @@ DESTINATION_FACTOR_MODES = [
     ('destination alpha rgb only', blend(DST_ALPHA, ADD, INV_SRC_ALPHA),
      0x7),
 ]
+# Alpha blends of 'alpha ramp' on the 7e3 formats. The last has the blend
+# constant in the color.
+ALPHA_RAMP_MODES = [
+    ('alpha', blend(SRC_ALPHA, ADD, INV_SRC_ALPHA)),
+    ('premultiplied', blend(ONE, ADD, INV_SRC_ALPHA)),
+    ('min', blend(ONE, MIN, ONE)), ('max', blend(ONE, MAX, ONE)),
+    ('source alpha', blend(SRC_ALPHA, ADD, ZERO)),
+    ('alpha add', blend(SRC_ALPHA, ADD, ONE)),
+    ('add', blend(ONE, ADD, ONE)),
+    ('constant alpha', blend(CONSTANT_ALPHA, ADD, INV_CONSTANT_ALPHA,
+                             (SRC_ALPHA, ADD, INV_SRC_ALPHA))),
+]
+ALPHA_RAMP_DESTINATIONS = ['dst alpha 0 1', 'dst alpha 2 3']
 # rb.FORMATS entries blending 'src' over 'dst', and the float ones blending
 # the wide textures.
 UNIT_FORMATS = ['8_8_8_8', '8_8_8_8_GAMMA', '2_10_10_10', '16_16_16_16',
@@ -94,6 +112,14 @@ def unit_texture(rng, dst):
 
 def wide_texture(rng):
     return [f2w(rng.uniform(-4, 40)) for _ in range(4 * rb.WIDTH * rb.HEIGHT)]
+
+
+def alpha_texture(rgb, alpha):
+    """`rgb` in the color, alpha(i) in the alpha of texel i."""
+    words = []
+    for i in range(rb.WIDTH * rb.HEIGHT):
+        words += [f2w(rgb)] * 3 + [f2w(alpha(i))]
+    return words
 
 
 def build(suite):
@@ -160,3 +186,25 @@ def build(suite):
             rb.test(suite, f'{fname} {mode} x{LAYERS}', 'src', state, resolve,
                     passes=layers,
                     after_passes=[('RB_BLENDCONTROL0', [control])])
+    # The 2-bit alpha of the 7e3 formats, which truncates what the blend
+    # gives: every source alpha of the fixed point over each destination
+    # alpha.
+    suite.add_texture('alpha ramp', alpha_texture(
+        0.75, lambda i: (i % 1024 + i // 1024) / 1024))
+    for first, name in enumerate(ALPHA_RAMP_DESTINATIONS):
+        suite.add_texture(name, alpha_texture(
+            0.25, lambda i, first=first: (2 * first + i // 1024) / 3))
+    for fname in ('2_10_10_10_FLOAT', '2_10_10_10_FLOAT_AS_16_16_16_16'):
+        _, rt_format, _, dest_format, number = formats[fname]
+        state = rb.registers(rt_format) + [
+            ('RB_BLEND_RED', [f2w(v) for v in CONSTANT])]
+        resolve = gpugen.resolve_registers(
+            rb.WIDTH, rb.HEIGHT, dest_format, rb.TEXEL_BYTES[dest_format],
+            number)
+        for mode, control in ALPHA_RAMP_MODES:
+            for dst in ALPHA_RAMP_DESTINATIONS:
+                rb.test(suite, f'{fname} ramp {mode} over {dst[10:]}',
+                        'alpha ramp', state, resolve,
+                        passes=[([('RB_BLENDCONTROL0', [NO_BLEND])],
+                                 rb.fetch(dst))],
+                        after_passes=[('RB_BLENDCONTROL0', [control])])
