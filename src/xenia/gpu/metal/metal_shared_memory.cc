@@ -42,7 +42,7 @@ bool MetalSharedMemory::Initialize() {
     return false;
   }
 
-  // Create Metal buffer - similar to D3D12's approach
+  // Create the Metal buffer.
   // On Apple Silicon, ResourceStorageModeShared gives CPU/GPU access
   void* xbox_ram = memory().TranslatePhysical(0);
   if (!xbox_ram) {

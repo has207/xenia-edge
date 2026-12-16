@@ -235,8 +235,7 @@ bool VulkanPipelineCache::Initialize() {
 
   // Substitute fragment shaders for guest depth-only draws converting the
   // depth to float24 - keep the depth buffer's encoding consistent with
-  // PS-converted draws (matches the DXBC backend's
-  // float24_{truncate,round}_ps).
+  // PS-converted draws.
   // Not on the FSI path - it converts the depth in the EDRAM ROP itself, and
   // the modification keeps the sample count where the mode would be.
   if (!edram_fragment_shader_interlock &&
@@ -1345,7 +1344,7 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
   PipelineGeometryShader geometry_shader = PipelineGeometryShader::kNone;
   PipelinePrimitiveTopology primitive_topology;
 
-  // Handle tessellated and non-tessellated draws separately, like D3D12.
+  // Handle tessellated and non-tessellated draws separately.
   if (primitive_processing_result.IsTessellated()) {
     // Tessellation is enabled - use patch list topology.
     primitive_topology = PipelinePrimitiveTopology::kPatchList;

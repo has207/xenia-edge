@@ -56,8 +56,8 @@ DECLARE_bool(ignore_32bit_vertex_index_support);
 namespace xe {
 namespace gpu {
 
-// Normalizes primitive data in various ways for use with Direct3D 12 and Vulkan
-// (down to its minimum requirements plus the portability subset).
+// Normalizes primitive data in various ways for use with Vulkan (down to its
+// minimum requirements plus the portability subset) and Metal.
 //
 // This solves various issues:
 // - Triangle fans not supported on Direct3D 10+ and the Vulkan portability

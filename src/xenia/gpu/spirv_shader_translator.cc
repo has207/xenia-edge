@@ -82,16 +82,15 @@ DEFINE_bool(shader_bisect_cut, false,
 
 DEFINE_bool(spirv_pixel_interlock_only, false,
             "Use PixelInterlockOrderedEXT even where the device offers sample "
-            "interlock, matching what the D3D12 backend always does. Sample "
-            "granularity asks for the shader to be invoked per sample, which "
-            "changes what every position-dependent value in it sees.",
+            "interlock. Sample granularity asks for the shader to be invoked "
+            "per sample, which changes what every position-dependent value in "
+            "it sees.",
             "GPU.Debug");
 
 DEFINE_bool(spirv_disable_signed_zero_inf_nan_preserve, false,
             "Drop the SignedZeroInfNanPreserve capability from SPIR-V "
-            "shaders, which the D3D12 backend never requests. It governs what "
-            "reciprocal, logarithm and the min/max clamps do with infinities "
-            "and NaNs.",
+            "shaders. It governs what reciprocal, logarithm and the min/max "
+            "clamps do with infinities and NaNs.",
             "GPU.Debug");
 
 DEFINE_bool(spirv_fine_derivatives, false,
@@ -1296,8 +1295,7 @@ std::vector<uint8_t> SpirvShaderTranslator::CompleteTranslation() {
                                  spv::ExecutionModeDepthReplacing);
       // Truncating float24 conversion of the rasterizer's own depth rounds
       // towards zero, so the output is always <= the original - announce that
-      // to keep coarse early-Z culling possible. Matches SV_DepthLessEqual in
-      // the DXBC backend.
+      // to keep coarse early-Z culling possible.
       if (!current_shader().writes_depth() && !DSV_IsApplyingPolygonOffset() &&
           GetHostRtShaderModification().pixel.depth_stencil_mode ==
               Modification::DepthStencilMode::kFloat24Truncating) {
@@ -1348,9 +1346,8 @@ std::vector<uint8_t> SpirvShaderTranslator::CompleteTranslation() {
           break;
       }
       // Tessellation spacing. In SPIR-V the spacing is part of the domain
-      // shader rather than the hull shader. Match the Direct3D 12 hull shader
-      // partitioning - integer (equal) for discrete, fractional even for
-      // continuous and adaptive.
+      // shader rather than the hull shader - integer (equal) for discrete,
+      // fractional even for continuous and adaptive.
       builder_->addExecutionMode(function_main_,
                                  shader_modification.vertex.tessellation_mode ==
                                          xenos::TessellationMode::kDiscrete
@@ -1358,9 +1355,8 @@ std::vector<uint8_t> SpirvShaderTranslator::CompleteTranslation() {
                                      : spv::ExecutionModeSpacingFractionalEven);
       // Vertex ordering. Xenia does not flip the clip space Y on Vulkan
       // (origin_bottom_left is false, so ndc_scale.y keeps the guest sign), so
-      // the tessellator must wind the same way as the Direct3D 12 hull shaders,
-      // which use triangle_cw. Counter-clockwise here inverts the facing and
-      // the guest backface culling removes the whole surface.
+      // the tessellator must wind clockwise. Counter-clockwise here inverts
+      // the facing and the guest backface culling removes the whole surface.
       builder_->addExecutionMode(function_main_,
                                  spv::ExecutionModeVertexOrderCw);
     } else {
@@ -1457,9 +1453,9 @@ void SpirvShaderTranslator::PostTranslation() {
       shader_binding.mip_filter = translator_binding.mip_filter;
       shader_binding.aniso_filter = translator_binding.aniso_filter;
     }
-    // Publish the bindings to draw-thread readers (GetGuestMesaSpirvShader)
-    // after they are fully written, so a PS translated on a creation thread is
-    // only consulted once its bindings are complete.
+    // Publish the bindings to draw-thread readers after they are fully
+    // written, so a PS translated on a creation thread is only consulted once
+    // its bindings are complete.
     spirv_shader->bindings_ready_.store(true, std::memory_order_release);
   } else if (spirv_shader) {
     // Wait for the translation still publishing the shader's bindings since
@@ -1981,8 +1977,7 @@ spv::Id SpirvShaderTranslator::ClampVertexIndex(spv::Id vertex_index) {
 void SpirvShaderTranslator::StartVertexOrTessEvalShaderBeforeMain() {
   // Create the inputs.
   if (IsSpirvTessEvalShader()) {
-    // Per-control-point index input from the hull shader, mirroring the control
-    // point input read by the Direct3D 12 domain shader. The hull shader has
+    // Per-control-point index input from the hull shader. The hull shader has
     // already applied the endian swap, the vertex index offset, the low 24-bit
     // wrap and the min/max clamp, so this is the index the guest expects rather
     // than the raw gl_PrimitiveID. The array size matches the hull shader's
@@ -2426,7 +2421,7 @@ void SpirvShaderTranslator::StartVertexOrTessEvalShaderInMain() {
           // location and the first control point index, r1 for the other
           // three).
           assert_true(register_count() >= 2);
-          // Quad domain CP-indexed, matching the Direct3D 12 domain shader:
+          // Quad domain CP-indexed:
           // r0.xy = domain location, r0.z = control point index 0,
           // r1.xyz = control point indices 1, 2, 3 (already endian swapped and
           // converted to float by the host vertex and hull shaders).
@@ -2488,8 +2483,7 @@ void SpirvShaderTranslator::StartVertexOrTessEvalShaderInMain() {
               spv::NoPrecision, type_float2_, tess_coord, uint_vector_temp_);
           // Read the patch index from control point 0 (already endian swapped,
           // offset, wrapped and clamped by the host vertex and hull shaders),
-          // matching the Direct3D 12 domain shader, rather than using the raw
-          // gl_PrimitiveID.
+          // rather than using the raw gl_PrimitiveID.
           id_vector_temp_.clear();
           id_vector_temp_.push_back(const_int_0_);
           spv::Id patch_index_float = builder_->createLoad(
@@ -2544,8 +2538,7 @@ void SpirvShaderTranslator::StartVertexOrTessEvalShaderInMain() {
             Shader::HostVertexShaderType::kTriangleDomainPatchIndexed) {
           // Read the patch index from control point 0 (already endian swapped,
           // offset, wrapped and clamped by the host vertex and hull shaders),
-          // matching the Direct3D 12 domain shader, rather than using the raw
-          // gl_PrimitiveID.
+          // rather than using the raw gl_PrimitiveID.
           id_vector_temp_.clear();
           id_vector_temp_.push_back(const_int_0_);
           spv::Id patch_index_float = builder_->createLoad(
@@ -2562,8 +2555,8 @@ void SpirvShaderTranslator::StartVertexOrTessEvalShaderInMain() {
                                     spv::StorageClassFunction,
                                     var_main_registers_, id_vector_temp_));
           // Store swizzle indicator (0.0f = identity) to r1.y
-          // According to D3D12 implementation and comments in
-          // adaptive_triangle.hs.glsl, r1.y == 0 means identity swizzle.
+          // According to adaptive_triangle.hs.glsl, r1.y == 0 means identity
+          // swizzle.
           id_vector_temp_.clear();
           id_vector_temp_.push_back(builder_->makeIntConstant(1));
           id_vector_temp_.push_back(builder_->makeIntConstant(1));
@@ -2574,8 +2567,7 @@ void SpirvShaderTranslator::StartVertexOrTessEvalShaderInMain() {
         } else if (host_type ==
                    Shader::HostVertexShaderType::kTriangleDomainCPIndexed) {
           // Store the three control point indices (already endian swapped and
-          // converted to float by the host vertex and hull shaders) to r1.xyz,
-          // matching the Direct3D 12 domain shader.
+          // converted to float by the host vertex and hull shaders) to r1.xyz.
           for (uint32_t i = 0; i < 3; ++i) {
             id_vector_temp_.clear();
             id_vector_temp_.push_back(builder_->makeIntConstant(int(i)));
@@ -3283,7 +3275,7 @@ void SpirvShaderTranslator::CompleteVertexOrTessEvalShaderInMain() {
                                     id_vector_temp_),
         spv::NoPrecision);
     // Test the integer bits 0:30 rather than comparing the float to avoid
-    // denormal flushing affecting the result (matching the Direct3D 12 path).
+    // denormal flushing affecting the result.
     spv::Id vertex_killed = builder_->createBinOp(
         spv::OpINotEqual, type_bool_,
         builder_->createBinOp(
@@ -4999,7 +4991,7 @@ void SpirvShaderTranslator::StoreResult(const InstructionResult& result,
       assert_true(current_shader().writes_depth());
       assert_true(output_or_var_fragment_depth_ != spv::NoResult);
       target_pointer = output_or_var_fragment_depth_;
-      // Depth outside [0, 1] needs to be clamped for safety, similar to D3D12.
+      // Depth outside [0, 1] needs to be clamped for safety.
       // Though 20e4 float depth can store values between 1 and 2, it's a very
       // unusual case. In Vulkan, gl_FragDepth can accept any values when the
       // depth buffer is floating-point, but we clamp for consistency.

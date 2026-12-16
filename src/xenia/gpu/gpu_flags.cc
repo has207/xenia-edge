@@ -162,7 +162,7 @@ bool IsGpuDebugMarkersEnabled() {
   return result;
 }
 
-// TODO(Triang3l): Make accuracy (ROV/FSI) the default when it's optimized
+// TODO(Triang3l): Make accuracy (FSI) the default when it's optimized
 // better (for instance, using static shader modifications to pass render
 // target parameters).
 DEFINE_string(
@@ -175,15 +175,14 @@ DEFINE_string(
     "  Lower accuracy (limited pixel format support).\n"
     "  Performance limited primarily by render target layout changes requiring "
     "copying, but generally higher.\n"
-    "  Maps to 'fbo' on Vulkan and 'rtv' on D3D12.\n"
+    "  Maps to 'fbo' on Vulkan.\n"
     " accuracy:\n"
     "  Manual pixel packing, blending and depth/stencil testing, with free "
     "render target layout changes.\n"
-    "  Requires GPU supporting fragment shader interlock (Vulkan) or "
-    "rasterizer-ordered views (D3D12).\n"
+    "  Requires GPU supporting fragment shader interlock (Vulkan).\n"
     "  Highest accuracy (all pixel formats handled in software).\n"
     "  Performance limited primarily by overdraw.\n"
-    "  Maps to 'fsi' on Vulkan and 'rov' on D3D12.",
+    "  Maps to 'fsi' on Vulkan.",
     "GPU");
 
 DEFINE_bool(submit_on_primary_buffer_end, true,

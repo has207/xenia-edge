@@ -4262,7 +4262,7 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
       for (uint32_t j = 0; j <= uint32_t(need_stencil_bit_draws); ++j) {
         // j == 0 - color or depth.
         // j == 1 - stencil bits.
-        // Stencil bit writing always requires a different root signature,
+        // Stencil bit writing always requires a different pipeline layout,
         // handle these separately. Stencil never has a host depth source.
         // Clear previously set sort indices.
         for (const Transfer& transfer : current_transfers) {
@@ -5278,7 +5278,7 @@ void VulkanRenderTargetCache::RestoreEdramSnapshot(const void* snapshot) {
 
   switch (GetPath()) {
     case Path::kHostRenderTargets: {
-      // k_32_FLOAT because it's unambiguous, matching D3D12.
+      // k_32_FLOAT because it's unambiguous.
       VulkanRenderTarget* full_edram_render_target =
           static_cast<VulkanRenderTarget*>(
               PrepareFullEdram1280xRenderTargetForSnapshotRestoration(

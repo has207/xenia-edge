@@ -61,7 +61,7 @@ bool GetGPUSetting(GPUSetting setting);
 // backend can hold them.
 bool IsMemexportAwaited(bool used_vertex, bool used_pixel);
 
-// Shared pool capacity for D3D12 and Vulkan.
+// Host query pool capacity.
 constexpr uint32_t kQueryPoolCapacity = 8192;
 
 // Contiguous range of query indices for batched resolve/copy operations.
@@ -201,7 +201,7 @@ class CommandProcessor {
       const std::filesystem::path& cache_root, uint32_t title_id, bool blocking,
       std::function<void()> completion_callback = nullptr);
 
-  virtual void RequestFrameTrace(const std::filesystem::path& root_path);
+  void RequestFrameTrace(const std::filesystem::path& root_path);
   // Sets the frame numbers to capture as frame traces, counted by the swaps
   // before them. Must be called before Initialize.
   void SetTraceFrameNumbers(const std::filesystem::path& root_path,
@@ -287,15 +287,14 @@ class CommandProcessor {
     return (uint64_t(address) << 32) | uint64_t(length);
   }
 
-  // Constants for the shared resolve-downscale compute shader (used by the
-  // D3D12 and Vulkan backends to downscale a scaled resolve back to 1x).
+  // Constants for the resolve-downscale compute shader, which downscales a
+  // scaled resolve back to 1x.
   struct ResolveDownscaleConstants {
     uint32_t scale_x;          // 1 to kMaxDrawResolutionScaleAlongAxis
     uint32_t scale_y;          // 1 to kMaxDrawResolutionScaleAlongAxis
     uint32_t pixel_size_log2;  // 0=8bit, 1=16bit, 2=32bit, 3=64bit
     uint32_t chunk_count;      // Number of 1 KB chunks of 1x data to write
-    // Byte offset into the source buffer. On D3D12 this is 0 (the offset is
-    // baked into the source SRV); on Vulkan it is the real byte offset.
+    // Byte offset into the source buffer.
     uint32_t source_offset_bytes;
     // When non-zero, apply half-pixel offset correction by sampling from
     // (scale/2, scale/2) within each scaled block instead of (0, 0).
@@ -685,7 +684,7 @@ class CommandProcessor {
   }
   virtual bool IssueCopy() { return false; }
 
-  // Debug marker stubs for base class (overridden by D3D12/Vulkan backends).
+  // Debug marker stubs for base class (overridden by the Vulkan backend).
   bool debug_markers_enabled() const { return false; }
   void PushDebugMarker(const char* format, ...) {}
   void PopDebugMarker() {}

@@ -577,9 +577,8 @@ spv::Id SpirvShaderTranslator::AluMultiply(spv::Id a, spv::Id b) {
   if (!RoundsTowardZero() || RoundsTowardZeroInHardware()) {
     return product;
   }
-  // Fma isn't guaranteed to be fused (spirv_to_dxil splits 32-bit Fma into a
-  // multiply and an add), so recover the product error with a Veltkamp split
-  // and Dekker error sum instead.
+  // Fma isn't guaranteed to be fused, so recover the product error with a
+  // Veltkamp split and Dekker error sum instead.
   auto mul = [&](spv::Id x, spv::Id y) {
     return builder_->createNoContractionBinOp(spv::OpFMul, type, x, y);
   };

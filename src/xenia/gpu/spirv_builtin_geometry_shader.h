@@ -35,14 +35,12 @@ enum class BuiltinGeometryShaderType : uint32_t {
   kSnappedTriangles,
 };
 
-// Builds the SPIR-V for a built-in primitive-expansion geometry shader, shared
-// by the Vulkan backend (used directly) and the D3D12 backend (fed through
-// spirv_to_dxil). The shader reads the SpirvShaderTranslator vertex output
-// signature and SystemConstants layout, so it pairs with that translator's
-// vertex and pixel shaders on either backend. With precise_interpolation, it
-// also outputs what SpirvShaderTranslator::
-// UsesPreciseInterpolationGeometryShader pixel shaders read. Returns the SPIR-V
-// words.
+// Builds the SPIR-V for a built-in primitive-expansion geometry shader. The
+// shader reads the SpirvShaderTranslator vertex output signature and
+// SystemConstants layout, so it pairs with that translator's vertex and pixel
+// shaders. With precise_interpolation, it also outputs what
+// SpirvShaderTranslator::UsesPreciseInterpolationGeometryShader pixel shaders
+// read. Returns the SPIR-V words.
 std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     BuiltinGeometryShaderType type, uint32_t interpolator_count,
     uint32_t user_clip_plane_count, bool user_clip_plane_cull,

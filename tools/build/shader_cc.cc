@@ -1,7 +1,7 @@
 // Build-time shader compiler for Xenia's built-in shaders.
 //
-// Usage: xenia-shader-cc [--msl | --slang-dxil] [--depfile <path>]
-//                       <input> <output.h>
+// Usage: xenia-shader-cc [--msl | --slang-spirv | --slang-msl]
+//                       [--depfile <path>] <input> <output.h>
 //
 // Default: GLSL/XeSL -> SPIR-V, linked in-process via glslang and
 // SPIRV-Tools, emitted as `const uint32_t <id>[]`. Stage parsed from
@@ -12,10 +12,7 @@
 // --msl (Apple only): .xesl -> .metallib via `xcrun metal -x metal -D
 // SHADING_LANGUAGE_MSL_XE=1`, emitted as `const uint8_t <id>_metallib[]`.
 //
-// --slang-dxil: .slang -> DXIL via a hardcoded local slangc.exe, emitted as
-// `const uint8_t <id>[]`. Phase 1 of the Slang migration; the path will
-// move to FetchContent / env override before this lands in CI.
-// --slang-spirv: .slang -> SPIR-V via the same slangc, emitted as
+// --slang-spirv: .slang -> SPIR-V via slangc, emitted as
 // `const uint32_t <id>[]`. Vulkan binding mapping uses -fvk-use-dx-layout
 // + b/t/u/s shift 0 so HLSL register slots translate directly.
 // --slang-msl (Apple only): .slang -> .metal source via slangc, then
@@ -329,8 +326,9 @@ bool ReadBinaryFile(const std::filesystem::path& path,
   return bool(in);
 }
 
-// Emits `const uint8_t <symbol>[] = { 0x.., ... };` to path. Used for any
-// opaque binary blob (DXIL container, metallib, etc.).
+#ifdef XE_SHADER_CC_METAL
+
+// Emits `const uint8_t <symbol>[] = { 0x.., ... };` to path.
 bool WriteByteArrayHeader(const std::filesystem::path& path,
                           const std::string& symbol,
                           const std::vector<uint8_t>& bytes) {
@@ -352,8 +350,6 @@ bool WriteByteArrayHeader(const std::filesystem::path& path,
   out << "\n};\n";
   return bool(out);
 }
-
-#ifdef XE_SHADER_CC_METAL
 
 bool WriteMetallibHeader(const std::filesystem::path& path,
                          const std::string& identifier,
@@ -404,7 +400,6 @@ const char* SlangStageName(const std::string& stage_key) {
 
 int main(int argc, char** argv) {
   bool msl_mode = false;
-  bool slang_dxil_mode = false;
   bool slang_spirv_mode = false;
   bool slang_msl_mode = false;
   std::string depfile_path;
@@ -417,9 +412,6 @@ int main(int argc, char** argv) {
       return 1;
 #endif
       msl_mode = true;
-      ++arg_idx;
-    } else if (std::strcmp(argv[arg_idx], "--slang-dxil") == 0) {
-      slang_dxil_mode = true;
       ++arg_idx;
     } else if (std::strcmp(argv[arg_idx], "--slang-spirv") == 0) {
       slang_spirv_mode = true;
@@ -447,14 +439,12 @@ int main(int argc, char** argv) {
   }
   if (argc - arg_idx != 2) {
     std::fprintf(stderr,
-                 "Usage: %s [--msl | --slang-dxil | --slang-spirv | "
-                 "--slang-msl] [--depfile <path>] <input> <output>\n",
+                 "Usage: %s [--msl | --slang-spirv | --slang-msl] "
+                 "[--depfile <path>] <input> <output>\n",
                  argv[0]);
     return 1;
   }
-  if (int(msl_mode) + int(slang_dxil_mode) + int(slang_spirv_mode) +
-          int(slang_msl_mode) >
-      1) {
+  if (int(msl_mode) + int(slang_spirv_mode) + int(slang_msl_mode) > 1) {
     std::fprintf(stderr, "compile mode flags are mutually exclusive\n");
     return 1;
   }
@@ -551,7 +541,7 @@ int main(int argc, char** argv) {
     return 1;
   }
 
-  if (slang_dxil_mode || slang_spirv_mode || slang_msl_mode) {
+  if (slang_spirv_mode || slang_msl_mode) {
     const char* slang_stage = SlangStageName(stage_key);
     if (!slang_stage) {
       std::fprintf(stderr, "unsupported stage %s for slang modes\n",
@@ -570,10 +560,8 @@ int main(int argc, char** argv) {
                );
 
     // Per-target output extension and slangc -target flag.
-    const char* slang_target =
-        slang_dxil_mode ? "dxil" : (slang_spirv_mode ? "spirv" : "metal");
-    const char* tmp_ext =
-        slang_dxil_mode ? ".dxil" : (slang_spirv_mode ? ".spv" : ".metal");
+    const char* slang_target = slang_spirv_mode ? "spirv" : "metal";
+    const char* tmp_ext = slang_spirv_mode ? ".spv" : ".metal";
     auto slang_out = tmp_dir / (tag + tmp_ext);
     auto cleanup_slang = [&] {
       std::error_code ec;
@@ -597,10 +585,6 @@ int main(int argc, char** argv) {
         "-o",
         slang_out.string(),
     };
-    if (slang_dxil_mode) {
-      cmd.push_back("-profile");
-      cmd.push_back("sm_6_0");
-    }
     // Note: we don't pass -fvk-*-shift here — those flags would override the
     // explicit [[vk::binding(...)]] attributes that the xesl macros emit
     // when XE_SLANG is set, defeating the whole point. Shaders consumed by
@@ -641,8 +625,7 @@ int main(int argc, char** argv) {
     // does its own per-target lowering. Define the polyglot flags explicitly
     // (slangc warns on undefined identifiers in #if). XE_SLANG gates the
     // [[vk::binding]]/[[vk::push_constant]] surfacing in the HLSL macro
-    // branch — fxc/dxc would reject those attributes, but slangc consumes
-    // them (and ignores them for non-SPIR-V targets, harmlessly).
+    // branch, which slangc ignores for non-SPIR-V targets.
     cmd.insert(cmd.end(),
                {"-DSHADING_LANGUAGE_HLSL_XE=1", "-DSHADING_LANGUAGE_GLSL_XE=0",
                 "-DSHADING_LANGUAGE_MSL_XE=0",
@@ -660,20 +643,6 @@ int main(int argc, char** argv) {
     if (!depfile_path.empty() && !RetargetDepfile(depfile_path, output_path)) {
       cleanup_slang();
       return 1;
-    }
-
-    if (slang_dxil_mode) {
-      std::vector<uint8_t> bytes;
-      if (!ReadBinaryFile(slang_out, &bytes)) {
-        std::fprintf(stderr, "failed to read %s\n", slang_out.string().c_str());
-        cleanup_slang();
-        return 1;
-      }
-      cleanup_slang();
-      if (!WriteByteArrayHeader(output_path, identifier, bytes)) {
-        return 1;
-      }
-      return 0;
     }
 
     if (slang_spirv_mode) {

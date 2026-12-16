@@ -591,8 +591,7 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
 
   // Substitute depth-only pixel shaders that perform float24 conversion of the
   // rasterizer's depth, bound for guest depth-only draws when in-PS float24
-  // conversion is active and the depth buffer is D24FS8. Mirrors the DXBC
-  // backend's float24_{truncate,round}_ps.
+  // conversion is active and the depth buffer is D24FS8.
   VkShaderModule float24_truncate_fragment_shader_ = VK_NULL_HANDLE;
   VkShaderModule float24_round_fragment_shader_ = VK_NULL_HANDLE;
 

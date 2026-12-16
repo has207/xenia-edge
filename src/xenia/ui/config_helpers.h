@@ -56,7 +56,8 @@ inline const std::vector<CvarAlias>& GetCvarAliases() {
       {"systemlink_tunnel_port", "*", "network_tunnel_port", "*"},
       {"systemlink_tunnel_address", "*", "network_tunnel_address", "*"},
 #if XE_PLATFORM_WIN32
-      {"gpu", "any", "gpu", "d3d12"},
+      {"gpu", "any", "gpu", "vulkan"},
+      {"gpu", "d3d12", "gpu", "vulkan"},
       {"apu", "any", "apu", "xaudio2"},
       {"hid", "any", "hid", "sdl"},
 #elif XE_PLATFORM_LINUX
@@ -322,7 +323,7 @@ GetKnownEnumOptions() {
   static const std::map<std::string, std::vector<std::string>> options = []() {
     std::map<std::string, std::vector<std::string>> m = {
 #if XE_PLATFORM_WIN32
-        {"gpu", {"d3d12", "vulkan", "null"}},
+        {"gpu", {"vulkan", "null"}},
         {"apu", {"xaudio2", "sdl", "nop"}},
         {"hid", {"sdl", "nop"}},
 #elif XE_PLATFORM_LINUX
@@ -338,8 +339,6 @@ GetKnownEnumOptions() {
         {"apu", {"nop", "sdl"}},
         {"hid", {"sdl", "nop"}},
 #endif
-        {"d3d12_readback_resolve",
-         {"kCopy", "kComputeLuminance", "kComputeRGBA16"}},
         {"media_type", {"auto", "hdd", "odd"}},
         {"occlusion_query", {"fake", "fast", "fast-alt", "strict"}},
         {"render_target_path", {"performance", "accuracy"}},

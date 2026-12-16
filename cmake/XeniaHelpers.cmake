@@ -335,13 +335,12 @@ function(xe_shader_rules_metal target shader_dir)
   target_sources(${target} PRIVATE ${_sources})
 endfunction()
 
-# xe_shader_rules_slang(target shader_dir TARGET dxil|spirv|msl)
+# xe_shader_rules_slang(target shader_dir TARGET spirv|msl)
 #
 # Compiles *.slang files via xenia-shader-cc, which drives slangc. slangc is
 # taken from SLANGC_PATH, or the .slang/ tree populated by
 # `./xenia-build.py slang`. One call per backend; per-backend CMakeLists invokes it with
 # the appropriate TARGET option to populate its bytecode tree:
-#   dxil  -> bytecode/d3d12_dxil/<id>.h     (const uint8_t)
 #   spirv -> bytecode/vulkan_spirv/<id>.h   (const uint32_t)
 #   msl   -> bytecode/metal/<id>.h          (const uint8_t, _metallib suffix)
 function(xe_shader_rules_slang target shader_dir)
@@ -349,11 +348,7 @@ function(xe_shader_rules_slang target shader_dir)
   if(NOT ARG_TARGET)
     message(FATAL_ERROR "xe_shader_rules_slang: TARGET is required")
   endif()
-  if(ARG_TARGET STREQUAL "dxil")
-    set(_subdir "d3d12_dxil")
-    set(_flag "--slang-dxil")
-    set(_label "DXIL")
-  elseif(ARG_TARGET STREQUAL "spirv")
+  if(ARG_TARGET STREQUAL "spirv")
     set(_subdir "vulkan_spirv")
     set(_flag "--slang-spirv")
     set(_label "SPIR-V")
@@ -366,7 +361,7 @@ function(xe_shader_rules_slang target shader_dir)
     set(_label "Metal")
   else()
     message(FATAL_ERROR
-            "xe_shader_rules_slang: TARGET must be dxil|spirv|msl")
+            "xe_shader_rules_slang: TARGET must be spirv|msl")
   endif()
 
   get_filename_component(shader_dir "${shader_dir}" ABSOLUTE)
@@ -406,29 +401,12 @@ function(xe_shader_rules_slang target shader_dir)
     if(NOT _stage IN_LIST _valid_stages)
       continue()
     endif()
-    # For spirv/msl: defer to the legacy spirv/metal rules when a hand-tuned
-    # .glsl/.xesl twin still exists at the same id, so we don't double-generate
-    # the same output header. Once the .slang version is proven for those
-    # backends and the twin is deleted, this skip stops kicking in.
-    if(ARG_TARGET STREQUAL "spirv" OR ARG_TARGET STREQUAL "msl")
-      if(EXISTS "${shader_dir}/${_basename}.glsl"
-         OR EXISTS "${shader_dir}/${_basename}.xesl")
+    # `// XE_NO_MSL` in the source skips the msl target.
+    if(ARG_TARGET STREQUAL "msl")
+      file(STRINGS "${src}" _xe_no_msl LIMIT_COUNT 1
+           REGEX "^[ \t]*//[ \t]*XE_NO_MSL")
+      if(_xe_no_msl)
         continue()
-      endif()
-      # Source-level opt-outs:
-      #   `// XE_DXIL_ONLY` — skip both spirv and msl (D3D12-only shader).
-      #   `// XE_NO_MSL`    — skip only msl (cross-target sans Metal).
-      file(STRINGS "${src}" _xe_dxil_only LIMIT_COUNT 1
-           REGEX "^[ \t]*//[ \t]*XE_DXIL_ONLY")
-      if(_xe_dxil_only)
-        continue()
-      endif()
-      if(ARG_TARGET STREQUAL "msl")
-        file(STRINGS "${src}" _xe_no_msl LIMIT_COUNT 1
-             REGEX "^[ \t]*//[ \t]*XE_NO_MSL")
-        if(_xe_no_msl)
-          continue()
-        endif()
       endif()
     endif()
     if(NOT _slangc)

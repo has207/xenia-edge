@@ -4,7 +4,7 @@
 // Renders the real geometry of a guest vertex shader by interpreting its ucode
 // while the real shader translates+compiles in the background. The pipeline
 // cache hot-swaps to the compiled VS when ready. Built once, reused for every
-// guest VS. Single source, compiled to SPIR-V (Vulkan) and DXIL (D3D12).
+// guest VS.
 //
 // Reads the same descriptor bindings a translated guest VS uses (see
 // SpirvShaderTranslator DescriptorSet / ConstantBuffer):
@@ -14,10 +14,9 @@
 //   set 0 binding 0 shared memory (guest RAM) - both the vertex data AND ucode,
 //     so no separate attachment is needed. Shared memory is guest-endian, so
 //     ucode dwords are byte-swapped to host order here.
-// Interpreter logic is shared with the D3D12 front-end via
-// ucode_interpreter_core.hlsli.
+// Interpreter logic is in ucode_interpreter_core.hlsli.
 
-#include "../../ui/shaders/xesl.xesli"  // XE_VK_BINDING (SPIR-V set/binding + HLSL register)
+#include "../../ui/shaders/xesl.xesli"  // XE_VK_BINDING
 
 #define REG_COUNT 64
 #define MAX_INTERP 16
@@ -27,15 +26,11 @@
 //   [0].x flags   [0].w vertex_index_endian   [1].x vertex_base_index
 //   [2].xyz ndc_scale   [3].xyz ndc_offset   [33].zw vertex_index_min_max
 //   [34].x interpreter_ucode_base_dwords   [34].y interpreter_cf_instr_count
-// DXIL registers match the D3D12 Mesa (spirv_to_dxil) root signature: guest
-// constant buffers live in space1 (system b0, float-vertex b1, bool/loop b3,
-// fetch b4) and shared memory is the t0 space0 SRV. On Vulkan the register()
-// is ignored, the [[vk::binding]] set/binding from XE_VK_BINDING is used.
-XE_VK_BINDING(1, 0) cbuffer xe_system_constants : register(b0, space1) { uint4 xe_sys[35]; };
-XE_VK_BINDING(1, 1) cbuffer xe_float_constants : register(b1, space1) { float4 xe_float[256]; };
-XE_VK_BINDING(1, 3) cbuffer xe_bool_loop_constants : register(b3, space1) { uint4 xe_bool_loop[10]; }; // bool[2]+loop[8]
-XE_VK_BINDING(1, 4) cbuffer xe_fetch_constants : register(b4, space1) { uint4 xe_fetch[48]; };          // 32*6 dwords
-XE_VK_BINDING(0, 0) ByteAddressBuffer xe_shared_memory : register(t0, space0);
+XE_VK_BINDING(1, 0) cbuffer xe_system_constants { uint4 xe_sys[35]; };
+XE_VK_BINDING(1, 1) cbuffer xe_float_constants { float4 xe_float[256]; };
+XE_VK_BINDING(1, 3) cbuffer xe_bool_loop_constants { uint4 xe_bool_loop[10]; }; // bool[2]+loop[8]
+XE_VK_BINDING(1, 4) cbuffer xe_fetch_constants { uint4 xe_fetch[48]; };          // 32*6 dwords
+XE_VK_BINDING(0, 0) ByteAddressBuffer xe_shared_memory;
 
 // System-constant field accessors.
 uint XeFlags() { return xe_sys[0].x; }

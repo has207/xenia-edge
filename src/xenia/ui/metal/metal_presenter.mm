@@ -92,7 +92,7 @@ bool MetalPresenter::Initialize() {
   }
   shared_event_ = [mtl_device newSharedEvent];
   if (!shared_event_) {
-    XELOGE("Metal presenter requires MTLSharedEvent for D3D12 parity");
+    XELOGE("Metal presenter requires MTLSharedEvent");
     return false;
   }
 
@@ -289,7 +289,7 @@ bool MetalPresenter::CaptureGuestOutput(RawImage& image_out) {
   [readback_buffer release];
 
   // `stbi_write_png` expects RGBA8. Convert packed 10bpc and BGRA8 to RGBA8
-  // and force alpha to 255 (matches D3D12/Vulkan behavior).
+  // and force alpha to 255 (matches Vulkan behavior).
   uint8_t* pixel_data = image_out.data.data();
   size_t pixel_count = width * height;
   MTLPixelFormat pixel_format = guest_output_texture.pixelFormat;

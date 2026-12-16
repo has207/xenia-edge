@@ -1823,7 +1823,7 @@ RenderTargetCache::RenderTarget* MetalRenderTargetCache::CreateRenderTarget(
   }
 
   // NOTE: Unlike the previous implementation, we do NOT load EDRAM data here.
-  // This matches D3D12's approach where:
+  // This matches Vulkan's approach where:
   // 1. CreateRenderTarget creates an empty texture
   // 2. Data transfer happens via ownership transfers in
   // PerformTransfersAndResolveClears
@@ -1946,7 +1946,7 @@ void MetalRenderTargetCache::RestoreEdramSnapshot(const void* snapshot) {
 
   // Seed edram_buffer_ with the restored full-EDRAM render target contents
   // so subsequent DumpRenderTargets and resolve passes see the same initial
-  // EDRAM state as D3D12/Vulkan.
+  // EDRAM state as Vulkan.
   DumpRenderTargets(0, kPitchTilesAt32bpp, kTileRows, kPitchTilesAt32bpp);
 }
 
@@ -2064,7 +2064,7 @@ MTL::PixelFormat MetalRenderTargetCache::GetColorResourcePixelFormat(
       return MTL::PixelFormatRGB10A2Unorm;
     case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT:
     case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16:
-      // Match D3D12 behavior: store as RGBA16F and pack to float10 on dump.
+      // Store as RGBA16F and pack to float10 on dump.
       return MTL::PixelFormatRGBA16Float;
     case xenos::ColorRenderTargetFormat::k_16_16:
       return MTL::PixelFormatRG16Snorm;
@@ -2329,9 +2329,8 @@ MTL::RenderPassDescriptor* MetalRenderTargetCache::GetRenderPassDescriptor(
   }
 
   // If no color render targets are bound, attach a dummy color target so Metal
-  // has at least one color attachment. This mirrors the D3D12/Vulkan behavior
-  // where an RTV is always bound when drawing, and also keeps pipeline state
-  // validation happy for depth-only passes.
+  // has at least one color attachment, which keeps pipeline state validation
+  // happy for depth-only passes.
   if (!has_any_color_target) {
     uint32_t samples = std::max(1u, expected_sample_count);
 
@@ -3463,7 +3462,7 @@ bool MetalRenderTargetCache::Resolve(Memory& memory, uint32_t& written_address,
       group_count_x, group_count_y);
 
   // Read the render targets straight into shared memory where the copy
-  // wouldn't have converted anything. Otherwise match D3D12/Vulkan: dump host
+  // wouldn't have converted anything. Otherwise match Vulkan: dump host
   // RT ownership into EDRAM, then resolve from EDRAM to shared memory.
   // Resolve-time blend fallback is not correct because blending state is
   // per-draw, not per-resolve.
@@ -3535,8 +3534,7 @@ bool MetalRenderTargetCache::Resolve(Memory& memory, uint32_t& written_address,
     return finish_resolve();
   }
 
-  // Resolve out of EDRAM, matching D3D12/Vulkan behavior for the supported
-  // cases.
+  // Resolve out of EDRAM, matching Vulkan behavior for the supported cases.
   if (edram_buffer_) {
     // Select the appropriate Metal pipeline for this shader.
     MTL::ComputePipelineState* pipeline = nullptr;
@@ -3666,7 +3664,7 @@ bool MetalRenderTargetCache::Resolve(Memory& memory, uint32_t& written_address,
           return false;
         }
         // Request the destination shared memory range before the GPU write,
-        // mirroring D3D12/Vulkan behavior. This ensures pages are committed and
+        // mirroring Vulkan behavior. This ensures pages are committed and
         // any CPU data is uploaded before the GPU overwrites it.
         if (!shared->RequestRange(resolve_info.copy_dest_extent_start,
                                   resolve_info.copy_dest_extent_length)) {

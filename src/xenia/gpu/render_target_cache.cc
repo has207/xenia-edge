@@ -85,8 +85,8 @@ DEFINE_bool(
     " With depth_float24_convert_in_pixel_shader:\n"
     "  Slower - depth rejection before the pixel shader is not possible.\n"
     "When the depth buffer is emulated in software (via the fragment shader "
-    "interlock / rasterizer-ordered view), this is ignored, and rounding to "
-    "the nearest even is always done.",
+    "interlock), this is ignored, and rounding to the nearest even is always "
+    "done.",
     "GPU");
 // With MSAA, when converting the depth in pixel shaders, they must run at
 // sample frequency - otherwise, if the depth is the same for the entire pixel,
@@ -151,8 +151,8 @@ DEFINE_bool(
     "If sample-rate shading is not supported by the host GPU, the conversion "
     "in the pixel shader is done only when MSAA is not used.\n"
     "When the depth buffer is emulated in software (via the fragment shader "
-    "interlock / rasterizer-ordered view), this is ignored because 24-bit "
-    "depth is always used directly.",
+    "interlock), this is ignored because 24-bit depth is always used "
+    "directly.",
     "GPU");
 DEFINE_bool(
     draw_resolution_scaled_texture_offsets, true,
@@ -225,9 +225,9 @@ DEFINE_bool(
     execute_unclipped_draw_vs_on_cpu_for_psi_render_backend, true,
     "If execute_unclipped_draw_vs_on_cpu is enabled, execute the vertex shader "
     "for unclipped draws on the CPU even when using the pixel shader interlock "
-    "(rasterizer-ordered view) implementation of the render backend on the "
-    "host, for which no expensive copying between host render targets is "
-    "needed when the ownership of a EDRAM range is changed.\n"
+    "implementation of the render backend on the host, for which no expensive "
+    "copying between host render targets is needed when the ownership of a "
+    "EDRAM range is changed.\n"
     "If this is enabled, excessive barriers may be eliminated when switching "
     "between different render targets in separate EDRAM locations.",
     "GPU.Debug");

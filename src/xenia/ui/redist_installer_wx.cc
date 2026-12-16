@@ -47,13 +47,6 @@
 #endif  // XE_PLATFORM_WIN32
 
 DEFINE_bool(
-    d3d12_install_missing_runtime, true,
-    "When a required Direct3D 12 runtime DLL (the DXIL validator, the Agility "
-    "SDK, or the debug layer) is missing, offer to download it from "
-    "Microsoft. Disable to manage the DLLs manually.",
-    "D3D12");
-
-DEFINE_bool(
     update_vc_runtime, true,
     "When the Microsoft Visual C++ runtime is missing or outdated, offer to "
     "download it from Microsoft. Disabled when you decline; set false to "
@@ -74,23 +67,6 @@ namespace ui {
 
 namespace {
 
-// Pinned DirectX Shader Compiler redistributable. Only dxil.dll is taken from
-// it, the signer for the DXIL Mesa emits. Update all of these together when
-// bumping: the SHA-256 is the GitHub release asset's "digest" field.
-constexpr char kDxcUrl[] =
-    "https://github.com/microsoft/DirectXShaderCompiler/releases/download/"
-    "v1.9.2602.24/dxc_2026_05_27.zip";
-constexpr char kDxcSha256[] =
-    "cf658aacf070d3045e31b8f1f8a696c2945f37c1095019481ef7c513368db3b4";
-
-// Pinned DirectX 12 Agility SDK redistributable (a NuGet .nupkg = zip). Version
-// must match the D3D12SDKVersion export in windowed_app_main_win (1.619.3 ->
-// 619).
-constexpr char kAgilityUrl[] =
-    "https://www.nuget.org/api/v2/package/Microsoft.Direct3D.D3D12/1.619.3";
-constexpr char kAgilitySha256[] =
-    "43a7d5a3973812eb4b42623fae5275c790a005b8e48b8d7f5bb43cef39e073c5";
-
 // Pinned LunarG Vulkan runtime components (a zip). vulkan-1.dll is the Khronos
 // Vulkan-Loader (Apache-2.0, redistributable). Update the SHA-256 and the
 // kVulkanLoaderEntries zip path together when bumping the URL version. The zip
@@ -103,35 +79,11 @@ constexpr char kVulkanLoaderSha256[] =
     "23ce69f32cef3e2799617e2b1776cd0c71030d23a91f8375821cc40d76b185b9";
 #endif
 
-// Both archives ship per-arch binaries. Pick the one matching the build target.
-#if XE_ARCH_ARM64
-#define XE_D3D12_REDIST_ARCH "arm64"
-#else
-#define XE_D3D12_REDIST_ARCH "x64"
-#endif
-
-// Entry inside the archive -> destination filename in the D3D12 folder.
+// Entry inside the archive -> destination filename in the output folder.
 struct RedistEntry {
   const char* zip_path;
   const wchar_t* dest_name;
 };
-constexpr RedistEntry kDxcEntries[] = {
-    {"bin/" XE_D3D12_REDIST_ARCH "/dxil.dll", L"dxil.dll"},
-};
-constexpr RedistEntry kAgilityEntries[] = {
-    {"build/native/bin/" XE_D3D12_REDIST_ARCH "/D3D12Core.dll",
-     L"D3D12Core.dll"},
-};
-// The debug layer (D3D12SDKLayers.dll) loads only when the Agility runtime is
-// active, so it ships alongside D3D12Core.dll.
-constexpr RedistEntry kDebugLayerEntries[] = {
-    {"build/native/bin/" XE_D3D12_REDIST_ARCH "/D3D12Core.dll",
-     L"D3D12Core.dll"},
-    {"build/native/bin/" XE_D3D12_REDIST_ARCH "/d3d12SDKLayers.dll",
-     L"D3D12SDKLayers.dll"},
-};
-
-#undef XE_D3D12_REDIST_ARCH
 
 #if !XE_ARCH_ARM64
 constexpr RedistEntry kVulkanLoaderEntries[] = {
@@ -168,21 +120,6 @@ constexpr DWORD kVCRuntimeLatestMinor = 44;  // 14.44.x, newest public vc_redist
 constexpr DWORD kVCRuntimeMinMinor =
     kVCRuntimeBuiltMinor < kVCRuntimeLatestMinor ? kVCRuntimeBuiltMinor
                                                  : kVCRuntimeLatestMinor;
-
-// True if dxil.dll resolves, either from the D3D12 folder or anywhere on the
-// default DLL search path (system-wide or next to the exe).
-bool ShaderCompilerPresent(const std::filesystem::path& d3d12_dir) {
-  std::error_code ec;
-  if (std::filesystem::exists(d3d12_dir / "dxil.dll", ec)) {
-    return true;
-  }
-  HMODULE dxil = LoadLibraryW(L"dxil.dll");
-  if (!dxil) {
-    return false;
-  }
-  FreeLibrary(dxil);
-  return true;
-}
 
 #if !XE_ARCH_ARM64
 // True if vulkan-1.dll resolves, either from vulkan_dir or anywhere on the
@@ -223,18 +160,8 @@ void ShowError(const wxString& message) {
               MB_OK | MB_ICONERROR | MB_TASKMODAL);
 }
 
-// Persists the user's "no" so the prompt doesn't reappear after a restart.
-void RememberDecline() {
-  // An unattended "no" was never the user's.
-  if (xe::IsUnattended()) {
-    return;
-  }
-  OVERRIDE_PERSIST_bool(d3d12_install_missing_runtime, false);
-  config::SaveConfig();
-}
-
-// Same, but for the Visual C++ runtime's own cvar, so declining it doesn't
-// disable the D3D12 DLL prompts (and vice versa).
+// Persists the user's "no" for the Visual C++ runtime so the prompt doesn't
+// reappear after a restart.
 void RememberVCDecline() {
   if (xe::IsUnattended()) {
     return;
@@ -409,7 +336,7 @@ bool ExtractEntries(const std::vector<uint8_t>& zip_data,
   std::filesystem::create_directories(out_dir, ec);
 
   // Skip entries already on disk. They're immutable, and a present one may be
-  // loaded and locked (e.g. D3D12Core.dll once Agility is active).
+  // loaded and locked.
   std::vector<bool> wanted(entry_count);
   size_t remaining = 0;
   for (size_t i = 0; i < entry_count; ++i) {
@@ -504,136 +431,6 @@ bool DownloadAndExtract(const char* url, const char* sha256_hex,
 }
 
 }  // namespace
-
-bool EnsureShaderCompilerRuntime(const std::filesystem::path& d3d12_dir) {
-  if (ShaderCompilerPresent(d3d12_dir)) {
-    return true;
-  }
-  if (!cvars::d3d12_install_missing_runtime) {
-    XELOGW(
-        "The DXIL validator (dxil.dll) is missing and auto-install is disabled "
-        "(d3d12_install_missing_runtime=false)");
-    return false;
-  }
-
-  // Prompt once per process. Don't re-ask on every provider re-init.
-  static bool prompted = false;
-  if (prompted) {
-    return false;
-  }
-  prompted = true;
-
-  if (!AskYesNo(_("dxil.dll not found, required for Direct3D 12 shaders. "
-                  "Download now (~26 MB)?"))) {
-    XELOGW("User declined the DXIL validator download");
-    RememberDecline();
-    return false;
-  }
-
-  XELOGI("Downloading the DXIL validator from Microsoft...");
-  if (!DownloadAndExtract(kDxcUrl, kDxcSha256, kDxcEntries,
-                          xe::countof(kDxcEntries), d3d12_dir)) {
-    return false;
-  }
-
-  XELOGI("DXIL validator installed to {}",
-         xe::strip_pii(xe::path_to_utf8(d3d12_dir)));
-  return true;
-}
-
-bool EnsureAgilityRuntime(const std::filesystem::path& d3d12_dir) {
-  std::error_code ec;
-  if (std::filesystem::exists(d3d12_dir / "D3D12Core.dll", ec)) {
-    // Already downloaded, yet the runtime still didn't report Shader Model 6.6.
-    // Don't loop on download + restart.
-    XELOGE(
-        "D3D12Core.dll is present but the Agility SDK runtime could not be "
-        "enabled");
-    return false;
-  }
-  if (!cvars::d3d12_install_missing_runtime) {
-    XELOGW(
-        "In-box Direct3D 12 runtime lacks Shader Model 6.6 and auto-install is "
-        "disabled (d3d12_install_missing_runtime=false)");
-    return false;
-  }
-
-  static bool prompted = false;
-  if (prompted) {
-    return false;
-  }
-  prompted = true;
-
-  if (!AskYesNo(
-          _("D3D12Core.dll not found, required for Shader Model 6.6. Download "
-            "now (~35 MB) and restart?"))) {
-    XELOGW("User declined the DirectX 12 Agility SDK runtime download");
-    RememberDecline();
-    return false;
-  }
-
-  XELOGI("Downloading the DirectX 12 Agility SDK runtime from Microsoft...");
-  if (!DownloadAndExtract(kAgilityUrl, kAgilitySha256, kAgilityEntries,
-                          xe::countof(kAgilityEntries), d3d12_dir)) {
-    return false;
-  }
-
-  XELOGI("DirectX 12 Agility SDK runtime installed to {}; restarting",
-         xe::strip_pii(xe::path_to_utf8(d3d12_dir)));
-  RelaunchAndExit();
-  // Only reached if the relaunch couldn't be started.
-  ShowError(
-      _("Installed the DirectX 12 Agility SDK runtime, but couldn't "
-        "restart automatically. Please restart Xenia."));
-  return false;
-}
-
-bool EnsureDebugLayer(const std::filesystem::path& d3d12_dir) {
-  std::error_code ec;
-  if (std::filesystem::exists(d3d12_dir / "D3D12Core.dll", ec) &&
-      std::filesystem::exists(d3d12_dir / "D3D12SDKLayers.dll", ec)) {
-    // Both present yet the debug layer still couldn't be enabled. Don't loop.
-    XELOGE(
-        "The Agility debug layer DLLs are present but the Direct3D 12 debug "
-        "layer could not be enabled");
-    return false;
-  }
-  if (!cvars::d3d12_install_missing_runtime) {
-    XELOGW(
-        "Direct3D 12 debug layer is unavailable and auto-install is disabled "
-        "(d3d12_install_missing_runtime=false)");
-    return false;
-  }
-
-  static bool prompted = false;
-  if (prompted) {
-    return false;
-  }
-  prompted = true;
-
-  if (!AskYesNo(
-          _("D3D12SDKLayers.dll not found, required for the Direct3D 12 debug "
-            "layer. Download now (~35 MB) and restart?"))) {
-    XELOGW("User declined the Direct3D 12 debug layer download");
-    RememberDecline();
-    return false;
-  }
-
-  XELOGI("Downloading the DirectX 12 debug layer from Microsoft...");
-  if (!DownloadAndExtract(kAgilityUrl, kAgilitySha256, kDebugLayerEntries,
-                          xe::countof(kDebugLayerEntries), d3d12_dir)) {
-    return false;
-  }
-
-  XELOGI("DirectX 12 debug layer installed to {}; restarting",
-         xe::strip_pii(xe::path_to_utf8(d3d12_dir)));
-  RelaunchAndExit();
-  // Only reached if the relaunch couldn't be started.
-  ShowError(
-      _("Installed the Direct3D 12 debug layer, but couldn't restart "
-        "automatically. Please restart Xenia."));
-  return false;
-}
 
 #if XE_ARCH_ARM64
 // LunarG's runtime components ship only x64/x86 loaders, not arm64.
@@ -790,9 +587,6 @@ bool EnsureVCRuntime() {
 
 #else
 
-bool EnsureShaderCompilerRuntime(const std::filesystem::path&) { return false; }
-bool EnsureAgilityRuntime(const std::filesystem::path&) { return false; }
-bool EnsureDebugLayer(const std::filesystem::path&) { return false; }
 bool EnsureVulkanLoader(const std::filesystem::path&) { return false; }
 bool EnsureVCRuntime() { return false; }
 

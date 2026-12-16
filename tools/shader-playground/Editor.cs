@@ -228,18 +228,6 @@ namespace shader_playground {
         UpdateTextBox(compilerUcodeTextBox, "COMPILER FAILURE", false);
       }
 
-      string outputType = "ucode";
-      switch (translationComboBox.SelectedIndex) {
-        case 0:
-        case 1:
-          outputType = "dxbctext";
-          break;
-        case 2:
-        case 3:
-          outputType = "spirvtext";
-          break;
-      }
-
       string vertexShaderType = "vertex";
       switch (vertexShaderComboBox.SelectedIndex) {
         case 1:
@@ -266,12 +254,10 @@ namespace shader_playground {
         "--shader_input=" + ucodePath,
         "--shader_input_type=" + shaderType,
         "--shader_output=" + translatedDisasmPath,
-        "--shader_output_type=" + outputType,
+        "--shader_output_type=spirvtext",
         "--vertex_shader_output_type=" + vertexShaderType,
-        "--dxbc_source_map=true",
       };
-      if (translationComboBox.SelectedIndex == 1 ||
-          translationComboBox.SelectedIndex == 3) {
+      if (translationComboBox.SelectedIndex == 1) {
         startArguments.Add("--shader_output_pixel_shader_interlock=true");
       }
 

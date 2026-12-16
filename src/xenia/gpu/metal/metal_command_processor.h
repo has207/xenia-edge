@@ -239,7 +239,7 @@ class MetalCommandProcessor : public CommandProcessor {
   void ProcessCompletedSubmissions();
   void ScheduleTransientBufferRelease(MTL::CommandBuffer* command_buffer);
 
-  // Fixed-function depth/stencil state (mirrors Vulkan/D3D12 dynamic state).
+  // Fixed-function depth/stencil state (mirrors Vulkan dynamic state).
   void ApplyDepthStencilState(bool primitive_polygonal,
                               reg::RB_DEPTHCONTROL normalized_depth_control);
   void ApplyRasterizerState(bool primitive_polygonal);
@@ -668,7 +668,7 @@ class MetalCommandProcessor : public CommandProcessor {
   std::mutex transient_buffer_mutex_;
 
   bool logged_missing_texture_warning_ = false;
-  // D3D12-style SPIRV constant cache state.
+  // SPIR-V constant cache state.
   std::array<uint64_t, 4> current_float_constant_map_vertex_{};
   std::array<uint64_t, 4> current_float_constant_map_pixel_{};
   bool float_constants_dirty_vertex_ = true;
@@ -762,7 +762,7 @@ class MetalCommandProcessor : public CommandProcessor {
     AwaitAllQueueOperationsCompletion();
   }
   // Fences wait for export output.
-  // TODO(has207): hold them back as D3D12 and Vulkan do, as waiting stalls at
+  // TODO(has207): hold them back as Vulkan does, as waiting stalls at
   // every fence after a vertex shader export. submission_current_ is the
   // command buffer being recorded and completions arrive in order. Missing are
   // EndSubmissionForMemexport ending that command buffer and telling an ended

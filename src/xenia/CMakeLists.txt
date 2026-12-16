@@ -45,7 +45,5 @@ add_subdirectory(app)
 
 if(WIN32)
   add_subdirectory(apu/xaudio2)
-  add_subdirectory(gpu/d3d12)
-  add_subdirectory(ui/d3d12)
 endif()
 add_subdirectory(hid/keyboard)

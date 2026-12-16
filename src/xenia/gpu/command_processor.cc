@@ -83,7 +83,7 @@ DEFINE_bool(
     "counters to supplement both native and counter-based ZPass testing.\n"
     "Most titles only use the ZPass counter, so this is off by default since "
     "it's typically slow and rife with readback sync.\n"
-    "RTV/FBO approximates Total and ZFail, whereas ROV/FSI uses depth/stencil "
+    "FBO approximates Total and ZFail, whereas FSI uses depth/stencil "
     "tests in-shader to count everything like Xenos does.",
     "GPU");
 
@@ -97,7 +97,7 @@ DEFINE_bool(
     "aren't visible.\n"
     "Since VIZ is primarily a GPU mechanism, most readback sync is avoided. "
     "With that said, VIZ and standard occlusion queries can both cause a "
-    "noticeable penalty with ROV and FSI, especially when combined.",
+    "noticeable penalty with FSI, especially when combined.",
     "GPU");
 UPDATE_from_bool(occlusion_query_viz, 2026, 12, 14, 5, false);
 
@@ -122,8 +122,8 @@ DEFINE_bool(
     memexport_await_pixel_exports, true,
     "Wait for memory export from pixel shaders to reach guest RAM at a fence, "
     "an interrupt or a coherency request for its range. Games read this "
-    "output on the CPU right after. When off, D3D12 and Vulkan hold the fence "
-    "or interrupt back until the output lands instead, if it reaches guest "
+    "output on the CPU right after. When off, Vulkan holds the fence or "
+    "interrupt back until the output lands instead, if it reaches guest "
     "RAM in place (see enable_host_buffer). Needs memexport_enable.",
     "GPU");
 
@@ -141,9 +141,8 @@ DEFINE_bool(
     "pixel shader inputs. Fixes noise artifacts in games like Perfect Dark and "
     "Tenchu Z that do exact equality comparisons on interpolated values. "
     "Interpolates manually with fragment shader barycentrics "
-    "(VK_KHR_fragment_shader_barycentric on Vulkan, SV_Barycentrics on "
-    "Direct3D 12) where supported, otherwise a geometry shader makes values "
-    "that are equal at every vertex exact.",
+    "(VK_KHR_fragment_shader_barycentric) where supported, otherwise a "
+    "geometry shader makes values that are equal at every vertex exact.",
     "GPU");
 
 namespace xe {
@@ -1559,8 +1558,8 @@ void CommandProcessor::OpenQuerySegment(bool can_close_submission) {
 }
 
 // Closes the active host segment without ending the report.
-// BeginQuery/EndQuery can't cross D3D12 command list or Vulkan render pass
-// boundaries. The result accumulates across all pieces.
+// Host queries can't cross render pass boundaries. The result accumulates
+// across all pieces.
 void CommandProcessor::CloseQuerySegment() {
   ActiveQuerySegment& segment = active_segment_;
   if (!segment.segment_active) {

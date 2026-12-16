@@ -76,16 +76,11 @@ std::string ScaleName(const std::string& x, const std::string& y) {
 
 const std::string& VrrCvarName(const std::string& gpu) {
   static const std::string kVulkan = "vulkan_allow_present_mode_immediate";
-  static const std::string kD3d12 =
-      "d3d12_allow_variable_refresh_rate_and_tearing";
   static const std::string kMetal = "metal_allow_tearing";
-  if (gpu == "vulkan") {
-    return kVulkan;
-  }
   if (gpu == "metal") {
     return kMetal;
   }
-  return kD3d12;
+  return kVulkan;
 }
 
 }  // namespace

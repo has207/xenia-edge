@@ -15,9 +15,6 @@
 // frame at 3x resolution. An image-to-image copy then moves the result into the
 // texture, which stays a plain sampled image and keeps its compression.
 //
-// Vulkan-only on purpose - Direct3D 12's CopyTextureRegion already runs at full
-// copy bandwidth, so this lives in GLSL rather than the shared xesl dialect.
-//
 // One texel per host block, so nothing here interprets the blocks: the same
 // shader serves colour and block-compressed destinations of that block size.
 // Levels are stacked down the staging image (dest_offset_y) so a whole mip

@@ -7,7 +7,7 @@
  ******************************************************************************
  */
 
-// Two-buffer memexport page tracking, shared by the D3D12 and Vulkan command
+// Two-buffer memexport page tracking, shared by the Vulkan and Metal command
 // processors. This is #included into each backend's class body (like the pm4
 // command processor sections) so each backend gets its own inlinable copy.
 // TakeMemexportSignalSubmission, EndSubmissionForHeldSignals and

@@ -391,9 +391,8 @@ class VulkanCommandProcessor final : public CommandProcessor {
   uint32_t resolve_fault_readback_size_ = 0;
   void PrepareReadbackStagingEviction();
   void InvalidateReadbackStaging(const ReadbackStagingBuffer& buffer);
-  // The staging pool, shared with the D3D12 backend. Included here rather than
-  // with the other fragments because the declarations below name its
-  // ReadbackStagingSlot.
+  // The staging pool. Included here rather than with the other fragments
+  // because the declarations below name its ReadbackStagingSlot.
 #include "../command_processor_readback_staging.inc"
   void OrderReadbackStagingWrite(VkBuffer staging_buffer);
   void SnapshotMemexportForReadback();
@@ -887,7 +886,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // stays coherent with the CPU. VK_NULL_HANDLE when the host buffer is
   // unavailable - routing is then disabled and every draw uses the device set.
   VkDescriptorSet shared_memory_host_and_edram_descriptor_set_ = VK_NULL_HANDLE;
-  // Two-buffer memexport page tracking (data + methods), shared with the D3D12
+  // Two-buffer memexport page tracking (data + methods), shared with the Metal
   // backend as a class-body fragment so each backend gets its own non-virtual,
   // inlinable copy. Requires <array> and SharedMemory, both included above.
 #include "../command_processor_memexport.inc"
@@ -1138,7 +1137,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
   std::vector<draw_util::MemExportRange> memexport_ranges_;
 
   // Backend-agnostic resolve-to-guest-RAM copy decisions and read-watch
-  // consumption tracking, shared with the D3D12 backend.
+  // consumption tracking.
 #include "../command_processor_resolve_readwatch.inc"
   // Per-backend trampoline from the memory read callback into the shared
   // MarkResolvePagesRead, PrepareResolvePagesForWrite or DiscardResolvePages.

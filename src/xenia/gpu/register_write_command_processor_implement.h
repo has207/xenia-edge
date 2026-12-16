@@ -7,9 +7,9 @@
  ******************************************************************************
  */
 
-// Register range writes shared by the D3D12 and Vulkan command processors. A
-// run of registers is split where the ranges a backend tracks begin and end.
-// Each piece is byte-swapped into the register file in one copy.
+// Register range writes for the command processors. A run of registers is split
+// where the ranges a backend tracks begin and end. Each piece is byte-swapped
+// into the register file in one copy.
 //
 // Included into each backend's source file inside its namespace, with
 // COMMAND_PROCESSOR defined as the class and

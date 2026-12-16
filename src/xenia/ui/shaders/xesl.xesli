@@ -41,9 +41,6 @@
 #ifndef XE_SLANG
   #define XE_SLANG 0
 #endif
-#ifndef XE_DXIL
-  #define XE_DXIL 0
-#endif
 #ifndef XE_SLANG_SPIRV
   #define XE_SLANG_SPIRV 0
 #endif
@@ -58,10 +55,9 @@
 #define xe_reg_index_xe_(class_letter, index) class_letter##index
 #define xe_reg_index_xe(class_letter, index) xe_reg_index_xe_(class_letter, index)
 
-// When Slang is the compiler reading the HLSL branch, the GLSL set/binding
-// information from the macro args also needs to surface as Slang's vk::
-// attributes — fxc/dxc don't accept those, so we gate on XE_SLANG (passed
-// by xenia-shader-cc's slang modes).
+// Slang reads the HLSL branch, so the GLSL set/binding information from the
+// macro args also needs to surface as Slang's vk:: attributes. XE_SLANG is
+// passed by xenia-shader-cc's slang modes.
 #if XE_SLANG
   #define XE_VK_BINDING(glsl_set, glsl_binding) \
       [[vk::binding(glsl_binding, glsl_set)]]
@@ -73,7 +69,7 @@
 
 // Slang defaults writable images to the rgba8 SPIR-V format without this,
 // failing validation against views of other formats. SPIR-V targets only. The
-// fxc, dxc, GLSL and MSL paths ignore it.
+// GLSL and MSL paths ignore it.
 #if XE_SLANG_SPIRV
   #define XE_VK_IMAGE_FORMAT(spirv_format) [[vk::image_format(spirv_format)]]
 #else
@@ -1056,16 +1052,10 @@ float4_xe float_x4_xe(float x) { return float4_xe(x, x, x, x); }
   #define select_xe(condition, true_result, false_result) \
       mix(false_result, true_result, condition)
 #elif SHADING_LANGUAGE_HLSL_XE
-  #if XE_SLANG || XE_DXIL
-    // Slang and DXC / SM 6.x deprecate `?:` on vector conditionals and expose
-    // the same operation as the select() intrinsic. fxc on legacy SM 5.1 has
-    // no select(), so the plain-HLSL branch keeps `?:`.
-    #define select_xe(condition, true_result, false_result) \
-        select((condition), (true_result), (false_result))
-  #else
-    #define select_xe(condition, true_result, false_result) \
-        ((condition) ? (true_result) : (false_result))
-  #endif
+  // Slang deprecates `?:` on vector conditionals and exposes the same
+  // operation as the select() intrinsic.
+  #define select_xe(condition, true_result, false_result) \
+      select((condition), (true_result), (false_result))
 #elif SHADING_LANGUAGE_MSL_XE
   #define select_xe(condition, true_result, false_result) \
       select(false_result, true_result, condition)

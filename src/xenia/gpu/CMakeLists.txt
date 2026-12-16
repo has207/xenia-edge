@@ -6,11 +6,6 @@ target_include_directories(xenia-gpu PRIVATE
 )
 target_link_libraries(xenia-gpu PUBLIC fmt snappy xxhash xenia-base xenia-ui)
 target_link_libraries(xenia-gpu PRIVATE glslang-spirv)
-# spirv_to_dxil_compiler.cc wraps Mesa for the D3D12 backend, so Mesa is built
-# on Windows only.
-if(WIN32)
-  target_link_libraries(xenia-gpu PUBLIC spirv_to_dxil dxbc)
-endif()
 xe_target_defaults(xenia-gpu)
 
 if(XENIA_BUILD_MISC)

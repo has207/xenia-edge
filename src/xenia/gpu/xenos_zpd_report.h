@@ -51,8 +51,8 @@ namespace gpu {
 //    or hi-stencil aren't included in ZFail or StencilFail respectively.
 //
 // Modern PC GPUs can only count ZPass. For finicky titles that need the other
-// counts, ROV & FSI can count them all in shader at the cost of heavy atomics
-// (see occlusion_query_full_counters) and RTV & FBO can supplement ZPass with
+// counts, FSI can count them all in shader at the cost of heavy atomics
+// (see occlusion_query_full_counters) and FBO can supplement ZPass with
 // pre-test coverage for an approximate Total, but can't distinguish ZFail from
 // StencilFail.
 struct XenosZPDReport {

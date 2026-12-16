@@ -47,13 +47,11 @@ enum class PipelineGeometryShader : uint32_t {
   kSnappedTriangles,
 };
 
-// Guest shader logic shared by the D3D12 (spirv_to_dxil) and Vulkan backends:
-// the SpirvShaderTranslator (built per backend via the Host seam), the
-// SpirvShaderTranslator::Modification derivation and the built-in geometry
-// shader key. The shader object cache stays per-backend (their SpirvShader
-// subclasses differ). The host-specific tail (DXIL/VkPipeline bytecode,
-// pipeline state and storage) stays in each backend behind the Host seam
-// below.
+// Guest shader logic: the SpirvShaderTranslator (built by the backend via the
+// Host seam), the SpirvShaderTranslator::Modification derivation and the
+// built-in geometry shader key. The shader object cache stays in the backend.
+// The host-specific tail (VkPipeline bytecode, pipeline state and storage)
+// stays in the backend behind the Host seam below.
 class GuestSpirvShaderCache {
  public:
   // Implemented by each backend to supply the host-specific pieces the shared
@@ -63,8 +61,8 @@ class GuestSpirvShaderCache {
     virtual ~Host() = default;
 
     // Builds a translator configured for this backend (Vulkan derives Features
-    // from the device, D3D12 enables all and overrides a few). Called once for
-    // the cache's main-thread translator and once per worker translator.
+    // from the device). Called once for the cache's main-thread translator and
+    // once per worker translator.
     virtual std::unique_ptr<SpirvShaderTranslator> CreateTranslator() const = 0;
 
     // Depth float24 policy, which lives on the backend's RenderTargetCache
@@ -109,8 +107,7 @@ class GuestSpirvShaderCache {
   // SPIR-V modification derivation (returns SpirvShaderTranslator::Modification
   // values as raw uint64_t to keep glslang out of backend headers). These read
   // the register file and render target cache policy. ps_param_gen_used only
-  // affects kPointListAsTriangleStrip host vertex shaders (D3D12 passes false
-  // since it expands points with the built-in geometry shader instead).
+  // affects kPointListAsTriangleStrip host vertex shaders.
   uint64_t GetVertexShaderModification(
       const Shader& shader,
       Shader::HostVertexShaderType host_vertex_shader_type,

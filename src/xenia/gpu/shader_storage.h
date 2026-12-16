@@ -41,7 +41,7 @@
 namespace xe {
 namespace gpu {
 
-// Shader storage file format (.xsh) - shared between D3D12 and Vulkan backends.
+// Shader storage file format (.xsh) - shared between the GPU backends.
 // Stores guest shader microcode (Xbox 360 bytecode) for persistent caching.
 
 // File magic: 'XESH'
@@ -65,7 +65,7 @@ constexpr uint32_t kPipelineStorageMagic = 0x53504558;
 // Storage directory structure:
 //   <cache_root>/shaders/
 //     shareable/           - Files shared between different machines/drivers
-//       {TITLE_ID}.xsh     - Shader microcode (shared between D3D12/Vulkan)
+//       {TITLE_ID}.xsh     - Shader microcode (shared between backends)
 //       {TITLE_ID}.*.xpso  - Pipeline descriptions (API-specific)
 //     local/               - Files specific to this machine/driver
 //       {TITLE_ID}.*.bin   - Driver-specific pipeline cache
@@ -190,8 +190,8 @@ class ShaderStorageWriter {
  public:
   // Configuration for pipeline storage files.
   struct PipelineStorageConfig {
-    std::string file_suffix;  // e.g., ".fsi.vk.xpso" or ".rov.d3d12.xpso"
-    uint32_t api_magic;       // e.g., 'VKPS' or 'DXRO'
+    std::string file_suffix;  // e.g., ".fsi.vk.xpso"
+    uint32_t api_magic;       // e.g., 'VKPS'
     uint32_t version;         // Pipeline description version
   };
 

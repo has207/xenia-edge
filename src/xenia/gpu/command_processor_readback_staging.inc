@@ -7,10 +7,9 @@
  ******************************************************************************
  */
 
-// Staging buffers for reading GPU output back into guest RAM, shared by the
-// D3D12 and Vulkan command processors. Like command_processor_memexport.inc,
-// this is #included into each backend's class body so each gets its own
-// inlinable copy with no inheritance or virtual dispatch.
+// Staging buffers for reading GPU output back into guest RAM. Like
+// command_processor_memexport.inc, this is #included into the backend's class
+// body, giving it an inlinable copy with no inheritance or virtual dispatch.
 //
 // The memexport fallback for hosts without the guest RAM host buffer (see the
 // enable_host_buffer cvar): output stays in the device-local buffer and reaches

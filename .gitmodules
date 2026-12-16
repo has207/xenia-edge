@@ -35,9 +35,6 @@
 [submodule "third_party/disruptorplus"]
 	path = third_party/disruptorplus
 	url = https://github.com/xenia-canary/disruptorplus.git
-[submodule "third_party/DirectXShaderCompiler"]
-	path = third_party/DirectXShaderCompiler
-	url = https://github.com/microsoft/DirectXShaderCompiler.git
 [submodule "third_party/date"]
 	path = third_party/date
 	url = https://github.com/HowardHinnant/date.git
@@ -124,10 +121,6 @@
 [submodule "third_party/boost_context/context"]
 	path = third_party/boost_context/context
 	url = https://github.com/boostorg/context.git
-[submodule "third_party/mesa"]
-	path = third_party/mesa
-	url = https://gitlab.freedesktop.org/has207/mesa.git
-	ignore = dirty
 [submodule "third_party/mbedtls"]
 	path = third_party/mbedtls
 	url = https://github.com/Mbed-TLS/mbedtls.git

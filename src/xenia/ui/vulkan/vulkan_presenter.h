@@ -510,4 +510,4 @@ class VulkanPresenter final : public Presenter {
 }  // namespace ui
 }  // namespace xe
 
-#endif  // XENIA_UI_D3D12_D3D12_PRESENTER_H_
+#endif  // XENIA_UI_VULKAN_VULKAN_PRESENTER_H_

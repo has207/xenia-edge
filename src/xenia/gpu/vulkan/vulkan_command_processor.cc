@@ -3593,7 +3593,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   }
 
   if (regs.Get<reg::RB_SURFACE_INFO>().surface_pitch == 0) {
-    // Doesn't actually draw. Matches the Direct3D 12 backend.
+    // Doesn't actually draw.
     // TODO(Triang3l): Do something so memexport still works in this case maybe?
     // Unlikely that zero would even really be legal though.
     return true;
@@ -4965,7 +4965,7 @@ bool VulkanCommandProcessor::DownscaleScaledResolve(
 
   // Calculate offset within the buffer using the buffer's base address.
   // GetCurrentScaledResolveBufferBaseOffset() returns:
-  // - For sparse buffers: buffer_index << 30 (same as D3D12's 1GB chunks)
+  // - For sparse buffers: buffer_index << 30 (1GB chunks)
   // - For simple buffers: the buffer's range_start_scaled
   uint64_t buffer_base =
       texture_cache_->GetCurrentScaledResolveBufferBaseOffset();

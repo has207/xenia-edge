@@ -191,8 +191,6 @@
       this.translationComboBox.DropDownStyle = System.Windows.Forms.ComboBoxStyle.DropDownList;
       this.translationComboBox.FormattingEnabled = true;
       this.translationComboBox.Items.AddRange(new object[] {
-            "DXBC (render target RB)",
-            "DXBC (rasterizer-ordered view RB)",
             "SPIR-V (framebuffer RB)",
             "SPIR-V (fragment shader interlock RB)"});
       this.translationComboBox.Location = new System.Drawing.Point(1224, 0);

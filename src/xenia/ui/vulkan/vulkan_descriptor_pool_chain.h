@@ -21,7 +21,6 @@ namespace vulkan {
 
 // A chain of descriptor pools that rotates based on submission index,
 // avoiding mid-frame GPU stalls when pools are exhausted.
-// Similar to D3D12DescriptorHeapPool but for Vulkan's descriptor model.
 class VulkanDescriptorPoolChain {
  public:
   VulkanDescriptorPoolChain(const VulkanDevice* device,

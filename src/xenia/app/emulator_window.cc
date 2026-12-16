@@ -1240,7 +1240,7 @@ bool EmulatorWindow::Initialize() {
     main_menu->AddChild(std::move(profile_menu));
 
     // Configuration menu — built from the live cvar registry so platform-only
-    // categories (D3D12, Linux, MacOS, …) only surface where their cvars are
+    // categories (Win32, Linux, MacOS, …) only surface where their cvars are
     // actually compiled in.
     auto config_menu =
         WxMenuItem::Create(MenuItem::Type::kPopup, _("&Configuration"));

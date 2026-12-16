@@ -1065,10 +1065,9 @@ class Presenter {
 
   // Requiring the lowest version of DXGI for IDXGIOutput::WaitForVBlank, which
   // is available even on Windows Vista, but for IDXGIFactory1::IsCurrent,
-  // DXGI 1.1 is needed (available starting from Windows 7; also mixing DXGI 1.0
-  // and 1.1+ in the Direct3D 12 code is not supported, see CreateDXGIFactory on
-  // MSDN). The factory is created when it's needed, and may be released and
-  // recreated when it's not current anymore and that becomes relevant.
+  // DXGI 1.1 is needed (available starting from Windows 7). The factory is
+  // created when it's needed, and may be released and recreated when it's not
+  // current anymore and that becomes relevant.
   Microsoft::WRL::ComPtr<IDXGIFactory1> dxgi_ui_tick_factory_;
 
   // Accessible only from the UI thread, though the value is taken from the

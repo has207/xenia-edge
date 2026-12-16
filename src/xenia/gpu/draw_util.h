@@ -1061,7 +1061,6 @@ inline const char* GetMsaaSamplesString(xenos::MsaaSamples msaa_samples) {
 }
 
 // Formats a debug marker string for resolve copy operations (EDRAM reads).
-// Used by D3D12 and Vulkan backends.
 inline void FormatResolveCopyDebugMarker(char* buffer, size_t buffer_size,
                                          const ResolveInfo& resolve_info) {
   ResolveEdramInfo edram_info = resolve_info.IsCopyingDepth()
@@ -1081,7 +1080,6 @@ inline void FormatResolveCopyDebugMarker(char* buffer, size_t buffer_size,
 }
 
 // Formats a debug marker string for resolve clear operations (EDRAM writes).
-// Used by D3D12 and Vulkan backends.
 inline void FormatResolveClearDebugMarker(char* buffer, size_t buffer_size,
                                           const ResolveInfo& resolve_info,
                                           bool clear_depth, bool clear_color) {
@@ -1103,8 +1101,7 @@ inline void FormatResolveClearDebugMarker(char* buffer, size_t buffer_size,
   }
 }
 
-// Formats a debug marker string for draw calls. Used by D3D12 and Vulkan
-// backends to create consistent debug annotations for tools like RenderDoc/PIX.
+// Formats a debug marker string for draw calls, for tools like RenderDoc.
 inline void FormatDrawDebugMarker(
     char* buffer, size_t buffer_size, xenos::PrimitiveType prim_type,
     const PrimitiveProcessor::ProcessingResult& primitive_processing_result,

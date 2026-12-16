@@ -687,9 +687,8 @@ MTL::PixelFormat MetalTextureCache::GetPixelFormatForKey(TextureKey key) const {
     case xenos::TextureFormat::k_8_8:
       return MTL::PixelFormatRG8Unorm;
     case xenos::TextureFormat::k_1_5_5_5:
-      // The R5G5B5A1ToB5G5R5A1 load shader outputs the layout D3D12 pairs
-      // with DXGI_FORMAT_B5G5R5A1_UNORM and Vulkan with
-      // VK_FORMAT_A1R5G5B5_UNORM_PACK16, which is BGR5A1Unorm, not
+      // The R5G5B5A1ToB5G5R5A1 load shader outputs the layout Vulkan pairs
+      // with VK_FORMAT_A1R5G5B5_UNORM_PACK16, which is BGR5A1Unorm, not
       // A1BGR5Unorm.
       return MTL::PixelFormatBGR5A1Unorm;
     case xenos::TextureFormat::k_5_6_5:
@@ -1965,9 +1964,7 @@ MTL::Texture* MetalTextureCache::CreateTexture2D(
   }
 
   // Always create 2D array textures (even with a single layer) so that the
-  // Metal texture type matches the shader expectation of texture2d_array,
-  // mirroring the D3D12 backend which uses TEXTURE2DARRAY SRVs for 1D/2D
-  // textures.
+  // Metal texture type matches the shader expectation of texture2d_array.
   array_length = std::max(array_length, 1u);
 
   MTL::TextureDescriptor* descriptor = MTL::TextureDescriptor::alloc()->init();
@@ -2829,8 +2826,7 @@ bool MetalTextureCache::GetScaledResolveRange(
   uint32_t scale_area = draw_resolution_scale_x() * draw_resolution_scale_y();
   uint64_t start_scaled = uint64_t(start_unscaled) * scale_area;
   // The last unscaled byte maps to scale_area scaled bytes; end_scaled must
-  // cover all of them (i.e. last_unscaled * scale_area + scale_area - 1),
-  // matching the D3D12 backend's rounding of length_unscaled * scale_area.
+  // cover all of them (i.e. last_unscaled * scale_area + scale_area - 1).
   uint64_t length_scaled = uint64_t(length_unscaled) * scale_area;
   if (length_scaled_alignment_log2) {
     uint64_t alignment_mask = (uint64_t(1) << length_scaled_alignment_log2) - 1;
@@ -3155,7 +3151,7 @@ bool MetalTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
   }
 
   // GPU-based loading path for Metal texture_load_* shaders only (parity with
-  // D3D12/Vulkan; no CPU untile fallback).
+  // Vulkan; no CPU untile fallback).
   return TryGpuLoadTexture(texture, load_base, load_mips);
 }
 

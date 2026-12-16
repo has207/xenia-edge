@@ -143,7 +143,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
       DepthStencilMode depth_stencil_mode : 3;
       // For host render targets with MIN/MAX blend op and SRC_ALPHA, ONE
       // factors - pre-multiply the shader output by the source alpha (since
-      // Vulkan/D3D12 MIN/MAX ignores blend factors, but Xbox 360 applies
+      // host MIN/MAX ignores blend factors, but Xbox 360 applies
       // them). Only RT0 is supported for now.
       uint32_t rt0_rgb_premult_src_alpha : 1;
       uint32_t rt0_a_premult_src_alpha : 1;
@@ -824,8 +824,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // state of the translator.
   // Creates a synthetic depth-only fragment shader. When depth_stencil_mode is
   // a float24 mode, the shader reads gl_FragCoord.z, converts to float24, and
-  // writes the result to gl_FragDepth - matching the substitute pixel shader
-  // the DXBC backend uses when a guest draw has no pixel shader.
+  // writes the result to gl_FragDepth.
   // input_modification is the modification of the pixel shader stood in for.
   // Its inputs are declared without being read so the signature links with
   // the stage before it.

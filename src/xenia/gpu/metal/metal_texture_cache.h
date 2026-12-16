@@ -57,7 +57,7 @@ class MetalTextureCache : public TextureCache {
       xenos::TextureFormat format,
       xenos::Endian endian = xenos::Endian::k8in32);
 
-  // Null texture accessors for invalid bindings (following D3D12/Vulkan
+  // Null texture accessors for invalid bindings (following the Vulkan
   // pattern)
   MTL::Texture* GetNullTexture2D() const { return null_texture_2d_; }
   MTL::Texture* GetNullTexture3D() const { return null_texture_3d_; }

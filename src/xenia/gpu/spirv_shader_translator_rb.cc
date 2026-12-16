@@ -1962,7 +1962,7 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
         } else if (color_target_index == 0 &&
                    (rt0_rgb_premult || rt0_a_premult)) {
           // For RT0, pre-multiply by the source alpha for MIN/MAX blend
-          // emulation (since Vulkan/D3D12 ignores blend factors for MIN/MAX
+          // emulation (since the host ignores blend factors for MIN/MAX
           // but Xbox 360 applies them).
           spv::Id alpha =
               builder_->createCompositeExtract(color, type_float_, 3);
@@ -5016,7 +5016,6 @@ void SpirvShaderTranslator::FSI_AlphaToMaskSample(
     bool initialize, uint32_t sample_index, float threshold_base,
     spv::Id threshold_offset, float threshold_offset_scale, spv::Id alpha,
     spv::Id& coverage_out) {
-  // Based on D3D12's CompletePixelShader_AlphaToMaskSample.
   // Calculates threshold and tests alpha against it.
   // threshold = threshold_base + threshold_offset * (-threshold_offset_scale)
 
@@ -5036,10 +5035,9 @@ void SpirvShaderTranslator::FSI_AlphaToMaskSample(
 
   if (edram_fragment_shader_interlock_) {
     // FSI mode: Clear both coverage and deferred depth bits for failed samples.
-    // This matches the D3D12 ROV implementation which uses ~(0b00010001 <<
-    // sample_index). The test must affect not only the coverage bits (0-3), but
-    // also the deferred depth/stencil write bits (4-7) since if a sample is
-    // discarded by alpha to coverage, it must not be written at all.
+    // The test must affect not only the coverage bits (0-3), but also the
+    // deferred depth/stencil write bits (4-7) since if a sample is discarded by
+    // alpha to coverage, it must not be written at all.
 
     // Optimized: Pre-compute the clear mask constant
     // clear_mask = ~(0b00010001 << sample_index)
@@ -5111,8 +5109,6 @@ spv::Id SpirvShaderTranslator::FSI_AlphaToMaskThresholdOffset(
 }
 
 void SpirvShaderTranslator::FSI_AlphaToMask() {
-  // Based on D3D12's CompletePixelShader_AlphaToMask.
-
   // FSI mode implementation
   if (edram_fragment_shader_interlock_) {
     // Check if alpha to coverage can be done at all in this shader.
@@ -5164,7 +5160,6 @@ void SpirvShaderTranslator::FSI_AlphaToMask() {
     // Start with the current sample mask (which includes both coverage bits 0-3
     // and deferred depth bits 4-7). Alpha to coverage will clear both the
     // coverage and deferred depth bits for samples that fail the alpha test.
-    // This matches the D3D12 ROV implementation.
 
     spv::Id threshold_offset =
         FSI_AlphaToMaskThresholdOffset(alpha_to_mask_constant);

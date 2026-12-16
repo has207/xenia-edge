@@ -3751,7 +3751,7 @@ bool VulkanTextureCache::EnsureScaledResolveMemoryCommitted(
         (buffer.range_start_scaled + buffer.range_length_scaled) >=
             (start_scaled + length_scaled)) {
       // This buffer covers the requested range - store the REQUESTED range,
-      // not the buffer's range (matching D3D12 behavior)
+      // not the buffer's range
       scaled_resolve_current_range_start_scaled_ = start_scaled;
       scaled_resolve_current_range_length_scaled_ = length_scaled;
       range_covered = true;
@@ -3762,7 +3762,7 @@ bool VulkanTextureCache::EnsureScaledResolveMemoryCommitted(
   if (!range_covered) {
     // Need to create a new buffer or extend an existing one
     // For simplicity and to avoid fragmentation, we'll use a fixed-size buffer
-    // approach similar to D3D12 (but smaller - 256MB chunks instead of 2GB)
+    // approach with 256MB chunks
     constexpr uint64_t kBufferSize = 256 * 1024 * 1024;  // 256MB per buffer
 
     // Round up the range to cover complete buffer chunks

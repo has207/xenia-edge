@@ -131,13 +131,12 @@ jobs:
           fi
           echo "$HOME/linuxdeploy" >> $GITHUB_PATH
 
-          # Update submodules. Skip DirectXShaderCompiler, mesa and
-          # DirectX-Headers, which only Windows uses. Also skip MoltenVK,
-          # SPIRV-Cross, cereal, spirv2air and metal-cpp, which only macOS uses.
+          # Update submodules. Skip DirectX-Headers, which only Windows uses.
+          # Also skip MoltenVK, SPIRV-Cross, cereal, spirv2air and metal-cpp,
+          # which only macOS uses.
           git submodule update --init --depth=1 -j$(getconf _NPROCESSORS_ONLN) \
             $(grep -oE 'path = .+' .gitmodules | sed 's/path = //' \
-              | grep -v -e 'DirectXShaderCompiler' -e 'third_party/mesa' \
-                -e 'third_party/DirectX-Headers' \
+              | grep -v -e 'third_party/DirectX-Headers' \
                 -e 'third_party/MoltenVK' -e 'third_party/SPIRV-Cross' \
                 -e 'third_party/cereal' -e 'third_party/spirv2air' \
                 -e 'third_party/metal-cpp')
@@ -246,13 +245,11 @@ jobs:
         # retry.yml re-runs the job when this times out.
         timeout-minutes: 10
         run: |
-          # Update submodules. Skip DirectXShaderCompiler, mesa and
-          # DirectX-Headers, which only Windows uses. Also skip xbyak, which
-          # only x64 builds use.
+          # Update submodules. Skip DirectX-Headers, which only Windows uses.
+          # Also skip xbyak, which only x64 builds use.
           git submodule update --init --depth=1 -j$(sysctl -n hw.ncpu) \
             $(grep -oE 'path = .+' .gitmodules | sed 's/path = //' \
-              | grep -v -e 'DirectXShaderCompiler' -e 'third_party/mesa' \
-                -e 'third_party/DirectX-Headers' -e 'third_party/xbyak$')
+              | grep -v -e 'third_party/DirectX-Headers' -e 'third_party/xbyak$')
 
           # wxWidgets has nested submodules (pcre, libpng, ...) needed when
           # building from vendored source.
@@ -393,12 +390,6 @@ jobs:
 
           # Fetch data repos (game-patches)
           python xenia-build.py fetchdata
-
-      - name: Install Meson for spirv_to_dxil
-        # The D3D12 backend builds Mesa's spirv_to_dxil from the third_party/mesa
-        # submodule via Meson. Ninja is already present (used by the main build),
-        # and xenia-build.py imports the vcvars environment so Meson finds cl.
-        run: python -m pip install --upgrade meson mako pyyaml packaging
 
       - name: Setup sccache
         uses: mozilla-actions/sccache-action@v0.0.10

@@ -1049,8 +1049,7 @@ MetalCommandProcessor::CreateTessellationPipelineState(
   // Patches are drawn without a control point index buffer.
   desc->setTessellationControlPointIndexType(
       MTL::TessellationControlPointIndexTypeNone);
-  // The domain shaders declare VertexOrderCw, like the Direct3D 12 hull
-  // shaders' triangle_cw.
+  // The domain shaders declare VertexOrderCw.
   desc->setTessellationOutputWindingOrder(MTL::WindingClockwise);
 
   ApplyColorAttachmentState(desc->colorAttachments(), request);
@@ -1297,8 +1296,7 @@ bool MetalCommandProcessor::DumpEdramSnapshotToFile(
 void MetalCommandProcessor::RestoreEdramSnapshot(const void* snapshot) {
   // Restore the guest EDRAM snapshot captured in the trace into the Metal
   // render-target cache so that subsequent host render targets created from
-  // EDRAM (via LoadTiledData) see the same initial contents as other
-  // backends like D3D12.
+  // EDRAM (via LoadTiledData) see the same initial contents as on Vulkan.
   if (!snapshot) {
     XELOGW(
         "MetalCommandProcessor::RestoreEdramSnapshot called with null "
@@ -1326,8 +1324,8 @@ void MetalCommandProcessor::RestoreEdramSnapshot(const void* snapshot) {
 
 void MetalCommandProcessor::ClearCaches() {
   CommandProcessor::ClearCaches();
-  // TODO(wmarti): Add cache_clear_requested_ flag like D3D12 for deferred
-  // clearing of pipeline caches, texture caches, etc.
+  // TODO(wmarti): Add a cache_clear_requested_ flag for deferred clearing of
+  // pipeline caches, texture caches, etc.
 }
 
 void MetalCommandProcessor::InvalidateGpuMemory() {
@@ -1338,7 +1336,7 @@ void MetalCommandProcessor::InvalidateGpuMemory() {
 
 void MetalCommandProcessor::ClearReadbackBuffers() {
   // TODO(wmarti): Implement readback buffer clearing when resolve readback
-  // is added. See D3D12's readback_buffers_.
+  // is added.
 }
 
 ui::metal::MetalProvider& MetalCommandProcessor::GetMetalProvider() const {
@@ -1554,7 +1552,7 @@ bool MetalCommandProcessor::SetupContext() {
     return false;
   }
 
-  // Initialize primitive processor (index/primitive conversion like D3D12).
+  // Initialize primitive processor (index/primitive conversion).
   primitive_processor_ = std::make_unique<MetalPrimitiveProcessor>(
       *this, *register_file_, *memory_, trace_writer_, *shared_memory_);
   if (!primitive_processor_->Initialize()) {
@@ -1735,16 +1733,13 @@ MetalCommandProcessor::CreateSpirvShaderTranslator() const {
 }
 
 bool MetalCommandProcessor::InitializeShaderTranslation() {
-  // Initialize DXBC shader translator (use Apple vendor ID for Metal)
+  // Initialize the shader translator (use Apple vendor ID for Metal)
   // Must query render_target_cache_ for actual runtime parameters.
-  // Metal doesn't use ROV (rasterizer ordered views) path.
-  bool edram_rov_used = false;
-
   // gamma_render_target_as_unorm8: When true, shaders include code to convert
   // linear -> gamma for 8-bit gamma render targets. When false, we use 16-bit
   // UNORM format where hardware handles gamma implicitly.
-  bool gamma_render_target_as_unorm8 = !(
-      edram_rov_used || render_target_cache_->gamma_render_target_as_unorm16());
+  bool gamma_render_target_as_unorm8 =
+      !render_target_cache_->gamma_render_target_as_unorm16();
 
   XELOGI("Shader translator init: gamma_as_unorm8={}, msaa_2x={}, scale={}x{}",
          gamma_render_target_as_unorm8,
@@ -2189,7 +2184,7 @@ void MetalCommandProcessor::IssueSwap(uint32_t frontbuffer_ptr,
 
   // Push the rendered frame to the presenter's guest output mailbox
   // This is required for trace dumps to capture the output. Use the
-  // MetalRenderTargetCache color target (like D3D12) rather than the
+  // MetalRenderTargetCache color target rather than the
   // legacy standalone render_target_texture_.
   auto* presenter =
       static_cast<ui::metal::MetalPresenter*>(graphics_system_->presenter());
@@ -2728,7 +2723,7 @@ bool MetalCommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
   }
   memexport_ranges_awaited_ =
       IsMemexportAwaited(memexport_used_vertex, memexport_used_pixel);
-  // Primitive/index processing (like D3D12/Vulkan).
+  // Primitive/index processing (like Vulkan).
   PrimitiveProcessor::ProcessingResult primitive_processing_result;
   if (!primitive_processor_) {
     XELOGE("IssueDraw: primitive processor is not initialized");
@@ -2763,7 +2758,7 @@ bool MetalCommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
     }
   }
 
-  // Configure render targets via MetalRenderTargetCache, similar to D3D12.
+  // Configure render targets via MetalRenderTargetCache.
   if (render_target_cache_) {
     auto normalized_depth_control = draw_util::GetNormalizedDepthControl(regs);
     uint32_t ps_writes_color_targets =

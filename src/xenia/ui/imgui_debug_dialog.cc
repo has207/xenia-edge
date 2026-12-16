@@ -195,7 +195,6 @@ void DrawLabelCell(const char* label, const char* suffix = nullptr) {
 
 struct BackendState {
   std::string label = "Unknown";
-  bool d3d12 = false;
   bool metal = false;
   bool vulkan = false;
 };
@@ -209,9 +208,7 @@ BackendState GetBackendState(app::EmulatorWindow* emulator_window) {
       auto graphics_system = emulator->graphics_system();
       if (graphics_system != nullptr) {
         state.label = graphics_system->name();
-        if (state.label == "D3D12") {
-          state.d3d12 = true;
-        } else if (state.label == "Vulkan") {
+        if (state.label == "Vulkan") {
           state.vulkan = true;
         } else if (state.label == "Metal") {
           state.metal = true;

@@ -7,12 +7,11 @@
  ******************************************************************************
  */
 
-// Delivers resolve output into guest RAM when the CPU accesses it, shared by
-// the D3D12 and Vulkan command processors. A resolve leaves its output in the
-// shared memory buffer, where the GPU reads it, and arms a read watch over its
-// destination. The first CPU access of a watched page copies the output of the
-// resolve that last wrote it into guest RAM, from the faulting thread, before
-// the access proceeds.
+// Delivers resolve output into guest RAM when the CPU accesses it. A resolve
+// leaves its output in the shared memory buffer, where the GPU reads it, and
+// arms a read watch over its destination. The first CPU access of a watched
+// page copies the output of the resolve that last wrote it into guest RAM, from
+// the faulting thread, before the access proceeds.
 //
 // Like command_processor_memexport.inc, this is #included into each backend's
 // class body so each gets its own inlinable copy with no inheritance or virtual

@@ -1,9 +1,8 @@
 // Shared Xenos VS ucode interpreter core.
 //
 // Data-source-agnostic: the CF walk, ALU decode/dispatch, operand decode,
-// vfetch decode, and vertex format conversion. Front-ends include this after
-// defining the hooks below, so the interpreter logic lives in one place and can
-// be reused across host backends (Vulkan SPIR-V, D3D12 DXIL).
+// vfetch decode, and vertex format conversion. The front-end includes this
+// after defining the hooks below.
 //
 // The includer MUST define, before #include:
 //   REG_COUNT, MAX_INTERP                              (macros)
