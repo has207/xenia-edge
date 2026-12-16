@@ -802,14 +802,6 @@ class RenderTargetCache {
   // EDRAM memory are committed with a memory barrier.
   void PixelShaderInterlockFullEdramBarrierPlaced();
 
-  // Whether a 7e3 to 8_8_8_8 in-place reuse should decode (HDR float to LDR
-  // unorm) rather than bit-reinterpret. Reinterpreting is hardware-accurate, so
-  // decoding applies only where those bytes are actually seen, a matched
-  // same-base/pitch/MSAA reuse into a render target of the last update whose
-  // blending reads the destination. Everything else stays bit-exact.
-  bool IsTransferValueConverted7e3And8888(RenderTargetKey source,
-                                          RenderTargetKey dest) const;
-
   // Logs one round of EDRAM ownership transfers.
   void LogTransfers(uint32_t render_target_count,
                     RenderTarget* const* render_targets,
@@ -1011,11 +1003,6 @@ class RenderTargetCache {
   // Only valid for non-pixel-shader-interlock paths.
   RenderTarget*
       last_update_used_render_targets_[1 + xenos::kMaxColorRenderTargets] = {};
-  // Keys of the color render targets of the last successful update whose
-  // blending reads the destination, empty for the other slots. Cleared for
-  // transfers gathered outside a draw, like before a resolve clear.
-  RenderTargetKey
-      last_update_blend_reading_color_rts_[xenos::kMaxColorRenderTargets];
   // Bit (pitch_tiles_at_32bpp * 3 + MSAA samples log2) of the pitch classes
   // LearnNativePitchClass keeps native, per reason.
   uint64_t native_pitch_classes_learned_[size_t(NativePitchClassReason::kCount)]

@@ -1470,38 +1470,6 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
           switch (dest_color_format) {
             case xenos::ColorRenderTargetFormat::k_8_8_8_8:
             case xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA: {
-              // Same-base 7e3 source, decode to [0, 1] rather than
-              // bit-reinterpret. Never a gamma dest, which has no encode here.
-              // See IsTransferValueConverted7e3And8888.
-              if (key.value_convert && source_is_color &&
-                  dest_color_format ==
-                      xenos::ColorRenderTargetFormat::k_8_8_8_8 &&
-                  xenos::GetStorageColorFormat(source_color_format) ==
-                      xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT) {
-                id_vector_temp.clear();
-                for (uint32_t i = 0; i < 3; ++i) {
-                  id_vector_temp.push_back(builder.createTriBuiltinCall(
-                      type_float, ext_inst_glsl_std_450, GLSLstd450NClamp,
-                      SpirvShaderTranslator::Float7e3To32(
-                          builder, packed, 10 * i, false,
-                          ext_inst_glsl_std_450),
-                      builder.makeFloatConstant(0.0f),
-                      builder.makeFloatConstant(1.0f)));
-                }
-                id_vector_temp.push_back(builder.createBinOp(
-                    spv::OpFMul, type_float,
-                    builder.createUnaryOp(
-                        spv::OpConvertUToF, type_float,
-                        builder.createTriOp(spv::OpBitFieldUExtract, type_uint,
-                                            packed,
-                                            builder.makeUintConstant(30),
-                                            builder.makeUintConstant(2))),
-                    builder.makeFloatConstant(1.0f / 3.0f)));
-                builder.createStore(builder.createCompositeConstruct(
-                                        type_fragment_data, id_vector_temp),
-                                    output_fragment_data);
-                break;
-              }
               // For a gamma destination stored as linear in unorm16, the raw
               // EDRAM bytes are reinterpreted as gamma and decoded to the lower
               // end of each byte's linear range (alpha stays linear), which a

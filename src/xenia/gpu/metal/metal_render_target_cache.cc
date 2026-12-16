@@ -3796,8 +3796,6 @@ EdramTransferShaderKey MetalRenderTargetCache::GetTransferShaderKey(
                                           : EdramTransferMode::kColorToColor;
   }
 
-  shader_key.value_convert =
-      IsTransferValueConverted7e3And8888(source_key, dest_key) ? 1 : 0;
   return shader_key;
 }
 
