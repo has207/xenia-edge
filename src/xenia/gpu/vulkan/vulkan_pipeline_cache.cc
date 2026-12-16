@@ -714,7 +714,11 @@ bool VulkanPipelineCache::ConfigurePipeline(
   }
 
   auto& pipeline_pair =
-      *pipelines_.emplace(description, Pipeline(pipeline_layout)).first;
+      *pipelines_
+           .emplace(description,
+                    Pipeline(pipeline_layout,
+                             GetAlpha7e3CompanionBlends(description)))
+           .first;
 
   if (storage_writer_.is_active()) {
     VulkanShader& vs = static_cast<VulkanShader&>(vertex_shader->shader());
@@ -1581,6 +1585,78 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
   return true;
 }
 
+uint32_t VulkanPipelineCache::GetAlpha7e3CompanionBlends(
+    const PipelineDescription& description) {
+  uint32_t companions = VulkanRenderTargetCache::GetAlpha7e3Companions(
+      description.render_pass_key);
+  if (!companions) {
+    return 0;
+  }
+  // All the attachments blend with the same constant.
+  auto is_blend_constant = [](PipelineBlendFactor factor) {
+    return factor == PipelineBlendFactor::kConstantColor ||
+           factor == PipelineBlendFactor::kOneMinusConstantColor ||
+           factor == PipelineBlendFactor::kConstantAlpha ||
+           factor == PipelineBlendFactor::kOneMinusConstantAlpha;
+  };
+  bool blend_constant_used = false;
+  uint32_t color_rts_remaining =
+      description.render_pass_key.depth_and_color_used >> 1;
+  uint32_t color_rt_index;
+  while (xe::bit_scan_forward(color_rts_remaining, &color_rt_index)) {
+    color_rts_remaining &= ~(uint32_t(1) << color_rt_index);
+    const PipelineRenderTarget& color_rt =
+        description.render_targets[color_rt_index];
+    blend_constant_used |= is_blend_constant(color_rt.src_color_blend_factor) ||
+                           is_blend_constant(color_rt.dst_color_blend_factor) ||
+                           is_blend_constant(color_rt.src_alpha_blend_factor) ||
+                           is_blend_constant(color_rt.dst_alpha_blend_factor);
+  }
+  uint32_t companion_blends = 0;
+  uint32_t companion_index;
+  while (xe::bit_scan_forward(companions, &companion_index)) {
+    companions &= ~(uint32_t(1) << companion_index);
+    const PipelineRenderTarget& companion_rt =
+        description.render_targets[companion_index];
+    PipelineBlendFactor src_factor = companion_rt.src_alpha_blend_factor;
+    PipelineBlendFactor dst_factor = companion_rt.dst_alpha_blend_factor;
+    auto companion_blend =
+        SpirvShaderTranslator::Alpha7e3CompanionBlend::kGuest;
+    switch (companion_rt.alpha_blend_op) {
+      case xenos::BlendOp::kAdd:
+        if (dst_factor == PipelineBlendFactor::kOneMinusSrcAlpha) {
+          if (src_factor == PipelineBlendFactor::kSrcAlpha) {
+            companion_blend =
+                blend_constant_used
+                    ? SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlpha
+                    : SpirvShaderTranslator::Alpha7e3CompanionBlend::
+                          kSrcAlphaConstant;
+          } else if (src_factor == PipelineBlendFactor::kOne) {
+            companion_blend =
+                SpirvShaderTranslator::Alpha7e3CompanionBlend::kPremultiplied;
+          }
+        } else if (dst_factor == PipelineBlendFactor::kZero &&
+                   src_factor == PipelineBlendFactor::kSrcAlpha) {
+          companion_blend =
+              SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlphaOnly;
+        }
+        break;
+      case xenos::BlendOp::kMin:
+      case xenos::BlendOp::kMax:
+        if (src_factor == PipelineBlendFactor::kOne &&
+            dst_factor == PipelineBlendFactor::kOne) {
+          companion_blend =
+              SpirvShaderTranslator::Alpha7e3CompanionBlend::kMinMax;
+        }
+        break;
+      default:
+        break;
+    }
+    companion_blends |= uint32_t(companion_blend) << (companion_index * 3);
+  }
+  return companion_blends;
+}
+
 bool VulkanPipelineCache::ArePipelineRequirementsMet(
     const PipelineDescription& description) const {
   if (description.zpd_total && !zpd_hybrid_supported_) {
@@ -2388,6 +2464,8 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
                   description.pixel_shader_modification)
                   .pixel.alpha_7e3_companions()
             : 0;
+    uint32_t alpha_7e3_companion_blends =
+        GetAlpha7e3CompanionBlends(description);
     uint32_t alpha_7e3_companions_remaining = alpha_7e3_companions;
     uint32_t alpha_7e3_companion_index;
     while (xe::bit_scan_forward(alpha_7e3_companions_remaining,
@@ -2402,16 +2480,26 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
       companion_blend_attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
       companion_blend_attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
       companion_blend_attachment.colorBlendOp = VK_BLEND_OP_ADD;
-      // SpirvShaderTranslator::kColorUnormMax7e3AlphaSrcAlphaBlend, the shader
-      // writes the source alpha for this.
-      const PipelineRenderTarget& companion_rt =
-          description.render_targets[alpha_7e3_companion_index];
-      if (companion_rt.src_alpha_blend_factor ==
-              PipelineBlendFactor::kSrcAlpha &&
-          companion_rt.dst_alpha_blend_factor ==
-              PipelineBlendFactor::kOneMinusSrcAlpha &&
-          companion_rt.alpha_blend_op == xenos::BlendOp::kAdd) {
-        companion_blend_attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+      // The shader writes the source for these.
+      switch (SpirvShaderTranslator::Alpha7e3CompanionBlend(
+          (alpha_7e3_companion_blends >> (alpha_7e3_companion_index * 3)) &
+          0b111)) {
+        case SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlpha:
+        case SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlphaOnly:
+          companion_blend_attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+          break;
+        case SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlphaConstant:
+          companion_blend_attachment.srcAlphaBlendFactor =
+              VK_BLEND_FACTOR_ONE_MINUS_DST_ALPHA;
+          companion_blend_attachment.dstAlphaBlendFactor =
+              VK_BLEND_FACTOR_CONSTANT_ALPHA;
+          break;
+        case SpirvShaderTranslator::Alpha7e3CompanionBlend::kPremultiplied:
+          companion_blend_attachment.dstAlphaBlendFactor =
+              VK_BLEND_FACTOR_DST_ALPHA;
+          break;
+        default:
+          break;
       }
       if (!(shader_alpha_7e3_companions &
             (uint32_t(1) << alpha_7e3_companion_index))) {
@@ -2941,7 +3029,10 @@ const char* VulkanPipelineCache::QueueStoredPipeline(
 
   // Create the pipeline entry.
   auto& pipeline_pair =
-      *pipelines_.emplace(pipeline_description, Pipeline(pipeline_layout))
+      *pipelines_
+           .emplace(pipeline_description,
+                    Pipeline(pipeline_layout,
+                             GetAlpha7e3CompanionBlends(pipeline_description)))
            .first;
 
   PipelineCreationArguments creation_arguments;

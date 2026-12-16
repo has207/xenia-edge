@@ -578,13 +578,39 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // k_2_10_10_10_FLOAT_AS_16_16_16_16, which blends in the 16-bit fixed point
   // and converts the result to 7e3 through it.
   static constexpr uint32_t kColorUnormMax7e3As16 = 0xFFFD;
-  // A 7e3 render target blending the alpha as source alpha * source alpha +
-  // (1 - source alpha) * destination alpha, which the render backend truncates
-  // to the 2 bits. A host 2-bit alpha companion rounds to the nearest so the
-  // shader writes it the source alpha that 1 * source alpha + (1 - source
-  // alpha) * destination alpha rounds to the truncated result.
-  static constexpr uint32_t kColorUnormMax7e3AlphaSrcAlphaBlend = UINT32_C(1)
-                                                                  << 30;
+  // The Alpha7e3CompanionBlend of a 7e3 render target's 2-bit alpha companion
+  // in bits 28:30.
+  static constexpr uint32_t kColorUnormMaxAlpha7e3CompanionBlendShift = 28;
+  // The render backend truncates the blended alpha of a 7e3 render target to
+  // the 2 bits. A host 2-bit alpha companion rounds its own blend to the
+  // nearest so for these alpha blends of the render target the shader writes
+  // the companion a source that the companion's blend rounds to the truncated
+  // result over every destination alpha.
+  enum class Alpha7e3CompanionBlend : uint32_t {
+    // The render target's blend of the source alpha.
+    kGuest,
+    // Source alpha * source alpha + (1 - source alpha) * destination alpha as
+    // 1 * source + (1 - source) * destination. No source gives the results of
+    // the source alphas 724 to 792 of 1024 in
+    // k_2_10_10_10_FLOAT_AS_16_16_16_16, which are 1 instead of 2 over the
+    // destination alpha 0.
+    kSrcAlpha,
+    // The same as (1 - destination) * source + constant * destination with
+    // kAlpha7e3CompanionBlendConstant, which gives all the results. For draws
+    // not blending with the constant themselves.
+    kSrcAlphaConstant,
+    // 1 * source alpha + (1 - source alpha) * destination alpha as 1 * source
+    // + destination * destination. No source gives the results of the source
+    // alphas 254 and 255 of 1024 in k_2_10_10_10_FLOAT_AS_16_16_16_16, which
+    // are 2 instead of 3 over the destination alpha 2 / 3.
+    kPremultiplied,
+    // MIN or MAX of the source and the destination alpha with factors of 1 as
+    // the same of the source and the destination.
+    kMinMax,
+    // Source alpha * source alpha + 0 * destination alpha as 1 * source.
+    kSrcAlphaOnly,
+  };
+  static constexpr float kAlpha7e3CompanionBlendConstant = 0.95f;
 
   // xenos_draw.glsli reads these fields from the system constants UBO at these
   // fixed std140 offsets, and ucode_interpreter.vs.slang the vertex index

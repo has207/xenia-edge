@@ -29,17 +29,6 @@ uint32_t SpirvShaderTranslator::GetColorUnormMax(
   uint32_t unblended = (blend_control.value & 0x1FFF1FFF) == 0x00010001
                            ? kColorUnormMaxUnblended
                            : 0;
-  // In the alpha control a color factor is the alpha one.
-  uint32_t alpha_src_alpha_blend =
-      (blend_control.alpha_srcblend == xenos::BlendFactor::kSrcAlpha ||
-       blend_control.alpha_srcblend == xenos::BlendFactor::kSrcColor) &&
-              (blend_control.alpha_destblend ==
-                   xenos::BlendFactor::kOneMinusSrcAlpha ||
-               blend_control.alpha_destblend ==
-                   xenos::BlendFactor::kOneMinusSrcColor) &&
-              blend_control.alpha_comb_fcn == xenos::BlendOp::kAdd
-          ? kColorUnormMax7e3AlphaSrcAlphaBlend
-          : 0;
   switch (format) {
     case xenos::ColorRenderTargetFormat::k_8_8_8_8:
       return 255 | (255 << 16);
@@ -55,9 +44,9 @@ uint32_t SpirvShaderTranslator::GetColorUnormMax(
       // render target rounds it to 2 bits.
       return 1023 | (1023 << 16) | unblended;
     case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT:
-      return unblended | alpha_src_alpha_blend;
+      return unblended;
     case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16:
-      return kColorUnormMax7e3As16 | unblended | alpha_src_alpha_blend;
+      return kColorUnormMax7e3As16 | unblended;
     case xenos::ColorRenderTargetFormat::k_16_16:
     case xenos::ColorRenderTargetFormat::k_16_16_16_16: {
       if (fixed16_truncated) {
@@ -1988,52 +1977,95 @@ void SpirvShaderTranslator::CompleteFragmentShaderInMain() {
         builder_->createStore(color, out_color);
         // Only the alpha is written to the companion.
         if (output_fragment_alpha_7e3_[color_target_index] != spv::NoResult) {
-          // With kColorUnormMax7e3AlphaSrcAlphaBlend, the companion takes the
-          // source alpha that its blending rounds to the render backend's
-          // result over every destination alpha. Each pair is the lowest
-          // source alpha and the companion's source from there up.
-          // k_2_10_10_10_FLOAT has the source alpha in thirds. In
-          // k_2_10_10_10_FLOAT_AS_16_16_16_16, 724 to 792 of 1024 over 0 are 2
-          // in the render backend and 1 here, no companion source gives all
-          // four results of that range.
-          static constexpr float kCompanionSources[][2] = {
-              {512.0f / 1024.0f, 1.0f / 5.0f}, {622.0f / 1024.0f, 1.0f / 3.0f},
-              {793.0f / 1024.0f, 2.0f / 3.0f}, {853.0f / 1024.0f, 4.0f / 5.0f},
-              {887.0f / 1024.0f, 1.0f},
+          // The companion's source per Alpha7e3CompanionBlend other than
+          // kGuest: for a source alpha below the first step, then per step
+          // from its source alpha of 1024 up. The source alpha is in the
+          // 16-bit fixed point of k_2_10_10_10_FLOAT_AS_16_16_16_16 or in the
+          // thirds of k_2_10_10_10_FLOAT, which the same steps convert.
+          static constexpr struct {
+            Alpha7e3CompanionBlend blend;
+            float lowest;
+            uint32_t step_count;
+            float steps[6][2];
+          } kCompanionSources[] = {
+              {Alpha7e3CompanionBlend::kSrcAlpha,
+               0.0f,
+               5,
+               {{512.0f, 1.0f / 5.0f},
+                {623.0f, 1.0f / 3.0f},
+                {793.0f, 2.0f / 3.0f},
+                {854.0f, 4.0f / 5.0f},
+                {887.0f, 1.0f}}},
+              {Alpha7e3CompanionBlend::kSrcAlphaConstant,
+               0.0f,
+               6,
+               {{512.0f, 0.21f},
+                {623.0f, 0.38f},
+                {724.0f, 0.525f},
+                {793.0f, 0.715f},
+                {854.0f, 0.81f},
+                {887.0f, 1.0f}}},
+              {Alpha7e3CompanionBlend::kPremultiplied,
+               1.0f / 9.0f,
+               4,
+               {{256.0f, 4.0f / 9.0f},
+                {512.0f, 11.0f / 18.0f},
+                {640.0f, 7.0f / 9.0f},
+                {768.0f, 1.0f}}},
+              {Alpha7e3CompanionBlend::kMinMax,
+               0.0f,
+               3,
+               {{256.0f, 1.0f / 3.0f}, {512.0f, 2.0f / 3.0f}, {768.0f, 1.0f}}},
+              {Alpha7e3CompanionBlend::kSrcAlphaOnly,
+               0.0f,
+               3,
+               {{512.0f, 1.0f / 3.0f}, {724.0f, 2.0f / 3.0f}, {887.0f, 1.0f}}},
           };
           id_vector_temp_.clear();
           id_vector_temp_.push_back(
               builder_->makeIntConstant(kSystemConstantColorUnormMax));
           id_vector_temp_.push_back(
               builder_->makeIntConstant(int32_t(color_target_index)));
-          spv::Id alpha_src_alpha_blend = builder_->createBinOp(
-              spv::OpINotEqual, type_bool_,
-              builder_->createBinOp(
-                  spv::OpBitwiseAnd, type_uint_,
-                  builder_->createLoad(
-                      builder_->createAccessChain(spv::StorageClassUniform,
-                                                  uniform_system_constants_,
-                                                  id_vector_temp_),
-                      spv::NoPrecision),
-                  builder_->makeUintConstant(
-                      kColorUnormMax7e3AlphaSrcAlphaBlend)),
-              const_uint_0_);
+          spv::Id companion_blend = builder_->createTriOp(
+              spv::OpBitFieldUExtract, type_uint_,
+              builder_->createLoad(
+                  builder_->createAccessChain(spv::StorageClassUniform,
+                                              uniform_system_constants_,
+                                              id_vector_temp_),
+                  spv::NoPrecision),
+              builder_->makeUintConstant(
+                  kColorUnormMaxAlpha7e3CompanionBlendShift),
+              builder_->makeUintConstant(3));
           spv::Id alpha =
               builder_->createCompositeExtract(color, type_float_, 3);
-          spv::Id companion_source = const_float_0_;
-          for (const float* step : kCompanionSources) {
+          SpirvBuilder::IfBuilder if_companion_blend(
+              builder_->createBinOp(spv::OpINotEqual, type_bool_,
+                                    companion_blend, const_uint_0_),
+              spv::SelectionControlDontFlattenMask, *builder_);
+          spv::Id companion_source = alpha;
+          for (const auto& sources : kCompanionSources) {
+            spv::Id blend_source = builder_->makeFloatConstant(sources.lowest);
+            for (uint32_t i = 0; i < sources.step_count; ++i) {
+              blend_source = builder_->createTriOp(
+                  spv::OpSelect, type_float_,
+                  builder_->createBinOp(spv::OpFOrdGreaterThanEqual, type_bool_,
+                                        alpha,
+                                        builder_->makeFloatConstant(
+                                            sources.steps[i][0] / 1024.0f)),
+                  builder_->makeFloatConstant(sources.steps[i][1]),
+                  blend_source);
+            }
             companion_source = builder_->createTriOp(
                 spv::OpSelect, type_float_,
-                builder_->createBinOp(spv::OpFOrdGreaterThanEqual, type_bool_,
-                                      alpha,
-                                      builder_->makeFloatConstant(step[0])),
-                builder_->makeFloatConstant(step[1]), companion_source);
+                builder_->createBinOp(
+                    spv::OpIEqual, type_bool_, companion_blend,
+                    builder_->makeUintConstant(uint32_t(sources.blend))),
+                blend_source, companion_source);
           }
+          if_companion_blend.makeEndIf();
           builder_->createStore(
               builder_->createCompositeInsert(
-                  builder_->createTriOp(spv::OpSelect, type_float_,
-                                        alpha_src_alpha_blend, companion_source,
-                                        alpha),
+                  if_companion_blend.createMergePhi(companion_source, alpha),
                   color, type_float4_, 3),
               output_fragment_alpha_7e3_[color_target_index]);
         }

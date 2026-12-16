@@ -92,9 +92,14 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
     std::atomic<bool> late_bound{false};
     // Its place in the order created pipelines are stored in, 0 if none.
     std::atomic<uint32_t> creation_sequence{0};
+    // The SpirvShaderTranslator::Alpha7e3CompanionBlend of each color render
+    // target's 2-bit alpha companion, 3 bits per render target.
+    const uint32_t alpha_7e3_companion_blends;
 
-    Pipeline(const PipelineLayoutProvider* pipeline_layout_provider)
-        : pipeline_layout(pipeline_layout_provider) {}
+    Pipeline(const PipelineLayoutProvider* pipeline_layout_provider,
+             uint32_t alpha_7e3_companion_blends)
+        : pipeline_layout(pipeline_layout_provider),
+          alpha_7e3_companion_blends(alpha_7e3_companion_blends) {}
 
     // Copy constructor needed for unordered_map
     Pipeline(const Pipeline& other)
@@ -110,7 +115,8 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
               other.creation_pending.load(std::memory_order_acquire)),
           late_bound(other.late_bound.load(std::memory_order_acquire)),
           creation_sequence(
-              other.creation_sequence.load(std::memory_order_acquire)) {}
+              other.creation_sequence.load(std::memory_order_acquire)),
+          alpha_7e3_companion_blends(other.alpha_7e3_companion_blends) {}
 
     // Move constructor
     Pipeline(Pipeline&& other) noexcept
@@ -126,7 +132,8 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
               other.creation_pending.load(std::memory_order_acquire)),
           late_bound(other.late_bound.load(std::memory_order_acquire)),
           creation_sequence(
-              other.creation_sequence.load(std::memory_order_acquire)) {}
+              other.creation_sequence.load(std::memory_order_acquire)),
+          alpha_7e3_companion_blends(other.alpha_7e3_companion_blends) {}
 
     // Deleted copy assignment to prevent accidental copying
     Pipeline& operator=(const Pipeline&) = delete;
@@ -450,6 +457,11 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
 
   // Whether the pipeline for the given description is supported by the device.
   bool ArePipelineRequirementsMet(const PipelineDescription& description) const;
+
+  // The SpirvShaderTranslator::Alpha7e3CompanionBlend of each color render
+  // target's 2-bit alpha companion, 3 bits per render target.
+  static uint32_t GetAlpha7e3CompanionBlends(
+      const PipelineDescription& description);
 
   VkShaderModule GetGeometryShader(GeometryShaderKey key);
 

@@ -4221,7 +4221,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
   UpdateDynamicState(viewport_info, primitive_polygonal,
                      normalized_depth_control, draw_resolution_scale_x,
                      draw_resolution_scale_y, apply_host_depth_polygon_offset,
-                     window_offset_tiles != 0);
+                     window_offset_tiles != 0,
+                     pipeline->alpha_7e3_companion_blends);
 
   auto vgt_draw_initiator = regs.Get<reg::VGT_DRAW_INITIATOR>();
 
@@ -4242,7 +4243,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
       viewport_info, used_texture_mask, normalized_depth_control,
       normalized_color_mask,
       apply_host_depth_polygon_offset ? &host_depth_polygon_offset : nullptr,
-      window_offset_tiles);
+      window_offset_tiles, pipeline->alpha_7e3_companion_blends);
 
   {
     uint32_t ucode_base_dwords = 0, cf_instr_count = 0;
@@ -4559,7 +4560,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
         shader_32bit_index_dma, viewport_info, used_texture_mask,
         normalized_depth_control, normalized_color_mask,
         apply_host_depth_polygon_offset ? &host_depth_polygon_offset : nullptr,
-        window_offset_tiles);
+        window_offset_tiles, pipeline->alpha_7e3_companion_blends);
     if (!UpdateBindings(vertex_shader, pixel_shader, interpreter_placeholder,
                         placeholder_pixel_shader)) {
       return false;
@@ -6504,7 +6505,8 @@ void VulkanCommandProcessor::UpdateDynamicState(
     const draw_util::ViewportInfo& viewport_info, bool primitive_polygonal,
     reg::RB_DEPTHCONTROL normalized_depth_control,
     uint32_t draw_resolution_scale_x, uint32_t draw_resolution_scale_y,
-    bool depth_bias_in_pixel_shader, bool window_offset_in_edram) {
+    bool depth_bias_in_pixel_shader, bool window_offset_in_edram,
+    uint32_t alpha_7e3_companion_blends) {
 #if XE_GPU_FINE_GRAINED_DRAW_SCOPES
   SCOPE_profile_cpu_f("gpu");
 #endif  // XE_GPU_FINE_GRAINED_DRAW_SCOPES
@@ -6622,6 +6624,16 @@ void VulkanCommandProcessor::UpdateDynamicState(
         regs.Get<float>(XE_GPU_REG_RB_BLEND_BLUE),
         regs.Get<float>(XE_GPU_REG_RB_BLEND_ALPHA),
     };
+    // No render target of the draw blends with the constant where a 2-bit
+    // alpha companion does.
+    for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+      if (SpirvShaderTranslator::Alpha7e3CompanionBlend(
+              (alpha_7e3_companion_blends >> (i * 3)) & 0b111) ==
+          SpirvShaderTranslator::Alpha7e3CompanionBlend::kSrcAlphaConstant) {
+        blend_constants[3] =
+            SpirvShaderTranslator::kAlpha7e3CompanionBlendConstant;
+      }
+    }
     dynamic_blend_constants_update_needed_ |=
         std::memcmp(dynamic_blend_constants_, blend_constants,
                     sizeof(float) * 4) != 0;
@@ -6761,7 +6773,7 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
     uint32_t used_texture_mask, reg::RB_DEPTHCONTROL normalized_depth_control,
     uint32_t normalized_color_mask,
     const draw_util::HostDepthPolygonOffset* host_depth_polygon_offset,
-    int32_t window_offset_tiles) {
+    int32_t window_offset_tiles, uint32_t alpha_7e3_companion_blends) {
 #if XE_GPU_FINE_GRAINED_DRAW_SCOPES
   SCOPE_profile_cpu_f("gpu");
 #endif  // XE_GPU_FINE_GRAINED_DRAW_SCOPES
@@ -7261,6 +7273,9 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
                   xenos::ColorRenderTargetFormat::k_16_16_16_16
               ? render_target_cache_->IsFixedRGBA16TruncatedToMinus1To1()
               : render_target_cache_->IsFixedRG16TruncatedToMinus1To1());
+      color_unorm_max |=
+          ((alpha_7e3_companion_blends >> (i * 3)) & 0b111)
+          << SpirvShaderTranslator::kColorUnormMaxAlpha7e3CompanionBlendShift;
     }
     dirty |= system_constants_.color_unorm_max[i] != color_unorm_max;
     system_constants_.color_unorm_max[i] = color_unorm_max;

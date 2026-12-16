@@ -651,7 +651,8 @@ class VulkanCommandProcessor final : public CommandProcessor {
                           uint32_t draw_resolution_scale_x,
                           uint32_t draw_resolution_scale_y,
                           bool depth_bias_in_pixel_shader,
-                          bool window_offset_in_edram);
+                          bool window_offset_in_edram,
+                          uint32_t alpha_7e3_companion_blends);
   void UpdateSystemConstantValues(
       bool primitive_polygonal,
       const PrimitiveProcessor::ProcessingResult& primitive_processing_result,
@@ -659,7 +660,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
       uint32_t used_texture_mask, reg::RB_DEPTHCONTROL normalized_depth_control,
       uint32_t normalized_color_mask,
       const draw_util::HostDepthPolygonOffset* host_depth_polygon_offset,
-      int32_t window_offset_tiles);
+      int32_t window_offset_tiles, uint32_t alpha_7e3_companion_blends);
   bool UpdateBindings(const VulkanShader* vertex_shader,
                       const VulkanShader* pixel_shader,
                       bool interpreter_placeholder,
