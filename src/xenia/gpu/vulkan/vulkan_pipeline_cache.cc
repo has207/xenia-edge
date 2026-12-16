@@ -2402,6 +2402,17 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
       companion_blend_attachment.srcColorBlendFactor = VK_BLEND_FACTOR_ONE;
       companion_blend_attachment.dstColorBlendFactor = VK_BLEND_FACTOR_ZERO;
       companion_blend_attachment.colorBlendOp = VK_BLEND_OP_ADD;
+      // SpirvShaderTranslator::kColorUnormMax7e3AlphaSrcAlphaBlend, the shader
+      // writes the source alpha for this.
+      const PipelineRenderTarget& companion_rt =
+          description.render_targets[alpha_7e3_companion_index];
+      if (companion_rt.src_alpha_blend_factor ==
+              PipelineBlendFactor::kSrcAlpha &&
+          companion_rt.dst_alpha_blend_factor ==
+              PipelineBlendFactor::kOneMinusSrcAlpha &&
+          companion_rt.alpha_blend_op == xenos::BlendOp::kAdd) {
+        companion_blend_attachment.srcAlphaBlendFactor = VK_BLEND_FACTOR_ONE;
+      }
       if (!(shader_alpha_7e3_companions &
             (uint32_t(1) << alpha_7e3_companion_index))) {
         companion_blend_attachment.colorWriteMask = 0;

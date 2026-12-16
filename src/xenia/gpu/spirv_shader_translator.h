@@ -578,6 +578,13 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // k_2_10_10_10_FLOAT_AS_16_16_16_16, which blends in the 16-bit fixed point
   // and converts the result to 7e3 through it.
   static constexpr uint32_t kColorUnormMax7e3As16 = 0xFFFD;
+  // A 7e3 render target blending the alpha as source alpha * source alpha +
+  // (1 - source alpha) * destination alpha, which the render backend truncates
+  // to the 2 bits. A host 2-bit alpha companion rounds to the nearest so the
+  // shader writes it the source alpha that 1 * source alpha + (1 - source
+  // alpha) * destination alpha rounds to the truncated result.
+  static constexpr uint32_t kColorUnormMax7e3AlphaSrcAlphaBlend = UINT32_C(1)
+                                                                  << 30;
 
   // xenos_draw.glsli reads these fields from the system constants UBO at these
   // fixed std140 offsets, and ucode_interpreter.vs.slang the vertex index
