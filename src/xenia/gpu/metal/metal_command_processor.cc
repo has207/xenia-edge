@@ -5007,6 +5007,13 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
       flags |= SpirvShaderTranslator::kSysFlag_ConvertColor0To7e3 << i;
     }
   }
+  // Toggleable at run time.
+  if (cvars::draw_resolution_scaled_texture_offsets) {
+    flags |= SpirvShaderTranslator::kSysFlag_ScaledTextureOffsets;
+  }
+  if (cvars::draw_resolution_native_distortion_lod) {
+    flags |= SpirvShaderTranslator::kSysFlag_NativeDistortionLod;
+  }
 
   // Vertex index loading for VS-based primitive expansion (point sprites,
   // rectangle lists).  When the primitive processor builds a host-side

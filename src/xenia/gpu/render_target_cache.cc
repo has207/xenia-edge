@@ -160,6 +160,13 @@ DEFINE_bool(
     "into account for render-to-texture, for more correct shadow filtering, "
     "bloom, etc., in some cases.",
     "GPU");
+DEFINE_bool(
+    draw_resolution_native_distortion_lod, true,
+    "Pick the mip level of textures that offset other texture lookups, such "
+    "as normal maps distorting reflections, refractions or water, as at native "
+    "resolution. Fixes dotted or noisy distortion at higher resolution scales, "
+    "but those textures lose upscaled detail.",
+    "GPU");
 DEFINE_uint32(
     draw_resolution_scale_threshold, 0,
     "Surface pitch in pixels at or below render targets skip being upscaled "

@@ -6887,6 +6887,13 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
       }
     }
   }
+  // Toggleable at run time.
+  if (cvars::draw_resolution_scaled_texture_offsets) {
+    flags |= SpirvShaderTranslator::kSysFlag_ScaledTextureOffsets;
+  }
+  if (cvars::draw_resolution_native_distortion_lod) {
+    flags |= SpirvShaderTranslator::kSysFlag_NativeDistortionLod;
+  }
   if (edram_fragment_shader_interlock) {
     // Fragment shader interlock (EDRAM ROP) flag bits and EDRAM constants. The
     // ZPD occlusion counter slot is selected here from Vulkan-specific query

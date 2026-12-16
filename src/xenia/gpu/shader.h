@@ -1038,6 +1038,13 @@ class Shader {
     }
     return axes;
   }
+  // Whether the result of the 2D texture fetch at the address may reach the X
+  // or the Y coordinate of a 2D texture fetch, such as a normal map offsetting
+  // a reflection lookup. Pixel shaders only.
+  bool DoesTextureFetchResultReachCoordinates(uint32_t address) const {
+    return address < texture_fetch_coordinate_results_.size() &&
+           texture_fetch_coordinate_results_[address];
+  }
 
   // Exclusive upper bound of the indexes of paired control flow instructions
   // (each corresponds to 3 dwords).
@@ -1217,6 +1224,10 @@ class Shader {
   // bit r for the X or Y of temporary register r < 16, bit 16 + r for its Z or
   // W, and bits 16:31 for fetch results (see GetTextureFetchAxesFromEntryXY).
   std::vector<uint64_t> texture_fetch_coordinate_sources_;
+  // Per instruction address, nonzero where the result of a texture fetch or an
+  // ALU operation may reach the coordinates of a 2D texture fetch (see
+  // DoesTextureFetchResultReachCoordinates).
+  std::vector<uint8_t> texture_fetch_coordinate_results_;
   uint32_t cf_pair_index_bound_ = 0;
   uint32_t register_static_address_bound_ = 0;
   uint32_t writes_interpolators_ = 0;

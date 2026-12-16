@@ -1250,11 +1250,13 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
       }
     }
 
-    // Check if this texture is from a resolution-scaled resolve operation.
-    // This affects both size and offset calculations.
+    // Whether this texture is from a resolution-scaled resolve operation.
+    spv::Id is_texture_resolve_scaled = spv::NoResult;
+    // Whether the size and offset calculations take that into account.
+    spv::Id scales_texture_offsets = spv::NoResult;
+    // Both, for the size and offset calculations.
     spv::Id is_texture_resolved = spv::NoResult;
-    if (cvars::draw_resolution_scaled_texture_offsets &&
-        (draw_resolution_scale_x_ > 1 || draw_resolution_scale_y_ > 1)) {
+    if (draw_resolution_scale_x_ > 1 || draw_resolution_scale_y_ > 1) {
       // Load textures_resolved from system constants.
       id_vector_temp_.clear();
       id_vector_temp_.push_back(
@@ -1267,12 +1269,21 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
       // Check if this texture is resolved:
       // (textures_resolved >> fetch_constant_index) & 1
       assert_true(fetch_constant_index < 32);
-      is_texture_resolved = builder_->createBinOp(
+      is_texture_resolve_scaled = builder_->createBinOp(
           spv::OpINotEqual, type_bool_,
           builder_->createBinOp(
               spv::OpBitwiseAnd, type_uint_, textures_resolved,
               builder_->makeUintConstant(UINT32_C(1) << fetch_constant_index)),
           const_uint_0_);
+      scales_texture_offsets = builder_->createBinOp(
+          spv::OpINotEqual, type_bool_,
+          builder_->createBinOp(
+              spv::OpBitwiseAnd, type_uint_, main_system_constant_flags_,
+              builder_->makeUintConstant(kSysFlag_ScaledTextureOffsets)),
+          const_uint_0_);
+      is_texture_resolved = builder_->createBinOp(spv::OpLogicalAnd, type_bool_,
+                                                  is_texture_resolve_scaled,
+                                                  scales_texture_offsets);
     }
 
     // In guest texels, for the host pixel's place within the guest texel.
@@ -1562,16 +1573,19 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
           spv::Id size_host = builder_->createNoContractionBinOp(
               spv::OpFMul, type_float_, size_guest[i], axis_scale_float);
           spv::Id coordinate = coordinates[i];
-          if (is_texture_resolved != spv::NoResult && offset_values[i]) {
+          if (scales_texture_offsets != spv::NoResult && offset_values[i]) {
             // The offset was applied in host texels, while the guest steps by
             // guest texels.
-            coordinate = builder_->createNoContractionBinOp(
-                spv::OpFAdd, type_float_, coordinate,
+            coordinate = builder_->createTriOp(
+                spv::OpSelect, type_float_, scales_texture_offsets,
                 builder_->createNoContractionBinOp(
-                    spv::OpFDiv, type_float_,
-                    builder_->makeFloatConstant(offset_values[i] *
-                                                float(axis_scale - 1)),
-                    size_host));
+                    spv::OpFAdd, type_float_, coordinate,
+                    builder_->createNoContractionBinOp(
+                        spv::OpFDiv, type_float_,
+                        builder_->makeFloatConstant(offset_values[i] *
+                                                    float(axis_scale - 1)),
+                        size_host)),
+                coordinate);
           }
           spv::Id coordinate_guest_texels = builder_->createNoContractionBinOp(
               spv::OpFMul, type_float_, coordinate, size_guest[i]);
@@ -2342,6 +2356,40 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                     DerivativeXOp(), type_float2_, gradient_coordinate_vector);
                 gradients_v = builder_->createUnaryOp(
                     DerivativeYOp(), type_float2_, gradient_coordinate_vector);
+                // A texture offsetting other lookups picks its mip from the
+                // guest pixel derivatives, finer mips scatter the lookups.
+                // Resolution-scaled textures already get the guest mip.
+                uint32_t pixel_scales[] = {GetCurrentDrawResolutionScaleX(),
+                                           GetCurrentDrawResolutionScaleY()};
+                if (is_pixel_shader() &&
+                    instr.opcode == ucode::FetchOpcode::kTextureFetch &&
+                    (pixel_scales[0] > 1 || pixel_scales[1] > 1) &&
+                    current_shader().DoesTextureFetchResultReachCoordinates(
+                        current_instruction_address())) {
+                  assert_true(is_texture_resolve_scaled != spv::NoResult);
+                  spv::Id keeps_lod = builder_->createBinOp(
+                      spv::OpLogicalOr, type_bool_, is_texture_resolve_scaled,
+                      builder_->createBinOp(
+                          spv::OpIEqual, type_bool_,
+                          builder_->createBinOp(
+                              spv::OpBitwiseAnd, type_uint_,
+                              main_system_constant_flags_,
+                              builder_->makeUintConstant(
+                                  kSysFlag_NativeDistortionLod)),
+                          const_uint_0_));
+                  for (uint32_t i = 0; i < 2; ++i) {
+                    if (pixel_scales[i] <= 1) {
+                      continue;
+                    }
+                    spv::Id& gradients_ref = i ? gradients_v : gradients_h;
+                    gradients_ref = builder_->createNoContractionBinOp(
+                        spv::OpVectorTimesScalar, type_float2_, gradients_ref,
+                        builder_->createTriOp(spv::OpSelect, type_float_,
+                                              keeps_lod, const_float_1_,
+                                              builder_->makeFloatConstant(
+                                                  float(pixel_scales[i]))));
+                  }
+                }
               }
               // The anisotropic walk takes the register gradients as they are
               // (the exponent biases leave them alone on a console) and adds

@@ -331,6 +331,11 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSysFlag_ConvertColor2To7e3_Shift,
     kSysFlag_ConvertColor3To7e3_Shift,
 
+    // The draw_resolution_scaled_texture_offsets and
+    // draw_resolution_native_distortion_lod options, for toggling at run time.
+    kSysFlag_ScaledTextureOffsets_Shift,
+    kSysFlag_NativeDistortionLod_Shift,
+
     kSysFlag_Count,
 
     // For HostVertexShaderType kVertex, if fullDrawIndexUint32 is not
@@ -371,6 +376,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSysFlag_FSIDepthStencilEarlyWrite =
         1u << kSysFlag_FSIDepthStencilEarlyWrite_Shift,
     kSysFlag_ConvertColor0To7e3 = 1u << kSysFlag_ConvertColor0To7e3_Shift,
+    kSysFlag_ScaledTextureOffsets = 1u << kSysFlag_ScaledTextureOffsets_Shift,
+    kSysFlag_NativeDistortionLod = 1u << kSysFlag_NativeDistortionLod_Shift,
   };
   static_assert(kSysFlag_Count <= 32, "Too many flags in the system constants");
 

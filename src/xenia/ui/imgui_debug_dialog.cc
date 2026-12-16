@@ -40,6 +40,7 @@ DECLARE_bool(occlusion_query_viz);
 DECLARE_string(occlusion_query);
 DECLARE_bool(present_letterbox);
 DECLARE_bool(draw_resolution_scaled_texture_offsets);
+DECLARE_bool(draw_resolution_native_distortion_lod);
 DECLARE_bool(draw_resolution_scale_learn_downsamples);
 DECLARE_bool(readback_resolve);
 DECLARE_bool(readback_resolve_half_pixel_offset);
@@ -306,6 +307,8 @@ void ImGuiDebugDialog::LoadCurrentSettings() {
   readback_resolve_ = cvars::readback_resolve;
   draw_resolution_scaled_texture_offsets_ =
       cvars::draw_resolution_scaled_texture_offsets;
+  draw_resolution_native_distortion_lod_ =
+      cvars::draw_resolution_native_distortion_lod;
   draw_resolution_scale_learn_downsamples_ =
       cvars::draw_resolution_scale_learn_downsamples;
   readback_resolve_half_pixel_offset_ =
@@ -612,6 +615,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
   bool show_scaling = AnyMatchesFilter({
       "readback_resolve",
       "draw_resolution_scaled_texture_offsets",
+      "draw_resolution_native_distortion_lod",
       "draw_resolution_scale_learn_downsamples",
       "readback_resolve_half_pixel_offset",
       "resolve_resolution_scale_fill_half_pixel_offset",
@@ -842,7 +846,19 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
                     "##draw_resolution_scaled_texture_offsets",
                     &draw_resolution_scaled_texture_offsets_)) {
               ApplyBoolSetting("draw_resolution_scaled_texture_offsets",
-                               draw_resolution_scaled_texture_offsets_, true);
+                               draw_resolution_scaled_texture_offsets_);
+            }
+          }
+
+          if (MatchesFilter("draw_resolution_native_distortion_lod")) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            DrawLabelCell("draw_resolution_native_distortion_lod");
+            ImGui::TableSetColumnIndex(1);
+            if (RightAlignedCheckbox("##draw_resolution_native_distortion_lod",
+                                     &draw_resolution_native_distortion_lod_)) {
+              ApplyBoolSetting("draw_resolution_native_distortion_lod",
+                               draw_resolution_native_distortion_lod_);
             }
           }
 
