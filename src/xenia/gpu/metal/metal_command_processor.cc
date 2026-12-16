@@ -86,20 +86,33 @@ void GetBoundRenderTargetSize(const MetalRenderTargetCache* render_target_cache,
   if (!render_target_cache) {
     return;
   }
-  MTL::Texture* pass_size_texture = render_target_cache->GetColorTarget(0);
-  if (!pass_size_texture) {
-    pass_size_texture = render_target_cache->GetDepthTarget();
+  // Render targets are as tall as their draws need, the pass covers the
+  // smallest attachment.
+  MTL::Texture* attachments[] = {
+      render_target_cache->GetColorTarget(0),
+      render_target_cache->GetColorTarget(1),
+      render_target_cache->GetColorTarget(2),
+      render_target_cache->GetColorTarget(3),
+      render_target_cache->GetDepthTarget(),
+  };
+  uint32_t width = UINT32_MAX;
+  uint32_t height = UINT32_MAX;
+  for (MTL::Texture* attachment : attachments) {
+    if (attachment) {
+      width = std::min(width, static_cast<uint32_t>(attachment->width()));
+      height = std::min(height, static_cast<uint32_t>(attachment->height()));
+    }
   }
-  if (!pass_size_texture) {
-    pass_size_texture = render_target_cache->GetDummyColorTarget();
+  if (width == UINT32_MAX) {
+    MTL::Texture* dummy = render_target_cache->GetDummyColorTarget();
+    if (!dummy) {
+      return;
+    }
+    width = static_cast<uint32_t>(dummy->width());
+    height = static_cast<uint32_t>(dummy->height());
   }
-  if (!pass_size_texture) {
-    return;
-  }
-  width_out =
-      std::max(static_cast<uint32_t>(pass_size_texture->width()), uint32_t(1));
-  height_out =
-      std::max(static_cast<uint32_t>(pass_size_texture->height()), uint32_t(1));
+  width_out = std::max(width, uint32_t(1));
+  height_out = std::max(height, uint32_t(1));
 }
 
 void ClampScissorToBounds(draw_util::Scissor& scissor, uint32_t width,

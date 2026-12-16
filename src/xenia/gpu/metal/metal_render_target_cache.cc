@@ -1769,28 +1769,25 @@ bool MetalRenderTargetCache::IsGammaFormatHostStorageSeparate() const {
 }
 
 RenderTargetCache::RenderTarget* MetalRenderTargetCache::CreateRenderTarget(
-    RenderTargetKey key) {
+    RenderTargetKey key, uint32_t height) {
   SCOPE_profile_cpu_f("gpu");
-  // Calculate dimensions
-  uint32_t width = key.GetWidth();
-  uint32_t height =
-      GetRenderTargetHeight(key.pitch_tiles_at_32bpp, key.msaa_samples);
-
-  // Apply resolution scaling
-  width *= draw_resolution_scale_x();
-  height *= draw_resolution_scale_y();
+  // Calculate dimensions with resolution scaling
+  uint32_t width = key.GetWidth() * draw_resolution_scale_x();
+  uint32_t height_scaled = height * draw_resolution_scale_y();
 
   // Create Metal render target
-  auto* render_target = new MetalRenderTarget(key);
+  auto* render_target = new MetalRenderTarget(key, height);
 
   // Create the texture based on format
   MTL::Texture* texture = nullptr;
   uint32_t samples = 1 << uint32_t(key.msaa_samples);
 
   if (key.is_depth) {
-    texture = CreateDepthTexture(width, height, key.GetDepthFormat(), samples);
+    texture =
+        CreateDepthTexture(width, height_scaled, key.GetDepthFormat(), samples);
   } else {
-    texture = CreateColorTexture(width, height, key.GetColorFormat(), samples);
+    texture =
+        CreateColorTexture(width, height_scaled, key.GetColorFormat(), samples);
   }
 
   if (!texture) {
@@ -1833,6 +1830,50 @@ RenderTargetCache::RenderTarget* MetalRenderTargetCache::CreateRenderTarget(
   render_target_map_[key.key] = render_target;
 
   return render_target;
+}
+
+RenderTargetCache::RenderTarget* MetalRenderTargetCache::GrowRenderTarget(
+    RenderTarget* source, uint32_t height,
+    const std::vector<Transfer>& transfers) {
+  // Queued transfers may still read or write the source.
+  if (!FlushPendingDrawPassTransfers()) {
+    return nullptr;
+  }
+  auto* source_metal_rt = static_cast<MetalRenderTarget*>(source);
+  RenderTargetKey key = source->key();
+  RenderTarget* dest = CreateRenderTarget(key, height);
+  if (!dest) {
+    return nullptr;
+  }
+  auto* dest_metal_rt = static_cast<MetalRenderTarget*>(dest);
+  // The source may be attached to the current encoder.
+  command_processor_.EndRenderEncoder();
+  // A source still waiting for its initial clear holds nothing to copy, the
+  // grown one gets the clear instead.
+  if (!source_metal_rt->needs_initial_clear() &&
+      !PerformTransfersAndResolveClears(1, &dest, &transfers)) {
+    render_target_map_[key.key] = source_metal_rt;
+    delete dest_metal_rt;
+    return nullptr;
+  }
+  for (uint32_t i = 0; i < 4; ++i) {
+    if (current_color_targets_[i] == source_metal_rt) {
+      current_color_targets_[i] = dest_metal_rt;
+    }
+    if (last_real_color_targets_[i] == source_metal_rt) {
+      last_real_color_targets_[i] = dest_metal_rt;
+    }
+  }
+  if (current_depth_target_ == source_metal_rt) {
+    current_depth_target_ = dest_metal_rt;
+  }
+  if (last_real_depth_target_ == source_metal_rt) {
+    last_real_depth_target_ = dest_metal_rt;
+  }
+  render_pass_descriptor_dirty_ = true;
+  // The command buffers that used the source retain its textures.
+  delete source_metal_rt;
+  return dest;
 }
 
 bool MetalRenderTargetCache::IsHostDepthEncodingDifferent(
@@ -2395,7 +2436,8 @@ MTL::RenderPassDescriptor* MetalRenderTargetCache::GetRenderPassDescriptor(
           dummy_sample_count >= 4u   ? xenos::MsaaSamples::k4X
           : dummy_sample_count == 2u ? xenos::MsaaSamples::k2X
                                      : xenos::MsaaSamples::k1X;
-      entry.target = std::make_unique<MetalRenderTarget>(dummy_rt_key);
+      entry.target = std::make_unique<MetalRenderTarget>(
+          dummy_rt_key, height / draw_resolution_scale_y());
       entry.last_cleared_frame = frame_id_ - 1;
       MTL::Texture* tex =
           CreateDummyColorTexture(width, height, dummy_sample_count);

@@ -75,7 +75,8 @@ class MetalRenderTargetCache final : public gpu::RenderTargetCache {
     }
 
     // Public constructor for creating render targets
-    MetalRenderTarget(RenderTargetKey key) : RenderTarget(key) {}
+    MetalRenderTarget(RenderTargetKey key, uint32_t height)
+        : RenderTarget(key, height) {}
 
    private:
     MTL::Texture* texture_ = nullptr;
@@ -227,7 +228,11 @@ class MetalRenderTargetCache final : public gpu::RenderTargetCache {
   uint32_t GetMaxRenderTargetWidth() const override;
   uint32_t GetMaxRenderTargetHeight() const override;
 
-  RenderTarget* CreateRenderTarget(RenderTargetKey key) override;
+  RenderTarget* CreateRenderTarget(RenderTargetKey key,
+                                   uint32_t height) override;
+  RenderTarget* GrowRenderTarget(
+      RenderTarget* source, uint32_t height,
+      const std::vector<Transfer>& transfers) override;
   bool CanReuseRenderTarget(const RenderTarget& render_target) const override;
   void RenderTargetReused(RenderTarget& render_target,
                           RenderTargetKey old_key) override;

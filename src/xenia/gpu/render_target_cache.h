@@ -346,12 +346,16 @@ class RenderTargetCache {
     // render_target_use_frame_ of the last update or resolve that got it.
     uint64_t last_use_frame() const { return last_use_frame_; }
     void SetLastUseFrame(uint64_t frame) { last_use_frame_ = frame; }
+    // Unscaled, at most GetRenderTargetHeight.
+    uint32_t height() const { return height_; }
 
    protected:
-    RenderTarget(RenderTargetKey key) : key_(key) {}
+    RenderTarget(RenderTargetKey key, uint32_t height)
+        : key_(key), height_(height) {}
 
    private:
     RenderTargetKey key_;
+    uint32_t height_;
     uint64_t last_use_frame_ = 0;
   };
 
@@ -554,18 +558,24 @@ class RenderTargetCache {
   virtual uint32_t GetMaxRenderTargetWidth() const = 0;
   virtual uint32_t GetMaxRenderTargetHeight() const = 0;
 
-  // Returns the height of a render target that's needed and can be created,
-  // taking guest and host limits into account. EDRAM base and 32bpp/64bpp are
-  // not taken into account, the same height is used for all render targets even
-  // if the implementation supports mixed-size render targets, so the
-  // implementation can freely disable individual render targets and let the
-  // other ones use the newly available space without restarting the whole
-  // render pass (on Vulkan, the actually used height is specified in
-  // VkFramebuffer).
+  // Returns the maximum height of a render target that can be created, taking
+  // guest and host limits into account. EDRAM base and 32bpp/64bpp are not
+  // taken into account, the same height limit is used for all render targets,
+  // so the implementation can freely disable individual render targets and let
+  // the other ones use the newly available space without restarting the whole
+  // render pass, as long as the bound render targets are tall enough for the
+  // draw (on Vulkan, the actually used height is specified in VkFramebuffer).
   uint32_t GetRenderTargetHeight(uint32_t pitch_tiles_at_32bpp,
                                  xenos::MsaaSamples msaa_samples) const;
 
-  virtual RenderTarget* CreateRenderTarget(RenderTargetKey key) = 0;
+  virtual RenderTarget* CreateRenderTarget(RenderTargetKey key,
+                                           uint32_t height) = 0;
+  // Replaces the source with a taller render target with the transfers copied
+  // into it, destroying the source once the GPU is done with it. Returns
+  // nullptr and keeps the source if failed.
+  virtual RenderTarget* GrowRenderTarget(
+      RenderTarget* source, uint32_t height,
+      const std::vector<Transfer>& transfers) = 0;
   // Whether the implementation still references the render target outside of
   // the common code.
   virtual bool CanReuseRenderTarget(const RenderTarget& render_target) const {
@@ -783,13 +793,14 @@ class RenderTargetCache {
     return xenos::GetStorageColorFormat(format);
   }
 
-  RenderTarget* GetOrCreateRenderTarget(RenderTargetKey key);
-  // Every key gets a render target as tall as the EDRAM, and some titles place
-  // the same surfaces at changing EDRAM bases, so rather than creating one per
-  // base, gives the key to the least recently used render target of the same
-  // host size and format that holds no EDRAM data and hasn't been used in the
-  // last few frames. Returns nullptr if there's none.
-  RenderTarget* ReuseRenderTarget(RenderTargetKey key);
+  RenderTarget* GetOrCreateRenderTarget(RenderTargetKey key,
+                                        uint32_t minimum_height);
+  // Some titles place the same surfaces at changing EDRAM bases, so rather than
+  // creating a render target per base, gives the key to the least recently used
+  // render target of the same host width and format, at least minimum_height
+  // tall, that holds no EDRAM data and hasn't been used in the last few frames.
+  // Returns nullptr if there's none.
+  RenderTarget* ReuseRenderTarget(RenderTargetKey key, uint32_t minimum_height);
 
   bool IsHostDepthCurrent(RenderTargetKey depth_target,
                           uint32_t start_tiles_base_relative,
@@ -841,6 +852,8 @@ class RenderTargetCache {
   uint64_t render_target_use_frame_ = 0;
   // Keys of the render targets owning EDRAM ranges, gathered for reuse.
   std::vector<RenderTargetKey> reuse_owners_;
+  // Temporary storage for GetOrCreateRenderTarget.
+  std::vector<Transfer> grow_transfers_;
 
   // Map of host render targets currently containing the most up-to-date version
   // of the tile. Has no gaps, unused parts are represented by empty render

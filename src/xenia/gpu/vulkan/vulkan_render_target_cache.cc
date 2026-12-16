@@ -881,6 +881,7 @@ void VulkanRenderTargetCache::Shutdown(bool from_destructor) {
   // may happen if shutting down the VulkanRenderTargetCache by destroying it,
   // so ShutdownCommon is called by the RenderTargetCache destructor, when it's
   // already too late.
+  retired_render_targets_.clear();
   DestroyAllRenderTargets(true);
 
   for (const auto& dump_pipeline_pair : dump_pipelines_) {
@@ -1031,14 +1032,17 @@ void VulkanRenderTargetCache::ClearCache() {
 
 void VulkanRenderTargetCache::CompletedSubmissionUpdated() {
   SCOPE_profile_cpu_f("gpu");
+  uint64_t completed_submission = command_processor_.GetCompletedSubmission();
+  while (!retired_render_targets_.empty() &&
+         retired_render_targets_.front().first <= completed_submission) {
+    retired_render_targets_.pop_front();
+  }
   if (transfer_vertex_buffer_pool_) {
-    transfer_vertex_buffer_pool_->Reclaim(
-        command_processor_.GetCompletedSubmission());
+    transfer_vertex_buffer_pool_->Reclaim(completed_submission);
   }
 }
 
-void VulkanRenderTargetCache::RenderTargetReused(RenderTarget& render_target,
-                                                 RenderTargetKey old_key) {
+void VulkanRenderTargetCache::DestroyFramebuffersWhenIdle() {
   // Framebuffers reference views of the attachment images but aren't keyed by
   // the render targets, so drop all of them, ending the render pass that may
   // use one.
@@ -1051,6 +1055,11 @@ void VulkanRenderTargetCache::RenderTargetReused(RenderTarget& render_target,
         framebuffer_pair.second.framebuffer);
   }
   framebuffers_.clear();
+}
+
+void VulkanRenderTargetCache::RenderTargetReused(RenderTarget& render_target,
+                                                 RenderTargetKey old_key) {
+  DestroyFramebuffersWhenIdle();
   // The companion holds the old render target's alpha.
   static_cast<VulkanRenderTarget&>(render_target)
       .SetAlpha7e3Newer(VulkanRenderTarget::Alpha7e3Newer::kFloat16);
@@ -2052,7 +2061,7 @@ uint32_t VulkanRenderTargetCache::GetMaxRenderTargetHeight() const {
 }
 
 RenderTargetCache::RenderTarget* VulkanRenderTargetCache::CreateRenderTarget(
-    RenderTargetKey key) {
+    RenderTargetKey key, uint32_t height) {
   SCOPE_profile_cpu_f("gpu");
   const ui::vulkan::VulkanDevice* const vulkan_device =
       command_processor_.GetVulkanDevice();
@@ -2067,9 +2076,7 @@ RenderTargetCache::RenderTarget* VulkanRenderTargetCache::CreateRenderTarget(
   image_create_info.flags = 0;
   image_create_info.imageType = VK_IMAGE_TYPE_2D;
   image_create_info.extent.width = key.GetWidth() * GetKeyScaleX(key);
-  image_create_info.extent.height =
-      GetRenderTargetHeight(key.pitch_tiles_at_32bpp, key.msaa_samples) *
-      GetKeyScaleY(key);
+  image_create_info.extent.height = height * GetKeyScaleY(key);
   image_create_info.extent.depth = 1;
   image_create_info.mipLevels = 1;
   image_create_info.arrayLayers = 1;
@@ -2295,9 +2302,27 @@ RenderTargetCache::RenderTarget* VulkanRenderTargetCache::CreateRenderTarget(
                              0, nullptr);
 
   return new VulkanRenderTarget(
-      key, *this, image, memory, view_depth_color, view_depth_stencil,
+      key, height, *this, image, memory, view_depth_color, view_depth_stencil,
       view_stencil, view_color_transfer_separate, view_color_float16_as_unorm16,
       descriptor_set_index_transfer_source);
+}
+
+RenderTargetCache::RenderTarget* VulkanRenderTargetCache::GrowRenderTarget(
+    RenderTarget* source, uint32_t height,
+    const std::vector<Transfer>& transfers) {
+  RenderTarget* dest = CreateRenderTarget(source->key(), height);
+  if (!dest) {
+    return nullptr;
+  }
+  DestroyFramebuffersWhenIdle();
+  bool copied = PerformTransfersAndResolveClears(1, &dest, &transfers);
+  if (!copied) {
+    // The transfer framebuffer references the destination.
+    DestroyFramebuffersWhenIdle();
+  }
+  retired_render_targets_.emplace_back(
+      command_processor_.GetCurrentSubmission(), copied ? source : dest);
+  return copied ? dest : nullptr;
 }
 
 bool VulkanRenderTargetCache::IsHostDepthEncodingDifferent(
@@ -2510,9 +2535,7 @@ bool VulkanRenderTargetCache::EnsureAlpha7e3Companion(
   image_create_info.imageType = VK_IMAGE_TYPE_2D;
   image_create_info.format = kAlpha7e3CompanionFormat;
   image_create_info.extent.width = key.GetWidth() * GetKeyScaleX(key);
-  image_create_info.extent.height =
-      GetRenderTargetHeight(key.pitch_tiles_at_32bpp, key.msaa_samples) *
-      GetKeyScaleY(key);
+  image_create_info.extent.height = render_target.height() * GetKeyScaleY(key);
   image_create_info.extent.depth = 1;
   image_create_info.mipLevels = 1;
   image_create_info.arrayLayers = 1;
@@ -2989,9 +3012,7 @@ void VulkanRenderTargetCache::UpdateFloat16Alpha7e3Range(
     copied_pixels +=
         uint64_t(rectangles[i].width_pixels) * rectangles[i].height_pixels;
   }
-  if (copied_pixels >=
-      uint64_t(key.GetWidth()) *
-          GetRenderTargetHeight(key.pitch_tiles_at_32bpp, key.msaa_samples)) {
+  if (copied_pixels >= uint64_t(key.GetWidth()) * render_target.height()) {
     render_target.SetAlpha7e3Newer(VulkanRenderTarget::Alpha7e3Newer::kNeither);
   }
 }
@@ -3066,12 +3087,16 @@ VulkanRenderTargetCache::GetHostRenderTargetsFramebuffer(
 
   VkImageView attachments[1 + 2 * xenos::kMaxColorRenderTargets];
   uint32_t attachment_count = 0;
+  // Render targets are as tall as their draws need, the shortest one bounds
+  // the framebuffer.
+  uint32_t attachment_height = UINT32_MAX;
   uint32_t depth_and_color_rts_remaining = render_pass_key.depth_and_color_used;
   uint32_t rt_index;
   while (xe::bit_scan_forward(depth_and_color_rts_remaining, &rt_index)) {
     depth_and_color_rts_remaining &= ~(uint32_t(1) << rt_index);
     const auto& vulkan_rt = *static_cast<const VulkanRenderTarget*>(
         depth_and_color_render_targets[rt_index]);
+    attachment_height = std::min(attachment_height, vulkan_rt.height());
     VkImageView attachment;
     if (rt_index) {
       if (render_pass_key.color_rts_use_transfer_formats) {
@@ -3121,8 +3146,10 @@ VulkanRenderTargetCache::GetHostRenderTargetsFramebuffer(
   if (pitch_tiles_at_32bpp) {
     host_extent.width = RenderTargetKey::GetWidth(pitch_tiles_at_32bpp,
                                                   render_pass_key.msaa_samples);
-    host_extent.height = GetRenderTargetHeight(pitch_tiles_at_32bpp,
-                                               render_pass_key.msaa_samples);
+    host_extent.height =
+        attachment_count ? attachment_height
+                         : GetRenderTargetHeight(pitch_tiles_at_32bpp,
+                                                 render_pass_key.msaa_samples);
     if (key.scale_native) {
       framebuffer_scale_x = 1;
       framebuffer_scale_y = 1;
@@ -3539,7 +3566,7 @@ VkPipeline const* VulkanRenderTargetCache::GetTransferPipelines(
   return transfer_pipelines_.emplace(key, pipelines).first->second.data();
 }
 
-void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
+bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
     uint32_t render_target_count, RenderTarget* const* render_targets,
     const std::vector<Transfer>* render_target_transfers,
     const uint64_t* render_target_resolve_clear_values,
@@ -3558,8 +3585,9 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
     }
   }
   if (!has_transfers) {
-    return;
+    return true;
   }
+  bool success = true;
 
   LogTransfers(render_target_count, render_targets, render_target_transfers,
                resolve_clear_needed ? resolve_clear_rectangle : nullptr);
@@ -3843,6 +3871,7 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
     VkRenderPass transfer_render_pass =
         GetHostRenderTargetsRenderPass(transfer_render_pass_key);
     if (transfer_render_pass == VK_NULL_HANDLE) {
+      success = false;
       continue;
     }
     const RenderTarget*
@@ -3853,6 +3882,7 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
         transfer_render_pass_key, dest_rt_key.pitch_tiles_at_32bpp,
         transfer_framebuffer_render_targets);
     if (!transfer_framebuffer) {
+      success = false;
       continue;
     }
     // Don't enter the render pass immediately - may still insert source
@@ -4119,6 +4149,7 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
                 sizeof(float), transfer_vertex_buffer,
                 transfer_vertex_buffer_offset));
         if (!transfer_rectangle_write_ptr) {
+          success = false;
           continue;
         }
         for (auto it_merged = it_merged_first; it_merged <= it_merged_last;
@@ -4181,6 +4212,7 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
         const VkPipeline* transfer_pipelines = GetTransferPipelines(
             TransferPipelineKey(transfer_render_pass_key, transfer_shader_key));
         if (!transfer_pipelines) {
+          success = false;
           continue;
         }
         command_processor_.BindExternalGraphicsPipeline(transfer_pipelines[0]);
@@ -4515,6 +4547,7 @@ void VulkanRenderTargetCache::PerformTransfersAndResolveClears(
   }
 
   command_processor_.PopDebugMarker();
+  return success;
 }
 
 VkPipeline VulkanRenderTargetCache::GetDumpPipeline(EdramDumpShaderKey key) {

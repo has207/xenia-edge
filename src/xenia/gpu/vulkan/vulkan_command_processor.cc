@@ -6387,6 +6387,19 @@ void VulkanCommandProcessor::UpdateDynamicState(
   scissor.offset[1] *= draw_resolution_scale_y;
   scissor.extent[0] *= draw_resolution_scale_x;
   scissor.extent[1] *= draw_resolution_scale_y;
+  // Rendering past the render area is undefined, and with render targets only
+  // as tall as their draws need, a taller attachment may extend past it.
+  if (const VulkanRenderTargetCache::Framebuffer* framebuffer =
+          render_target_cache_->last_update_framebuffer()) {
+    scissor.offset[0] =
+        std::min(scissor.offset[0], framebuffer->host_extent.width);
+    scissor.offset[1] =
+        std::min(scissor.offset[1], framebuffer->host_extent.height);
+    scissor.extent[0] = std::min(
+        scissor.extent[0], framebuffer->host_extent.width - scissor.offset[0]);
+    scissor.extent[1] = std::min(
+        scissor.extent[1], framebuffer->host_extent.height - scissor.offset[1]);
+  }
   VkRect2D scissor_rect;
   scissor_rect.offset.x = int32_t(scissor.offset[0]);
   scissor_rect.offset.y = int32_t(scissor.offset[1]);
