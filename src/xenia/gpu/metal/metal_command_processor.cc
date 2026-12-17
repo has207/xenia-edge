@@ -848,7 +848,8 @@ Shader::Translation* MetalCommandProcessor::GetOrCreateHostTranslation(
             translation, shader.type() == xenos::ShaderType::kVertex ? 2 : 1)) {
       status = ShaderCompileStatus::kPending;
     } else {
-      status = EnsureTranslationSpirv(translation, *spirv_shader_translator_);
+      status = EnsureTranslationSpirv(translation,
+                                      guest_spirv_shader_cache_->translator());
       if (status == ShaderCompileStatus::kReady &&
           !CompileHostShader(translation)) {
         status = ShaderCompileStatus::kFailed;
@@ -1089,8 +1090,7 @@ MetalCommandProcessor::CreateTessellationPipelineState(
 
 void MetalCommandProcessor::AsyncCompileThread(size_t thread_index) {
   xe::threading::set_name(fmt::format("Metal Shaders {}", thread_index));
-  std::unique_ptr<SpirvShaderTranslator> worker_translator =
-      CreateSpirvShaderTranslator();
+  std::unique_ptr<SpirvShaderTranslator> worker_translator = CreateTranslator();
   while (true) {
     enum class RequestKind { kPipeline, kShader };
     RequestKind request_kind = RequestKind::kPipeline;
@@ -1735,8 +1735,8 @@ bool MetalCommandProcessor::SetupContext() {
   return true;
 }
 
-std::unique_ptr<SpirvShaderTranslator>
-MetalCommandProcessor::CreateSpirvShaderTranslator() const {
+std::unique_ptr<SpirvShaderTranslator> MetalCommandProcessor::CreateTranslator()
+    const {
   return std::make_unique<SpirvShaderTranslator>(
       spirv_translator_features_,
       spirv_translator_native_2x_msaa_,  // native_2x_msaa_with_att
@@ -1781,7 +1781,11 @@ bool MetalCommandProcessor::InitializeShaderTranslation() {
       render_target_cache_->draw_resolution_scale_x();
   spirv_translator_resolution_scale_y_ =
       render_target_cache_->draw_resolution_scale_y();
-  spirv_shader_translator_ = CreateSpirvShaderTranslator();
+  guest_spirv_shader_cache_ = std::make_unique<GuestSpirvShaderCache>(
+      *this, *register_file_, *render_target_cache_);
+  if (!guest_spirv_shader_cache_->Initialize()) {
+    return false;
+  }
 
   XELOGI("SpirvShaderTranslator init: msaa_2x={}, scale={}x{}",
          render_target_cache_->msaa_2x_supported(),
@@ -1931,7 +1935,7 @@ void MetalCommandProcessor::ShutdownContext() {
   }
   async_pipeline_cache_.clear();
   guest_shader_cache_.clear();
-  spirv_shader_translator_.reset();
+  guest_spirv_shader_cache_.reset();
 
   shared_memory_.reset();
   if (wait_shared_event_) {
@@ -3481,15 +3485,17 @@ bool MetalCommandProcessor::EncodeDraw(
 
   auto normalized_depth_control = draw_util::GetNormalizedDepthControl(regs);
 
-  SpirvShaderTranslator::Modification vertex_shader_modification =
-      GetCurrentSpirvVertexShaderModification(
-          *metal_vertex_shader, host_vertex_shader_type, interpolator_mask);
-  SpirvShaderTranslator::Modification pixel_shader_modification =
+  SpirvShaderTranslator::Modification vertex_shader_modification(
+      guest_spirv_shader_cache_->GetVertexShaderModification(
+          *metal_vertex_shader, host_vertex_shader_type, interpolator_mask,
+          ps_param_gen_pos != UINT32_MAX));
+  SpirvShaderTranslator::Modification pixel_shader_modification(
       metal_pixel_shader
-          ? GetCurrentSpirvPixelShaderModification(
+          ? guest_spirv_shader_cache_->GetPixelShaderModification(
                 *metal_pixel_shader, interpolator_mask, ps_param_gen_pos,
-                normalized_depth_control, normalized_color_mask)
-          : SpirvShaderTranslator::Modification(0);
+                normalized_depth_control, normalized_color_mask,
+                /*apply_polygon_offset_in_shader=*/false)
+          : 0);
 
   const bool is_tessellated = primitive_processing_result.IsTessellated();
 
@@ -4481,196 +4487,6 @@ void MetalCommandProcessor::ApplyRasterizerState(bool primitive_polygonal) {
 MTL::RenderPassDescriptor*
 MetalCommandProcessor::GetCurrentRenderPassDescriptor() {
   return render_pass_descriptor_;
-}
-
-SpirvShaderTranslator::Modification
-MetalCommandProcessor::GetCurrentSpirvVertexShaderModification(
-    const Shader& shader, Shader::HostVertexShaderType host_vertex_shader_type,
-    uint32_t interpolator_mask) const {
-  const auto& regs = *register_file_;
-
-  SpirvShaderTranslator::Modification modification(
-      spirv_shader_translator_->GetDefaultVertexShaderModification(
-          shader.GetDynamicAddressableRegisterCount(
-              regs.Get<reg::SQ_PROGRAM_CNTL>().vs_num_reg),
-          host_vertex_shader_type));
-
-  modification.vertex.interpolator_mask = interpolator_mask;
-
-  auto pa_cl_clip_cntl = regs.Get<reg::PA_CL_CLIP_CNTL>();
-  uint32_t user_clip_planes =
-      pa_cl_clip_cntl.clip_disable ? 0 : pa_cl_clip_cntl.ucp_ena;
-  modification.vertex.user_clip_plane_count = xe::bit_count(user_clip_planes);
-  modification.vertex.user_clip_plane_cull =
-      uint32_t(user_clip_planes && pa_cl_clip_cntl.ucp_cull_only_ena);
-
-  if (draw_util::IsZClippedWithClipDistances(regs,
-                                             /*raw_clipping_supported=*/true)) {
-    modification.vertex.z_clip_distances = 1;
-    modification.vertex.z_clip_near_at_minus_w =
-        uint32_t(!pa_cl_clip_cntl.dx_clip_space_def);
-  }
-  modification.vertex.guard_band_clip_distances =
-      uint32_t(draw_util::IsGuardBandClippedWithClipDistances(
-          regs, /*raw_clipping_supported=*/true));
-  modification.vertex.discard_band_cull_distances =
-      uint32_t(draw_util::IsDiscardBandCulledWithCullDistances(
-          regs, /*cull_distances_supported=*/false));
-
-  modification.vertex.output_point_parameters =
-      uint32_t((shader.writes_point_size_edge_flag_kill_vertex() & 0b001) &&
-               regs.Get<reg::VGT_DRAW_INITIATOR>().prim_type ==
-                   xenos::PrimitiveType::kPointList);
-
-  modification.vertex.fetch_2d_as_3d =
-      uint32_t(draw_util::IsFetch2DFrom3D(shader, regs));
-
-  return modification;
-}
-
-SpirvShaderTranslator::Modification
-MetalCommandProcessor::GetCurrentSpirvPixelShaderModification(
-    const Shader& shader, uint32_t interpolator_mask, uint32_t param_gen_pos,
-    reg::RB_DEPTHCONTROL normalized_depth_control,
-    uint32_t normalized_color_mask) const {
-  const auto& regs = *register_file_;
-
-  SpirvShaderTranslator::Modification modification(
-      spirv_shader_translator_->GetDefaultPixelShaderModification(
-          shader.GetDynamicAddressableRegisterCount(
-              regs.Get<reg::SQ_PROGRAM_CNTL>().ps_num_reg)));
-
-  modification.pixel.interpolator_mask = interpolator_mask;
-  modification.pixel.interpolators_centroid =
-      interpolator_mask &
-      ~xenos::GetInterpolatorSamplingPattern(
-          regs.Get<reg::RB_SURFACE_INFO>().msaa_samples,
-          regs.Get<reg::SQ_CONTEXT_MISC>().sc_sample_cntl,
-          regs.Get<reg::SQ_INTERPOLATOR_CNTL>().sampling_pattern);
-
-  if (param_gen_pos < xenos::kMaxInterpolators) {
-    modification.pixel.param_gen_enable = 1;
-    modification.pixel.param_gen_interpolator = param_gen_pos;
-    modification.pixel.param_gen_point =
-        uint32_t(regs.Get<reg::VGT_DRAW_INITIATOR>().prim_type ==
-                 xenos::PrimitiveType::kPointList);
-  } else {
-    modification.pixel.param_gen_enable = 0;
-    modification.pixel.param_gen_interpolator = 0;
-    modification.pixel.param_gen_point = 0;
-  }
-
-  using DepthStencilMode =
-      SpirvShaderTranslator::Modification::DepthStencilMode;
-  if (shader.implicit_early_z_write_allowed() &&
-      (!shader.writes_color_target(0) ||
-       !draw_util::DoesCoverageDependOnAlpha(
-           regs.Get<reg::RB_COLORCONTROL>()))) {
-    modification.pixel.depth_stencil_mode = DepthStencilMode::kEarlyHint;
-  } else {
-    modification.pixel.depth_stencil_mode = DepthStencilMode::kNoModifiers;
-  }
-
-  // Blended 7e3 render targets blend in the shader to round the alpha to 2
-  // bits after each blend, unless the alpha isn't written or fixed-function
-  // blending gives 0, the destination or the 2-bit source of
-  // k_2_10_10_10_FLOAT.
-  uint32_t alpha_7e3_blended = 0;
-  for (uint32_t i = 0; i < 4; ++i) {
-    if (!shader.writes_color_target(i) ||
-        !((normalized_color_mask >> (4 * i + 3)) & 1)) {
-      continue;
-    }
-    xenos::ColorRenderTargetFormat color_format =
-        regs.Get<reg::RB_COLOR_INFO>(reg::RB_COLOR_INFO::rt_register_indices[i])
-            .color_format;
-    if (color_format != xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT &&
-        color_format !=
-            xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16) {
-      continue;
-    }
-    auto blend_control = regs.Get<reg::RB_BLENDCONTROL>(
-        reg::RB_BLENDCONTROL::rt_register_indices[i]);
-    if ((blend_control.value & 0x1FFF1FFF) == 0x00010001) {
-      continue;
-    }
-    bool source_2_bit =
-        color_format == xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT;
-    xenos::BlendOp alpha_op = blend_control.alpha_comb_fcn;
-    bool alpha_min_max =
-        alpha_op == xenos::BlendOp::kMin || alpha_op == xenos::BlendOp::kMax;
-    bool alpha_source =
-        blend_control.alpha_srcblend == xenos::BlendFactor::kOne;
-    bool alpha_dest = blend_control.alpha_destblend == xenos::BlendFactor::kOne;
-    bool alpha_fixed_function = false;
-    if ((alpha_source ||
-         blend_control.alpha_srcblend == xenos::BlendFactor::kZero) &&
-        (alpha_dest ||
-         blend_control.alpha_destblend == xenos::BlendFactor::kZero)) {
-      // Fixed-function MIN and MAX don't apply the factors and the float16
-      // render target doesn't clamp.
-      if (alpha_source) {
-        alpha_fixed_function =
-            source_2_bit &&
-            (alpha_dest ? alpha_min_max
-                        : alpha_op == xenos::BlendOp::kAdd ||
-                              alpha_op == xenos::BlendOp::kSubtract);
-      } else {
-        alpha_fixed_function =
-            alpha_dest ? alpha_op == xenos::BlendOp::kAdd ||
-                             alpha_op == xenos::BlendOp::kRevSubtract
-                       : !alpha_min_max;
-      }
-    }
-    if (!alpha_fixed_function) {
-      alpha_7e3_blended |= UINT32_C(1) << i;
-    }
-  }
-  modification.pixel.alpha_7e3_companions = alpha_7e3_blended;
-
-  bool rt0_minmax_premult_rgb_expected = false;
-  bool rt0_minmax_premult_a_expected = false;
-  if (shader.writes_color_target(0) && !(alpha_7e3_blended & 1)) {
-    auto blend_control = regs.Get<reg::RB_BLENDCONTROL>(
-        reg::RB_BLENDCONTROL::rt_register_indices[0]);
-    rt0_minmax_premult_rgb_expected =
-        (blend_control.color_comb_fcn == xenos::BlendOp::kMin ||
-         blend_control.color_comb_fcn == xenos::BlendOp::kMax) &&
-        blend_control.color_srcblend == xenos::BlendFactor::kSrcAlpha &&
-        blend_control.color_destblend == xenos::BlendFactor::kOne;
-    rt0_minmax_premult_a_expected =
-        (blend_control.alpha_comb_fcn == xenos::BlendOp::kMin ||
-         blend_control.alpha_comb_fcn == xenos::BlendOp::kMax) &&
-        blend_control.alpha_srcblend == xenos::BlendFactor::kSrcAlpha &&
-        blend_control.alpha_destblend == xenos::BlendFactor::kOne;
-    modification.pixel.rt0_rgb_premult_src_alpha =
-        uint32_t(rt0_minmax_premult_rgb_expected);
-    modification.pixel.rt0_a_premult_src_alpha =
-        uint32_t(rt0_minmax_premult_a_expected);
-  }
-  if (rt0_minmax_premult_rgb_expected || rt0_minmax_premult_a_expected) {
-    XELOGD(
-        "Metal PS mod diagnostic: shader={:016X} expected_premult(rgb={},"
-        "a={}) selected(rgb={},a={})",
-        shader.ucode_data_hash(), rt0_minmax_premult_rgb_expected ? 1 : 0,
-        rt0_minmax_premult_a_expected ? 1 : 0,
-        uint32_t(modification.pixel.rt0_rgb_premult_src_alpha),
-        uint32_t(modification.pixel.rt0_a_premult_src_alpha));
-  }
-
-  // Extract 1 bit per RT from the 4-bits-per-RT normalized_color_mask.
-  // Without this, color_targets_used defaults to 0 and the SPIR-V translator
-  // declares NO fragment color outputs, producing black/transparent rendering.
-  modification.pixel.color_targets_used =
-      (((normalized_color_mask >> 0) & 0xF) ? 1 : 0) |
-      (((normalized_color_mask >> 4) & 0xF) ? 2 : 0) |
-      (((normalized_color_mask >> 8) & 0xF) ? 4 : 0) |
-      (((normalized_color_mask >> 12) & 0xF) ? 8 : 0);
-
-  modification.pixel.fetch_2d_as_3d =
-      uint32_t(draw_util::IsFetch2DFrom3D(shader, regs));
-
-  return modification;
 }
 
 uint64_t MetalCommandProcessor::PopulatePipelineCompileRequest(

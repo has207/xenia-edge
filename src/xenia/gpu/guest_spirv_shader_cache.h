@@ -77,6 +77,15 @@ class GuestSpirvShaderCache {
     // Whether the host has cull distances (see
     // draw_util::IsDiscardBandCulledWithCullDistances).
     virtual bool cull_distances_supported() const = 0;
+    // Whether the host has geometry shaders, from which pixel shaders that
+    // interpolate themselves without barycentrics take the vertices'
+    // interpolators.
+    virtual bool geometry_shaders_supported() const = 0;
+
+    // Whether pixel shaders that don't kill or write depth may force early
+    // depth and stencil tests. The early hint faulted the GPU on Nvidia under
+    // Vulkan (Alan Wake gameplay).
+    virtual bool early_depth_stencil_hint_supported() const { return false; }
 
     // Whether render targets of the format are 16-bit fixed ones remapped to
     // SNORM, and RT0's blending can take the source without the remap from a
@@ -84,8 +93,9 @@ class GuestSpirvShaderCache {
     virtual bool CanUndoFixed16RemapForBlending(
         xenos::ColorRenderTargetFormat format) const = 0;
 
-    // The color render targets with a 2-bit alpha companion in the render
-    // pass of the last render target update.
+    // Without SpirvShaderTranslator::Features::alpha_7e3_framebuffer_fetch,
+    // the color render targets with a 2-bit alpha companion in the render pass
+    // of the last render target update.
     virtual uint32_t alpha_7e3_companions() const { return 0; }
   };
 
@@ -167,6 +177,11 @@ class GuestSpirvShaderCache {
   // Whether a 2D fetch of the shader is from a 3D or a stacked texture, so the
   // modification has to translate 2D fetches as 3D ones.
   bool IsFetch2DFrom3D(const Shader& shader) const;
+  // With SpirvShaderTranslator::Features::alpha_7e3_framebuffer_fetch, the 7e3
+  // color render targets with alpha writes that fixed-function blending can't
+  // keep at 2 bits, so the shader blends them.
+  uint32_t GetAlpha7e3ShaderBlendedTargets(
+      const Shader& shader, uint32_t normalized_color_mask) const;
 
   Host& host_;
   const RegisterFile& register_file_;

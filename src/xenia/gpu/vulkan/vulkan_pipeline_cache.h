@@ -471,6 +471,7 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
   bool depth_float24_convert_in_pixel_shader() const override {
     return render_target_cache_.depth_float24_convert_in_pixel_shader();
   }
+  bool geometry_shaders_supported() const override;
   bool CanUndoFixed16RemapForBlending(
       xenos::ColorRenderTargetFormat format) const override;
   uint32_t alpha_7e3_companions() const override {

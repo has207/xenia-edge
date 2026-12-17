@@ -115,6 +115,10 @@ bool VulkanPipelineCache::cull_distances_supported() const {
   return command_processor_.GetVulkanDevice()->properties().shaderCullDistance;
 }
 
+bool VulkanPipelineCache::geometry_shaders_supported() const {
+  return command_processor_.GetVulkanDevice()->properties().geometryShader;
+}
+
 bool VulkanPipelineCache::CanUndoFixed16RemapForBlending(
     xenos::ColorRenderTargetFormat format) const {
   if (!command_processor_.GetVulkanDevice()->properties().dualSrcBlend) {

@@ -31,6 +31,7 @@
 #include "xenia/base/string_buffer.h"
 #include "xenia/gpu/command_processor.h"
 #include "xenia/gpu/draw_util.h"
+#include "xenia/gpu/guest_spirv_shader_cache.h"
 #include "xenia/gpu/metal/metal_draw_binder.h"
 #include "xenia/gpu/metal/metal_primitive_processor.h"
 #include "xenia/gpu/metal/metal_render_target_cache.h"
@@ -54,7 +55,8 @@ namespace metal {
 
 class MetalGraphicsSystem;
 
-class MetalCommandProcessor : public CommandProcessor {
+class MetalCommandProcessor : public CommandProcessor,
+                              public GuestSpirvShaderCache::Host {
  protected:
 #define OVERRIDING_BASE_CMDPROCESSOR
 #include "../pm4_command_processor_declare.h"
@@ -300,15 +302,6 @@ class MetalCommandProcessor : public CommandProcessor {
     ~TransientBufferPage();
   };
 
-  // Shader modification and system constant helpers.
-  SpirvShaderTranslator::Modification GetCurrentSpirvVertexShaderModification(
-      const Shader& shader,
-      Shader::HostVertexShaderType host_vertex_shader_type,
-      uint32_t interpolator_mask) const;
-  SpirvShaderTranslator::Modification GetCurrentSpirvPixelShaderModification(
-      const Shader& shader, uint32_t interpolator_mask, uint32_t param_gen_pos,
-      reg::RB_DEPTHCONTROL normalized_depth_control,
-      uint32_t normalized_color_mask) const;
   void UpdateSpirvSystemConstantValues(
       const PrimitiveProcessor::ProcessingResult& primitive_processing_result,
       bool primitive_polygonal, uint32_t line_loop_closing_index,
@@ -343,7 +336,22 @@ class MetalCommandProcessor : public CommandProcessor {
                                              SpirvShaderTranslator& translator);
   // Builds the Metal function of one translation from its SPIR-V.
   bool CompileHostShader(Shader::Translation* translation);
-  std::unique_ptr<SpirvShaderTranslator> CreateSpirvShaderTranslator() const;
+
+  // GuestSpirvShaderCache::Host.
+  std::unique_ptr<SpirvShaderTranslator> CreateTranslator() const override;
+  // The pixel shaders don't convert the depth to float24.
+  bool depth_float24_round() const override { return false; }
+  bool depth_float24_convert_in_pixel_shader() const override { return false; }
+  bool raw_clipping_supported() const override { return true; }
+  // spirv2air lowers cull distances to clip distances.
+  bool cull_distances_supported() const override { return true; }
+  bool geometry_shaders_supported() const override { return false; }
+  bool early_depth_stencil_hint_supported() const override { return true; }
+  // spirv2air has no second color output for dual-source blending.
+  bool CanUndoFixed16RemapForBlending(
+      xenos::ColorRenderTargetFormat format) const override {
+    return false;
+  }
   // The compiled function of a translation, null until CompileHostShader has
   // succeeded for it.
   static MTL::Function* GetHostShaderFunction(
@@ -478,8 +486,8 @@ class MetalCommandProcessor : public CommandProcessor {
   // Shader ucode disassembly buffer (used by AnalyzeUcode).
   StringBuffer ucode_disasm_buffer_;
 
-  // The translator is not thread safe, so each compile thread builds its own.
-  std::unique_ptr<SpirvShaderTranslator> spirv_shader_translator_;
+  // Its translator is not thread safe, so each compile thread builds its own.
+  std::unique_ptr<GuestSpirvShaderCache> guest_spirv_shader_cache_;
   SpirvShaderTranslator::Features spirv_translator_features_{false};
   bool spirv_translator_native_2x_msaa_ = false;
   uint32_t spirv_translator_resolution_scale_x_ = 1;
