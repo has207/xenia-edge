@@ -1012,10 +1012,6 @@ msgstr "Ta bort från lista"
 msgid "Remove this override"
 msgstr "Ta bort denna överstyrning"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:169
-msgid "Rendering:"
-msgstr "Rendering:"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:481
 #: src/xenia/ui/quick_settings_dialog_wx.cc:584
 msgid "Reset all settings to their default values?"
@@ -1373,19 +1369,6 @@ msgstr "macOS"
 msgid "title %08X"
 msgstr "titel %08X"
 
-
-#: src/xenia/ui/redist_installer_wx.cc:396
-msgid "dxil.dll not found, required for Direct3D 12 shaders. Download now (~26 MB)?"
-msgstr "dxil.dll hittades inte, krävs för Direct3D 12-shaders. Ladda ner nu (~26 MB)?"
-
-#: src/xenia/ui/redist_installer_wx.cc:438
-msgid "D3D12Core.dll not found, required for Shader Model 6.6. Download now (~35 MB) and restart?"
-msgstr "D3D12Core.dll hittades inte, krävs för Shader Model 6.6. Ladda ner nu (~35 MB) och starta om?"
-
-#: src/xenia/ui/redist_installer_wx.cc:485
-msgid "D3D12SDKLayers.dll not found, required for the Direct3D 12 debug layer. Download now (~35 MB) and restart?"
-msgstr "D3D12SDKLayers.dll hittades inte, krävs för Direct3D 12-felsökningslagret. Ladda ner nu (~35 MB) och starta om?"
-
 #: src/xenia/ui/redist_installer_wx.cc:358
 msgid "Download failed. Check your internet connection and try again."
 msgstr "Nedladdningen misslyckades. Kontrollera din internetanslutning och försök igen."
@@ -1406,22 +1389,13 @@ msgstr "Den installerade Microsoft Visual C++-körtiden %u.%u.%u är äldre än 
 msgid "Failed to install the downloaded files."
 msgstr "Det gick inte att installera de nedladdade filerna."
 
-#: src/xenia/ui/redist_installer_wx.cc:456
-msgid "Installed the DirectX 12 Agility SDK runtime, but couldn't restart automatically. Please restart Xenia."
-msgstr "DirectX 12 Agility SDK-körtid installerad, men automatisk omstart misslyckades. Starta om Xenia."
-
 #: src/xenia/ui/redist_installer_wx.cc:781
 msgid "Installed the Microsoft Visual C++ runtime, but couldn't restart automatically. Please restart Xenia."
 msgstr "Microsoft Visual C++-körtid installerad, men automatisk omstart misslyckades. Starta om Xenia."
 
-#: src/xenia/ui/redist_installer_wx.cc:503
-msgid "Installed the Direct3D 12 debug layer, but couldn't restart automatically. Please restart Xenia."
-msgstr "Direct3D 12-felsökningslager installerat, men automatisk omstart misslyckades. Starta om Xenia."
-
 #: src/xenia/ui/redist_installer_wx.cc:746
 msgid "vulkan-1.dll not found, required for the Vulkan graphics backend. Download now (~20 MB)?"
 msgstr "vulkan-1.dll hittades inte, krävs för Vulkan-grafikbackenden. Ladda ner nu (~20 MB)?"
-
 
 #: src/xenia/ui/game_info_panel_wx.cc:681
 msgid "%s belongs to title %08X."

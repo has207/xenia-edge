@@ -1010,10 +1010,6 @@ msgstr "فہرست سے ہٹائیں"
 msgid "Remove this override"
 msgstr "یہ اوور رائیڈ ہٹائیں"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:169
-msgid "Rendering:"
-msgstr "رینڈرنگ:"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:481
 #: src/xenia/ui/quick_settings_dialog_wx.cc:584
 msgid "Reset all settings to their default values?"
@@ -1370,19 +1366,6 @@ msgstr "macOS"
 msgid "title %08X"
 msgstr "ٹائٹل %08X"
 
-
-#: src/xenia/ui/redist_installer_wx.cc:396
-msgid "dxil.dll not found, required for Direct3D 12 shaders. Download now (~26 MB)?"
-msgstr "dxil.dll نہیں ملی، جو Direct3D 12 شیڈرز کے لیے درکار ہے۔ ابھی ڈاؤن لوڈ کریں (~26 MB)؟"
-
-#: src/xenia/ui/redist_installer_wx.cc:438
-msgid "D3D12Core.dll not found, required for Shader Model 6.6. Download now (~35 MB) and restart?"
-msgstr "D3D12Core.dll نہیں ملی، جو Shader Model 6.6 کے لیے درکار ہے۔ ابھی ڈاؤن لوڈ کر کے دوبارہ شروع کریں (~35 MB)؟"
-
-#: src/xenia/ui/redist_installer_wx.cc:485
-msgid "D3D12SDKLayers.dll not found, required for the Direct3D 12 debug layer. Download now (~35 MB) and restart?"
-msgstr "D3D12SDKLayers.dll نہیں ملی، جو Direct3D 12 ڈیبگ لیئر کے لیے درکار ہے۔ ابھی ڈاؤن لوڈ کر کے دوبارہ شروع کریں (~35 MB)؟"
-
 #: src/xenia/ui/redist_installer_wx.cc:358
 msgid "Download failed. Check your internet connection and try again."
 msgstr "ڈاؤن لوڈ ناکام ہو گیا۔ اپنا انٹرنیٹ کنکشن چیک کریں اور دوبارہ کوشش کریں۔"
@@ -1403,22 +1386,13 @@ msgstr "انسٹال شدہ Microsoft Visual C++ رن ٹائم %u.%u.%u اس Xen
 msgid "Failed to install the downloaded files."
 msgstr "ڈاؤن لوڈ کردہ فائلیں انسٹال نہیں ہو سکیں۔"
 
-#: src/xenia/ui/redist_installer_wx.cc:456
-msgid "Installed the DirectX 12 Agility SDK runtime, but couldn't restart automatically. Please restart Xenia."
-msgstr "DirectX 12 Agility SDK رن ٹائم انسٹال ہو گیا، لیکن خودکار طور پر دوبارہ شروع نہ ہو سکا۔ براہ کرم Xenia کو دوبارہ شروع کریں۔"
-
 #: src/xenia/ui/redist_installer_wx.cc:781
 msgid "Installed the Microsoft Visual C++ runtime, but couldn't restart automatically. Please restart Xenia."
 msgstr "Microsoft Visual C++ رن ٹائم انسٹال ہو گیا، لیکن خودکار طور پر دوبارہ شروع نہ ہو سکا۔ براہ کرم Xenia کو دوبارہ شروع کریں۔"
 
-#: src/xenia/ui/redist_installer_wx.cc:503
-msgid "Installed the Direct3D 12 debug layer, but couldn't restart automatically. Please restart Xenia."
-msgstr "Direct3D 12 ڈیبگ لیئر انسٹال ہو گیا، لیکن خودکار طور پر دوبارہ شروع نہ ہو سکا۔ براہ کرم Xenia کو دوبارہ شروع کریں۔"
-
 #: src/xenia/ui/redist_installer_wx.cc:746
 msgid "vulkan-1.dll not found, required for the Vulkan graphics backend. Download now (~20 MB)?"
 msgstr "vulkan-1.dll نہیں ملی، جو Vulkan گرافکس بیک اینڈ کے لیے درکار ہے۔ ابھی ڈاؤن لوڈ کریں (~20 MB)؟"
-
 
 #: src/xenia/ui/game_info_panel_wx.cc:681
 msgid "%s belongs to title %08X."

@@ -1012,10 +1012,6 @@ msgstr "Ukloni s popisa"
 msgid "Remove this override"
 msgstr "Ukloni ovu zamjenu"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:169
-msgid "Rendering:"
-msgstr "Iscrtavanje:"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:481
 #: src/xenia/ui/quick_settings_dialog_wx.cc:584
 msgid "Reset all settings to their default values?"
@@ -1372,19 +1368,6 @@ msgstr "macOS"
 msgid "title %08X"
 msgstr "naslov %08X"
 
-
-#: src/xenia/ui/redist_installer_wx.cc:396
-msgid "dxil.dll not found, required for Direct3D 12 shaders. Download now (~26 MB)?"
-msgstr "dxil.dll nije pronađen, potreban za Direct3D 12 shadere. Preuzeti sada (~26 MB)?"
-
-#: src/xenia/ui/redist_installer_wx.cc:438
-msgid "D3D12Core.dll not found, required for Shader Model 6.6. Download now (~35 MB) and restart?"
-msgstr "D3D12Core.dll nije pronađen, potreban za Shader Model 6.6. Preuzeti sada (~35 MB) i ponovno pokrenuti?"
-
-#: src/xenia/ui/redist_installer_wx.cc:485
-msgid "D3D12SDKLayers.dll not found, required for the Direct3D 12 debug layer. Download now (~35 MB) and restart?"
-msgstr "D3D12SDKLayers.dll nije pronađen, potreban za Direct3D 12 sloj za otklanjanje pogrešaka. Preuzeti sada (~35 MB) i ponovno pokrenuti?"
-
 #: src/xenia/ui/redist_installer_wx.cc:358
 msgid "Download failed. Check your internet connection and try again."
 msgstr "Preuzimanje nije uspjelo. Provjerite internetsku vezu i pokušajte ponovno."
@@ -1405,22 +1388,13 @@ msgstr "Instalirani Microsoft Visual C++ runtime %u.%u.%u stariji je od %u.%u ko
 msgid "Failed to install the downloaded files."
 msgstr "Preuzete datoteke nije moguće instalirati."
 
-#: src/xenia/ui/redist_installer_wx.cc:456
-msgid "Installed the DirectX 12 Agility SDK runtime, but couldn't restart automatically. Please restart Xenia."
-msgstr "DirectX 12 Agility SDK runtime instaliran, ali automatsko ponovno pokretanje nije uspjelo. Ponovno pokrenite Xenia."
-
 #: src/xenia/ui/redist_installer_wx.cc:781
 msgid "Installed the Microsoft Visual C++ runtime, but couldn't restart automatically. Please restart Xenia."
 msgstr "Microsoft Visual C++ runtime instaliran, ali automatsko ponovno pokretanje nije uspjelo. Ponovno pokrenite Xenia."
 
-#: src/xenia/ui/redist_installer_wx.cc:503
-msgid "Installed the Direct3D 12 debug layer, but couldn't restart automatically. Please restart Xenia."
-msgstr "Direct3D 12 sloj za otklanjanje pogrešaka instaliran, ali automatsko ponovno pokretanje nije uspjelo. Ponovno pokrenite Xenia."
-
 #: src/xenia/ui/redist_installer_wx.cc:746
 msgid "vulkan-1.dll not found, required for the Vulkan graphics backend. Download now (~20 MB)?"
 msgstr "vulkan-1.dll nije pronađen, potreban za Vulkan grafički backend. Preuzeti sada (~20 MB)?"
-
 
 #: src/xenia/ui/game_info_panel_wx.cc:681
 msgid "%s belongs to title %08X."

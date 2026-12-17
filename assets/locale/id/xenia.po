@@ -1013,10 +1013,6 @@ msgstr "Hapus dari daftar"
 msgid "Remove this override"
 msgstr "Hapus penggantian ini"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:169
-msgid "Rendering:"
-msgstr "Penggambaran:"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:481
 #: src/xenia/ui/quick_settings_dialog_wx.cc:584
 msgid "Reset all settings to their default values?"
@@ -1375,19 +1371,6 @@ msgstr "macOS"
 msgid "title %08X"
 msgstr "title %08X"
 
-
-#: src/xenia/ui/redist_installer_wx.cc:396
-msgid "dxil.dll not found, required for Direct3D 12 shaders. Download now (~26 MB)?"
-msgstr "dxil.dll tidak ditemukan, diperlukan untuk shader Direct3D 12. Unduh sekarang (~26 MB)?"
-
-#: src/xenia/ui/redist_installer_wx.cc:438
-msgid "D3D12Core.dll not found, required for Shader Model 6.6. Download now (~35 MB) and restart?"
-msgstr "D3D12Core.dll tidak ditemukan, diperlukan untuk Shader Model 6.6. Unduh sekarang (~35 MB) dan mulai ulang?"
-
-#: src/xenia/ui/redist_installer_wx.cc:485
-msgid "D3D12SDKLayers.dll not found, required for the Direct3D 12 debug layer. Download now (~35 MB) and restart?"
-msgstr "D3D12SDKLayers.dll tidak ditemukan, diperlukan untuk lapisan debug Direct3D 12. Unduh sekarang (~35 MB) dan mulai ulang?"
-
 #: src/xenia/ui/redist_installer_wx.cc:358
 msgid "Download failed. Check your internet connection and try again."
 msgstr "Unduhan gagal. Periksa koneksi internet Anda dan coba lagi."
@@ -1408,22 +1391,13 @@ msgstr "Runtime Microsoft Visual C++ %u.%u.%u yang terpasang lebih lama dari %u.
 msgid "Failed to install the downloaded files."
 msgstr "Gagal memasang file yang diunduh."
 
-#: src/xenia/ui/redist_installer_wx.cc:456
-msgid "Installed the DirectX 12 Agility SDK runtime, but couldn't restart automatically. Please restart Xenia."
-msgstr "Runtime DirectX 12 Agility SDK terpasang, tetapi mulai ulang otomatis gagal. Mulai ulang Xenia."
-
 #: src/xenia/ui/redist_installer_wx.cc:781
 msgid "Installed the Microsoft Visual C++ runtime, but couldn't restart automatically. Please restart Xenia."
 msgstr "Runtime Microsoft Visual C++ terpasang, tetapi mulai ulang otomatis gagal. Mulai ulang Xenia."
 
-#: src/xenia/ui/redist_installer_wx.cc:503
-msgid "Installed the Direct3D 12 debug layer, but couldn't restart automatically. Please restart Xenia."
-msgstr "Lapisan debug Direct3D 12 terpasang, tetapi mulai ulang otomatis gagal. Mulai ulang Xenia."
-
 #: src/xenia/ui/redist_installer_wx.cc:746
 msgid "vulkan-1.dll not found, required for the Vulkan graphics backend. Download now (~20 MB)?"
 msgstr "vulkan-1.dll tidak ditemukan, diperlukan untuk backend grafis Vulkan. Unduh sekarang (~20 MB)?"
-
 
 #: src/xenia/ui/game_info_panel_wx.cc:681
 msgid "%s belongs to title %08X."

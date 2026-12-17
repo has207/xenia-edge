@@ -1014,10 +1014,6 @@ msgstr "Eltávolítás a listáról"
 msgid "Remove this override"
 msgstr "Felülbírálat eltávolítása"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:169
-msgid "Rendering:"
-msgstr "Megjelenítés:"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:481
 #: src/xenia/ui/quick_settings_dialog_wx.cc:584
 msgid "Reset all settings to their default values?"
@@ -1375,19 +1371,6 @@ msgstr "macOS"
 msgid "title %08X"
 msgstr "%08X cím"
 
-
-#: src/xenia/ui/redist_installer_wx.cc:396
-msgid "dxil.dll not found, required for Direct3D 12 shaders. Download now (~26 MB)?"
-msgstr "A dxil.dll nem található, a Direct3D 12 árnyékolókhoz szükséges. Letöltés most (~26 MB)?"
-
-#: src/xenia/ui/redist_installer_wx.cc:438
-msgid "D3D12Core.dll not found, required for Shader Model 6.6. Download now (~35 MB) and restart?"
-msgstr "A D3D12Core.dll nem található, a Shader Model 6.6-hoz szükséges. Letöltés most (~35 MB) és újraindítás?"
-
-#: src/xenia/ui/redist_installer_wx.cc:485
-msgid "D3D12SDKLayers.dll not found, required for the Direct3D 12 debug layer. Download now (~35 MB) and restart?"
-msgstr "A D3D12SDKLayers.dll nem található, a Direct3D 12 hibakeresési réteghez szükséges. Letöltés most (~35 MB) és újraindítás?"
-
 #: src/xenia/ui/redist_installer_wx.cc:358
 msgid "Download failed. Check your internet connection and try again."
 msgstr "A letöltés sikertelen. Ellenőrizze az internetkapcsolatát, és próbálja újra."
@@ -1408,22 +1391,13 @@ msgstr "A telepített Microsoft Visual C++ futtatókörnyezet %u.%u.%u régebbi,
 msgid "Failed to install the downloaded files."
 msgstr "A letöltött fájlok telepítése sikertelen."
 
-#: src/xenia/ui/redist_installer_wx.cc:456
-msgid "Installed the DirectX 12 Agility SDK runtime, but couldn't restart automatically. Please restart Xenia."
-msgstr "A DirectX 12 Agility SDK futtatókörnyezet telepítve, de az automatikus újraindítás sikertelen. Indítsa újra a Xeniát."
-
 #: src/xenia/ui/redist_installer_wx.cc:781
 msgid "Installed the Microsoft Visual C++ runtime, but couldn't restart automatically. Please restart Xenia."
 msgstr "A Microsoft Visual C++ futtatókörnyezet telepítve, de az automatikus újraindítás sikertelen. Indítsa újra a Xeniát."
 
-#: src/xenia/ui/redist_installer_wx.cc:503
-msgid "Installed the Direct3D 12 debug layer, but couldn't restart automatically. Please restart Xenia."
-msgstr "A Direct3D 12 hibakeresési réteg telepítve, de az automatikus újraindítás sikertelen. Indítsa újra a Xeniát."
-
 #: src/xenia/ui/redist_installer_wx.cc:746
 msgid "vulkan-1.dll not found, required for the Vulkan graphics backend. Download now (~20 MB)?"
 msgstr "A vulkan-1.dll nem található, a Vulkan grafikus háttérrendszerhez szükséges. Letöltés most (~20 MB)?"
-
 
 #: src/xenia/ui/game_info_panel_wx.cc:681
 msgid "%s belongs to title %08X."

@@ -1012,10 +1012,6 @@ msgstr "إزالة من القائمة"
 msgid "Remove this override"
 msgstr "إزالة هذا التجاوز"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:169
-msgid "Rendering:"
-msgstr "التصيير:"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:481
 #: src/xenia/ui/quick_settings_dialog_wx.cc:584
 msgid "Reset all settings to their default values?"
@@ -1369,19 +1365,6 @@ msgstr "macOS"
 msgid "title %08X"
 msgstr "اللعبة %08X"
 
-
-#: src/xenia/ui/redist_installer_wx.cc:396
-msgid "dxil.dll not found, required for Direct3D 12 shaders. Download now (~26 MB)?"
-msgstr "لم يتم العثور على dxil.dll، وهو مطلوب لمظللات Direct3D 12. التنزيل الآن (~26 MB)؟"
-
-#: src/xenia/ui/redist_installer_wx.cc:438
-msgid "D3D12Core.dll not found, required for Shader Model 6.6. Download now (~35 MB) and restart?"
-msgstr "لم يتم العثور على D3D12Core.dll، وهو مطلوب لـ Shader Model 6.6. التنزيل الآن (~35 MB) وإعادة التشغيل؟"
-
-#: src/xenia/ui/redist_installer_wx.cc:485
-msgid "D3D12SDKLayers.dll not found, required for the Direct3D 12 debug layer. Download now (~35 MB) and restart?"
-msgstr "لم يتم العثور على D3D12SDKLayers.dll، وهو مطلوب لطبقة تصحيح أخطاء Direct3D 12. التنزيل الآن (~35 MB) وإعادة التشغيل؟"
-
 #: src/xenia/ui/redist_installer_wx.cc:358
 msgid "Download failed. Check your internet connection and try again."
 msgstr "فشل التنزيل. تحقق من اتصالك بالإنترنت وحاول مرة أخرى."
@@ -1402,22 +1385,13 @@ msgstr "بيئة تشغيل Microsoft Visual C++ المثبَّتة %u.%u.%u أ�
 msgid "Failed to install the downloaded files."
 msgstr "تعذّر تثبيت الملفات التي تم تنزيلها."
 
-#: src/xenia/ui/redist_installer_wx.cc:456
-msgid "Installed the DirectX 12 Agility SDK runtime, but couldn't restart automatically. Please restart Xenia."
-msgstr "تم تثبيت بيئة تشغيل DirectX 12 Agility SDK، لكن تعذّرت إعادة التشغيل تلقائيًا. يُرجى إعادة تشغيل Xenia."
-
 #: src/xenia/ui/redist_installer_wx.cc:781
 msgid "Installed the Microsoft Visual C++ runtime, but couldn't restart automatically. Please restart Xenia."
 msgstr "تم تثبيت بيئة تشغيل Microsoft Visual C++، لكن تعذّرت إعادة التشغيل تلقائيًا. يُرجى إعادة تشغيل Xenia."
 
-#: src/xenia/ui/redist_installer_wx.cc:503
-msgid "Installed the Direct3D 12 debug layer, but couldn't restart automatically. Please restart Xenia."
-msgstr "تم تثبيت طبقة تصحيح أخطاء Direct3D 12، لكن تعذّرت إعادة التشغيل تلقائيًا. يُرجى إعادة تشغيل Xenia."
-
 #: src/xenia/ui/redist_installer_wx.cc:746
 msgid "vulkan-1.dll not found, required for the Vulkan graphics backend. Download now (~20 MB)?"
 msgstr "لم يتم العثور على vulkan-1.dll، وهو مطلوب لخلفية رسوميات Vulkan. التنزيل الآن (~20 MB)؟"
-
 
 #: src/xenia/ui/game_info_panel_wx.cc:681
 msgid "%s belongs to title %08X."

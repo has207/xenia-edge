@@ -26,7 +26,6 @@ msgstr "%s (slot %d)"
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:52
 msgid "%zu directories scanned   %zu files probed   %zu games found"
 msgstr "Prehľadaných priečinkov: %zu   preskúmaných súborov: %zu   nájdených hier: %zu"
-"Prehľadaných adresárov: %zu   preskúmaných súborov: %zu   nájdených hier: %zu"
 
 #: src/xenia/app/emulator_window.cc:895
 msgid "&About..."
@@ -1011,10 +1010,6 @@ msgstr "Odstrániť zo zoznamu"
 msgid "Remove this override"
 msgstr "Odstrániť toto prepísanie"
 
-#: src/xenia/ui/quick_settings_dialog_wx.cc:169
-msgid "Rendering:"
-msgstr "Vykresľovanie:"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:481
 #: src/xenia/ui/quick_settings_dialog_wx.cc:584
 msgid "Reset all settings to their default values?"
@@ -1370,19 +1365,6 @@ msgstr "macOS"
 msgid "title %08X"
 msgstr "titul %08X"
 
-
-#: src/xenia/ui/redist_installer_wx.cc:396
-msgid "dxil.dll not found, required for Direct3D 12 shaders. Download now (~26 MB)?"
-msgstr "dxil.dll sa nenašiel, vyžadovaný pre shadery Direct3D 12. Stiahnuť teraz (~26 MB)?"
-
-#: src/xenia/ui/redist_installer_wx.cc:438
-msgid "D3D12Core.dll not found, required for Shader Model 6.6. Download now (~35 MB) and restart?"
-msgstr "D3D12Core.dll sa nenašiel, vyžadovaný pre Shader Model 6.6. Stiahnuť teraz (~35 MB) a reštartovať?"
-
-#: src/xenia/ui/redist_installer_wx.cc:485
-msgid "D3D12SDKLayers.dll not found, required for the Direct3D 12 debug layer. Download now (~35 MB) and restart?"
-msgstr "D3D12SDKLayers.dll sa nenašiel, vyžadovaný pre ladiacu vrstvu Direct3D 12. Stiahnuť teraz (~35 MB) a reštartovať?"
-
 #: src/xenia/ui/redist_installer_wx.cc:358
 msgid "Download failed. Check your internet connection and try again."
 msgstr "Sťahovanie zlyhalo. Skontrolujte pripojenie na internet a skúste to znova."
@@ -1403,22 +1385,13 @@ msgstr "Nainštalované behové prostredie Microsoft Visual C++ %u.%u.%u je star
 msgid "Failed to install the downloaded files."
 msgstr "Stiahnuté súbory sa nepodarilo nainštalovať."
 
-#: src/xenia/ui/redist_installer_wx.cc:456
-msgid "Installed the DirectX 12 Agility SDK runtime, but couldn't restart automatically. Please restart Xenia."
-msgstr "Behové prostredie DirectX 12 Agility SDK bolo nainštalované, ale automatický reštart zlyhal. Reštartujte Xenia."
-
 #: src/xenia/ui/redist_installer_wx.cc:781
 msgid "Installed the Microsoft Visual C++ runtime, but couldn't restart automatically. Please restart Xenia."
 msgstr "Behové prostredie Microsoft Visual C++ bolo nainštalované, ale automatický reštart zlyhal. Reštartujte Xenia."
 
-#: src/xenia/ui/redist_installer_wx.cc:503
-msgid "Installed the Direct3D 12 debug layer, but couldn't restart automatically. Please restart Xenia."
-msgstr "Ladiaca vrstva Direct3D 12 bola nainštalovaná, ale automatický reštart zlyhal. Reštartujte Xenia."
-
 #: src/xenia/ui/redist_installer_wx.cc:746
 msgid "vulkan-1.dll not found, required for the Vulkan graphics backend. Download now (~20 MB)?"
 msgstr "vulkan-1.dll sa nenašiel, vyžadovaný pre grafický backend Vulkan. Stiahnuť teraz (~20 MB)?"
-
 
 #: src/xenia/ui/game_info_panel_wx.cc:681
 msgid "%s belongs to title %08X."
