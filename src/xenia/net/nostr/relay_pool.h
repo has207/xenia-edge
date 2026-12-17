@@ -22,7 +22,7 @@
 
 namespace xe::net::nostr {
 
-// The URLs of a relay list setting, separated by spaces or commas.
+// The entries of a list setting, separated by commas.
 std::vector<std::string> SplitRelayList(std::string_view text);
 
 // Connections to a set of relays, kept open on a thread of the pool's own.

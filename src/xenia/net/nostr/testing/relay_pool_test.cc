@@ -284,9 +284,11 @@ TEST_CASE("Flushing waits for the relays to answer", "[nostr]") {
   CHECK(std::chrono::steady_clock::now() - started < 500ms);
 }
 
-TEST_CASE("Relay lists split on spaces and commas", "[nostr]") {
+TEST_CASE("Relay lists split on commas", "[nostr]") {
   CHECK(SplitRelayList(" wss://a, wss://b,,wss://c  ") ==
         std::vector<std::string>{"wss://a", "wss://b", "wss://c"});
+  CHECK(SplitRelayList("wss://a wss://b") ==
+        std::vector<std::string>{"wss://a wss://b"});
   CHECK(SplitRelayList(" , ").empty());
 }
 

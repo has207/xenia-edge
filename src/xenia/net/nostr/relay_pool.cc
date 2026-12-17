@@ -26,6 +26,7 @@
 #include "third_party/fmt/include/fmt/format.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/threading.h"
+#include "xenia/base/utf8.h"
 #include "xenia/net/nostr/tls_trust.h"
 #include "xenia/net/nostr/websocket.h"
 #include "xenia/net/xnet_secure.h"
@@ -779,16 +780,14 @@ void RelayPool::Publish(const Event& event) {
 
 std::vector<std::string> SplitRelayList(std::string_view text) {
   std::vector<std::string> relays;
-  while (true) {
-    const size_t start = text.find_first_not_of(" ,");
-    if (start == std::string_view::npos) {
-      return relays;
+  for (const std::string_view entry : xe::utf8::split(text, ",")) {
+    const size_t start = entry.find_first_not_of(' ');
+    if (start != std::string_view::npos) {
+      relays.emplace_back(
+          entry.substr(start, entry.find_last_not_of(' ') - start + 1));
     }
-    text.remove_prefix(start);
-    const size_t end = std::min(text.find_first_of(" ,"), text.size());
-    relays.emplace_back(text.substr(0, end));
-    text.remove_prefix(end);
   }
+  return relays;
 }
 
 void RelayPool::Flush(std::chrono::milliseconds timeout) {

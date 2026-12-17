@@ -94,10 +94,10 @@ DEFINE_string(network_test_room, "",
               "it off.",
               "Network");
 DEFINE_string(network_nostr_relays,
-              "wss://nos.lol wss://nostr.mom wss://offchain.pub "
-              "wss://nostr.bitcoiner.social wss://relay.nostr.net "
-              "wss://yabu.me wss://relay.ditto.pub wss://relay.snort.social",
-              "Nostr relays, separated by spaces, through which Xenia "
+              "wss://nos.lol,wss://nostr.mom,wss://offchain.pub,"
+              "wss://nostr.bitcoiner.social,wss://relay.nostr.net,"
+              "wss://yabu.me,wss://relay.ditto.pub,wss://relay.snort.social",
+              "Nostr relays, separated by commas, through which Xenia "
               "instances find each other to play over the internet.",
               "Network");
 DEFINE_bool(network_upnp, true,
@@ -106,15 +106,15 @@ DEFINE_bool(network_upnp, true,
             "stricter NATs can reach this one.",
             "Network");
 DEFINE_string(network_stun_servers,
-              "stun.cloudflare.com:3478 stun.l.google.com:19302",
-              "STUN servers, as host:port separated by spaces, that tell "
+              "stun.cloudflare.com:3478,stun.l.google.com:19302",
+              "STUN servers, as host:port separated by commas, that tell "
               "Xenia its public address for play over the internet. "
               "Connections use the first. The first two that answer also "
               "tell what kind of NAT this network has. Empty reaches only "
               "instances on the same network.",
               "Network");
 DEFINE_string(network_title_servers, "",
-              "Servers, as host names or IPv4 addresses separated by spaces, "
+              "Servers, as host names or IPv4 addresses separated by commas, "
               "that titles find in place of their publisher's servers on "
               "Live. Titles reach no others. Set it in the game's config.",
               "Network");
