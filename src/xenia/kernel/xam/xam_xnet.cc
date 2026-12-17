@@ -116,7 +116,7 @@ DEFINE_string(network_stun_servers,
 DEFINE_string(network_title_servers, "",
               "Servers, as host names or IPv4 addresses separated by spaces, "
               "that titles find in place of their publisher's servers on "
-              "Live. Set it in the game's config.",
+              "Live. Titles reach no others. Set it in the game's config.",
               "Network");
 
 namespace xe {
@@ -369,28 +369,6 @@ std::optional<uint32_t> ResolveIPv4(const std::string& host) {
   return results.begin()->endpoint().address().to_v4().to_uint();
 }
 
-// A server titles may find: its IPv4 in host order and the info they can
-// pick it by.
-struct ListedTitleServer {
-  uint32_t address = 0;
-  std::string info;
-};
-
-// The servers network_title_servers names.
-std::vector<ListedTitleServer> ListTitleServers() {
-  std::vector<ListedTitleServer> servers;
-  for (const std::string& host :
-       net::nostr::SplitRelayList(cvars::network_title_servers)) {
-    const auto server = ResolveIPv4(host);
-    if (!server) {
-      XELOGW("Title servers: {} has no IPv4 address", host);
-      continue;
-    }
-    servers.push_back({*server, host});
-  }
-  return servers;
-}
-
 // Lists network_title_servers once the title enumerates, after it filled in
 // the request. All are listed whatever info the title asks for. The info is
 // what Live's servers registered with.
@@ -533,6 +511,20 @@ std::shared_ptr<net::XNet> GetXNet(KernelState* kernel_state) {
     return nullptr;
   }
   return kernel_state->GetKernelModule<XamModule>("xam.xex")->xnet();
+}
+
+std::vector<ListedTitleServer> ListTitleServers() {
+  std::vector<ListedTitleServer> servers;
+  for (const std::string& host :
+       net::nostr::SplitRelayList(cvars::network_title_servers)) {
+    const auto server = ResolveIPv4(host);
+    if (!server) {
+      XELOGW("Title servers: {} has no IPv4 address", host);
+      continue;
+    }
+    servers.push_back({*server, host});
+  }
+  return servers;
 }
 
 X_STATUS CreateTitleServerEnumerator(KernelState* kernel_state,

@@ -27,9 +27,11 @@
 #include "xenia/kernel/xam/user_profile.h"
 #include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_state.h"
+#include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/kernel/xenumerator.h"
 #include "xenia/kernel/xthread.h"
 #include "xenia/net/live_directory.h"
+#include "xenia/net/title_servers/query_search.h"
 
 #include <asio.hpp>
 
@@ -65,6 +67,9 @@ constexpr uint32_t kStorageEnumerateRequest = 0x0E14;
 constexpr uint32_t kInviteSendRequest = 0x0587;
 constexpr uint32_t kInviteSendRequestOld = 0x0583;
 constexpr uint32_t kFindUsersRequest = 0x0A03;
+constexpr uint32_t kQuerySearchRequest = 0x0305;
+// XONLINE_SERVICE_INFO: the service's ID, address and port.
+constexpr uint32_t kServiceInfoSize = 0xC;
 // XUserFindUsers looks up at most this many FIND_USER_INFO: an XUID, then a
 // gamertag.
 constexpr uint32_t kFindUsersLimit = 100;
@@ -254,12 +259,19 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
       return X_E_SUCCESS;
     }
     case 0x00058007: {
-      // Occurs if title calls XOnlineGetServiceInfo, expects dwServiceId
-      // and pServiceInfo. pServiceInfo should contain pointer to
-      // XONLINE_SERVICE_INFO structure.
-      XELOGD("XLiveBaseOnlineGetServiceInfo({:08X}, {:08X})", buffer_ptr,
+      // XOnlineGetServiceInfo: the service ID, then the XONLINE_SERVICE_INFO to
+      // fill. Titles that search for their servers only use this to check that
+      // Live is up so the info is left empty.
+      XELOGD("XOnlineGetServiceInfo({:08X}, {:08X})", buffer_ptr,
              buffer_length);
-      return 0x80151802;  // X_ONLINE_E_LOGON_NOT_LOGGED_ON
+      if (!LiveConnected(kernel_state_)) {
+        return 0x80151802;  // X_ONLINE_E_LOGON_NOT_LOGGED_ON
+      }
+      if (buffer_length) {
+        std::memset(memory_->TranslateVirtual(buffer_length), 0,
+                    kServiceInfoSize);
+      }
+      return X_E_SUCCESS;
     }
     case 0x0005800E: {
       // XUserMuteListQuery. The buffer ends in the result code and
@@ -327,11 +339,6 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
              buffer_length);
       return X_E_SUCCESS;
     }
-    case 0x00050036: {
-      XELOGD("XOnlineQuerySearch({:08X}, {:08X}) unimplemented", buffer_ptr,
-             buffer_length);
-      return X_E_SUCCESS;
-    }
     case 0x00050009: {
       // XStorageDownloadToMemory. There is no storage server so no file is
       // ever found. Success would leave the title's buffer unfilled and
@@ -358,6 +365,9 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
       case kInviteSendRequestOld:
         XELOGD("XInviteSend({:08X})", task_ptr);
         return XInviteSend(task_ptr);
+      case kQuerySearchRequest:
+        XELOGD("XOnlineQuerySearch({:08X})", task_ptr);
+        return XOnlineQuerySearch(task_ptr);
     }
     XELOGE("Unimplemented XLIVEBASE request {:04X}, msg={:08X}, arg1={:08X}",
            request, message, buffer_ptr);
@@ -460,6 +470,41 @@ X_HRESULT XLiveBaseApp::XStorageEnumerate(uint32_t task_ptr) {
   auto results = memory_->TranslateVirtual(results_ptr);
   std::memset(results, 0, 12);
   xe::store_and_swap<uint32_t>(results + 8, results_ptr + 12);
+  return X_E_SUCCESS;
+}
+
+// Searches for title servers return the servers in network_title_servers. Other
+// searches return nothing.
+X_HRESULT XLiveBaseApp::XOnlineQuerySearch(uint32_t task_ptr) {
+  if (!LiveConnected(kernel_state_)) {
+    return 0x80151802;  // X_ONLINE_E_LOGON_NOT_LOGGED_ON
+  }
+  auto task = memory_->TranslateVirtual(task_ptr);
+  const uint32_t request_ptr =
+      xe::load_and_swap<uint32_t>(task + kTaskRequestOffset);
+  const uint32_t request_size =
+      xe::load_and_swap<uint32_t>(task + kTaskRequestOffset + 4);
+  const uint32_t results_ptr =
+      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset);
+  const uint32_t results_size =
+      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset + 4);
+  if (!request_ptr || !results_ptr) {
+    return X_E_INVALIDARG;
+  }
+  const auto search = net::title_servers::ParseQuerySearch(
+      {memory_->TranslateVirtual<const uint8_t*>(request_ptr), request_size});
+  if (!search) {
+    return X_E_INVALIDARG;
+  }
+  std::vector<uint32_t> servers;
+  for (const ListedTitleServer& server : ListTitleServers()) {
+    servers.push_back(server.address);
+  }
+  if (!net::title_servers::WriteQueryResults(
+          *search, servers, results_ptr,
+          {memory_->TranslateVirtual(results_ptr), results_size})) {
+    return X_E_INSUFFICIENT_BUFFER;
+  }
   return X_E_SUCCESS;
 }
 

@@ -11,6 +11,8 @@
 #define XENIA_KERNEL_XAM_XAM_XNET_H_
 
 #include <memory>
+#include <string>
+#include <vector>
 
 #include "xenia/kernel/xobject.h"
 #include "xenia/net/xnet.h"
@@ -49,6 +51,14 @@ X_STATUS CreateTitleServerEnumerator(KernelState* kernel_state,
                                      uint32_t user_index, uint32_t item_count,
                                      uint32_t flags, uint32_t extra_size,
                                      uint32_t& handle);
+
+// A title server: its IPv4 in host order and its info.
+struct ListedTitleServer {
+  uint32_t address = 0;
+  std::string info;
+};
+// The servers listed in network_title_servers.
+std::vector<ListedTitleServer> ListTitleServers();
 
 // Hands a title with its own network stack, such as the original Xbox
 // emulator, the raw Ethernet frames that arrive on the LAN.

@@ -46,6 +46,7 @@ class XLiveBaseApp : public App {
   X_HRESULT XStringVerify(uint32_t task_ptr);
   X_HRESULT XStorageEnumerate(uint32_t task_ptr);
   X_HRESULT XInviteSend(uint32_t task_ptr);
+  X_HRESULT XOnlineQuerySearch(uint32_t task_ptr);
   // Frees the task once done, since it finishes by itself.
   X_HRESULT XUserFindUsers(uint32_t task_ptr, uint32_t overlapped_ptr);
 
