@@ -35,6 +35,7 @@
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_crypt.h"
 #include "xenia/kernel/xboxkrnl/xecrypt_sha.h"
+#include "xenia/kernel/xenumerator.h"
 #include "xenia/kernel/xevent.h"
 #include "xenia/kernel/xthread.h"
 #include "xenia/memory.h"
@@ -111,6 +112,11 @@ DEFINE_string(network_stun_servers,
               "Connections use the first. The first two that answer also "
               "tell what kind of NAT this network has. Empty reaches only "
               "instances on the same network.",
+              "Network");
+DEFINE_string(network_title_servers, "",
+              "Servers, as host names or IPv4 addresses separated by spaces, "
+              "that titles find in place of their publisher's servers on "
+              "Live. Set it in the game's config.",
               "Network");
 
 namespace xe {
@@ -328,6 +334,109 @@ std::unique_ptr<net::secure::PacketTransport> OpenCrossPlatformTransport(
   return transport;
 }
 
+// XTITLE_SERVER_INFO.
+struct X_TITLE_SERVER_INFO {
+  xe::be<uint32_t> server;
+  xe::be<uint32_t> flags;
+  char info[200];
+};
+static_assert_size(X_TITLE_SERVER_INFO, 0xD0);
+
+// What XTitleServerCreateEnumerator leaves in its enumerator.
+struct X_TITLE_SERVER_REQUEST {
+  // Lists only servers with this info, all when empty.
+  char info[200];
+  xe::be<uint32_t> unknown;
+  // A buffer for Live's answer, which the title allocates and leaves to xam.
+  xe::be<uint32_t> response_size;
+  xe::be<uint32_t> response_ptr;
+};
+static_assert_size(X_TITLE_SERVER_REQUEST, 0xD4);
+
+// The IPv4 address of a host name or dotted address.
+std::optional<uint32_t> ResolveIPv4(const std::string& host) {
+  asio::error_code ec;
+  const auto address = asio::ip::make_address_v4(host, ec);
+  if (!ec) {
+    return address.to_uint();
+  }
+  asio::io_context io;
+  asio::ip::udp::resolver resolver(io);
+  const auto results = resolver.resolve(asio::ip::udp::v4(), host, "", ec);
+  if (ec || results.empty()) {
+    return std::nullopt;
+  }
+  return results.begin()->endpoint().address().to_v4().to_uint();
+}
+
+// A server titles may find: its IPv4 in host order and the info they can
+// pick it by.
+struct ListedTitleServer {
+  uint32_t address = 0;
+  std::string info;
+};
+
+// The servers network_title_servers names.
+std::vector<ListedTitleServer> ListTitleServers() {
+  std::vector<ListedTitleServer> servers;
+  for (const std::string& host :
+       net::nostr::SplitRelayList(cvars::network_title_servers)) {
+    const auto server = ResolveIPv4(host);
+    if (!server) {
+      XELOGW("Title servers: {} has no IPv4 address", host);
+      continue;
+    }
+    servers.push_back({*server, host});
+  }
+  return servers;
+}
+
+// Lists network_title_servers once the title enumerates, after it filled in
+// the request. All are listed whatever info the title asks for. The info is
+// what Live's servers registered with.
+class TitleServerEnumerator final : public XStaticUntypedEnumerator {
+ public:
+  TitleServerEnumerator(KernelState* kernel_state, size_t items_per_enumerate)
+      : XStaticUntypedEnumerator(kernel_state, items_per_enumerate,
+                                 sizeof(X_TITLE_SERVER_INFO)) {}
+  ~TitleServerEnumerator() override {
+    if (request_ && request_->response_ptr) {
+      memory()->SystemHeapFree(request_->response_ptr);
+    }
+  }
+
+  X_STATUS Open(uint32_t user_index, uint32_t flags) {
+    return Initialize(user_index, kXLiveBaseApp, kTitleServerEnumerateMessage,
+                      kTitleServerCloseMessage, flags, &request_);
+  }
+
+  uint32_t WriteItems(uint8_t* buffer_data, uint32_t buffer_size,
+                      uint32_t* written_count) override {
+    if (!listed_) {
+      listed_ = true;
+      List();
+    }
+    return XStaticUntypedEnumerator::WriteItems(buffer_data, buffer_size,
+                                                written_count);
+  }
+
+ private:
+  static constexpr uint32_t kXLiveBaseApp = 0xFC;
+  static constexpr uint32_t kTitleServerCloseMessage = 0x5803A;
+
+  void List() {
+    for (const ListedTitleServer& server : ListTitleServers()) {
+      auto* item = reinterpret_cast<X_TITLE_SERVER_INFO*>(AppendItem());
+      item->server = server.address;
+      std::memcpy(item->info, server.info.data(),
+                  std::min(server.info.size(), sizeof(item->info) - 1));
+    }
+  }
+
+  X_TITLE_SERVER_REQUEST* request_ = nullptr;
+  bool listed_ = false;
+};
+
 }  // namespace
 
 bool XNetEnabled() { return cvars::network_transport != "off"; }
@@ -424,6 +533,24 @@ std::shared_ptr<net::XNet> GetXNet(KernelState* kernel_state) {
     return nullptr;
   }
   return kernel_state->GetKernelModule<XamModule>("xam.xex")->xnet();
+}
+
+X_STATUS CreateTitleServerEnumerator(KernelState* kernel_state,
+                                     uint32_t user_index, uint32_t item_count,
+                                     uint32_t flags, uint32_t extra_size,
+                                     uint32_t& handle) {
+  if (extra_size != sizeof(X_TITLE_SERVER_REQUEST)) {
+    XELOGW("XTitleServerCreateEnumerator: request of {} bytes", extra_size);
+    return X_ERROR_INVALID_PARAMETER;
+  }
+  auto e = object_ref<TitleServerEnumerator>(
+      new TitleServerEnumerator(kernel_state, item_count));
+  const X_STATUS result = e->Open(user_index, flags);
+  if (XFAILED(result)) {
+    return result;
+  }
+  handle = e->handle();
+  return X_ERROR_SUCCESS;
 }
 
 struct EthernetIntercept::Queue {

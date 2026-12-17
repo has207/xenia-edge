@@ -14,6 +14,7 @@
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_private.h"
 #include "xenia/kernel/xam/xam_state.h"
+#include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/kernel/xenumerator.h"
 #include "xenia/xbox.h"
 
@@ -123,6 +124,11 @@ dword_result_t XamCreateEnumeratorHandle_entry(
       result = XMPCreateUserPlaylistEnumeratorHandle(
           user_index, app_id, open_message, close_message, extra_size,
           item_count, flags, enum_handle);
+    } break;
+    case kTitleServerEnumerateMessage: {
+      result =
+          CreateTitleServerEnumerator(kernel_state(), user_index, item_count,
+                                      flags, extra_size, enum_handle);
     } break;
     default: {
       auto e = object_ref<XStaticUntypedEnumerator>(
