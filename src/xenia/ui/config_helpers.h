@@ -335,6 +335,7 @@ GetKnownEnumOptions() {
         {"apu", {"nop", "sdl"}},
         {"hid", {"sdl", "nop"}},
 #endif
+        {"edram_tile_count", {"standard", "extended"}},
         {"media_type", {"auto", "hdd", "odd"}},
         {"occlusion_query", {"fake", "fast", "fast-alt", "strict"}},
         {"postprocess_antialiasing", {"off", "fxaa", "fxaa_extreme"}},

@@ -624,22 +624,20 @@ bool MetalRenderTargetCache::Initialize() {
 
   // Create the EDRAM buffer.
   //
-  // The guest has 10 MiB of EDRAM for samples, but with host resolution
-  // scaling enabled the compute path addresses a scaled EDRAM layout (the
-  // shaders multiply the tile dimensions by resolution_scale_x/y). The buffer
-  // therefore must be scaled by the same factor to avoid out-of-bounds writes.
+  // The guest has edram_size_bytes of EDRAM for samples, but with host
+  // resolution scaling enabled the compute path addresses a scaled EDRAM layout
+  // (the shaders multiply the tile dimensions by resolution_scale_x/y). The
+  // buffer therefore must be scaled by the same factor to avoid out-of-bounds
+  // writes.
   const uint32_t scale_x = std::max<uint32_t>(1u, draw_resolution_scale_x());
   const uint32_t scale_y = std::max<uint32_t>(1u, draw_resolution_scale_y());
-  const size_t edram_dwords = size_t(xenos::kEdramTileCount) *
-                              size_t(xenos::kEdramTileWidthSamples) *
-                              size_t(xenos::kEdramTileHeightSamples) *
-                              size_t(scale_x) * size_t(scale_y);
-  const size_t edram_size_bytes = edram_dwords * sizeof(uint32_t);
+  const size_t edram_buffer_size =
+      size_t(edram_size_bytes()) * size_t(scale_x) * size_t(scale_y);
   const bool edram_cpu_visible = false;
   const MTL::ResourceOptions edram_storage_mode =
       edram_cpu_visible ? MTL::ResourceStorageModeShared
                         : MTL::ResourceStorageModePrivate;
-  edram_buffer_ = device_->newBuffer(edram_size_bytes, edram_storage_mode);
+  edram_buffer_ = device_->newBuffer(edram_buffer_size, edram_storage_mode);
   if (!edram_buffer_) {
     XELOGE("MetalRenderTargetCache: Failed to create EDRAM buffer");
     return false;
@@ -649,7 +647,7 @@ bool MetalRenderTargetCache::Initialize() {
   if (edram_cpu_visible) {
     void* edram_contents = edram_buffer_->contents();
     if (edram_contents) {
-      std::memset(edram_contents, 0, edram_size_bytes);
+      std::memset(edram_contents, 0, edram_buffer_size);
     }
   } else {
     ScopedAutoreleasePool autorelease_pool;
@@ -660,7 +658,8 @@ bool MetalRenderTargetCache::Initialize() {
       if (blit) {
         blit->fillBuffer(
             edram_buffer_,
-            NS::Range::Make(0, static_cast<NS::UInteger>(edram_size_bytes)), 0);
+            NS::Range::Make(0, static_cast<NS::UInteger>(edram_buffer_size)),
+            0);
         blit->endEncoding();
         cmd->commit();
       }
@@ -1375,7 +1374,8 @@ bool MetalRenderTargetCache::BuildTransferRectanglePlans(
     TransferRectanglePlan plan;
     plan.transfer_index = transfer_index;
     plan.rectangle_count = transfer.GetRectangles(
-        dest_key, IsKey64bpp(dest_key), plan.rectangles.data(), cutout);
+        dest_key, IsKey64bpp(dest_key), edram_tile_count(),
+        plan.rectangles.data(), cutout);
     if (!plan.rectangle_count) {
       if (require_all_rectangles) {
         transfer_rectangles_out.clear();
@@ -1884,12 +1884,20 @@ bool MetalRenderTargetCache::IsHostDepthEncodingDifferent(
          format == xenos::DepthRenderTargetFormat::kD24FS8;
 }
 
-void MetalRenderTargetCache::RestoreEdramSnapshot(const void* snapshot) {
+void MetalRenderTargetCache::RestoreEdramSnapshot(const void* snapshot,
+                                                  size_t size_bytes) {
   if (!snapshot) {
     return;
   }
 
   if (IsDrawResolutionScaled()) {
+    return;
+  }
+  if (size_bytes != edram_size_bytes()) {
+    XELOGE(
+        "MetalRenderTargetCache: EDRAM snapshot of {} bytes doesn't match the "
+        "{} byte EDRAM, check the edram_tile_count it was recorded with",
+        size_bytes, edram_size_bytes());
     return;
   }
 
@@ -1909,10 +1917,10 @@ void MetalRenderTargetCache::RestoreEdramSnapshot(const void* snapshot) {
   constexpr uint32_t kPitchTilesAt32bpp = 16;
   constexpr uint32_t kWidth =
       kPitchTilesAt32bpp * xenos::kEdramTileWidthSamples;
-  constexpr uint32_t kTileRows = xenos::kEdramTileCount / kPitchTilesAt32bpp;
-  constexpr uint32_t kHeight = kTileRows * xenos::kEdramTileHeightSamples;
+  uint32_t tile_rows = edram_tile_count() / kPitchTilesAt32bpp;
+  uint32_t height = tile_rows * xenos::kEdramTileHeightSamples;
 
-  size_t staging_size = size_t(kWidth) * size_t(kHeight) * sizeof(uint32_t);
+  size_t staging_size = size_t(kWidth) * size_t(height) * sizeof(uint32_t);
   MTL::Buffer* staging =
       device_->newBuffer(staging_size, MTL::ResourceStorageModeShared);
   if (!staging) {
@@ -1923,7 +1931,7 @@ void MetalRenderTargetCache::RestoreEdramSnapshot(const void* snapshot) {
   const uint8_t* src = static_cast<const uint8_t*>(snapshot);
   uint32_t bytes_per_row = kWidth * sizeof(uint32_t);
 
-  for (uint32_t y_tile = 0; y_tile < kTileRows; ++y_tile) {
+  for (uint32_t y_tile = 0; y_tile < tile_rows; ++y_tile) {
     for (uint32_t x_tile = 0; x_tile < kPitchTilesAt32bpp; ++x_tile) {
       uint32_t tile_index = y_tile * kPitchTilesAt32bpp + x_tile;
       const uint8_t* tile_src =
@@ -1969,7 +1977,7 @@ void MetalRenderTargetCache::RestoreEdramSnapshot(const void* snapshot) {
   }
 
   blit->copyFromBuffer(staging, 0, bytes_per_row, 0,
-                       MTL::Size::Make(kWidth, kHeight, 1), texture, 0, 0,
+                       MTL::Size::Make(kWidth, height, 1), texture, 0, 0,
                        MTL::Origin::Make(0, 0, 0));
   blit->endEncoding();
   cmd->commit();
@@ -1984,7 +1992,7 @@ void MetalRenderTargetCache::RestoreEdramSnapshot(const void* snapshot) {
   // Seed edram_buffer_ with the restored full-EDRAM render target contents
   // so subsequent DumpRenderTargets and resolve passes see the same initial
   // EDRAM state as Vulkan.
-  DumpRenderTargets(0, kPitchTilesAt32bpp, kTileRows, kPitchTilesAt32bpp);
+  DumpRenderTargets(0, kPitchTilesAt32bpp, tile_rows, kPitchTilesAt32bpp);
 }
 
 MTL::Texture* MetalRenderTargetCache::CreateColorTexture(
@@ -2717,6 +2725,7 @@ MTL::ComputePipelineState* MetalRenderTargetCache::GetOrCreateDumpPipeline(
   shader_options.descriptor_set_source = 1;
   shader_options.resolution_scale_x = draw_resolution_scale_x();
   shader_options.resolution_scale_y = draw_resolution_scale_y();
+  shader_options.edram_tile_count = edram_tile_count();
   shader_options.msaa_2x_attachments_supported = msaa_2x_supported_;
   if (!key.is_depth) {
     GetColorOwnershipTransferPixelFormat(key.GetColorFormat(),
@@ -2915,8 +2924,8 @@ bool MetalRenderTargetCache::DirectResolveRenderTargets(
       const ResolveCopyDumpRectangle::Dispatch& dispatch = dispatches[i];
       uint32_t dispatch_first_tile = dump_base + dispatch.offset;
       EdramDumpShaderOffsets offsets;
-      offsets.dispatch_first_tile =
-          rt_key.GetNonWrappedTileIndex(dispatch_first_tile);
+      offsets.dispatch_first_tile = rt_key.GetNonWrappedTileIndex(
+          dispatch_first_tile, edram_tile_count());
       offsets.source_base_tiles = rt_key.base_tiles;
       push_constants[kEdramDumpShaderPushConstantOffsets] = offsets.offsets;
 
@@ -2959,7 +2968,7 @@ bool MetalRenderTargetCache::DirectResolveRenderTargets(
 }
 
 void MetalRenderTargetCache::DumpAllRenderTargetsToEdram() {
-  DumpRenderTargets(0, xenos::kEdramTileCount, 1, xenos::kEdramTileCount);
+  DumpRenderTargets(0, edram_tile_count(), 1, edram_tile_count());
 }
 
 bool MetalRenderTargetCache::BeginEdramSnapshotReadback() {
@@ -2967,8 +2976,8 @@ bool MetalRenderTargetCache::BeginEdramSnapshotReadback() {
     return false;
   }
   if (!edram_snapshot_download_buffer_) {
-    edram_snapshot_download_buffer_ = device_->newBuffer(
-        xenos::kEdramSizeBytes, MTL::ResourceStorageModeShared);
+    edram_snapshot_download_buffer_ =
+        device_->newBuffer(edram_size_bytes(), MTL::ResourceStorageModeShared);
     if (!edram_snapshot_download_buffer_) {
       XELOGE(
           "MetalRenderTargetCache: Failed to create the EDRAM snapshot "
@@ -2988,7 +2997,7 @@ bool MetalRenderTargetCache::BeginEdramSnapshotReadback() {
     return false;
   }
   blit->copyFromBuffer(edram_buffer_, 0, edram_snapshot_download_buffer_, 0,
-                       xenos::kEdramSizeBytes);
+                       edram_size_bytes());
   blit->endEncoding();
   cmd->commit();
   cmd->waitUntilCompleted();
@@ -3116,8 +3125,8 @@ void MetalRenderTargetCache::DumpRenderTargets(
     for (uint32_t i = 0; i < dispatch_count; ++i) {
       const ResolveCopyDumpRectangle::Dispatch& dispatch = dispatches[i];
       EdramDumpShaderOffsets offsets;
-      offsets.dispatch_first_tile =
-          rt_key.GetNonWrappedTileIndex(dump_base + dispatch.offset);
+      offsets.dispatch_first_tile = rt_key.GetNonWrappedTileIndex(
+          dump_base + dispatch.offset, edram_tile_count());
       offsets.source_base_tiles = rt_key.base_tiles;
 
       // The direct resolve push constants are unreferenced in a dump.
@@ -3188,7 +3197,7 @@ vertex VSOut edram_load_vs(uint vid [[vertex_id]]) {
 constant uint kXenosMsaaSamples1X = 0u;
 constant uint kXenosMsaaSamples2X = 1u;
 constant uint kXenosMsaaSamples4X = 2u;
-constant uint kEdramTileCount = 2048u;
+constant uint kEdramTileCount = XE_EDRAM_TILE_COUNT;
 
 uint XeEdramOffsetInts(uint2 pixel_index, uint base_tiles, bool wrap,
                        uint pitch_tiles, uint msaa_samples, bool is_depth,
@@ -3359,9 +3368,11 @@ fragment EdramLoadOut edram_load_ps(
 )METAL";
 
   std::string source;
-  source.reserve(sizeof(kEdramLoadShaderSource) + 32);
+  source.reserve(sizeof(kEdramLoadShaderSource) + 64);
   source.append(msaa ? "#define XE_EDRAM_LOAD_MSAA 1\n"
                      : "#define XE_EDRAM_LOAD_MSAA 0\n");
+  source.append(
+      fmt::format("#define XE_EDRAM_TILE_COUNT {}u\n", edram_tile_count()));
   source.append(kEdramLoadShaderSource);
 
   NS::Error* error = nullptr;
@@ -3456,10 +3467,10 @@ bool MetalRenderTargetCache::Resolve(Memory& memory, uint32_t& written_address,
     return false;
   }
 
-  if (!draw_util::GetResolveInfo(regs, memory, *trace_writer_,
-                                 draw_resolution_scale_x(),
-                                 draw_resolution_scale_y(), fixed_rg16_trunc,
-                                 fixed_rgba16_trunc, resolve_info)) {
+  if (!draw_util::GetResolveInfo(
+          regs, memory, *trace_writer_, draw_resolution_scale_x(),
+          draw_resolution_scale_y(), edram_tile_count(), fixed_rg16_trunc,
+          fixed_rgba16_trunc, resolve_info)) {
     XELOGE("MetalRenderTargetCache::Resolve: GetResolveInfo failed");
     return false;
   }
@@ -3966,7 +3977,7 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
         }
         Transfer::Rectangle rectangles[Transfer::kMaxRectanglesWithCutout];
         uint32_t rectangle_count = transfer.GetRectangles(
-            dest_key, rectangles, resolve_clear_rectangle);
+            dest_key, edram_tile_count(), rectangles, resolve_clear_rectangle);
         if (!rectangle_count) {
           continue;
         }
@@ -4351,9 +4362,9 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
         }
 
         Transfer::Rectangle rectangles[Transfer::kMaxRectanglesWithCutout];
-        uint32_t rectangle_count =
-            transfer.GetRectangles(dest_key, IsKey64bpp(dest_key), rectangles,
-                                   resolve_clear_rectangle);
+        uint32_t rectangle_count = transfer.GetRectangles(
+            dest_key, IsKey64bpp(dest_key), edram_tile_count(), rectangles,
+            resolve_clear_rectangle);
         if (!rectangle_count) {
           return false;
         }
@@ -4396,11 +4407,11 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
             return false;
           }
           uint32_t delta_tiles = (dest_key.base_tiles - source_key.base_tiles) &
-                                 (xenos::kEdramTileCount - 1u);
+                                 (edram_tile_count() - 1u);
           uint32_t delta_rows = delta_tiles / pitch_tiles;
           uint32_t delta_x = delta_tiles % pitch_tiles;
           uint32_t total_rows =
-              (xenos::kEdramTileCount + pitch_tiles - 1u) / pitch_tiles;
+              (edram_tile_count() + pitch_tiles - 1u) / pitch_tiles;
 
           struct ScaledRect {
             uint32_t x;
@@ -4550,9 +4561,9 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
       }
       for (const Transfer& transfer : transfers_for_shaders) {
         Transfer::Rectangle rectangles[Transfer::kMaxRectanglesWithCutout];
-        uint32_t rectangle_count =
-            transfer.GetRectangles(dest_key, IsKey64bpp(dest_key), rectangles,
-                                   resolve_clear_rectangle);
+        uint32_t rectangle_count = transfer.GetRectangles(
+            dest_key, IsKey64bpp(dest_key), edram_tile_count(), rectangles,
+            resolve_clear_rectangle);
         if (rectangle_count != 1 || !is_full_target_rectangle(rectangles[0])) {
           return false;
         }
@@ -4835,9 +4846,9 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
             for (const Transfer& transfer : transfers_for_shaders) {
               Transfer::Rectangle
                   rectangles[Transfer::kMaxRectanglesWithCutout];
-              uint32_t rectangle_count =
-                  transfer.GetRectangles(dest_key, IsKey64bpp(dest_key),
-                                         rectangles, resolve_clear_rectangle);
+              uint32_t rectangle_count = transfer.GetRectangles(
+                  dest_key, IsKey64bpp(dest_key), edram_tile_count(),
+                  rectangles, resolve_clear_rectangle);
               for (uint32_t rect_index = 0; rect_index < rectangle_count;
                    ++rect_index) {
                 if (!set_rect_viewport(encoder, rectangles[rect_index])) {
@@ -5102,8 +5113,8 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
             Transfer::Rectangle rectangles[Transfer::kMaxRectanglesWithCutout];
             uint32_t rectangle_count =
                 transfer_invocations_[merged_index].transfer.GetRectangles(
-                    dest_key, IsKey64bpp(dest_key), rectangles,
-                    resolve_clear_rectangle);
+                    dest_key, IsKey64bpp(dest_key), edram_tile_count(),
+                    rectangles, resolve_clear_rectangle);
             for (uint32_t rect_index = 0; rect_index < rectangle_count;
                  ++rect_index) {
               merged_transfer_rectangles.push_back(rectangles[rect_index]);
@@ -5216,7 +5227,7 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
           address_constant.source_pitch = source_key.GetPitchTiles();
           address_constant.source_to_dest = (uint32_t(dest_key.base_tiles) -
                                              uint32_t(source_key.base_tiles)) &
-                                            (xenos::kEdramTileCount - 1);
+                                            (edram_tile_count() - 1);
           address_constant.source_next_period = source_key.next_period;
           EdramTransferAddressConstant host_depth_address_constant;
           if (EdramTransferUsesHostDepth(shader_key.mode) &&
@@ -5231,7 +5242,7 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
               host_depth_address_constant.source_to_dest =
                   (uint32_t(dest_key.base_tiles) -
                    uint32_t(host_depth_key.base_tiles)) &
-                  (xenos::kEdramTileCount - 1);
+                  (edram_tile_count() - 1);
             }
           }
           TransferVertexConstants vertex_constants;
@@ -5617,6 +5628,7 @@ MTL::Function* MetalRenderTargetCache::GetOrCreateTransferFragmentFunction(
   options.spirv_version = 0x00010000;
   options.resolution_scale_x = draw_resolution_scale_x();
   options.resolution_scale_y = draw_resolution_scale_y();
+  options.edram_tile_count = edram_tile_count();
   options.msaa_2x_attachments_supported = msaa_2x_supported_;
   if (EdramTransferSourceIsColor(key.mode)) {
     GetColorOwnershipTransferPixelFormat(

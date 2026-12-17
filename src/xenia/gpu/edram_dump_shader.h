@@ -199,6 +199,9 @@ struct EdramDumpShaderOptions {
   uint32_t resolution_scale_x = 1;
   uint32_t resolution_scale_y = 1;
 
+  // The EDRAM tile count the tile addressing wraps at.
+  uint32_t edram_tile_count = xenos::kEdramTileCount;
+
   // Whether the host can give 2x MSAA render targets real 2-sample attachments
   // rather than emulating them on 4-sample ones, which decides where guest 2x
   // samples live.

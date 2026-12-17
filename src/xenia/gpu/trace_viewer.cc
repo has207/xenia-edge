@@ -1472,7 +1472,7 @@ void TraceViewer::DrawStateUI() {
       ImGui::Columns(4);
       for (int i = 0; i < xe::countof(color_info); ++i) {
         uint32_t write_mask = (rb_color_mask >> (i * 4)) & 0xF;
-        uint32_t color_base = color_info[i] & 0xFFF;
+        uint32_t color_base = color_info[i] & 0x1FFF;
         auto color_format = static_cast<xenos::ColorRenderTargetFormat>(
             (color_info[i] >> 16) & 0xF);
         ImVec2 button_pos = ImGui::GetCursorScreenPos();
@@ -1595,7 +1595,7 @@ void TraceViewer::DrawStateUI() {
     ImGui::NextColumn();
 
     if (uses_depth || uses_stencil) {
-      uint32_t depth_base = rb_depth_info & 0xFFF;
+      uint32_t depth_base = rb_depth_info & 0x1FFF;
       auto depth_format = static_cast<xenos::DepthRenderTargetFormat>(
           (rb_depth_info >> 16) & 0x1);
       auto depth_target = GetDepthRenderTarget(surface_pitch, surface_msaa,

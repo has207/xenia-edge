@@ -1306,7 +1306,8 @@ bool MetalCommandProcessor::DumpEdramSnapshotToFile(
   return render_target_cache_->WriteEdramSnapshotToFile(path);
 }
 
-void MetalCommandProcessor::RestoreEdramSnapshot(const void* snapshot) {
+void MetalCommandProcessor::RestoreEdramSnapshot(const void* snapshot,
+                                                 size_t size_bytes) {
   // Restore the guest EDRAM snapshot captured in the trace into the Metal
   // render-target cache so that subsequent host render targets created from
   // EDRAM (via LoadTiledData) see the same initial contents as on Vulkan.
@@ -1332,7 +1333,7 @@ void MetalCommandProcessor::RestoreEdramSnapshot(const void* snapshot) {
     XELOGE("Metal: unable to begin submission for EDRAM snapshot restore");
     return;
   }
-  render_target_cache_->RestoreEdramSnapshot(snapshot);
+  render_target_cache_->RestoreEdramSnapshot(snapshot, size_bytes);
 }
 
 void MetalCommandProcessor::ClearCaches() {

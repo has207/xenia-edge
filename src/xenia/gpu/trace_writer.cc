@@ -240,18 +240,18 @@ void TraceWriter::WriteMemoryCommand(TraceCommandType type, uint32_t base_ptr,
   }
 }
 
-void TraceWriter::WriteEdramSnapshot(const void* snapshot) {
+void TraceWriter::WriteEdramSnapshot(const void* snapshot, size_t size_bytes) {
   EdramSnapshotCommand cmd = {};
   cmd.type = TraceCommandType::kEdramSnapshot;
 
   if (compress_output_) {
-    WriteSnappyCommand(cmd, snapshot, xenos::kEdramSizeBytes);
+    WriteSnappyCommand(cmd, snapshot, size_bytes);
   } else {
     // Uncompressed - write buffer directly to the file.
     cmd.encoding_format = MemoryEncodingFormat::kNone;
-    cmd.encoded_length = xenos::kEdramSizeBytes;
+    cmd.encoded_length = static_cast<uint32_t>(size_bytes);
     fwrite(&cmd, 1, sizeof(cmd), file_);
-    fwrite(snapshot, 1, xenos::kEdramSizeBytes, file_);
+    fwrite(snapshot, 1, size_bytes, file_);
   }
 }
 

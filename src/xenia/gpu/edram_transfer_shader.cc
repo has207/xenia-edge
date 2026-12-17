@@ -599,7 +599,7 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
           builder.createTriOp(
               spv::OpBitFieldUExtract, type_uint, address_constant,
               builder.makeUintConstant(0),
-              builder.makeUintConstant(xenos::kEdramPitchTilesBits)),
+              builder.makeUintConstant(kEdramTransferPitchTilesBits)),
           dest_tile_index_y),
       dest_tile_index_x);
 
@@ -775,23 +775,23 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
               spv::OpIAdd, type_uint, dest_tile_index,
               builder.createTriOp(
                   spv::OpBitFieldUExtract, type_uint, address_constant,
-                  builder.makeUintConstant(xenos::kEdramPitchTilesBits * 2),
+                  builder.makeUintConstant(kEdramTransferPitchTilesBits * 2),
                   builder.makeUintConstant(xenos::kEdramBaseTilesBits))),
-          builder.makeUintConstant(xenos::kEdramTileCount - 1)),
+          builder.makeUintConstant(options.edram_tile_count - 1)),
       builder.createBinOp(
           spv::OpIMul, type_uint,
           builder.createTriOp(
               spv::OpBitFieldUExtract, type_uint, address_constant,
-              builder.makeUintConstant(xenos::kEdramPitchTilesBits * 2 +
+              builder.makeUintConstant(kEdramTransferPitchTilesBits * 2 +
                                        xenos::kEdramBaseTilesBits),
               builder.makeUintConstant(1)),
-          builder.makeUintConstant(xenos::kEdramTileCount)));
+          builder.makeUintConstant(options.edram_tile_count)));
   // Split the source 32bpp tile index into X and Y tile index within the source
   // image.
   spv::Id source_pitch_tiles = builder.createTriOp(
       spv::OpBitFieldUExtract, type_uint, address_constant,
-      builder.makeUintConstant(xenos::kEdramPitchTilesBits),
-      builder.makeUintConstant(xenos::kEdramPitchTilesBits));
+      builder.makeUintConstant(kEdramTransferPitchTilesBits),
+      builder.makeUintConstant(kEdramTransferPitchTilesBits));
   spv::Id source_tile_index_y = spv::NoResult;
   spv::Id source_tile_index_x = spv::NoResult;
   if (options.fast_pitch_divmod) {
@@ -1642,16 +1642,16 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
                     builder.createTriOp(
                         spv::OpBitFieldUExtract, type_uint,
                         host_depth_address_constant,
-                        builder.makeUintConstant(xenos::kEdramPitchTilesBits *
+                        builder.makeUintConstant(kEdramTransferPitchTilesBits *
                                                  2),
                         builder.makeUintConstant(xenos::kEdramBaseTilesBits))),
-                builder.makeUintConstant(xenos::kEdramTileCount - 1));
+                builder.makeUintConstant(options.edram_tile_count - 1));
             // Split the host depth source tile index into X and Y tile index
             // within the source image.
             spv::Id host_depth_source_pitch_tiles = builder.createTriOp(
                 spv::OpBitFieldUExtract, type_uint, host_depth_address_constant,
-                builder.makeUintConstant(xenos::kEdramPitchTilesBits),
-                builder.makeUintConstant(xenos::kEdramPitchTilesBits));
+                builder.makeUintConstant(kEdramTransferPitchTilesBits),
+                builder.makeUintConstant(kEdramTransferPitchTilesBits));
             spv::Id host_depth_source_tile_index_y = spv::NoResult;
             spv::Id host_depth_source_tile_index_x = spv::NoResult;
             if (options.fast_pitch_divmod) {

@@ -245,7 +245,8 @@ class CommandProcessor {
   // DC_LUT_AUTOFILL: fills the 256-entry table's channels that the
   // DC_LUT_WRITE_EN_MASK value enables with the linear ramp.
   void AutofillGammaRamp256EntryTable(uint32_t write_enable_mask);
-  virtual void RestoreEdramSnapshot(const void* snapshot) = 0;
+  virtual void RestoreEdramSnapshot(const void* snapshot,
+                                    size_t size_bytes) = 0;
 
   void InitializeRingBuffer(uint32_t ptr, uint32_t size_log2);
   void EnableReadPointerWriteBack(uint32_t ptr, uint32_t block_size_log2);

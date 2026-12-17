@@ -167,7 +167,7 @@ class MetalRenderTargetCache final : public gpu::RenderTargetCache {
       xenos::ColorRenderTargetFormat format) const;
 
   // Restore EDRAM contents from snapshot (for trace playback).
-  void RestoreEdramSnapshot(const void* snapshot);
+  void RestoreEdramSnapshot(const void* snapshot, size_t size_bytes);
 
   MTL::Buffer* GetEdramBuffer() const { return edram_buffer_; }
 

@@ -562,16 +562,16 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
 
     // Same as RenderTargetKey::pitch_tiles_at_32bpp.
     uint32_t pitch_tiles_at_32bpp : 8;  // 8
-    // [0, 2047].
-    uint32_t depth_base_tiles : xenos::kEdramBaseTilesBits;    // 19
-    uint32_t color_0_base_tiles : xenos::kEdramBaseTilesBits;  // 30
+    // Below the EDRAM tile count.
+    uint32_t depth_base_tiles : xenos::kEdramBaseTilesBits;  // 21
 
-    uint32_t color_1_base_tiles : xenos::kEdramBaseTilesBits;  // 43
-    uint32_t color_2_base_tiles : xenos::kEdramBaseTilesBits;  // 54
+    uint32_t color_0_base_tiles : xenos::kEdramBaseTilesBits;  // 45
+    uint32_t color_1_base_tiles : xenos::kEdramBaseTilesBits;  // 58
 
-    uint32_t color_3_base_tiles : xenos::kEdramBaseTilesBits;  // 75
+    uint32_t color_2_base_tiles : xenos::kEdramBaseTilesBits;  // 77
+    uint32_t color_3_base_tiles : xenos::kEdramBaseTilesBits;  // 90
     // IsScaleNativeForPitch, which a learned class changes for a pitch.
-    uint32_t scale_native : 1;  // 76
+    uint32_t scale_native : 1;  // 91
 
     // Including all the padding, for a stable hash.
     FramebufferKey() { Reset(); }
@@ -752,7 +752,7 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   void EndEdramSnapshotReadback() override;
 
  public:
-  void RestoreEdramSnapshot(const void* snapshot);
+  void RestoreEdramSnapshot(const void* snapshot, size_t size_bytes);
 
  private:
   bool gamma_render_target_as_unorm16_ = false;

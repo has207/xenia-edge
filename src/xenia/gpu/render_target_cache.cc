@@ -227,6 +227,13 @@ DEFINE_bool(
     "slightly increase overhead from keeping "
     "both host targets live and bound.",
     "GPU.Debug");
+DEFINE_string(
+    edram_tile_count, "standard",
+    "EDRAM size the guest renders into.\n"
+    " standard: 10 MB in 2048 tiles like the console. (default)\n"
+    " extended: 40 MB in 8192 tiles, for patches that render at resolutions\n"
+    "           10 MB can't hold. Uses more host memory for the EDRAM buffer.",
+    "GPU");
 
 namespace xe {
 namespace gpu {
@@ -284,15 +291,16 @@ uint32_t GetColor32bppKeepMask(xenos::ColorRenderTargetFormat format,
 
 uint32_t RenderTargetCache::Transfer::GetRangeRectangles(
     uint32_t start_tiles, uint32_t end_tiles, RenderTargetKey key,
-    bool is_64bpp, Rectangle* rectangles_out, const Rectangle* cutout) {
+    bool is_64bpp, uint32_t edram_tile_count, Rectangle* rectangles_out,
+    const Rectangle* cutout) {
   uint32_t base_tiles = key.base_tiles;
   uint32_t pitch_tiles = key.GetPitchTiles();
   xenos::MsaaSamples msaa_samples = key.msaa_samples;
   // EDRAM addressing wrapping must be handled by doing GetRangeRectangles for
   // two clamped ranges, in this case start_tiles == end_tiles will also
   // unambiguously mean an empty range rather than the entire EDRAM.
-  assert_true(start_tiles < xenos::kEdramTileCount);
-  assert_true(end_tiles <= xenos::kEdramTileCount);
+  assert_true(start_tiles < edram_tile_count);
+  assert_true(end_tiles <= edram_tile_count);
   assert_true(start_tiles <= end_tiles);
   // If start_tiles < base_tiles, this is the tail after EDRAM addressing
   // wrapping.
@@ -309,7 +317,8 @@ uint32_t RenderTargetCache::Transfer::GetRangeRectangles(
   // If the first and / or the last rows have the same X spans as the middle
   // part, merge them with it.
   uint32_t rectangle_count = 0;
-  uint32_t local_start = key.GetNonWrappedTileIndex(start_tiles) - base_tiles;
+  uint32_t local_start =
+      key.GetNonWrappedTileIndex(start_tiles, edram_tile_count) - base_tiles;
   uint32_t local_end = local_start + (end_tiles - start_tiles);
   // Inclusive.
   uint32_t rows_start = local_start / pitch_tiles;
@@ -454,7 +463,7 @@ void RenderTargetCache::InitializeCommon() {
   assert_true(ownership_ranges_.empty());
   ownership_ranges_.emplace(
       std::piecewise_construct, std::forward_as_tuple(uint32_t(0)),
-      std::forward_as_tuple(xenos::kEdramTileCount, RenderTargetKey(),
+      std::forward_as_tuple(edram_tile_count_, RenderTargetKey(),
                             RenderTargetKey(), RenderTargetKey()));
 
   if (cvars::draw_resolution_scale_threshold) {
@@ -471,7 +480,7 @@ void RenderTargetCache::DestroyAllRenderTargets(bool shutting_down) {
   if (!shutting_down) {
     ownership_ranges_.emplace(
         std::piecewise_construct, std::forward_as_tuple(uint32_t(0)),
-        std::forward_as_tuple(xenos::kEdramTileCount, RenderTargetKey(),
+        std::forward_as_tuple(edram_tile_count_, RenderTargetKey(),
                               RenderTargetKey(), RenderTargetKey()));
   }
 
@@ -519,7 +528,8 @@ int32_t RenderTargetCache::GetWindowOffsetTiles(
     uint32_t normalized_color_mask, uint64_t frame) {
   bool kept_in_viewport;
   int32_t window_offset_tiles = draw_util::GetWindowOffsetTiles(
-      regs, normalized_depth_control, normalized_color_mask, kept_in_viewport);
+      regs, normalized_depth_control, normalized_color_mask, edram_tile_count_,
+      kept_in_viewport);
   if (!window_offset_tiles && !kept_in_viewport) {
     return 0;
   }
@@ -768,9 +778,9 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
         normalized_depth_control.stencil_enable) {
       depth_and_color_rts_used_bits |= 1;
       auto rb_depth_info = regs.Get<reg::RB_DEPTH_INFO>();
+      guest_bases[0] = WrapEdramBase(rb_depth_info.depth_base);
       edram_bases[0] = draw_util::AddWindowOffsetToEdramBase(
-          rb_depth_info.depth_base, window_offset_tiles, false);
-      guest_bases[0] = rb_depth_info.depth_base;
+          guest_bases[0], window_offset_tiles, false, edram_tile_count_);
       resource_formats[0] = uint32_t(rb_depth_info.depth_format);
     }
     for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
@@ -783,9 +793,10 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
       depth_and_color_rts_used_bits |= uint32_t(1) << rt_bit_index;
       xenos::ColorRenderTargetFormat color_format = color_info.color_format;
       bool is_64bpp = xenos::IsColorRenderTargetFormat64bpp(color_format);
+      guest_bases[rt_bit_index] = WrapEdramBase(color_info.color_base);
       edram_bases[rt_bit_index] = draw_util::AddWindowOffsetToEdramBase(
-          color_info.color_base, window_offset_tiles, is_64bpp);
-      guest_bases[rt_bit_index] = color_info.color_base;
+          guest_bases[rt_bit_index], window_offset_tiles, is_64bpp,
+          edram_tile_count_);
       if (is_64bpp) {
         rts_are_64bpp |= uint32_t(1) << rt_bit_index;
       }
@@ -984,7 +995,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
   // after rounding to tiles, with a 32bpp depth buffer at 0 requiring 675
   // tiles, and a 64bpp color buffer at 675 requiring 1350 tiles, but the
   // smallest distance between two render target bases is 675 tiles).
-  uint32_t rt_max_distance_tiles_at_64bpp = xenos::kEdramTileCount * 2;
+  uint32_t rt_max_distance_tiles_at_64bpp = edram_tile_count_ * 2;
   if (!window_offset_tiles && cvars::mrt_edram_used_range_clamp_to_min &&
       edram_bases_sorted_count >= 2) {
     for (uint32_t i = 1; i < edram_bases_sorted_count; ++i) {
@@ -999,11 +1010,10 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
     // EDRAM addressing wrapping.
     const std::pair<uint32_t, uint32_t>& rt_base_last =
         edram_bases_sorted[edram_bases_sorted_count - 1];
-    rt_max_distance_tiles_at_64bpp =
-        std::min(rt_max_distance_tiles_at_64bpp,
-                 (xenos::kEdramTileCount + edram_bases_sorted[0].first -
-                  rt_base_last.first)
-                     << (((rts_are_64bpp >> rt_base_last.second) & 1) ^ 1));
+    rt_max_distance_tiles_at_64bpp = std::min(
+        rt_max_distance_tiles_at_64bpp,
+        (edram_tile_count_ + edram_bases_sorted[0].first - rt_base_last.first)
+            << (((rts_are_64bpp >> rt_base_last.second) & 1) ^ 1));
   }
 
   // Make sure all the needed render targets are created, and gather lengths of
@@ -1069,11 +1079,11 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
       if (window_offset_tiles) {
         // Take the render target of the period the scissor top is in and end
         // the range with it, 64bpp color rows span two.
-        rt_key.next_period = std::min(
-            range_start_tiles >> xenos::kEdramBaseTilesBits, uint32_t(1));
+        rt_key.next_period =
+            std::min(range_start_tiles / edram_tile_count_, uint32_t(1));
         range_end_tiles =
-            std::min(range_end_tiles, (uint32_t(rt_key.next_period) + 1)
-                                          << xenos::kEdramBaseTilesBits);
+            std::min(range_end_tiles,
+                     (uint32_t(rt_key.next_period) + 1) * edram_tile_count_);
       }
     }
     RenderTarget* render_target =
@@ -1086,11 +1096,11 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
       // Wrap the start into the period and take at most one period from it.
       // ChangeOwnership wraps a range crossing the end of EDRAM, like the last
       // render target wrapping to the first base below.
-      rt_starts_tiles[i] = range_start_tiles & (xenos::kEdramTileCount - 1);
+      rt_starts_tiles[i] = range_start_tiles & (edram_tile_count_ - 1);
       rt_lengths_tiles[i] = std::min(range_end_tiles > range_start_tiles
                                          ? range_end_tiles - range_start_tiles
                                          : uint32_t(0),
-                                     xenos::kEdramTileCount);
+                                     edram_tile_count_);
     } else {
       rt_starts_tiles[i] = 0;
       // The last render target can occupy the EDRAM until the base of the
@@ -1101,7 +1111,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
                    rt_max_distance_tiles_at_64bpp >> (rt_is_64bpp ^ 1)),
           ((i + 1 < edram_bases_sorted_count)
                ? edram_bases_sorted[i + 1].first
-               : (xenos::kEdramTileCount + edram_bases_sorted[0].first)) -
+               : (edram_tile_count_ + edram_bases_sorted[0].first)) -
               rt_base);
     }
   }
@@ -1362,10 +1372,10 @@ uint32_t RenderTargetCache::GetRenderTargetHeight(
   if (!pitch_tiles_at_32bpp) {
     return 0;
   }
-  // Down to the beginning of the render target in the next 11-bit EDRAM
-  // addressing period.
-  uint32_t tile_rows = (xenos::kEdramTileCount + (pitch_tiles_at_32bpp - 1)) /
-                       pitch_tiles_at_32bpp;
+  // Down to the beginning of the render target in the next EDRAM addressing
+  // period.
+  uint32_t tile_rows =
+      (edram_tile_count_ + (pitch_tiles_at_32bpp - 1)) / pitch_tiles_at_32bpp;
   // Clamp to the guest limit (tile padding should exceed it) and to the host
   // limit (tile padding mustn't exceed it).
   static_assert(
@@ -1490,13 +1500,13 @@ void RenderTargetCache::GetResolveCopyRectanglesToDump(
     }
   };
   uint32_t resolve_area_end = base + (rows - 1) * pitch + row_length;
-  get_rectangles_in_extent(
-      base, std::min(resolve_area_end, xenos::kEdramTileCount), 0);
-  if (resolve_area_end > xenos::kEdramTileCount) {
+  get_rectangles_in_extent(base, std::min(resolve_area_end, edram_tile_count_),
+                           0);
+  if (resolve_area_end > edram_tile_count_) {
     // The resolve area goes to the next EDRAM addressing period.
     get_rectangles_in_extent(
-        0, std::min(resolve_area_end & (xenos::kEdramTileCount - 1), base),
-        xenos::kEdramTileCount);
+        0, std::min(resolve_area_end & (edram_tile_count_ - 1), base),
+        edram_tile_count_);
   }
 }
 
@@ -1687,16 +1697,16 @@ bool RenderTargetCache::PrepareHostRenderTargetsResolveClear(
        << msaa_samples_x_log2) /
           xenos::kEdramTileWidthSamples +
       1 - clear_start_tiles_at_32bpp;
-  // Up to the range from the base in the current 11 tile index bits to the base
-  // in the next 11 tile index bits after wrapping can be cleared.
+  // Up to the range from the base in the current period to the base in the
+  // next period after wrapping can be cleared.
   uint32_t depth_clear_start_tiles_base_relative = 0;
   uint32_t depth_clear_length_tiles = 0;
   if (resolve_info.IsClearingDepth()) {
     depth_clear_start_tiles_base_relative =
-        std::min(clear_start_tiles_at_32bpp, xenos::kEdramTileCount);
+        std::min(clear_start_tiles_at_32bpp, edram_tile_count_);
     depth_clear_length_tiles =
         std::min(clear_start_tiles_at_32bpp + clear_length_tiles_at_32bpp,
-                 xenos::kEdramTileCount) -
+                 edram_tile_count_) -
         depth_clear_start_tiles_base_relative;
   }
   uint32_t color_clear_start_tiles_base_relative = 0;
@@ -1705,34 +1715,34 @@ bool RenderTargetCache::PrepareHostRenderTargetsResolveClear(
     color_clear_start_tiles_base_relative =
         std::min(clear_start_tiles_at_32bpp
                      << resolve_info.color_edram_info.format_is_64bpp,
-                 xenos::kEdramTileCount);
+                 edram_tile_count_);
     color_clear_length_tiles =
         std::min((clear_start_tiles_at_32bpp + clear_length_tiles_at_32bpp)
                      << resolve_info.color_edram_info.format_is_64bpp,
-                 xenos::kEdramTileCount) -
+                 edram_tile_count_) -
         color_clear_start_tiles_base_relative;
   }
   if (depth_clear_length_tiles && color_clear_length_tiles) {
     // Prevent overlap - clear the depth only until the color, the color only
-    // until the depth, in the current or the next 11 bits of the tile index.
+    // until the depth, in the current or the next period of the tile index.
     uint32_t depth_clear_start_tiles_wrapped =
         (resolve_info.depth_original_base +
          depth_clear_start_tiles_base_relative) &
-        (xenos::kEdramTileCount - 1);
+        (edram_tile_count_ - 1);
     uint32_t color_clear_start_tiles_wrapped =
         (resolve_info.color_original_base +
          color_clear_start_tiles_base_relative) &
-        (xenos::kEdramTileCount - 1);
+        (edram_tile_count_ - 1);
     depth_clear_length_tiles = std::min(
         depth_clear_length_tiles,
         ((color_clear_start_tiles_wrapped < depth_clear_start_tiles_wrapped)
-             ? xenos::kEdramTileCount
+             ? edram_tile_count_
              : 0) +
             color_clear_start_tiles_wrapped - depth_clear_start_tiles_wrapped);
     color_clear_length_tiles = std::min(
         color_clear_length_tiles,
         ((depth_clear_start_tiles_wrapped < color_clear_start_tiles_wrapped)
-             ? xenos::kEdramTileCount
+             ? edram_tile_count_
              : 0) +
             depth_clear_start_tiles_wrapped - color_clear_start_tiles_wrapped);
   }
@@ -1815,7 +1825,7 @@ void RenderTargetCache::InitializeTraceCompleteDownloads() {
   const void* snapshot = MapEdramSnapshotReadback();
   if (snapshot) {
     assert_not_null(trace_writer_);
-    trace_writer_->WriteEdramSnapshot(snapshot);
+    trace_writer_->WriteEdramSnapshot(snapshot, edram_size_bytes());
   } else {
     XELOGE("Failed to map the EDRAM snapshot readback for frame tracing");
   }
@@ -1829,8 +1839,8 @@ bool RenderTargetCache::WriteEdramSnapshotToFile(
   if (snapshot) {
     FILE* file = xe::filesystem::OpenFile(path, "wb");
     if (file) {
-      written = fwrite(snapshot, 1, xenos::kEdramSizeBytes, file) ==
-                xenos::kEdramSizeBytes;
+      written =
+          fwrite(snapshot, 1, edram_size_bytes(), file) == edram_size_bytes();
       fclose(file);
     }
   }
@@ -1852,19 +1862,22 @@ RenderTargetCache::PrepareFullEdram1280xRenderTargetForSnapshotRestoration(
     return nullptr;
   }
   // Same render target height is used for 32bpp and 64bpp to allow mixing them.
-  constexpr uint32_t kHeightTileRows =
-      xenos::kEdramTileCount / kPitchTilesAt32bpp;
+  // Both tile counts are multiples of the width, so the last row is fully used.
+  static_assert(xenos::kEdramTileCount % kPitchTilesAt32bpp == 0 &&
+                    xenos::kEdramTileCountMax % kPitchTilesAt32bpp == 0,
+                "Using width of the render target for EDRAM snapshot "
+                "restoration that is expected to result in the last row being "
+                "fully utilized.");
   static_assert(
-      kPitchTilesAt32bpp * kHeightTileRows == xenos::kEdramTileCount,
-      "Using width of the render target for EDRAM snapshot restoration that is "
-      "expected to result in the last row being fully utilized.");
-  constexpr uint32_t kHeight = kHeightTileRows * xenos::kEdramTileHeightSamples;
-  static_assert(
-      kHeight <= xenos::kTexture2DCubeMaxWidthHeight,
+      xenos::kEdramTileCountMax / kPitchTilesAt32bpp *
+              xenos::kEdramTileHeightSamples <=
+          xenos::kTexture2DCubeMaxWidthHeight,
       "Using width of the render target for EDRAM snapshot restoration that is "
       "expect to fully cover the EDRAM without exceeding the maximum guest "
       "render target height.");
-  if (kHeight * draw_resolution_scale_y() > GetMaxRenderTargetHeight()) {
+  uint32_t height =
+      edram_tile_count_ / kPitchTilesAt32bpp * xenos::kEdramTileHeightSamples;
+  if (height * draw_resolution_scale_y() > GetMaxRenderTargetHeight()) {
     return nullptr;
   }
   RenderTargetKey render_target_key;
@@ -1872,7 +1885,7 @@ RenderTargetCache::PrepareFullEdram1280xRenderTargetForSnapshotRestoration(
   render_target_key.resource_format =
       uint32_t(GetColorResourceFormat(color_format));
   RenderTarget* render_target =
-      GetOrCreateRenderTarget(render_target_key, kHeight);
+      GetOrCreateRenderTarget(render_target_key, height);
   if (!render_target) {
     return nullptr;
   }
@@ -1881,7 +1894,7 @@ RenderTargetCache::PrepareFullEdram1280xRenderTargetForSnapshotRestoration(
   ownership_ranges_.clear();
   ownership_ranges_.emplace(
       std::piecewise_construct, std::forward_as_tuple(uint32_t(0)),
-      std::forward_as_tuple(xenos::kEdramTileCount, render_target_key,
+      std::forward_as_tuple(edram_tile_count_, render_target_key,
                             RenderTargetKey(), RenderTargetKey()));
   return render_target;
 }
@@ -2068,7 +2081,7 @@ bool RenderTargetCache::IsHostDepthCurrent(RenderTargetKey depth_target,
                                            uint32_t start_tiles_base_relative,
                                            uint32_t length_tiles) const {
   assert_true(depth_target.is_depth);
-  assert_true(length_tiles <= xenos::kEdramTileCount);
+  assert_true(length_tiles <= edram_tile_count_);
   if (!length_tiles) {
     return true;
   }
@@ -2090,20 +2103,20 @@ bool RenderTargetCache::IsHostDepthCurrent(RenderTargetKey depth_target,
     return true;
   };
   uint32_t start_tiles = (depth_target.base_tiles + start_tiles_base_relative) &
-                         (xenos::kEdramTileCount - 1);
+                         (edram_tile_count_ - 1);
   uint32_t end_tiles = start_tiles + length_tiles;
   if (!is_current_in_extent(start_tiles,
-                            std::min(end_tiles, xenos::kEdramTileCount))) {
+                            std::min(end_tiles, edram_tile_count_))) {
     return false;
   }
-  return end_tiles <= xenos::kEdramTileCount ||
-         is_current_in_extent(0, end_tiles & (xenos::kEdramTileCount - 1));
+  return end_tiles <= edram_tile_count_ ||
+         is_current_in_extent(0, end_tiles & (edram_tile_count_ - 1));
 }
 
 bool RenderTargetCache::IsFloat24GuestPrecision(
     RenderTargetKey depth_target, uint32_t start_tiles_base_relative,
     uint32_t length_tiles) const {
-  assert_true(length_tiles <= xenos::kEdramTileCount);
+  assert_true(length_tiles <= edram_tile_count_);
   if (!length_tiles) {
     return false;
   }
@@ -2124,21 +2137,20 @@ bool RenderTargetCache::IsFloat24GuestPrecision(
     return true;
   };
   uint32_t start_tiles = (depth_target.base_tiles + start_tiles_base_relative) &
-                         (xenos::kEdramTileCount - 1);
+                         (edram_tile_count_ - 1);
   uint32_t end_tiles = start_tiles + length_tiles;
-  if (!is_guest_precision_in_extent(
-          start_tiles, std::min(end_tiles, xenos::kEdramTileCount))) {
+  if (!is_guest_precision_in_extent(start_tiles,
+                                    std::min(end_tiles, edram_tile_count_))) {
     return false;
   }
-  return end_tiles <= xenos::kEdramTileCount ||
-         is_guest_precision_in_extent(0,
-                                      end_tiles & (xenos::kEdramTileCount - 1));
+  return end_tiles <= edram_tile_count_ ||
+         is_guest_precision_in_extent(0, end_tiles & (edram_tile_count_ - 1));
 }
 
 void RenderTargetCache::SetFloat24GuestPrecision(
     RenderTargetKey depth_target, uint32_t start_tiles_base_relative,
     uint32_t length_tiles, bool value, const Transfer::Rectangle* cutout) {
-  assert_true(length_tiles <= xenos::kEdramTileCount);
+  assert_true(length_tiles <= edram_tile_count_);
   auto set_in_extent = [&](uint32_t extent_start, uint32_t extent_end) {
     auto it = ownership_ranges_.lower_bound(extent_start);
     if (it != ownership_ranges_.begin()) {
@@ -2152,7 +2164,7 @@ void RenderTargetCache::SetFloat24GuestPrecision(
           (cutout && Transfer::GetRangeRectangles(
                          std::max(it->first, extent_start),
                          std::min(it->second.end_tiles, extent_end),
-                         depth_target, nullptr, cutout))) {
+                         depth_target, edram_tile_count_, nullptr, cutout))) {
         ++it;
         continue;
       }
@@ -2186,12 +2198,12 @@ void RenderTargetCache::SetFloat24GuestPrecision(
     }
   };
   uint32_t start_tiles = (depth_target.base_tiles + start_tiles_base_relative) &
-                         (xenos::kEdramTileCount - 1);
+                         (edram_tile_count_ - 1);
   uint32_t end_tiles = start_tiles + length_tiles;
-  set_in_extent(start_tiles, std::min(end_tiles, xenos::kEdramTileCount));
-  if (end_tiles > xenos::kEdramTileCount) {
-    set_in_extent(
-        0, std::min(end_tiles & (xenos::kEdramTileCount - 1), start_tiles));
+  set_in_extent(start_tiles, std::min(end_tiles, edram_tile_count_));
+  if (end_tiles > edram_tile_count_) {
+    set_in_extent(0,
+                  std::min(end_tiles & (edram_tile_count_ - 1), start_tiles));
   }
 }
 
@@ -2199,11 +2211,11 @@ void RenderTargetCache::ChangeOwnership(
     RenderTargetKey dest, uint32_t start_tiles_base_relative,
     uint32_t length_tiles, std::vector<Transfer>* transfers_append_out,
     const Transfer::Rectangle* resolve_clear_cutout, bool keep_depth_bits) {
-  // xenos::kEdramTileCount with length 0 is fine if both the start and the end
-  // are clamped to xenos::kEdramTileCount.
+  // The tile count with length 0 is fine if both the start and the end are
+  // clamped to the tile count.
   assert_true(start_tiles_base_relative <=
-              (xenos::kEdramTileCount - uint32_t(length_tiles != 0)));
-  assert_true(length_tiles <= xenos::kEdramTileCount);
+              (edram_tile_count_ - uint32_t(length_tiles != 0)));
+  assert_true(length_tiles <= edram_tile_count_);
   if (length_tiles == 0) {
     return;
   }
@@ -2273,7 +2285,8 @@ void RenderTargetCache::ChangeOwnership(
               std::min(it->second.end_tiles, extent_end);
           if (!resolve_clear_cutout ||
               Transfer::GetRangeRectangles(it->first, transfer_end_tiles, dest,
-                                           nullptr, resolve_clear_cutout)) {
+                                           edram_tile_count_, nullptr,
+                                           resolve_clear_cutout)) {
             RenderTargetKey transfer_host_depth_source =
                 host_depth_encoding_different
                     ? it->second.GetHostDepthRenderTarget(dest.GetDepthFormat())
@@ -2366,17 +2379,17 @@ void RenderTargetCache::ChangeOwnership(
       it = it_next;
     }
   };
-  // start_tiles_base_relative may already be in the next 11 bits - wrap the
+  // start_tiles_base_relative may already be in the next period - wrap the
   // start tile index to use the same code as if that was not the case.
-  uint32_t start_tiles = (dest.base_tiles + start_tiles_base_relative) &
-                         (xenos::kEdramTileCount - 1);
+  uint32_t start_tiles =
+      (dest.base_tiles + start_tiles_base_relative) & (edram_tile_count_ - 1);
   uint32_t end_tiles = start_tiles + length_tiles;
   change_ownership_in_extent(start_tiles,
-                             std::min(end_tiles, xenos::kEdramTileCount));
-  if (end_tiles > xenos::kEdramTileCount) {
+                             std::min(end_tiles, edram_tile_count_));
+  if (end_tiles > edram_tile_count_) {
     // The ownership change extent goes to the next EDRAM addressing period.
     change_ownership_in_extent(
-        0, std::min(end_tiles & (xenos::kEdramTileCount - 1), start_tiles));
+        0, std::min(end_tiles & (edram_tile_count_ - 1), start_tiles));
   }
 }
 

@@ -73,7 +73,7 @@ class MetalCommandProcessor : public CommandProcessor {
     AwaitAllQueueOperationsCompletion();
     return true;
   }
-  void RestoreEdramSnapshot(const void* snapshot) override;
+  void RestoreEdramSnapshot(const void* snapshot, size_t size_bytes) override;
   void InitializeTrace() override;
   bool DumpEdramSnapshotToFile(const std::filesystem::path& path) override;
   void ClearCaches() override;
