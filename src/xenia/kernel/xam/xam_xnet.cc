@@ -100,6 +100,11 @@ DEFINE_string(network_nostr_relays,
               "Nostr relays, separated by commas, through which Xenia "
               "instances find each other to play over the internet.",
               "Network");
+UPDATE_from_string(
+    network_nostr_relays, 2026, 12, 17, 15,
+    "wss://nos.lol wss://nostr.mom wss://offchain.pub "
+    "wss://nostr.bitcoiner.social wss://relay.nostr.net "
+    "wss://yabu.me wss://relay.ditto.pub wss://relay.snort.social");
 DEFINE_bool(network_upnp, true,
             "Asks the router, with UPnP, to forward the ports Live sessions "
             "use from the internet while they last, so players behind "
@@ -113,6 +118,8 @@ DEFINE_string(network_stun_servers,
               "tell what kind of NAT this network has. Empty reaches only "
               "instances on the same network.",
               "Network");
+UPDATE_from_string(network_stun_servers, 2026, 12, 17, 15,
+                   "stun.cloudflare.com:3478 stun.l.google.com:19302");
 DEFINE_string(network_title_servers, "",
               "Servers, as host names or IPv4 addresses separated by commas, "
               "that titles find in place of their publisher's servers on "
