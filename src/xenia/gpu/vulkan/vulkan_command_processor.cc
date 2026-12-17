@@ -3736,10 +3736,6 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
             normalized_color_mask, host_depth_polygon_offset);
 
     // Shader modifications.
-    vertex_shader_modification =
-        pipeline_cache_->GetCurrentVertexShaderModification(
-            *vertex_shader, primitive_processing_result.host_vertex_shader_type,
-            interpolator_mask, ps_param_gen_pos != UINT32_MAX);
     skip_allowed = !active_segment_.report_measuring() || viz_survey;
     // Hybrid occlusion query draw, counting coverage into the Total counter.
     // Only depth or stencil tested draws w/o depth writes, so scene geometry
@@ -3750,6 +3746,11 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
                  (normalized_depth_control.z_enable ||
                   normalized_depth_control.stencil_enable);
     pixel_shader_modification = get_pixel_shader_modification();
+    vertex_shader_modification =
+        pipeline_cache_->GetCurrentVertexShaderModification(
+            *vertex_shader, primitive_processing_result.host_vertex_shader_type,
+            interpolator_mask, ps_param_gen_pos != UINT32_MAX,
+            pixel_shader_modification);
 
     // Translate the shaders now to obtain the sampler bindings.
     vertex_shader_translation = static_cast<VulkanShader::VulkanTranslation*>(

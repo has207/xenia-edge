@@ -77,11 +77,6 @@ class GuestSpirvShaderCache {
     // Whether the host has cull distances (see
     // draw_util::IsDiscardBandCulledWithCullDistances).
     virtual bool cull_distances_supported() const = 0;
-    // Whether the host has geometry shaders, from which pixel shaders that
-    // interpolate themselves without barycentrics take the vertices'
-    // interpolators.
-    virtual bool geometry_shaders_supported() const = 0;
-
     // Whether pixel shaders that don't kill or write depth may force early
     // depth and stencil tests. The early hint faulted the GPU on Nvidia under
     // Vulkan (Alan Wake gameplay).
@@ -117,11 +112,13 @@ class GuestSpirvShaderCache {
   // SPIR-V modification derivation (returns SpirvShaderTranslator::Modification
   // values as raw uint64_t to keep glslang out of backend headers). These read
   // the register file and render target cache policy. ps_param_gen_used only
-  // affects kPointListAsTriangleStrip host vertex shaders.
+  // affects kPointListAsTriangleStrip host vertex shaders. The pixel shader
+  // modification is 0 without a pixel shader.
   uint64_t GetVertexShaderModification(
       const Shader& shader,
       Shader::HostVertexShaderType host_vertex_shader_type,
-      uint32_t interpolator_mask, bool ps_param_gen_used) const;
+      uint32_t interpolator_mask, bool ps_param_gen_used,
+      uint64_t pixel_shader_modification) const;
   uint64_t GetPixelShaderModification(
       const Shader& shader, uint32_t interpolator_mask, uint32_t param_gen_pos,
       reg::RB_DEPTHCONTROL normalized_depth_control,
@@ -146,6 +143,7 @@ class GuestSpirvShaderCache {
       uint32_t guard_band_clip_distances : 1;
       uint32_t discard_band_cull_distances : 1;
       uint32_t precise_interpolation : 1;
+      uint32_t flat_interpolator_copies : 1;
     };
     GeometryShaderKey() : key(0) { static_assert_size(*this, sizeof(key)); }
     struct Hasher {

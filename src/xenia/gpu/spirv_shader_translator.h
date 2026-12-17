@@ -44,7 +44,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // version number! Backends add it to their dated
     // PipelineDescription::kVersion, so bumping either one is enough. Only
     // ever raise it, a reverted layout change needs another bump.
-    static constexpr uint32_t kVersion = 28;
+    static constexpr uint32_t kVersion = 29;
 
     enum class DepthStencilMode : uint32_t {
       kNoModifiers,
@@ -120,6 +120,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
       // fetches are 3D ones with Z from the third source component (see
       // Features::fetch_2d_as_3d).
       uint32_t fetch_2d_as_3d : 1;
+      // Write a flat copy of each interpolator, for pixel shaders that take
+      // their flat interpolators from them (UsesFlatInterpolatorCopies).
+      uint32_t flat_interpolator_copies : 1;
     } vertex;
     struct PixelShaderModification {
       // uint32_t 0.
@@ -154,9 +157,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
       uint32_t alpha_7e3_companions : xenos::kMaxColorRenderTargets;
       // As vertex.fetch_2d_as_3d.
       uint32_t fetch_2d_as_3d : 1;
-      // An interpolator the shader reads is flat, so the shader does the
-      // interpolation itself, with the interpolators in the
-      // interpolators_flat system constant from the first vertex.
+      // An interpolator the shader reads is flat, so the shader takes the
+      // first vertex's value of the interpolators in the interpolators_flat
+      // system constant.
       uint32_t interpolators_flat : 1;
       uint32_t unused : 1;
       // Which color render targets are actually bound.
@@ -570,6 +573,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // The most interpolators the backend's geometry shader passes for precise
     // interpolation without barycentrics, 0 if it has no geometry shaders.
     uint32_t max_geometry_shader_interpolators = 0;
+    // The most interpolators the vertex shader passes with a flat copy of each,
+    // 0 to leave flat interpolators to precise interpolation.
+    uint32_t max_flat_copy_interpolators = 0;
 
     bool allow_float_contraction = false;
 
@@ -616,22 +622,25 @@ class SpirvShaderTranslator : public ShaderTranslator {
   bool AreInterpolatorsFlat(Modification pixel_modification) const {
     return pixel_modification.pixel.interpolators_flat != 0;
   }
-  // Whether the pixel shader interpolates itself, with barycentrics or from
-  // what the geometry shader passes, rather than taking the hardware's
-  // interpolation.
-  bool UsesManualInterpolation(Modification pixel_modification) const {
-    return precise_interpolation_ || AreInterpolatorsFlat(pixel_modification);
-  }
-  // Manual interpolation without barycentrics, where the geometry shader
+  // Precise interpolation without barycentrics, where the geometry shader
   // passes the first vertex's interpolators and which of their components are
   // equal at every vertex.
   bool UsesPreciseInterpolationGeometryShader(
       Modification pixel_modification) const {
     uint32_t interpolator_count =
         xe::bit_count(pixel_modification.pixel.interpolator_mask);
-    return UsesManualInterpolation(pixel_modification) &&
-           !features_.fragment_shader_barycentric && interpolator_count &&
+    return precise_interpolation_ && !features_.fragment_shader_barycentric &&
+           interpolator_count &&
            interpolator_count <= features_.max_geometry_shader_interpolators;
+  }
+  // Flat interpolators without precise interpolation, taken from flat copies
+  // of the interpolators the vertex or the geometry shader writes after them.
+  bool UsesFlatInterpolatorCopies(Modification pixel_modification) const {
+    uint32_t interpolator_count =
+        xe::bit_count(pixel_modification.pixel.interpolator_mask);
+    return AreInterpolatorsFlat(pixel_modification) &&
+           !precise_interpolation_ && interpolator_count &&
+           interpolator_count <= features_.max_flat_copy_interpolators;
   }
 
   static constexpr uint32_t GetSharedMemoryStorageBufferCountLog2(
@@ -1321,9 +1330,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // (float4[3]) for each interpolator.
   std::array<spv::Id, xenos::kMaxInterpolators> input_interpolators_per_vertex_;
 
-  // PS, the geometry shader's precise interpolation inputs, the first vertex's
-  // interpolators (float4) and which components are equal (uint2, 4 bits per
-  // interpolator in mask order).
+  // PS, the first vertex's interpolators (float4), from the geometry shader
+  // with precise interpolation or the flat copies, and with precise
+  // interpolation which components are equal (uint2, 4 bits per interpolator
+  // in mask order).
   std::array<spv::Id, xenos::kMaxInterpolators>
       input_interpolators_first_vertex_;
   spv::Id input_interpolators_equal_;
@@ -1344,6 +1354,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
   spv::Id output_point_coordinates_;
   // VS, only when needed - float.
   spv::Id output_point_size_;
+  // VS, the flat copies of the interpolators - float4.
+  std::array<spv::Id, xenos::kMaxInterpolators>
+      output_interpolators_first_vertex_;
 
   enum OutputPerVertexMember : unsigned int {
     kOutputPerVertexMemberPosition,

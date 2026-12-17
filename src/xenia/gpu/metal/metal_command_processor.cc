@@ -57,7 +57,6 @@
 #define DISPATCH_DATA_DESTRUCTOR_NONE DISPATCH_DATA_DESTRUCTOR_DEFAULT
 #endif
 
-DECLARE_bool(precise_interpolation);
 DECLARE_bool(clear_memory_page_state);
 DECLARE_bool(submit_on_primary_buffer_end);
 DEFINE_int32(
@@ -1741,7 +1740,8 @@ std::unique_ptr<SpirvShaderTranslator> MetalCommandProcessor::CreateTranslator()
       spirv_translator_features_,
       spirv_translator_native_2x_msaa_,  // native_2x_msaa_with_att
       false,                             // native_2x_msaa_no_att
-      cvars::precise_interpolation, spirv_translator_resolution_scale_x_,
+      false,                             // precise_interpolation
+      spirv_translator_resolution_scale_x_,
       spirv_translator_resolution_scale_y_);
 }
 
@@ -1764,6 +1764,9 @@ bool MetalCommandProcessor::InitializeShaderTranslation() {
   SpirvShaderTranslator::Features spirv_features(true);
   // Barycentric interpolation isn't needed.
   spirv_features.fragment_shader_barycentric = false;
+  // Fragment functions take 124 input components, two float4 per interpolator
+  // beside the float2 point coordinates.
+  spirv_features.max_flat_copy_interpolators = 15;
   // Metal fast-math doesn't guarantee IEEE NaN/Inf preservation.
   spirv_features.signed_zero_inf_nan_preserve_float32 = false;
   // Metal fast-math flushes denorms.
@@ -3485,10 +3488,6 @@ bool MetalCommandProcessor::EncodeDraw(
 
   auto normalized_depth_control = draw_util::GetNormalizedDepthControl(regs);
 
-  SpirvShaderTranslator::Modification vertex_shader_modification(
-      guest_spirv_shader_cache_->GetVertexShaderModification(
-          *metal_vertex_shader, host_vertex_shader_type, interpolator_mask,
-          ps_param_gen_pos != UINT32_MAX));
   SpirvShaderTranslator::Modification pixel_shader_modification(
       metal_pixel_shader
           ? guest_spirv_shader_cache_->GetPixelShaderModification(
@@ -3496,6 +3495,10 @@ bool MetalCommandProcessor::EncodeDraw(
                 normalized_depth_control, normalized_color_mask,
                 /*apply_polygon_offset_in_shader=*/false)
           : 0);
+  SpirvShaderTranslator::Modification vertex_shader_modification(
+      guest_spirv_shader_cache_->GetVertexShaderModification(
+          *metal_vertex_shader, host_vertex_shader_type, interpolator_mask,
+          ps_param_gen_pos != UINT32_MAX, pixel_shader_modification.value));
 
   const bool is_tessellated = primitive_processing_result.IsTessellated();
 
@@ -3635,7 +3638,8 @@ bool MetalCommandProcessor::EncodeDraw(
       primitive_processing_result, primitive_polygonal,
       primitive_processing_result.line_loop_closing_index,
       primitive_processing_result.host_shader_index_endian, viewport_info,
-      used_texture_mask, normalized_depth_control, normalized_color_mask);
+      used_texture_mask, normalized_depth_control, normalized_color_mask,
+      interpolator_mask);
 
   float blend_constants[] = {
       regs.Get<float>(XE_GPU_REG_RB_BLEND_RED),
@@ -4753,7 +4757,7 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
     bool primitive_polygonal, uint32_t line_loop_closing_index,
     xenos::Endian index_endian, const draw_util::ViewportInfo& viewport_info,
     uint32_t used_texture_mask, reg::RB_DEPTHCONTROL normalized_depth_control,
-    uint32_t normalized_color_mask) {
+    uint32_t normalized_color_mask, uint32_t interpolator_mask) {
   SCOPE_profile_cpu_f("gpu");
   const RegisterFile& regs = *register_file_;
   auto pa_cl_vte_cntl = regs.Get<reg::PA_CL_VTE_CNTL>();
@@ -4953,6 +4957,10 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
 
   // Alpha test reference.
   consts.alpha_test_reference = rb_alpha_ref;
+
+  consts.interpolators_flat =
+      interpolator_mask &
+      ~uint32_t(regs.Get<reg::SQ_INTERPOLATOR_CNTL>().param_shade);
 
   // Alpha to mask — if enabled, bits 0:7 are sample offsets, bit 8 = 1.
   // (matching the Vulkan backend).

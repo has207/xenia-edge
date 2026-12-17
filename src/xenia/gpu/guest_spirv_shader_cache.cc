@@ -43,7 +43,8 @@ GuestSpirvShaderCache::CreateWorkerTranslator() const {
 
 uint64_t GuestSpirvShaderCache::GetVertexShaderModification(
     const Shader& shader, Shader::HostVertexShaderType host_vertex_shader_type,
-    uint32_t interpolator_mask, bool ps_param_gen_used) const {
+    uint32_t interpolator_mask, bool ps_param_gen_used,
+    uint64_t pixel_shader_modification) const {
   assert_true(shader.type() == xenos::ShaderType::kVertex);
   assert_true(shader.is_ucode_analyzed());
   const auto& regs = register_file_;
@@ -103,6 +104,11 @@ uint64_t GuestSpirvShaderCache::GetVertexShaderModification(
   }
 
   modification.vertex.fetch_2d_as_3d = uint32_t(IsFetch2DFrom3D(shader));
+
+  // Written even when an expanding geometry shader writes its own.
+  modification.vertex.flat_interpolator_copies =
+      uint32_t(translator_->UsesFlatInterpolatorCopies(
+          SpirvShaderTranslator::Modification(pixel_shader_modification)));
 
   return modification.value;
 }
@@ -317,14 +323,10 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
   }
 
   modification.pixel.fetch_2d_as_3d = uint32_t(IsFetch2DFrom3D(shader));
-  // A clear param_shade bit makes the interpolator flat. The shader then
-  // interpolates itself, which needs barycentrics or a geometry shader.
-  if (translator_->features().fragment_shader_barycentric ||
-      host_.geometry_shaders_supported()) {
-    modification.pixel.interpolators_flat =
-        uint32_t((interpolator_mask &
-                  ~regs.Get<reg::SQ_INTERPOLATOR_CNTL>().param_shade) != 0);
-  }
+  // A clear param_shade bit makes the interpolator flat.
+  modification.pixel.interpolators_flat =
+      uint32_t((interpolator_mask &
+                ~regs.Get<reg::SQ_INTERPOLATOR_CNTL>().param_shade) != 0);
 
   return modification.value;
 }
@@ -380,6 +382,8 @@ bool GuestSpirvShaderCache::GetGeometryShaderKey(
   key.discard_band_cull_distances =
       vertex_mod.vertex.discard_band_cull_distances;
   key.precise_interpolation = uint32_t(precise_interpolation);
+  key.flat_interpolator_copies =
+      uint32_t(translator_->UsesFlatInterpolatorCopies(pixel_mod));
   key_out = key;
   return true;
 }

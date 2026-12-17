@@ -226,6 +226,21 @@ SpirvShaderTranslator::Features::Features(
         locations > 2 ? std::min((locations - 2) / 2, xenos::kMaxInterpolators)
                       : 0;
   }
+  {
+    // Each interpolator is passed twice, beside the point parameters, by the
+    // vertex shader and an expanding geometry shader.
+    uint32_t components =
+        std::min(device_properties.maxVertexOutputComponents,
+                 device_properties.maxFragmentInputComponents);
+    if (device_properties.geometryShader) {
+      components =
+          std::min(components, device_properties.maxGeometryOutputComponents);
+    }
+    uint32_t locations = components / 4;
+    max_flat_copy_interpolators =
+        locations > 1 ? std::min((locations - 1) / 2, xenos::kMaxInterpolators)
+                      : 0;
+  }
   // SPV_KHR_subgroup_vote works with SPIR-V 1.0. The core subgroup vote
   // operations of Vulkan 1.1 need SPIR-V 1.3, which may be worth moving to
   // with a Vulkan 1.3 or newer baseline.
@@ -351,6 +366,7 @@ void SpirvShaderTranslator::Reset() {
   std::ranges::fill(var_main_rect_list_guest_interpolators_, spv::NoResult);
   output_point_coordinates_ = spv::NoResult;
   output_point_size_ = spv::NoResult;
+  std::ranges::fill(output_interpolators_first_vertex_, spv::NoResult);
 
   sampler_bindings_.clear();
   texture_bindings_.clear();
@@ -2008,6 +2024,27 @@ void SpirvShaderTranslator::StartVertexOrTessEvalShaderBeforeMain() {
     }
   }
 
+  // Create the flat interpolator copy outputs, at the locations of the
+  // geometry shader's first vertex interpolators.
+  if (shader_modification.vertex.flat_interpolator_copies) {
+    uint32_t interpolators_remaining = GetModificationInterpolatorMask();
+    uint32_t interpolator_index;
+    while (xe::bit_scan_forward(interpolators_remaining, &interpolator_index)) {
+      interpolators_remaining &= ~(UINT32_C(1) << interpolator_index);
+      spv::Id interpolator_first_vertex = builder_->createVariable(
+          spv::NoPrecision, spv::StorageClassOutput, type_float4_,
+          fmt::format("xe_out_interpolator_{}_first_vertex", interpolator_index)
+              .c_str());
+      output_interpolators_first_vertex_[interpolator_index] =
+          interpolator_first_vertex;
+      builder_->addDecoration(interpolator_first_vertex,
+                              spv::DecorationLocation, int(output_location));
+      builder_->addDecoration(interpolator_first_vertex, spv::DecorationFlat);
+      main_interface_.push_back(interpolator_first_vertex);
+      ++output_location;
+    }
+  }
+
   // Create the gl_PerVertex output for used system outputs.
   std::vector<spv::Id> struct_per_vertex_members;
   struct_per_vertex_members.reserve(kOutputPerVertexMemberCount);
@@ -3407,6 +3444,18 @@ void SpirvShaderTranslator::CompleteVertexOrTessEvalShaderInMain() {
     }
     builder_->createStore(position, position_ptr);
   }
+
+  if (shader_modification.vertex.flat_interpolator_copies) {
+    uint32_t interpolators_remaining = GetModificationInterpolatorMask();
+    uint32_t interpolator_index;
+    while (xe::bit_scan_forward(interpolators_remaining, &interpolator_index)) {
+      interpolators_remaining &= ~(UINT32_C(1) << interpolator_index);
+      builder_->createStore(
+          builder_->createLoad(input_output_interpolators_[interpolator_index],
+                               spv::NoPrecision),
+          output_interpolators_first_vertex_[interpolator_index]);
+    }
+  }
 }
 
 void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
@@ -3450,18 +3499,17 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
   uint32_t input_location = 0;
 
   // Interpolator inputs.
-  // When fragment_shader_barycentric is enabled, create per-vertex
-  // interpolator arrays (float4[3]) with PerVertexKHR decoration for manual
-  // barycentric interpolation. This works around Nvidia driver differences
-  // in hardware interpolation that can cause noise artifacts in games that
-  // do exact equality comparisons in shaders (e.g., Perfect Dark, Tenchu Z),
-  // and for flat interpolators.
+  // With precise interpolation and fragment_shader_barycentric, create
+  // per-vertex interpolator arrays (float4[3]) with PerVertexKHR decoration
+  // for manual barycentric interpolation. This works around Nvidia driver
+  // differences in hardware interpolation that can cause noise artifacts in
+  // games that do exact equality comparisons in shaders (e.g., Perfect Dark,
+  // Tenchu Z). Flat interpolators take the first vertex from them too.
   // Skip barycentric for point primitives - barycentric coordinates are only
   // meaningful for triangles. A depth-only shader reads no inputs and plain
   // inputs take the same signature rows.
   bool use_barycentric_interpolation =
-      UsesManualInterpolation(shader_modification) &&
-      features_.fragment_shader_barycentric &&
+      precise_interpolation_ && features_.fragment_shader_barycentric &&
       !shader_modification.pixel.param_gen_point &&
       !is_depth_only_fragment_shader_;
   if (use_barycentric_interpolation) {
@@ -3534,8 +3582,12 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
     ++input_location;
   }
 
-  // Precise interpolation inputs from the geometry shader.
-  if (UsesPreciseInterpolationGeometryShader(shader_modification)) {
+  // The first vertex's interpolators, from the geometry shader with precise
+  // interpolation or the flat copies.
+  bool precise_interpolation_geometry_shader =
+      UsesPreciseInterpolationGeometryShader(shader_modification);
+  if (precise_interpolation_geometry_shader ||
+      UsesFlatInterpolatorCopies(shader_modification)) {
     uint32_t interpolators_remaining = GetModificationInterpolatorMask();
     uint32_t interpolator_index;
     while (xe::bit_scan_forward(interpolators_remaining, &interpolator_index)) {
@@ -3552,6 +3604,9 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
       main_interface_.push_back(interpolator_first_vertex);
       ++input_location;
     }
+  }
+  // Which components of the interpolators are equal at every vertex.
+  if (precise_interpolation_geometry_shader) {
     input_interpolators_equal_ =
         builder_->createVariable(spv::NoPrecision, spv::StorageClassInput,
                                  type_uint2_, "xe_in_interpolators_equal");
@@ -3868,14 +3923,13 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
   // interpolants to GPRs.
   uint32_t interpolator_mask = GetModificationInterpolatorMask();
 
-  // When barycentric interpolation is enabled, manually compute interpolated
-  // values using barycentric coordinates to avoid Nvidia driver interpolation
-  // differences, and for flat interpolators. Skip for point primitives since
-  // barycentric coordinates are only meaningful for triangles.
+  // With precise interpolation and barycentrics, manually compute
+  // interpolated values using barycentric coordinates to avoid Nvidia driver
+  // interpolation differences. Skip for point primitives since barycentric
+  // coordinates are only meaningful for triangles.
   Modification shader_modification = GetSpirvShaderModification();
   bool use_barycentric_interpolation =
-      UsesManualInterpolation(shader_modification) &&
-      features_.fragment_shader_barycentric &&
+      precise_interpolation_ && features_.fragment_shader_barycentric &&
       !shader_modification.pixel.param_gen_point;
   // Barycentric weights splatted to float4 for interpolation.
   // Using only bary.y and bary.z since we anchor on v0 (bary.x = 1 - y - z).
@@ -3957,11 +4011,12 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
         builder_->createLoad(input_interpolators_equal_, spv::NoPrecision);
   }
 
-  // Flat interpolators take the first vertex's value, which needs either path
-  // of manual interpolation.
+  // Flat interpolators take the first vertex's value, from precise
+  // interpolation or the flat copies.
   spv::Id interpolators_flat = spv::NoResult;
   if (AreInterpolatorsFlat(shader_modification) && interpolator_mask &&
-      (use_barycentric_interpolation || interpolators_equal != spv::NoResult)) {
+      (use_barycentric_interpolation || interpolators_equal != spv::NoResult ||
+       UsesFlatInterpolatorCopies(shader_modification))) {
     id_vector_temp_.clear();
     id_vector_temp_.push_back(
         builder_->makeIntConstant(kSystemConstantInterpolatorsFlat));
@@ -4099,6 +4154,8 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
         // Standard hardware interpolation path.
         interpolated_value = builder_->createLoad(
             input_output_interpolators_[i], spv::NoPrecision);
+        // Components taking the first vertex's value.
+        spv::Id components_first_vertex = spv::NoResult;
         if (interpolators_equal != spv::NoResult) {
           // Components equal at every vertex are exact, as with barycentrics.
           uint32_t interpolator_number =
@@ -4122,13 +4179,19 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
                                         type_uint4_, id_vector_temp_util_),
                                     equal_component_bits),
               const_uint4_0_);
-          if (interpolators_flat != spv::NoResult) {
-            components_equal = builder_->createBinOp(
-                spv::OpLogicalOr, type_bool4_, components_equal,
-                is_interpolator_flat(i));
-          }
+          components_first_vertex = components_equal;
+        }
+        if (interpolators_flat != spv::NoResult) {
+          components_first_vertex =
+              components_first_vertex != spv::NoResult
+                  ? builder_->createBinOp(spv::OpLogicalOr, type_bool4_,
+                                          components_first_vertex,
+                                          is_interpolator_flat(i))
+                  : is_interpolator_flat(i);
+        }
+        if (components_first_vertex != spv::NoResult) {
           interpolated_value = builder_->createTriOp(
-              spv::OpSelect, type_float4_, components_equal,
+              spv::OpSelect, type_float4_, components_first_vertex,
               builder_->createLoad(input_interpolators_first_vertex_[i],
                                    spv::NoPrecision),
               interpolated_value);

@@ -46,7 +46,7 @@ DECLARE_bool(readback_resolve);
 DECLARE_bool(readback_resolve_half_pixel_offset);
 DECLARE_bool(resolve_resolution_scale_fill_half_pixel_offset);
 DECLARE_bool(use_fuzzy_alpha_epsilon);
-DECLARE_bool(precise_interpolation);
+DECLARE_bool(vulkan_precise_interpolation);
 DECLARE_bool(execute_unclipped_draw_vs_on_cpu);
 DECLARE_bool(execute_unclipped_draw_vs_on_cpu_with_scissor);
 DECLARE_bool(mrt_edram_used_range_clamp_to_min);
@@ -313,7 +313,7 @@ void ImGuiDebugDialog::LoadCurrentSettings() {
       cvars::resolve_resolution_scale_fill_half_pixel_offset;
 
   use_fuzzy_alpha_epsilon_ = cvars::use_fuzzy_alpha_epsilon;
-  precise_interpolation_ = cvars::precise_interpolation;
+  vulkan_precise_interpolation_ = cvars::vulkan_precise_interpolation;
 
   execute_unclipped_draw_vs_on_cpu_ = cvars::execute_unclipped_draw_vs_on_cpu;
   execute_unclipped_draw_vs_on_cpu_with_scissor_ =
@@ -616,7 +616,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
   });
   bool show_shader = AnyMatchesFilter({
       "use_fuzzy_alpha_epsilon",
-      "precise_interpolation",
+      "vulkan_precise_interpolation",
   });
   bool show_edram = AnyMatchesFilter({
       "execute_unclipped_draw_vs_on_cpu",
@@ -914,15 +914,15 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             }
           }
 
-          if (MatchesFilter("precise_interpolation")) {
+          if (MatchesFilter("vulkan_precise_interpolation")) {
             ImGui::TableNextRow();
             ImGui::TableSetColumnIndex(0);
-            DrawLabelCell("precise_interpolation", "[GPU]");
+            DrawLabelCell("vulkan_precise_interpolation", "[Vulkan]");
             ImGui::TableSetColumnIndex(1);
-            if (RightAlignedCheckbox("##precise_interpolation",
-                                     &precise_interpolation_)) {
-              ApplyBoolSetting("precise_interpolation", precise_interpolation_,
-                               true);
+            if (RightAlignedCheckbox("##vulkan_precise_interpolation",
+                                     &vulkan_precise_interpolation_)) {
+              ApplyBoolSetting("vulkan_precise_interpolation",
+                               vulkan_precise_interpolation_, true);
             }
           }
 

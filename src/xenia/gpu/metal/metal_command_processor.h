@@ -307,7 +307,7 @@ class MetalCommandProcessor : public CommandProcessor,
       bool primitive_polygonal, uint32_t line_loop_closing_index,
       xenos::Endian index_endian, const draw_util::ViewportInfo& viewport_info,
       uint32_t used_texture_mask, reg::RB_DEPTHCONTROL normalized_depth_control,
-      uint32_t normalized_color_mask);
+      uint32_t normalized_color_mask, uint32_t interpolator_mask);
   enum class ShaderCompileStatus {
     kReady,
     kPending,
@@ -345,7 +345,6 @@ class MetalCommandProcessor : public CommandProcessor,
   bool raw_clipping_supported() const override { return true; }
   // spirv2air lowers cull distances to clip distances.
   bool cull_distances_supported() const override { return true; }
-  bool geometry_shaders_supported() const override { return false; }
   bool early_depth_stencil_hint_supported() const override { return true; }
   // spirv2air has no second color output for dual-source blending.
   bool CanUndoFixed16RemapForBlending(

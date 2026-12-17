@@ -132,16 +132,6 @@ DEFINE_bool(
     "memexport_enable.",
     "GPU");
 
-DEFINE_bool(
-    precise_interpolation, true,
-    "NVIDIA GPUs only. Avoid hardware interpolation precision differences in "
-    "pixel shader inputs. Fixes noise artifacts in games like Perfect Dark and "
-    "Tenchu Z that do exact equality comparisons on interpolated values. "
-    "Interpolates manually with fragment shader barycentrics "
-    "(VK_KHR_fragment_shader_barycentric) where supported, otherwise a "
-    "geometry shader makes values that are equal at every vertex exact.",
-    "GPU");
-
 namespace xe {
 namespace gpu {
 

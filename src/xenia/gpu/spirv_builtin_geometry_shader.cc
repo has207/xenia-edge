@@ -31,7 +31,8 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     bool z_clip_distances, bool guard_band_clip_distances,
     bool discard_band_cull_distances, bool has_vertex_kill_and,
     bool has_point_size, bool has_point_coordinates, bool precise_interpolation,
-    unsigned int spirv_version, bool denorm_flush_to_zero_float32,
+    bool flat_interpolator_copies, unsigned int spirv_version,
+    bool denorm_flush_to_zero_float32,
     bool signed_zero_inf_nan_preserve_float32, bool rounding_mode_rte_float32) {
   std::vector<spv::Id> id_vector_temp;
   std::vector<unsigned int> uint_vector_temp;
@@ -349,12 +350,15 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     ++output_location;
   }
 
-  // Precise interpolation outputs, for each output primitive the interpolators
-  // of the first vertex it's made from and which of their components are
-  // bitwise equal at all of those vertices, 4 bits per interpolator.
+  // For each output primitive, the interpolators of the first vertex it's made
+  // from, for precise interpolation or flat interpolator copies, and with
+  // precise interpolation which of their components are bitwise equal at all
+  // of those vertices, 4 bits per interpolator.
+  bool first_vertex_interpolators =
+      precise_interpolation || flat_interpolator_copies;
   std::array<spv::Id, xenos::kMaxInterpolators> out_interpolators_first_vertex;
   spv::Id out_interpolators_equal = spv::NoResult;
-  if (precise_interpolation) {
+  if (first_vertex_interpolators) {
     for (uint32_t i = 0; i < interpolator_count; ++i) {
       spv::Id out_interpolator_first_vertex = builder.createVariable(
           spv::NoPrecision, spv::StorageClassOutput, type_float4,
@@ -365,6 +369,8 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       main_interface.push_back(out_interpolator_first_vertex);
       ++output_location;
     }
+  }
+  if (precise_interpolation) {
     out_interpolators_equal =
         builder.createVariable(spv::NoPrecision, spv::StorageClassOutput,
                                type_uint2, "xe_out_interpolators_equal");
@@ -487,17 +493,20 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     return interpolators;
   };
 
-  // The precise interpolation outputs of an output primitive made from these
-  // vertices.
+  // The first vertex interpolator outputs of an output primitive made from
+  // these vertices, with precise interpolation also the equality mask.
   struct PreciseInterpolation {
     VertexInterpolators first_vertex;
     spv::Id equal;
   };
   auto make_precise_interpolation =
       [&](std::initializer_list<const VertexInterpolators*> vertices) {
-        PreciseInterpolation precise;
+        PreciseInterpolation precise = {};
         const VertexInterpolators& first_vertex = **vertices.begin();
         precise.first_vertex = first_vertex;
+        if (!precise_interpolation) {
+          return precise;
+        }
         std::array<uint32_t, 2> equal_constant_words = {};
         std::array<spv::Id, 2> equal_words = {spv::NoResult, spv::NoResult};
         for (uint32_t i = 0; i < interpolator_count; ++i) {
@@ -564,7 +573,9 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       builder.createStore(precise.first_vertex[i],
                           out_interpolators_first_vertex[i]);
     }
-    builder.createStore(precise.equal, out_interpolators_equal);
+    if (precise_interpolation) {
+      builder.createStore(precise.equal, out_interpolators_equal);
+    }
   };
 
   // The clip distances are an array value, or spv::NoResult without them.
@@ -1120,7 +1131,7 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       VertexInterpolators point_interpolators =
           load_vertex_interpolators(const_int_0);
       PreciseInterpolation point_precise_interpolation = {};
-      if (precise_interpolation) {
+      if (first_vertex_interpolators) {
         point_precise_interpolation =
             make_precise_interpolation({&point_interpolators});
       }
@@ -1157,7 +1168,7 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
         for (uint32_t j = 0; j < interpolator_count; ++j) {
           builder.createStore(point_interpolators[j], out_interpolators[j]);
         }
-        if (precise_interpolation) {
+        if (first_vertex_interpolators) {
           store_precise_interpolation(point_precise_interpolation);
         }
         // Top-left, bottom-left, top-right, bottom-right order (chosen
@@ -1348,7 +1359,7 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       // Each triangle's own, at both its first and its last vertex, so either
       // can be the provoking vertex.
       std::array<PreciseInterpolation, 2> strip_precise_interpolation = {};
-      if (precise_interpolation) {
+      if (first_vertex_interpolators) {
         for (uint32_t i = 0; i < 2; ++i) {
           strip_precise_interpolation[i] = make_precise_interpolation(
               {&strip_interpolators[i], &strip_interpolators[i + 1],
@@ -1359,8 +1370,9 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       for (uint32_t i = 0; i < 4; ++i) {
         emit_vertex(strip_interpolators[i], strip_positions[i],
                     make_clip_distances(strip_clip_distances[i]),
-                    precise_interpolation ? &strip_precise_interpolation[i & 1]
-                                          : nullptr);
+                    first_vertex_interpolators
+                        ? &strip_precise_interpolation[i & 1]
+                        : nullptr);
       }
       builder.createNoResultOp(spv::OpEndPrimitive);
     } break;
@@ -1378,17 +1390,18 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       snap_to_guest_pixels(3, vertex_positions, vertex_interpolators,
                            vertex_clip_distances);
       PreciseInterpolation primitive_precise_interpolation = {};
-      if (precise_interpolation) {
+      if (first_vertex_interpolators) {
         primitive_precise_interpolation = make_precise_interpolation(
             {&vertex_interpolators[0], &vertex_interpolators[1],
              &vertex_interpolators[2]});
       }
       // In the input order, keeping the winding and the provoking vertex.
       for (uint32_t i = 0; i < 3; ++i) {
-        emit_vertex(
-            vertex_interpolators[i], vertex_positions[i],
-            make_clip_distances(vertex_clip_distances[i]),
-            precise_interpolation ? &primitive_precise_interpolation : nullptr);
+        emit_vertex(vertex_interpolators[i], vertex_positions[i],
+                    make_clip_distances(vertex_clip_distances[i]),
+                    first_vertex_interpolators
+                        ? &primitive_precise_interpolation
+                        : nullptr);
       }
       builder.createNoResultOp(spv::OpEndPrimitive);
     } break;
@@ -1412,7 +1425,7 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       // Each triangle's own, at both its first and its last vertex, so either
       // can be the provoking vertex.
       std::array<PreciseInterpolation, 2> strip_precise_interpolation = {};
-      if (precise_interpolation) {
+      if (first_vertex_interpolators) {
         for (uint32_t i = 0; i < 2; ++i) {
           strip_precise_interpolation[i] = make_precise_interpolation(
               {&strip_interpolators[i], &strip_interpolators[i + 1],
@@ -1422,8 +1435,9 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       for (uint32_t i = 0; i < 4; ++i) {
         emit_vertex(strip_interpolators[i], strip_positions[i],
                     make_clip_distances(strip_clip_distances[i]),
-                    precise_interpolation ? &strip_precise_interpolation[i & 1]
-                                          : nullptr);
+                    first_vertex_interpolators
+                        ? &strip_precise_interpolation[i & 1]
+                        : nullptr);
       }
       builder.createNoResultOp(spv::OpEndPrimitive);
     } break;
@@ -1568,7 +1582,7 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       }
       // Both triangles are made from both ends.
       PreciseInterpolation line_precise_interpolation = {};
-      if (precise_interpolation) {
+      if (first_vertex_interpolators) {
         line_precise_interpolation = make_precise_interpolation(
             {&line_interpolators[0], &line_interpolators[1]});
       }
@@ -1584,7 +1598,7 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
           builder.createStore(line_interpolators[line_vertex_index][j],
                               out_interpolators[j]);
         }
-        if (precise_interpolation) {
+        if (first_vertex_interpolators) {
           store_precise_interpolation(line_precise_interpolation);
         }
         // Point coordinates.
@@ -1645,7 +1659,7 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
             load_vertex_interpolators(builder.makeIntConstant(int32_t(i)));
       }
       PreciseInterpolation primitive_precise_interpolation = {};
-      if (precise_interpolation) {
+      if (first_vertex_interpolators) {
         primitive_precise_interpolation =
             input_primitive_vertex_count == 3
                 ? make_precise_interpolation({&vertex_interpolators[0],
@@ -1659,7 +1673,8 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       for (uint32_t i = 0; i < input_primitive_vertex_count; ++i) {
         emit_input_vertex(
             builder.makeIntConstant(int32_t(i)), vertex_interpolators[i],
-            precise_interpolation ? &primitive_precise_interpolation : nullptr);
+            first_vertex_interpolators ? &primitive_precise_interpolation
+                                       : nullptr);
       }
       builder.createNoResultOp(spv::OpEndPrimitive);
     } break;

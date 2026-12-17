@@ -210,11 +210,12 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
   }
 
   // Retrieves the shader modification for the current state. The shader must
-  // have microcode analyzed.
+  // have microcode analyzed. The vertex shader's depends on the pixel shader's.
   SpirvShaderTranslator::Modification GetCurrentVertexShaderModification(
       const Shader& shader,
       Shader::HostVertexShaderType host_vertex_shader_type,
-      uint32_t interpolator_mask, bool ps_param_gen_used) const;
+      uint32_t interpolator_mask, bool ps_param_gen_used,
+      SpirvShaderTranslator::Modification pixel_shader_modification) const;
   SpirvShaderTranslator::Modification GetCurrentPixelShaderModification(
       const Shader& shader, uint32_t interpolator_mask, uint32_t param_gen_pos,
       reg::RB_DEPTHCONTROL normalized_depth_control,
@@ -471,7 +472,6 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
   bool depth_float24_convert_in_pixel_shader() const override {
     return render_target_cache_.depth_float24_convert_in_pixel_shader();
   }
-  bool geometry_shaders_supported() const override;
   bool CanUndoFixed16RemapForBlending(
       xenos::ColorRenderTargetFormat format) const override;
   uint32_t alpha_7e3_companions() const override {
