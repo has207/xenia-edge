@@ -772,6 +772,30 @@ dword_result_t NetDll_XNetInAddrToXnAddr_entry(dword_t caller, dword_t in_addr,
 }
 DECLARE_XAM_EXPORT1(NetDll_XNetInAddrToXnAddr, kNetworking, kImplemented);
 
+// Maps the title server at |server| for |service_id| to an address.
+dword_result_t NetDll_XNetServerToInAddr_entry(dword_t caller, dword_t server,
+                                               dword_t service_id,
+                                               lpdword_t in_addr) {
+  auto xnet = GetXNet(kernel_state());
+  if (!xnet) {
+    return uint32_t(X_WSAError::X_WSANOTINITIALISED);
+  }
+  // Title servers are reached through Live.
+  if (!LiveConnected(kernel_state())) {
+    return net::kWsaAccessDenied;
+  }
+  if (!in_addr) {
+    return 10014;  // WSAEFAULT
+  }
+  uint32_t secure = 0;
+  const uint32_t result = xnet->MapServer(server, service_id, secure);
+  if (!result) {
+    *in_addr = secure;
+  }
+  return result;
+}
+DECLARE_XAM_EXPORT1(NetDll_XNetServerToInAddr, kNetworking, kImplemented);
+
 dword_result_t NetDll_XNetGetSystemLinkPort_entry(dword_t caller,
                                                   lpword_t port) {
   if (!CrossPlatformTitle(kernel_state())) {

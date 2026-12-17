@@ -239,6 +239,9 @@ class XSocket : public XObject {
   // A blocking send returns once all of |buf| is queued.
   int StreamSend(const uint8_t* buf, uint32_t buf_len);
   X_STATUS StreamConnect(net::Endpoint destination);
+  // Swaps the XNet stream for a host socket to reach a title server. Returns
+  // false and keeps the stream if the host socket can't be opened.
+  bool LeaveXNet();
   object_ref<XSocket> StreamAccept(N_XSOCKADDR* name, int* name_len);
   X_STATUS StreamGetOption(uint32_t level, uint32_t optname, void* optval_ptr,
                            uint32_t* optlen);
@@ -340,6 +343,9 @@ class XSocket : public XObject {
   bool on_xnet_ = false;
   std::unique_ptr<net::XNetPort> xnet_port_;
   std::unique_ptr<net::XNetStream> xnet_stream_;
+  // The stream LeaveXNet replaced. Kept until destruction because calls on
+  // other threads may still be using the stream.
+  std::unique_ptr<net::XNetStream> left_xnet_stream_;
   // Set by shutdown(SD_RECEIVE or SD_BOTH). Receives fail with WSAESHUTDOWN.
   std::atomic<bool> receive_shutdown_{false};
   // Overlapped receives, shared with the port's ready callback that completes
@@ -348,6 +354,9 @@ class XSocket : public XObject {
   std::shared_ptr<OverlappedReceives> overlapped_receives_;
   // Set by connect(), where send() goes.
   std::optional<net::Endpoint> xnet_peer_;
+  // The title server address passed to connect(). getpeername reports this
+  // instead of the server's real address.
+  std::optional<uint32_t> title_server_;
 };
 
 }  // namespace kernel

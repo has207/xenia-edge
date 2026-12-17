@@ -264,6 +264,12 @@ class XNet {
   uint32_t Map(const secure::Address& address, const KeyId& id,
                uint32_t& secure);
   uint32_t Reverse(uint32_t secure, secure::Address& address, KeyId& id) const;
+  // Maps |server|, a publisher's server titles reach through Live, to a secure
+  // address for |service_id|.
+  uint32_t MapServer(uint32_t server, uint32_t service_id, uint32_t& secure);
+  // The internet address of the title server mapped to |secure|.
+  std::optional<uint32_t> Server(uint32_t secure) const;
+  // Releases a peer or title server address.
   uint32_t Unmap(uint32_t secure);
   uint32_t Connect(uint32_t secure);
   uint32_t ConnectStatus(uint32_t secure) const;

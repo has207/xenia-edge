@@ -1034,8 +1034,24 @@ void XSocket::RunCooperatively(asio::error_code& ec, RetryMode mode,
 
 X_STATUS XSocket::Connect(N_XSOCKADDR* name, int name_len) {
   auto* addr_in = reinterpret_cast<N_XSOCKADDR_IN*>(name);
+  uint32_t address = addr_in->sin_addr;
+  bool left_xnet = false;
   if (xnet_stream_) {
-    return StreamConnect({addr_in->sin_addr, addr_in->sin_port});
+    const auto xnet = xam::GetXNet(kernel_state_);
+    const auto server = xnet ? xnet->Server(address) : std::nullopt;
+    if (!server) {
+      return StreamConnect({address, addr_in->sin_port});
+    }
+    // Title servers are on the internet, not on XNet.
+    if (!LeaveXNet()) {
+      return X_STATUS_UNSUCCESSFUL;
+    }
+    title_server_ = address;
+    address = *server;
+    left_xnet = true;
+    XELOGI("connect: title server {:08X} is {}:{}", *title_server_,
+           asio::ip::address_v4(address).to_string(),
+           uint16_t(addr_in->sin_port));
   }
   if (!tcp_socket_ && !udp_socket_ && !acceptor_) {
     return X_STATUS_INVALID_HANDLE;
@@ -1049,7 +1065,7 @@ X_STATUS XSocket::Connect(N_XSOCKADDR* name, int name_len) {
     return X_STATUS_SUCCESS;
   }
 
-  asio::ip::address_v4 addr(addr_in->sin_addr);
+  asio::ip::address_v4 addr(address);
   uint16_t port = addr_in->sin_port;
 
   asio::error_code ec;
@@ -1128,6 +1144,11 @@ X_STATUS XSocket::Connect(N_XSOCKADDR* name, int name_len) {
     connect_stream(asio::ip::tcp::endpoint(addr, port));
   } else if (tcp_socket_) {
     connect_stream(asio::ip::tcp::endpoint(addr, port));
+    // A WSAEventSelect made on XNet waits on the host socket now.
+    if (left_xnet) {
+      std::lock_guard lock(select_mutex_);
+      ArmHostReady(selected_event_flags_);
+    }
   } else if (udp_socket_) {
     asio::ip::udp::endpoint endpoint(addr, port);
     udp_socket_->connect(endpoint, ec);
@@ -1139,6 +1160,26 @@ X_STATUS XSocket::Connect(N_XSOCKADDR* name, int name_len) {
   }
 
   return X_STATUS_SUCCESS;
+}
+
+bool XSocket::LeaveXNet() {
+  asio::error_code ec;
+  asio::ip::tcp::socket socket(GetIoContext());
+  socket.open(asio::ip::tcp::v4(), ec);
+  if (!ec && guest_non_blocking_) {
+    socket.non_blocking(true, ec);
+  }
+  if (ec) {
+    last_error_ = AsioErrorToWSAError(ec);
+    return false;
+  }
+  tcp_socket_.emplace(std::move(socket));
+  xnet_stream_->Close(false);
+  left_xnet_stream_ = std::move(xnet_stream_);
+  on_xnet_ = false;
+  bound_ = false;
+  bound_port_ = 0;
+  return true;
 }
 
 void XSocket::SettleConnect() {
@@ -1797,7 +1838,12 @@ X_STATUS XSocket::QueryName(bool peer, N_XSOCKADDR_IN* name) {
 
   name->sin_family = host_name.sin_family;
   name->sin_port = ntohs(host_name.sin_port);
-  name->sin_addr = peer ? ntohl(host_name.sin_addr.s_addr) : bound_address_;
+  if (!peer) {
+    name->sin_addr = bound_address_;
+  } else {
+    name->sin_addr =
+        title_server_ ? *title_server_ : ntohl(host_name.sin_addr.s_addr);
+  }
   std::memset(name->x_sin_zero, 0, sizeof(name->x_sin_zero));
   return X_STATUS_SUCCESS;
 }

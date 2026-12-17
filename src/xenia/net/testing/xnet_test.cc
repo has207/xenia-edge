@@ -24,6 +24,8 @@
 #include <thread>
 #include <vector>
 
+#include <asio.hpp>
+
 #include "xenia/net/testing/test_lan.h"
 #include "xenia/net/xnet.h"
 #include "xenia/net/xnet_tcp.h"
@@ -762,6 +764,91 @@ TEST_CASE("XNet unmaps a peer that never connected", "[net][xnet]") {
   CHECK(pair.a->Reverse(address, peer, id) == kWsaInvalid);
   CHECK(pair.a->peers().empty());
   CHECK(pair.a->Unmap(address) == kWsaInvalid);
+}
+
+TEST_CASE("XNet maps title servers apart from peers", "[net][xnet]") {
+  Pair pair;
+  uint32_t peer;
+  REQUIRE(pair.a->Map(pair.b->identity(), pair.id, peer) == 0);
+  uint32_t server;
+  REQUIRE(pair.a->MapServer(0x0A000005, 1, server) == 0);
+  CHECK(server != peer);
+  CHECK(pair.a->Server(server) == 0x0A000005u);
+  CHECK_FALSE(pair.a->Server(peer));
+  // The same server and service map to the same address. A different service
+  // gets a new one.
+  uint32_t again;
+  REQUIRE(pair.a->MapServer(0x0A000005, 1, again) == 0);
+  CHECK(again == server);
+  REQUIRE(pair.a->MapServer(0x0A000005, 2, again) == 0);
+  CHECK(again != server);
+  CHECK(pair.a->MapServer(0, 1, again) == kWsaInvalid);
+  CHECK(pair.a->MapServer(0xFFFFFFFF, 1, again) == kWsaInvalid);
+  // A server has no XNADDR.
+  Address address;
+  KeyId id;
+  CHECK(pair.a->Reverse(server, address, id) == kWsaInvalid);
+  REQUIRE(pair.a->Unmap(server) == 0);
+  CHECK_FALSE(pair.a->Server(server));
+  CHECK(pair.a->Unmap(server) == kWsaInvalid);
+  CHECK(pair.a->Reverse(peer, address, id) == 0);
+}
+
+TEST_CASE("XNet drops title servers on cleanup", "[net][xnet]") {
+  Pair pair;
+  uint32_t server;
+  REQUIRE(pair.a->MapServer(0x0A000005, 1, server) == 0);
+  pair.a->Reset();
+  CHECK_FALSE(pair.a->Server(server));
+}
+
+TEST_CASE("XNet connects title servers at once", "[net][xnet]") {
+  Pair pair;
+  uint32_t server;
+  REQUIRE(pair.a->MapServer(0x0A000005, 1, server) == 0);
+  // Title servers have no gateway so there is nothing to wait for.
+  CHECK(pair.a->Connect(server) == 0);
+  CHECK(pair.a->ConnectStatus(server) == 2);
+  REQUIRE(pair.a->Unmap(server) == 0);
+  CHECK(pair.a->Connect(server) == kWsaInvalid);
+  CHECK(pair.a->ConnectStatus(server) == 3);
+}
+
+TEST_CASE("XNet carries datagrams to and from title servers", "[net][xnet]") {
+  Pair pair;
+  asio::io_context io;
+  const auto loopback = asio::ip::address_v4::loopback();
+  asio::ip::udp::socket title_server(io, {loopback, 0});
+  const uint16_t server_port = title_server.local_endpoint().port();
+  uint32_t server;
+  REQUIRE(pair.a->MapServer(loopback.to_uint(), 1, server) == 0);
+  auto port = Bind(*pair.a, 1001, false);
+  REQUIRE(port);
+
+  const std::vector<uint8_t> data{0, 1, 2, 3, 4, 5, 6};
+  uint32_t error = 0;
+  REQUIRE(port->Send({server, server_port}, data, error) ==
+          static_cast<int>(data.size()));
+  REQUIRE(WaitFor([&] { return title_server.available() > 0; }));
+  std::array<uint8_t, 32> buffer{};
+  asio::ip::udp::endpoint console;
+  const size_t arrived =
+      title_server.receive_from(asio::buffer(buffer), console);
+  CHECK(std::vector<uint8_t>(buffer.begin(), buffer.begin() + arrived) == data);
+
+  // Datagrams from a server that never received one from the port are dropped.
+  asio::ip::udp::socket stranger(io, {loopback, 0});
+  stranger.send_to(asio::buffer(data), console);
+  const std::vector<uint8_t> reply{9, 8, 7};
+  title_server.send_to(asio::buffer(reply), console);
+  Endpoint source;
+  REQUIRE(port->Receive(buffer, false, source, 5000, error) ==
+          static_cast<int>(reply.size()));
+  CHECK(source == Endpoint{server, server_port});
+  CHECK(std::vector<uint8_t>(buffer.begin(), buffer.begin() + reply.size()) ==
+        reply);
+  CHECK(port->Receive(buffer, false, source, 100, error) == -1);
+  CHECK(error == kWsaTimedOut);
 }
 
 TEST_CASE("XNet reports addresses it has not mapped as lost", "[net][xnet]") {

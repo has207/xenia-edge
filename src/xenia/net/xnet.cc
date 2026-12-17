@@ -24,6 +24,8 @@
 #include <tuple>
 #include <utility>
 
+#include <asio.hpp>
+
 #include "third_party/fmt/include/fmt/format.h"
 #include "xenia/base/clock.h"
 #include "xenia/base/logging.h"
@@ -37,6 +39,7 @@ using secure::Address;
 using secure::AssociationConfig;
 using secure::AssociationEvent;
 using secure::Associations;
+using secure::AssociationStatus;
 using secure::Kind;
 using secure::Packet;
 
@@ -368,6 +371,12 @@ struct XNet::State {
   std::map<KeyId, Key> keys;
   bool online = false;
   std::map<uint32_t, Peer> peers;
+  // Title servers by their secure address.
+  struct ServerRoute {
+    uint32_t server = 0;
+    uint32_t service_id = 0;
+  };
+  std::map<uint32_t, ServerRoute> servers;
   uint32_t next_address = 1;
   Associations associations;
   std::map<std::pair<uint16_t, bool>, std::weak_ptr<Inbox>> ports;
@@ -809,15 +818,22 @@ struct XNet::State {
     if (peers.size() >= kPeerLimit) {
       return kWsaNoBuffers;
     }
-    // 0.0.0.0/8 is reserved and cannot alias a physical LAN endpoint.
+    secure = NewAddress();
+    peers[secure] = Peer{address, id, secure};
+    return 0;
+  }
+
+  // An address no peer or title server has. 0.0.0.0/8 is reserved and cannot
+  // alias a physical LAN endpoint.
+  uint32_t NewAddress() {
+    uint32_t address;
     do {
-      secure = next_address++;
+      address = next_address++;
       if (next_address >= 0x01000000) {
         next_address = 1;
       }
-    } while (peers.contains(secure));
-    peers[secure] = Peer{address, id, secure};
-    return 0;
+    } while (peers.contains(address) || servers.contains(address));
+    return address;
   }
 
   void Retire(const Address& address, const KeyId& id) {
@@ -1181,6 +1197,88 @@ struct XNet::State {
   }
 };
 
+// Carries a port's datagrams to title servers over a host socket instead of
+// XNet.
+class ServerSocket {
+ public:
+  explicit ServerSocket(std::shared_ptr<Inbox> inbox)
+      : inbox_(std::move(inbox)), socket_(io_) {}
+  ~ServerSocket() { Close(); }
+
+  bool Open() {
+    asio::error_code ec;
+    socket_.open(asio::ip::udp::v4(), ec);
+    if (!ec) {
+      socket_.bind({asio::ip::address_v4::any(), 0}, ec);
+    }
+    if (ec) {
+      XELOGE("XNet: no socket for title servers: {}", ec.message());
+      return false;
+    }
+    Receive();
+    thread_ = std::jthread([this] {
+      threading::set_name("XNet title servers");
+      io_.run();
+    });
+    return true;
+  }
+
+  void Close() {
+    std::lock_guard lock(close_mutex_);
+    if (thread_.joinable()) {
+      io_.stop();
+      thread_.join();
+    }
+  }
+
+  void Send(uint32_t secure, uint32_t server, uint16_t port,
+            std::span<const uint8_t> bytes) {
+    asio::post(io_, [this, secure,
+                     destination = asio::ip::udp::endpoint(
+                         asio::ip::address_v4(server), port),
+                     data = std::vector<uint8_t>(bytes.begin(), bytes.end())] {
+      if (sources_.insert_or_assign(destination, secure).second) {
+        XELOGI("XNet: title server {:08X} datagrams go to {}:{}", secure,
+               destination.address().to_string(), destination.port());
+      }
+      asio::error_code ec;
+      socket_.send_to(asio::buffer(data), destination, 0, ec);
+    });
+  }
+
+ private:
+  void Receive() {
+    socket_.async_receive_from(
+        asio::buffer(buffer_), sender_,
+        [this](const asio::error_code& ec, size_t size) {
+          if (ec == asio::error::operation_aborted) {
+            return;
+          }
+          // Accept datagrams only from servers that received one from this
+          // port.
+          auto source = sources_.find(sender_);
+          if (!ec && source != sources_.end()) {
+            inbox_->Push({{source->second, sender_.port()},
+                          {buffer_.begin(), buffer_.begin() + size}});
+          }
+          Receive();
+        });
+  }
+
+  std::shared_ptr<Inbox> inbox_;
+  asio::io_context io_;
+  asio::executor_work_guard<asio::io_context::executor_type> work_ =
+      asio::make_work_guard(io_);
+  asio::ip::udp::socket socket_;
+  std::vector<uint8_t> buffer_ = std::vector<uint8_t>(kMaxDatagramSize);
+  asio::ip::udp::endpoint sender_;
+  // Secure address for each server endpoint. Only the io thread touches this
+  // map.
+  std::map<asio::ip::udp::endpoint, uint32_t> sources_;
+  std::mutex close_mutex_;
+  std::jthread thread_;
+};
+
 class XNet::Port final : public XNetPort {
  public:
   Port(std::shared_ptr<State> state, std::shared_ptr<Inbox> inbox,
@@ -1195,7 +1293,17 @@ class XNet::Port final : public XNetPort {
 
   // What a blocking Winsock call returns when another thread closes its
   // socket.
-  void Close() override { inbox_->Fail(kWsaInterrupted, false); }
+  void Close() override {
+    inbox_->Fail(kWsaInterrupted, false);
+    std::shared_ptr<ServerSocket> servers;
+    {
+      std::lock_guard lock(state_->mutex);
+      servers = std::move(servers_);
+    }
+    if (servers) {
+      servers->Close();
+    }
+  }
 
   size_t PendingBytes() const override {
     std::lock_guard lock(inbox_->mutex);
@@ -1241,6 +1349,10 @@ class XNet::Port final : public XNetPort {
       packet.encrypted.assign(bytes.begin(), bytes.end());
       sent = state_->associations.Discover(std::move(packet));
     } else {
+      auto server = state_->servers.find(destination.address);
+      if (server != state_->servers.end()) {
+        return SendToServer(destination, server->second.server, bytes, error);
+      }
       const bool loopback = destination.address == kLoopback;
       auto found = state_->peers.find(destination.address);
       if (!loopback && found == state_->peers.end()) {
@@ -1314,10 +1426,32 @@ class XNet::Port final : public XNetPort {
   }
 
  private:
+  // Expects the mutex held.
+  int SendToServer(Endpoint destination, uint32_t server,
+                   std::span<const uint8_t> bytes, uint32_t& error) {
+    if (bytes.size() > kMaxDatagramSize) {
+      error = kWsaMessageSize;
+      return -1;
+    }
+    if (!servers_) {
+      auto servers = std::make_shared<ServerSocket>(inbox_);
+      if (!servers->Open()) {
+        error = kWsaNoBuffers;
+        return -1;
+      }
+      servers_ = std::move(servers);
+    }
+    servers_->Send(destination.address, server, destination.port, bytes);
+    return static_cast<int>(bytes.size());
+  }
+
   std::shared_ptr<State> state_;
   std::shared_ptr<Inbox> inbox_;
   uint16_t port_;
   bool vdp_;
+  // Opened the first time the port sends to a title server. Guarded by the
+  // mutex.
+  std::shared_ptr<ServerSocket> servers_;
 };
 
 class XNet::Stream final : public XNetStream {
@@ -1911,8 +2045,38 @@ uint32_t XNet::Reverse(uint32_t secure, Address& address, KeyId& id) const {
   return 0;
 }
 
+uint32_t XNet::MapServer(uint32_t server, uint32_t service_id,
+                         uint32_t& secure) {
+  secure = 0;
+  if (!server || server == kBroadcast) {
+    return kWsaInvalid;
+  }
+  std::lock_guard lock(state_->mutex);
+  for (const auto& [address, route] : state_->servers) {
+    if (route.server == server && route.service_id == service_id) {
+      secure = address;
+      return 0;
+    }
+  }
+  secure = state_->NewAddress();
+  state_->servers[secure] = {server, service_id};
+  return 0;
+}
+
+std::optional<uint32_t> XNet::Server(uint32_t secure) const {
+  std::lock_guard lock(state_->mutex);
+  auto found = state_->servers.find(secure);
+  if (found == state_->servers.end()) {
+    return std::nullopt;
+  }
+  return found->second.server;
+}
+
 uint32_t XNet::Unmap(uint32_t secure) {
   std::lock_guard lock(state_->mutex);
+  if (state_->servers.erase(secure)) {
+    return 0;
+  }
   auto found = state_->peers.find(secure);
   if (found == state_->peers.end()) {
     return kWsaInvalid;
@@ -1929,12 +2093,17 @@ uint32_t XNet::Unmap(uint32_t secure) {
 
 uint32_t XNet::Connect(uint32_t secure) {
   std::lock_guard lock(state_->mutex);
+  const bool server = state_->servers.contains(secure);
   auto found = state_->peers.find(secure);
-  if (found == state_->peers.end()) {
+  if (!server && found == state_->peers.end()) {
     return kWsaInvalid;
   }
   if (!state_->transport->healthy()) {
     return kWsaNetworkDown;
+  }
+  // Title servers have no gateway so there is nothing to set up.
+  if (server) {
+    return 0;
   }
   if (!state_->associations.Connect(found->second.address, found->second.key_id,
                                     Now())) {
@@ -1946,10 +2115,18 @@ uint32_t XNet::Connect(uint32_t secure) {
 
 uint32_t XNet::ConnectStatus(uint32_t secure) const {
   std::lock_guard lock(state_->mutex);
+  // Only a mapped peer or title server has a status while the LAN is live.
+  // Every other address reads as lost, loopback and the broadcast address
+  // included.
+  if (!state_->transport->healthy()) {
+    return kConnectStatusLost;
+  }
+  // A title server has no association to wait for.
+  if (state_->servers.contains(secure)) {
+    return static_cast<uint32_t>(AssociationStatus::Established);
+  }
   auto found = state_->peers.find(secure);
-  // Only a mapped peer on a live LAN has a status. Every other address reads
-  // as lost, loopback and the broadcast address included.
-  if (found == state_->peers.end() || !state_->transport->healthy()) {
+  if (found == state_->peers.end()) {
     return kConnectStatusLost;
   }
   return static_cast<uint32_t>(
@@ -2195,6 +2372,7 @@ void XNet::Reset() {
   }
   state_->keys.clear();
   state_->peers.clear();
+  state_->servers.clear();
   state_->qos_listens.clear();
   state_->FinishQos();
   state_->qos_pairs.clear();
