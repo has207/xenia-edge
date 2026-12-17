@@ -5357,6 +5357,11 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
       }
     }
 
+    // A clear done by the load action needs the pass even with nothing drawn.
+    if (resolve_clear_via_load_action) {
+      ensure_transfer_encoder();
+    }
+
     if (resolve_clear_needed && !resolve_clear_via_load_action) {
       uint64_t clear_value = render_target_resolve_clear_values[i];
       if (dest_is_depth) {
