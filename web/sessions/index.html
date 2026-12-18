@@ -380,7 +380,7 @@ function sessionsTable(sessions) {
     return {
       sessions: hosted,
       version: hosted[0].version,
-      players: Math.max(...hosted.map(players)),
+      players: Math.max(1, ...hosted.map(players)),
     };
   });
   consoles.sort((a, b) =>
@@ -484,9 +484,10 @@ function render() {
     };
     entry.sessions.push(listing);
     // A host's sessions of a title hold the same players, such as a party and
-    // the game it plays, so a host counts as many as its fullest session.
+    // the game it plays, so a host counts as many as its fullest session. A
+    // title may join no one to its sessions, yet someone plays it on the host.
     entry.hosts.set(listing.host,
-                    Math.max(entry.hosts.get(listing.host) || 0,
+                    Math.max(entry.hosts.get(listing.host) || 1,
                              filledPublic + filledPrivate));
     entry.open += openPublic;
     titles.set(listing.title, entry);

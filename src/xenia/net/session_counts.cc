@@ -81,7 +81,8 @@ struct SessionCounts::State {
     });
     Counts counts;
     // A host's sessions of a title hold the same players, such as a party and
-    // the game it plays, so a host counts as many as its fullest session.
+    // the game it plays, so a host counts as many as its fullest session. A
+    // title may join no one to its sessions, yet someone plays it on the host.
     std::map<std::pair<uint32_t, nostr::PublicKey>, uint32_t> fullest;
     for (const auto& [key, listing] : listings) {
       const auto& slots = listing.summary.slots;
@@ -92,7 +93,8 @@ struct SessionCounts::State {
       ++title.sessions;
       title.open_public_slots += slots->open_public;
       auto& players = fullest[{listing.summary.title_id, key.first}];
-      players = std::max(players, slots->filled_public + slots->filled_private);
+      players =
+          std::max({players, 1u, slots->filled_public + slots->filled_private});
     }
     for (const auto& [host, players] : fullest) {
       counts[host.first].players += players;
