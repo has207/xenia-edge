@@ -1874,14 +1874,12 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
             z_stacked = builder_->createNoContractionBinOp(
                 spv::OpFAdd, type_float_, z_stacked, z_offset);
           }
-          // Clamp the layer index to a valid range so an Inf or NaN coordinate
-          // does not select an undefined array layer.
+          // Clamp so an Inf or NaN coordinate does not select an undefined
+          // array layer, up to the layer count since linear filtering
+          // subtracts 0.5 later.
           z_stacked = builder_->createTriBuiltinCall(
               type_float_, ext_inst_glsl_std_450_, GLSLstd450NClamp, z_stacked,
-              const_float_0_,
-              builder_->createNoContractionBinOp(
-                  spv::OpFSub, type_float_, z_size,
-                  builder_->makeFloatConstant(1.0f)));
+              const_float_0_, z_size);
           builder_->createBranch(&block_dimension_merge);
           // Select one of the two.
           builder_->setBuildPoint(&block_dimension_merge);
@@ -2780,9 +2778,19 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
               id_vector_temp_.push_back(layer_1_coordinate);
               texture_parameters.coords = builder_->createCompositeConstruct(
                   type_float3_, id_vector_temp_);
-              spv::Id layer_lerp_factor = builder_->createUnaryBuiltinCall(
-                  type_float_, ext_inst_glsl_std_450_, GLSLstd450Fract,
-                  layer_coordinate);
+              // 8-bit like hardware filter weights, so the rounding epsilon in
+              // the offset doesn't blend in a sliver of the next layer.
+              spv::Id layer_lerp_factor = builder_->createNoContractionBinOp(
+                  spv::OpFMul, type_float_,
+                  builder_->createUnaryBuiltinCall(
+                      type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
+                      builder_->createNoContractionBinOp(
+                          spv::OpFMul, type_float_,
+                          builder_->createUnaryBuiltinCall(
+                              type_float_, ext_inst_glsl_std_450_,
+                              GLSLstd450Fract, layer_coordinate),
+                          builder_->makeFloatConstant(256.0f))),
+                  builder_->makeFloatConstant(1.0f / 256.0f));
               spv::Id sample_result_unsigned_stacked_filtered;
               spv::Id sample_result_signed_stacked_filtered;
               SampleTexture(
