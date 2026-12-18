@@ -161,6 +161,27 @@ dword_result_t XamGetLiveHiveValueA_entry(
 }
 DECLARE_XAM_EXPORT1(XamGetLiveHiveValueA, kMisc, kStub);
 
+// Every service points at this machine, so title requests to Live web services
+// fail locally.
+constexpr std::string_view kServiceEndpoint = "https://127.0.0.1";
+
+dword_result_t XamGetServiceEndpoint_entry(
+    lpstring_t service_name, lpstring_t endpoint_ptr, dword_t endpoint_size,
+    pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  if (!endpoint_ptr || endpoint_size < kServiceEndpoint.size() + 1) {
+    return X_ERROR_NOT_FOUND;
+  }
+  xe::string_util::copy_truncating(endpoint_ptr, kServiceEndpoint,
+                                   endpoint_size);
+  if (overlapped_ptr) {
+    kernel_state()->CompleteOverlappedImmediateEx(
+        overlapped_ptr, X_ERROR_SUCCESS, X_ERROR_SUCCESS, 0);
+    return X_ERROR_IO_PENDING;
+  }
+  return X_ERROR_SUCCESS;
+}
+DECLARE_XAM_EXPORT1(XamGetServiceEndpoint, kNetworking, kStub);
+
 // Telemetry for Microsoft's servers. No report is made and the other calls skip
 // a null one.
 void XamWebInstrumentationCreateReport_entry(lpstring_t name,
