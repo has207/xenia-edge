@@ -2502,6 +2502,17 @@ bool BaseHeap::AllocFixed(uint32_t base_address, uint32_t size,
       allocation_type |= kMemoryAllocationReserve;
       break;
     }
+    // Physical ranges overlap on purpose.
+    if (allocation_type ==
+            (kMemoryAllocationReserve | kMemoryAllocationCommit) &&
+        state && heap_type_ != HeapType::kGuestPhysical) {
+      XELOGW(
+          "BaseHeap::AllocFixed reserving {:08X}-{:08X} over the allocation at "
+          "{:08X}",
+          base_address, base_address + size,
+          heap_base_ + page_table_[page_number].base_address * page_size_);
+      break;
+    }
   }
 
   // Allocate from host.
