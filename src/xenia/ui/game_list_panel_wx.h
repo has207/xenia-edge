@@ -70,6 +70,8 @@ class GameListPanel : public wxPanel {
  private:
   struct Disc {
     std::filesystem::path path;
+    // Position in the set, 0 when unknown.
+    uint8_t number = 0;
   };
   struct Entry {
     uint32_t title_id = 0;

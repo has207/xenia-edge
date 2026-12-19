@@ -323,8 +323,12 @@ void GameListPanel::Reload() {
     e.path = g.paths.empty() ? std::filesystem::path{} : g.default_path().path;
     e.discs.reserve(g.paths.size());
     for (const auto& p : g.paths) {
-      e.discs.push_back(Disc{p.path});
+      e.discs.push_back(Disc{p.path, p.disc_number});
     }
+    // Unnumbered files go last.
+    std::ranges::stable_sort(e.discs, {}, [](const Disc& disc) {
+      return disc.number ? disc.number : 0x100;
+    });
     entries_.push_back(std::move(e));
   }
 
@@ -693,17 +697,24 @@ void GameListPanel::OnItemContextMenu(int index) {
   if (!entry.path.empty()) {
     if (entry.discs.size() > 1) {
       auto* launch_submenu = new wxMenu;
-      size_t disc_num = 1;
       for (const auto& disc : entry.discs) {
-        auto* item = launch_submenu->Append(
-            wxID_ANY, wxString::Format(_("Disc %zu"), disc_num));
+        const wxString file_name = wxControl::EscapeMnemonics(
+            wxString::FromUTF8(xe::path_to_utf8(disc.path.filename())));
+        wxString label = file_name;
+        if (disc.number) {
+          label = wxString::Format(_("Disc %zu"), size_t(disc.number));
+          // Two copies of one disc need telling apart.
+          if (std::ranges::count(entry.discs, disc.number, &Disc::number) > 1) {
+            label += " (" + file_name + ")";
+          }
+        }
+        auto* item = launch_submenu->Append(wxID_ANY, label);
         menu.Bind(
             wxEVT_MENU,
             [this, key = entry.key(), path = disc.path](wxCommandEvent&) {
               LaunchOrPrompt(key, path);
             },
             item->GetId());
-        ++disc_num;
       }
       menu.AppendSubMenu(launch_submenu, _("Launch"));
     } else {
