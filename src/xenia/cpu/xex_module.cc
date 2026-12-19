@@ -271,9 +271,9 @@ int XexModule::PatchHeaders(const xex2_opt_delta_patch_descriptor& descriptor,
   uint32_t headerpatch_size = patch_header->size;
 
   // lzxdelta_apply_patch only reads the patch.
-  int result_code =
-      lzxdelta_apply_patch(const_cast<xex2_delta_patch*>(&patch_header->info),
-                           headerpatch_size, window_size, header_ptr);
+  int result_code = lzxdelta_apply_patch(
+      const_cast<xex2_delta_patch*>(&patch_header->info), headerpatch_size,
+      window_size, header_ptr, headers.size());
   if (result_code) {
     XELOGE("XEX header patch application failed, error code {}", result_code);
     return result_code;
@@ -294,9 +294,6 @@ bool XexModule::PageDigestsMatch() const {
   const auto* security =
       static_cast<const xex2_security_info*>(GetSecurityInfo(xex_header()));
   const uint32_t page_size = memory()->LookupHeap(base_address_)->page_size();
-  const uint8_t* image = memory()->TranslateVirtual<uint8_t*>(base_address_);
-  // The image was allocated by this size, which the regions mustn't run past.
-  const size_t total = image_size();
   const char* expected = security->section_digest;
   size_t offset = 0;
   for (uint32_t i = 0; i < security->page_descriptor_count; ++i) {
@@ -305,14 +302,14 @@ bool XexModule::PageDigestsMatch() const {
     xex2_page_descriptor descriptor;
     descriptor.value = xe::byte_swap(entry.value);
     const size_t length = size_t(descriptor.page_count) * page_size;
-    if (length > total - offset) {
+    if (length > image_.size() - offset) {
       return false;
     }
     uint8_t digest[0x14];
     mbedtls_sha1_context context;
     mbedtls_sha1_init(&context);
     mbedtls_sha1_starts(&context);
-    mbedtls_sha1_update(&context, image + offset, length);
+    mbedtls_sha1_update(&context, image_.data() + offset, length);
     mbedtls_sha1_update(&context, reinterpret_cast<const uint8_t*>(&entry),
                         sizeof(entry));
     mbedtls_sha1_finish(&context, digest);
@@ -407,8 +404,6 @@ int XexModule::ApplyPatch(XexModule* module) {
     return 1;
   }
 
-  const uint32_t original_base_address = module->base_address();
-
   // Grab the delta descriptor and get to work.
   xex2_opt_delta_patch_descriptor* patch_header = nullptr;
   GetOptHeader(XEX_HEADER_DELTA_PATCH_DESCRIPTOR,
@@ -420,8 +415,9 @@ int XexModule::ApplyPatch(XexModule* module) {
     return 1;
   }
 
+  const uint32_t original_base_address = module->base_address();
+
   // Patch base XEX header
-  uint32_t original_image_size = module->image_size();
   auto file_format_header = opt_file_format_info();
   assert_not_null(file_format_header);
   int result_code = PatchHeaders(
@@ -439,80 +435,22 @@ int XexModule::ApplyPatch(XexModule* module) {
   if (module->GetOptHeader(XEX_HEADER_IMAGE_BASE_ADDRESS, &base_addr_opt)) {
     module->base_address_ = *base_addr_opt;
   }
-  const uint32_t new_base_address = module->base_address_;
-  const bool base_moved = new_base_address != original_base_address;
-
-  uint32_t new_image_size = module->image_size();
+  if (module->base_address_ != original_base_address) {
+    XELOGI("Patch for module: {} changed base_address from {:08X} to {:08X}",
+           module->name(), original_base_address, module->base_address_);
+  }
+  const uint32_t new_image_size = module->image_size();
+  std::vector<uint8_t>& image = module->image_;
 
   // The patched image starts as the original's source range at the target
   // offset.
   const uint32_t source_offset = patch_header->delta_image_source_offset;
   const uint32_t source_size = patch_header->delta_image_source_size;
   const uint32_t target_offset = patch_header->delta_image_target_offset;
-  if (uint64_t(source_offset) + source_size > original_image_size ||
+  if (uint64_t(source_offset) + source_size > image.size() ||
       uint64_t(target_offset) + source_size > new_image_size) {
     XELOGE("XEX patch source range doesn't fit the image");
     return 11;
-  }
-
-  // Unload releases only the allocation at the base, not the range the image
-  // grew into.
-  uint32_t grown_address = 0;
-  auto release_growth = [&]() {
-    if (grown_address) {
-      memory()->LookupHeap(grown_address)->Release(grown_address);
-    }
-  };
-
-  // Check if we need to alloc new memory for the patched xex
-  if (base_moved || new_image_size > original_image_size) {
-    uint32_t addr_new_mem;
-    uint32_t size_delta;
-    std::vector<uint8_t> original_image;
-    if (base_moved) {
-      XELOGW(
-          "Patch for module: {} changed base_address from {:08X} to {:08X}, "
-          "need to reallocate xex "
-          "data!",
-          module->name(), original_base_address, new_base_address);
-      addr_new_mem = new_base_address;
-      // Room for the old image, trimmed below if the patched one is smaller.
-      size_delta = std::max(original_image_size, new_image_size);
-      // The new range can overlap the old image, which is set aside and freed
-      // first.
-      const uint8_t* original =
-          memory()->TranslateVirtual<const uint8_t*>(original_base_address);
-      original_image.assign(original, original + original_image_size);
-      memory()
-          ->LookupHeap(original_base_address)
-          ->Release(original_base_address);
-    } else {
-      addr_new_mem = new_base_address + original_image_size;
-      size_delta = new_image_size - original_image_size;
-    }
-
-    bool alloc_result =
-        memory()
-            ->LookupHeap(addr_new_mem)
-            ->AllocFixed(
-                addr_new_mem, size_delta, 4096,
-                xe::kMemoryAllocationReserve | xe::kMemoryAllocationCommit,
-                xe::kMemoryProtectRead | xe::kMemoryProtectWrite);
-
-    if (!alloc_result) {
-      XELOGE("Unable to allocate XEX memory at {:08X}-{:08X}.", addr_new_mem,
-             size_delta);
-      assert_always();
-      return 6;
-    }
-    if (!base_moved) {
-      grown_address = addr_new_mem;
-    }
-
-    if (base_moved) {
-      std::memcpy(memory()->TranslateVirtual(new_base_address),
-                  original_image.data(), original_image_size);
-    }
   }
 
   uint8_t orig_session_key[0x10];
@@ -536,7 +474,6 @@ int XexModule::ApplyPatch(XexModule* module) {
   if (!DeltaImageKeyMatches(module->session_key_,
                             patch_header->image_key_source, orig_session_key)) {
     XELOGE("XEX patch image key doesn't match original XEX!");
-    release_growth();
     return 7;
   }
 
@@ -560,7 +497,6 @@ int XexModule::ApplyPatch(XexModule* module) {
       break;
     default:
       assert_always();
-      release_growth();
       return 8;
   }
 
@@ -568,11 +504,12 @@ int XexModule::ApplyPatch(XexModule* module) {
       &file_format_header->compression_info.normal.first_block;
 
   const uint8_t* p = input_buffer;
-  uint8_t* base_exe = memory()->TranslateVirtual(module->base_address_);
+  // Room for the original image, trimmed below if the patched one is smaller.
+  image.resize(std::max<size_t>(image.size(), new_image_size));
+  uint8_t* base_exe = image.data();
 
   // Same buffer at both ends, so the ranges can overlap - see the note in
-  // lzxdelta_apply_patch. The rest of the image is zeros, which reused pages
-  // don't hold.
+  // lzxdelta_apply_patch. The rest of the image is zeros.
   memmove(base_exe + target_offset, base_exe + source_offset, source_size);
   std::memset(base_exe, 0, target_offset);
   std::memset(base_exe + target_offset + source_size, 0,
@@ -601,7 +538,8 @@ int XexModule::ApplyPatch(XexModule* module) {
     // Apply delta patch
     result_code = lzxdelta_apply_patch(
         (xex2_delta_patch*)p, block_data_size,
-        file_format_header->compression_info.normal.window_size, base_exe);
+        file_format_header->compression_info.normal.window_size, base_exe,
+        image.size());
     if (result_code) {
       break;
     }
@@ -609,6 +547,7 @@ int XexModule::ApplyPatch(XexModule* module) {
     p += block_data_size;
     cur_block = next_block;
   }
+  image.resize(new_image_size);
 
   // A patch made for other code can apply without an error and still build an
   // image other than the one it was made to build.
@@ -618,22 +557,6 @@ int XexModule::ApplyPatch(XexModule* module) {
   }
 
   if (!result_code) {
-    // Decommit unused pages if new image size is smaller than original
-    if (original_image_size > new_image_size) {
-      uint32_t size_delta = original_image_size - new_image_size;
-      uint32_t addr_free_mem = module->base_address_ + new_image_size;
-
-      bool free_result = memory()
-                             ->LookupHeap(addr_free_mem)
-                             ->Decommit(addr_free_mem, size_delta);
-
-      if (!free_result) {
-        XELOGE("Unable to decommit XEX memory at {:08X}-{:08X}.", addr_free_mem,
-               size_delta);
-        assert_always();
-      }
-    }
-
     xex2_version source_ver, target_ver;
     source_ver = patch_header->source_version();
     target_ver = patch_header->target_version();
@@ -644,7 +567,6 @@ int XexModule::ApplyPatch(XexModule* module) {
         target_ver.major, target_ver.minor, target_ver.build, target_ver.qfe);
   } else {
     XELOGE("XEX patch application failed, error code {}", result_code);
-    release_growth();
   }
 
   if (free_input) {
@@ -657,19 +579,16 @@ int XexModule::ApplyPatch(XexModule* module) {
 // (.ni.dll) don't have the usual DOS stub after MZ. The PE header that e_lfanew
 // points at is checked instead.
 bool XexModule::is_valid_executable() const {
-  assert_not_zero(base_address_);
-  if (!base_address_) {
+  if (image_.size() < sizeof(XIMAGE_NT_HEADERS32)) {
     return false;
   }
-  const uint8_t* image = memory()->TranslateVirtual(base_address_);
+  const uint8_t* image = image_.data();
   auto dos_header = reinterpret_cast<const XIMAGE_DOS_HEADER*>(image);
   if (dos_header->e_magic != XIMAGE_DOS_SIGNATURE) {
     return false;
   }
   const uint32_t nt_offset = uint32_t(dos_header->e_lfanew);
-  const uint32_t size = image_size();
-  if (size < sizeof(XIMAGE_NT_HEADERS32) ||
-      nt_offset > size - sizeof(XIMAGE_NT_HEADERS32)) {
+  if (nt_offset > image_.size() - sizeof(XIMAGE_NT_HEADERS32)) {
     return false;
   }
   auto nt_headers =
@@ -706,10 +625,6 @@ int XexModule::ReadImage(const void* xex_addr, size_t xex_length,
     return 0;
   }
 
-  // Drop the image left by an attempt with a different key. Only release our
-  // own region: other modules may already live in this heap.
-  ReleaseImage();
-
   aes_decrypt_buffer(
       key, reinterpret_cast<const uint8_t*>(xex_security_info()->aes_key), 16,
       session_key_, 16);
@@ -743,37 +658,13 @@ int XexModule::ReadImage(const void* xex_addr, size_t xex_length,
   return 3;
 }
 
-bool XexModule::AllocImage(uint32_t size) {
-  image_allocated_ =
-      memory()
-          ->LookupHeap(base_address_)
-          ->AllocFixed(
-              base_address_, size, 4096,
-              xe::kMemoryAllocationReserve | xe::kMemoryAllocationCommit,
-              xe::kMemoryProtectRead | xe::kMemoryProtectWrite);
-  return image_allocated_;
-}
-
-void XexModule::ReleaseImage() {
-  if (image_allocated_) {
-    memory()->LookupHeap(base_address_)->Release(base_address_);
-    image_allocated_ = false;
-  }
-}
-
 int XexModule::ReadImageUncompressed(const void* xex_addr, size_t xex_length) {
-  // Allocate in-place the XEX memory.
   const uint32_t exe_length =
       static_cast<uint32_t>(xex_length - xex_header()->header_size);
 
   uint32_t uncompressed_size = exe_length;
-  if (!AllocImage(uncompressed_size)) {
-    XELOGE("Unable to allocate XEX memory at {:08X}-{:08X}.", base_address_,
-           uncompressed_size);
-    return 2;
-  }
-  uint8_t* buffer = memory()->TranslateVirtual(base_address_);
-  std::memset(buffer, 0, uncompressed_size);
+  image_.assign(uncompressed_size, 0);
+  uint8_t* buffer = image_.data();
 
   const uint8_t* p = (const uint8_t*)xex_addr + xex_header()->header_size;
 
@@ -806,18 +697,10 @@ int XexModule::ReadImageBasicCompressed(const void* xex_addr,
 
   auto heap = memory()->LookupHeap(base_address_);
 
-  // Calculate uncompressed length.
-  uint32_t uncompressed_size = 0;
-
   auto* file_info = opt_file_format_info();
   auto& comp_info = file_info->compression_info.basic;
 
   uint32_t block_count = (file_info->info_size - 8) / 8;
-  for (uint32_t n = 0; n < block_count; n++) {
-    const uint32_t data_size = comp_info.blocks[n].data_size;
-    const uint32_t zero_size = comp_info.blocks[n].zero_size;
-    uncompressed_size += data_size + zero_size;
-  }
 
   // Calculate the total size of the XEX image from its headers.
   uint32_t total_size = 0;
@@ -829,15 +712,8 @@ int XexModule::ReadImageBasicCompressed(const void* xex_addr,
     total_size += desc.page_count * heap->page_size();
   }
 
-  // Allocate in-place the XEX memory.
-  if (!AllocImage(total_size)) {
-    XELOGE("Unable to allocate XEX memory at {:08X}-{:08X}.", base_address_,
-           uncompressed_size);
-    return 1;
-  }
-
-  uint8_t* buffer = memory()->TranslateVirtual(base_address_);
-  std::memset(buffer, 0, total_size);  // Quickly zero the contents.
+  image_.assign(total_size, 0);
+  uint8_t* buffer = image_.data();
   uint8_t* d = buffer;
 
   mbedtls_aes_context context;
@@ -966,20 +842,10 @@ int XexModule::ReadImageCompressed(const void* xex_addr, size_t xex_length) {
   if (!result_code) {
     uint32_t uncompressed_size = image_size();
 
-    // Allocate in-place the XEX memory.
-    if (AllocImage(uncompressed_size)) {
-      uint8_t* buffer = memory()->TranslateVirtual(base_address_);
-      std::memset(buffer, 0, uncompressed_size);
-
-      // Decompress into XEX base
-      result_code = lzx_decompress(
-          compress_buffer, d - compress_buffer, buffer, uncompressed_size,
-          compression_info->normal.window_size, nullptr, 0);
-    } else {
-      XELOGE("Unable to allocate XEX memory at {:08X}-{:08X}.", base_address_,
-             uncompressed_size);
-      result_code = 3;
-    }
+    image_.assign(uncompressed_size, 0);
+    result_code = lzx_decompress(
+        compress_buffer, d - compress_buffer, image_.data(), uncompressed_size,
+        compression_info->normal.window_size, nullptr, 0);
   }
 
   if (compress_buffer) {
@@ -1216,7 +1082,6 @@ bool XexModule::Load(const std::string_view name, const std::string_view path,
         result_code = ReadImage(xex_addr, xex_length, xe_xex1_devkit_key);
         if (result_code) {
           XELOGE("XEX load failed with code {}", result_code);
-          ReleaseImage();
           return false;
         }
       }
@@ -1264,6 +1129,23 @@ bool XexModule::LoadContinue() {
   }
 
   finished_load_ = true;
+
+  const uint32_t mapped_size = static_cast<uint32_t>(image_.size());
+  image_allocated_ =
+      memory()
+          ->LookupHeap(base_address_)
+          ->AllocFixed(
+              base_address_, mapped_size, 4096,
+              xe::kMemoryAllocationReserve | xe::kMemoryAllocationCommit,
+              xe::kMemoryProtectRead | xe::kMemoryProtectWrite);
+  if (!image_allocated_) {
+    XELOGE("Unable to allocate XEX memory at {:08X}-{:08X}.", base_address_,
+           base_address_ + mapped_size);
+    return false;
+  }
+  std::memcpy(memory()->TranslateVirtual(base_address_), image_.data(),
+              mapped_size);
+  std::vector<uint8_t>().swap(image_);
 
   if (has_code() && ReadPEHeaders()) {
     XELOGE("Failed to load XEX PE headers!");
@@ -1485,11 +1367,9 @@ bool XexModule::Unload() {
   }
   loaded_ = false;
 
-  // If this isn't a patch, just deallocate the memory occupied by the exe
-  if (!is_patch()) {
-    assert_not_zero(base_address_);
-
+  if (image_allocated_) {
     memory()->LookupHeap(base_address_)->Release(base_address_);
+    image_allocated_ = false;
   }
 
   xex_header_mem_.resize(0);

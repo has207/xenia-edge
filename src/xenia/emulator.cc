@@ -2695,9 +2695,6 @@ X_STATUS Emulator::PrepareLaunch(const std::filesystem::path& path,
            xe::strip_pii(xe::path_to_utf8(path)));
     kernel_state_->UnloadUserModule(module, false);
     kernel_state_->content_manager()->CloseContent("UPDATE");
-    // Its image is freed with its last reference, which has to go before the
-    // reload maps the image at the same address.
-    module = nullptr;
     module = kernel_state_->LoadUserModule(module_path);
     if (!module) {
       XELOGE("Failed to load user module {}",

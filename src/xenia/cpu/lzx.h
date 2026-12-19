@@ -50,7 +50,8 @@ class LzxFrameDecoder {
   lzxd_stream* stream_ = nullptr;
 };
 
+// Fails on a record that reaches outside the dest_len bytes at dest.
 int lzxdelta_apply_patch(xe::xex2_delta_patch* patch, size_t patch_len,
-                         uint32_t window_size, void* dest);
+                         uint32_t window_size, void* dest, size_t dest_len);
 
 #endif  // XENIA_CPU_LZX_H_

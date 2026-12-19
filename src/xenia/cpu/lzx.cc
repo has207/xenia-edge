@@ -198,7 +198,7 @@ bool LzxFrameDecoder::Decompress(const void* source, size_t source_size,
 }
 
 int lzxdelta_apply_patch(xe::xex2_delta_patch* patch, size_t patch_len,
-                         uint32_t window_size, void* dest) {
+                         uint32_t window_size, void* dest, size_t dest_len) {
   void* patch_end = (char*)patch + patch_len;
   auto* cur_patch = patch;
 
@@ -208,6 +208,13 @@ int lzxdelta_apply_patch(xe::xex2_delta_patch* patch, size_t patch_len,
     if (cur_patch->compressed_len == 0 && cur_patch->uncompressed_len == 0 &&
         cur_patch->new_addr == 0 && cur_patch->old_addr == 0) {
       break;
+    }
+    // A zero fill doesn't read old_addr.
+    const uint64_t length = cur_patch->uncompressed_len;
+    if (cur_patch->new_addr + length > dest_len ||
+        (cur_patch->compressed_len != 0 &&
+         cur_patch->old_addr + length > dest_len)) {
+      return MSPACK_ERR_DATAFORMAT;
     }
     switch (cur_patch->compressed_len) {
       case 0:  // fill with 0

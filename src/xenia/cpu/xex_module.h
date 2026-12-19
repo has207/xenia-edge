@@ -255,7 +255,6 @@ class XexModule : public xe::cpu::Module {
     return (xex_header()->module_flags & XEX_MODULE_TITLE) != 0;
   }
 
-  bool is_valid_executable() const;
   // A module of resources alone has no code, nor a PE image.
   bool has_code() const;
   // Whether its code has an mfvscr, the only instruction that reads VSCR[SAT].
@@ -296,14 +295,14 @@ class XexModule : public xe::cpu::Module {
   // Returns 0 or ApplyPatch's error code.
   static int PatchHeaders(const xex2_opt_delta_patch_descriptor& descriptor,
                           uint32_t window_size, std::vector<uint8_t>& headers);
-  // Whether the image matches the page digest chain. section_digest hashes
+  // Whether image_ starts with a PE image.
+  bool is_valid_executable() const;
+  // Whether image_ matches the page digest chain. section_digest hashes
   // the first page region with its descriptor and each data_digest hashes the
   // next region with its descriptor.
   bool PageDigestsMatch() const;
 
   int ReadImage(const void* xex_addr, size_t xex_length, const uint8_t* key);
-  bool AllocImage(uint32_t size);
-  void ReleaseImage();
   int ReadImageUncompressed(const void* xex_addr, size_t xex_length);
   int ReadImageBasicCompressed(const void* xex_addr, size_t xex_length);
   int ReadImageCompressed(const void* xex_addr, size_t xex_length);
@@ -319,6 +318,9 @@ class XexModule : public xe::cpu::Module {
   std::string path_;
   std::vector<uint8_t> xex_header_mem_;  // Holds the xex header
   std::vector<uint8_t> xexp_data_mem_;   // Holds XEXP patch data
+  // Holds the image until LoadContinue. A patch can move it, and the address it
+  // moves from can belong to another module.
+  std::vector<uint8_t> image_;
 
   std::vector<ImportLibrary>
       import_libs_;  // pre-loaded import libraries for ease of use
@@ -330,7 +332,7 @@ class XexModule : public xe::cpu::Module {
 
   uint8_t session_key_[0x10];
   bool is_dev_kit_ = false;
-  bool image_allocated_ = false;  // Image memory at base_address_ is ours?
+  bool image_allocated_ = false;  // Image mapped at base_address_?
 
   bool loaded_ = false;         // Loaded into memory?
   bool finished_load_ = false;  // PE/imports/symbols/etc all loaded?
