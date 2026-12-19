@@ -50,8 +50,8 @@ class AudioSystem {
   void StopWorker();
 
   // A render client the host implements. The worker calls Pump on its guest
-  // thread in place of a guest callback, at the same cadence and with the
-  // same back-pressure so each Pump must submit one frame.
+  // thread in place of a guest callback, at the same cadence. Each Pump must
+  // submit one frame.
   class HostClient {
    public:
     virtual ~HostClient() = default;
@@ -104,6 +104,8 @@ class AudioSystem {
   cpu::Processor* processor_ = nullptr;
   std::unique_ptr<XmaDecoder> xma_decoder_;
   uint32_t queued_frames_;
+  // Frames kept in the host queue.
+  uint32_t lead_frames_;
 
   std::atomic<bool> worker_running_ = {false};
   kernel::object_ref<kernel::XHostThread> worker_thread_;
@@ -113,6 +115,8 @@ class AudioSystem {
   std::mutex clients_mutex_;
   static constexpr size_t kMaximumClientCount = 8;
   struct ClientSlot {
+    // The slot is free once this is null, after in_use is cleared and the
+    // semaphore drained.
     AudioDriver* driver = nullptr;
     uint32_t callback = 0;
     uint32_t callback_arg = 0;

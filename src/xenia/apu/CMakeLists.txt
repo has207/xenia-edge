@@ -12,3 +12,7 @@ if(WIN32)
   target_link_libraries(xenia-apu PRIVATE runtimeobject)
 endif()
 xe_target_defaults(xenia-apu)
+
+if(XENIA_BUILD_TESTS)
+  add_subdirectory(testing)
+endif()

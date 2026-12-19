@@ -13,6 +13,7 @@
 
 #include "xenia/apu/apu_flags.h"
 #include "xenia/apu/audio_driver.h"
+#include "xenia/apu/audio_pump.h"
 #include "xenia/apu/nop_audio_driver.h"
 #include "xenia/apu/xma_decoder.h"
 #include "xenia/base/assert.h"
@@ -40,9 +41,9 @@
 // implementations. They can be found in xboxkrnl_audio_xma.cc
 
 DEFINE_uint32(apu_max_queued_frames, 8,
-              "Allows changing max buffered audio frames to reduce audio "
-              "delay. Lowering this value might cause performance issues. "
-              "Value range: [4-64]",
+              "Maximum number of audio frames to buffer. Each adds about 5 ms "
+              "of audio delay, 32 ms in total at the default of 8. Lowering "
+              "this value makes crackling more likely. Value range: [4-64]",
               "APU");
 UPDATE_from_uint32(apu_max_queued_frames, 2024, 8, 31, 20, 64);
 
@@ -56,9 +57,12 @@ AudioSystem::AudioSystem(cpu::Processor* processor)
   queued_frames_ = std::clamp(cvars::apu_max_queued_frames,
                               static_cast<uint32_t>(kMinimumQueuedFrames),
                               static_cast<uint32_t>(kMaximumQueuedFrames));
+  // Hosts take about two frames at a time, so the queue needs that much room.
+  lead_frames_ = queued_frames_ - 2;
 
   for (size_t i = 0; i < kMaximumClientCount; ++i) {
-    client_semaphores_[i] = xe::threading::Semaphore::Create(0, queued_frames_);
+    client_semaphores_[i] =
+        xe::threading::Semaphore::Create(0, kMaximumQueuedFrames);
   }
   for (float& volume : voice_category_volumes_) {
     volume = 1.0f;
@@ -102,18 +106,21 @@ void AudioSystem::WorkerThreadMain() {
   // Initialize driver and ringbuffer.
   Initialize();
 
-  // The host mixer releases a client's semaphore on its own coarse cadence,
-  // but Xenos audio subsystem operates at 5.333ms interval (see
-  // xaudio2_audio_driver.cc) Interval scales inversely with guest_time_scalar.
-  // We therefore pace pumps to each client's next_pump_us deadline and use
-  // the semaphore only as back-pressure: a frame is submitted only if
-  // a host output slot is free, otherwise it is dropped (the host queue
-  // is full, so it is already well buffered).
-  while (worker_running_) {
-    const uint64_t now = static_cast<uint64_t>(
+  const auto query_now_us = [] {
+    return static_cast<uint64_t>(
         std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now().time_since_epoch())
             .count());
+  };
+
+  // The host mixer finishes a client's frames on its own coarse cadence,
+  // but Xenos audio subsystem operates at 5.333ms interval (see
+  // xaudio2_audio_driver.cc) Interval scales inversely with guest_time_scalar.
+  // We therefore pace pumps to each client's next_pump_us deadline and use
+  // the semaphore only to count the frames the host has finished. Pumps due
+  // while the host queue is full are skipped.
+  while (worker_running_) {
+    const uint64_t now = query_now_us();
 
     size_t client_index = kMaximumClientCount;
     uint64_t earliest_pump_us = std::numeric_limits<uint64_t>::max();
@@ -127,21 +134,6 @@ void AudioSystem::WorkerThreadMain() {
         }
         earliest_pump_us = clients_[i].next_pump_us;
         client_index = i;
-      }
-
-      if (client_index != kMaximumClientCount) {
-        const double scalar = xe::Clock::guest_time_scalar();
-        const uint64_t min_us =
-            scalar > 0.0 ? static_cast<uint64_t>(kAudioPumpInterval / scalar)
-                         : kAudioPumpInterval;
-        // Counted from the deadline, so a late pump is made up and the host
-        // queue absorbs the stall, until it falls further behind than the
-        // queue holds.
-        uint64_t next_pump_us = earliest_pump_us + min_us;
-        if (now > earliest_pump_us + min_us * queued_frames_) {
-          next_pump_us = now + min_us;
-        }
-        clients_[client_index].next_pump_us = next_pump_us;
       }
     }
 
@@ -162,21 +154,10 @@ void AudioSystem::WorkerThreadMain() {
         continue;
       }
 
-      const uint64_t now_precise = static_cast<uint64_t>(
-          std::chrono::duration_cast<std::chrono::microseconds>(
-              std::chrono::steady_clock::now().time_since_epoch())
-              .count());
+      const uint64_t now_precise = query_now_us();
       if (wake_target_us > now_precise) {
         xe::threading::NanoSleepPrecise((wake_target_us - now_precise) * 1000);
       }
-    }
-
-    // Submit only if the host has a free output slot; otherwise drop (the host
-    // queue is full, so it is already well buffered).
-    if (xe::threading::Wait(client_semaphores_[client_index].get(),
-                            std::chrono::milliseconds(0)) !=
-        xe::threading::WaitResult::kSuccess) {
-      continue;
     }
 
     // UnregisterClient waits on this after clearing in_use.
@@ -187,11 +168,31 @@ void AudioSystem::WorkerThreadMain() {
     HostClient* host_client = nullptr;
     {
       std::lock_guard<std::mutex> clients_lock(clients_mutex_);
-      if (clients_[client_index].in_use) {
-        client_callback = clients_[client_index].callback;
-        client_callback_arg = clients_[client_index].wrapped_callback_arg;
-        host_client = clients_[client_index].host_client;
+      ClientSlot& client = clients_[client_index];
+      if (!client.in_use) {
+        continue;
       }
+      while (xe::threading::Wait(client_semaphores_[client_index].get(),
+                                 std::chrono::milliseconds(0)) ==
+             xe::threading::WaitResult::kSuccess) {
+        ++client.frames_processed;
+      }
+      const uint32_t frames_in_queue =
+          client.frames_submitted - client.frames_processed;
+      const double scalar = xe::Clock::guest_time_scalar();
+      const uint64_t interval_us =
+          scalar > 0.0 ? static_cast<uint64_t>(kAudioPumpInterval / scalar)
+                       : kAudioPumpInterval;
+      client.next_pump_us = NextPumpDeadline(
+          client.next_pump_us, query_now_us(), interval_us,
+          client.driver->QueuesFrames() ? frames_in_queue : lead_frames_,
+          lead_frames_);
+      if (frames_in_queue >= queued_frames_) {
+        continue;
+      }
+      client_callback = client.callback;
+      client_callback_arg = client.wrapped_callback_arg;
+      host_client = client.host_client;
     }
 
     if (host_client) {
@@ -212,7 +213,7 @@ void AudioSystem::WorkerThreadMain() {
 int AudioSystem::FindFreeClient() {
   for (int i = 0; i < kMaximumClientCount; i++) {
     auto& client = clients_[i];
-    if (!client.in_use) {
+    if (!client.driver) {
       return i;
     }
   }
@@ -289,12 +290,9 @@ X_STATUS AudioSystem::AddClient(uint32_t callback, uint32_t callback_arg,
     return X_STATUS_UNSUCCESSFUL;
   }
 
-  auto client_semaphore = client_semaphores_[index].get();
-  auto ret = client_semaphore->Release(queued_frames_, nullptr);
-  assert_true(ret);
-
   AudioDriver* driver = nullptr;
-  auto result = CreateClientDriver(index, client_semaphore, &driver);
+  auto result =
+      CreateClientDriver(index, client_semaphores_[index].get(), &driver);
   if (XFAILED(result)) {
     XELOGE("AudioSystem::RegisterClient: CreateDriver failed for index={}",
            index);
@@ -342,22 +340,9 @@ void AudioSystem::SubmitFrame(size_t index, float* samples) {
         "(in_use={}, driver={:p})",
         index, index < kMaximumClientCount ? clients_[index].in_use : false,
         index < kMaximumClientCount ? (void*)clients_[index].driver : nullptr);
-
-    // Submit silence instead of dropping the frame to maintain the callback
-    // chain.  If we don't submit anything, the audio driver's OnBufferEnd
-    // callback will never fire, causing the semaphore to leak.
-    if (index < kMaximumClientCount && clients_[index].driver) {
-      static float silence[apu::AudioDriver::kFrameSamplesMax] = {0};
-      clients_[index].frames_dropped++;
-      (clients_[index].driver)->SubmitFrame(silence);
-    } else if (index < kMaximumClientCount) {
-      // Tick the semaphore so the worker doesn't stall on a dead client.
-      client_semaphores_[index]->Release(1, nullptr);
-    }
     return;
   }
   clients_[index].frames_submitted++;
-  clients_[index].frames_processed++;
   (clients_[index].driver)->SubmitFrame(samples);
 }
 
@@ -416,12 +401,14 @@ void AudioSystem::UnregisterClient(size_t index) {
   AudioDriver* driver_to_destroy;
   {
     std::lock_guard<std::mutex> clients_lock(clients_mutex_);
+    if (!clients_[index].in_use) {
+      return;
+    }
     XELOGI(
         "AudioSystem::UnregisterClient: index={}, driver={:p}", index,
         index < kMaximumClientCount ? (void*)clients_[index].driver : nullptr);
     driver_to_destroy = clients_[index].driver;
     // Leak wrapped_callback_arg: in-flight callback may hold this pointer.
-    clients_[index].driver = nullptr;
     clients_[index].callback = 0;
     clients_[index].callback_arg = 0;
     clients_[index].wrapped_callback_arg = 0;
@@ -449,6 +436,9 @@ void AudioSystem::UnregisterClient(size_t index) {
         xe::threading::Wait(client_semaphore, std::chrono::milliseconds(0));
   } while (wait_result == xe::threading::WaitResult::kSuccess);
   assert_true(wait_result == xe::threading::WaitResult::kTimeout);
+
+  std::lock_guard<std::mutex> clients_lock(clients_mutex_);
+  clients_[index].driver = nullptr;
 }
 
 X_STATUS AudioSystem::CreateClientDriver(size_t index,
@@ -463,7 +453,7 @@ X_STATUS AudioSystem::CreateClientDriver(size_t index,
   if (*out_driver) {
     DestroyDriver(*out_driver);
   }
-  // The audio worker paces registered clients; release their slots immediately.
+  // The audio worker does the pacing, so the driver can release frames at once.
   *out_driver = new nop::NopAudioDriver(semaphore);
   XELOGW("APU: {} failed to create a driver for client {}; continuing silently",
          name(), index);

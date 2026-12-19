@@ -18,8 +18,7 @@ namespace apu {
 namespace nop {
 
 // Accepts frames and discards them. The audio worker paces the guest's
-// callbacks itself and uses the semaphore only as back-pressure, so a frame
-// is released as soon as it is submitted.
+// callbacks itself, so a frame is released as soon as it is submitted.
 class NopAudioDriver : public AudioDriver {
  public:
   explicit NopAudioDriver(xe::threading::Semaphore* semaphore);
@@ -28,6 +27,7 @@ class NopAudioDriver : public AudioDriver {
   bool Initialize() override;
   void SubmitFrame(float* frame) override;
   void SetVolume(float volume) override {}
+  bool QueuesFrames() const override { return false; }
   void Shutdown() override {}
 
  private:

@@ -32,6 +32,9 @@ class AudioDriver {
 
   virtual void SubmitFrame(float* samples) = 0;
   virtual void SetVolume(float volume) = 0;
+
+  // False if frames are released as soon as they're submitted.
+  virtual bool QueuesFrames() const { return true; }
 };
 
 }  // namespace apu
