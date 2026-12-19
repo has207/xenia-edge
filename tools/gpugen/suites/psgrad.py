@@ -29,6 +29,11 @@ them in all four pixels has none (level 0).
   unconditional: level 2 in quads all in P, 0 in quads all out of it, 6
   where a quad mixes them. Which pixels of a lane0 quad read 6 shows
   whether the gradients are per quad or per row and column.
+- 'exp adjust h v': the baseline with the fetch constant's horizontal and
+  vertical gradient exponent biases: level 2 + max(h, v), clamped to 0-6,
+  where they apply, 2 where they don't.
+- 'register exp adjust h v': the same four texels a pixel as register
+  gradients.
 """
 
 import os
@@ -43,7 +48,10 @@ import xenos as x  # noqa: E402
 
 TEX_LVL = 4
 C_SCALE = 80
+C_GRADIENTS = 81
 PATTERNS = ('checker', 'half', 'single', 'lane0')
+EXP_ADJUSTS = [(n, n) for n in (-16, -15, -8, -2, -1, 1, 2, 15)] + [
+    (1, 0), (0, 1)]
 on, mov, NOP = psflow1.on, psflow1.mov, psflow1.NOP
 
 
@@ -67,13 +75,19 @@ def build(suite):
                                    for d in range(6 * texlod.MIP_SPACING)])
     constants = psflow1.constants()
     constants[256 + C_SCALE] = [gpugen.f2w(1 / 16)] * 2 + [0, 0]
-    fetches = psflow1.fetch_constants()
-    fetches[TEX_LVL] = (gpugen.texture_constant(
-        texlod.F8888, side, side, pitch=side, mips=texlod.LEVELS),
-        ('lvl base', 'lvl mips'))
+    constants[256 + C_GRADIENTS] = [gpugen.f2w(1 / 16), 0, 0,
+                                    gpugen.f2w(1 / 16)]
+
+    def fetch_constants(**constant):
+        out = psflow1.fetch_constants()
+        out[TEX_LVL] = (gpugen.texture_constant(
+            texlod.F8888, side, side, pitch=side, mips=texlod.LEVELS,
+            **constant), ('lvl base', 'lvl mips'))
+        return out
+
     exports = [[gpugen.export_copy(3)], [gpugen.export_copy(2)]]
 
-    def test(name, flow):
+    def test(name, flow, **constant):
         def body(s):
             s.exec_([mov(2, x.r(1, 'xyxy'), mask=0xC)])
             flow(s)
@@ -83,7 +97,7 @@ def build(suite):
                                                       serialize=True),
                    program_cntl=psflow1.PROGRAM_CNTL,
                    registers=psflow1.registers(), draw=psflow1.RECT_DRAW,
-                   fetch_constants=fetches)
+                   fetch_constants=fetch_constants(**constant))
 
     test('baseline', lambda s: s.exec_([coords(), fetch()]))
 
@@ -112,3 +126,19 @@ def build(suite):
     for name in PATTERNS:
         test(f'coords predicated {name}', lambda s, name=name: s.exec_(
             [on(name), coords(True), fetch()]))
+
+    def register_gradients(s):
+        s.exec_([coords(), mov(4, x.c(C_GRADIENTS))])
+        s.exec_([x.set_texture_state(x.FETCH_SET_GRADIENTS_HORZ, 4,
+                                     'xy').serialized(),
+                 x.set_texture_state(x.FETCH_SET_GRADIENTS_VERT, 4, 'zw'),
+                 x.tfetch(3, 2, 'xy', TEX_LVL,
+                          use_reg_gradients=True).serialized()])
+
+    for h, v in EXP_ADJUSTS:
+        test(f'exp adjust {h} {v}', lambda s: s.exec_([coords(), fetch()]),
+             grad_exp_adjust=(h, v))
+    test('register baseline', register_gradients)
+    for h, v in EXP_ADJUSTS:
+        test(f'register exp adjust {h} {v}', register_gradients,
+             grad_exp_adjust=(h, v))
