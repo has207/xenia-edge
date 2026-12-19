@@ -48,7 +48,7 @@ WSL = sys.platform == 'linux' and 'microsoft' in platform.uname().release.lower(
 def default_xenia():
     release = os.path.join(xamgen.REPO, 'build', 'bin')
     if sys.platform == 'win32' or WSL:
-        return os.path.join(release, 'Windows', 'Release', 'xenia_edge.exe')
+        return os.path.join(release, 'Windows', 'Release', 'xenia.exe')
     if sys.platform == 'darwin':
         return os.path.join(release, 'macOS', 'Release', 'Xenia-edge.app')
     return os.path.join(release, 'Linux', 'Release', 'xenia_edge')
@@ -138,7 +138,8 @@ def crash_dumps(started):
     if not os.path.isdir(folder):
         return folder, []
     return folder, [d for d in os.listdir(folder) if d.lower().startswith(
-        'xenia_edge') and os.path.getmtime(os.path.join(folder, d)) >= started]
+        os.path.basename(XENIA).lower()) and
+        os.path.getmtime(os.path.join(folder, d)) >= started]
 
 
 def decode_into(outdir, where, results_path):

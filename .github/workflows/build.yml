@@ -406,7 +406,7 @@ jobs:
       - name: Prepare artifacts
         id: prepare_artifacts
         run: |
-          $binary = 'build\bin\Windows\Release\xenia_edge.exe'
+          $binary = 'build\bin\Windows\Release\xenia.exe'
           if ((get-item $binary).Length -le 100000) {
             echo "::error::$binary is too small."
           }

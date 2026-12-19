@@ -2093,8 +2093,7 @@ void EmulatorWindow::ExportScreenshot(const xe::ui::RawImage& image) {
     return;
   }
 
-  // Find where xenia.exe or xenia_edge.exe is located and create a
-  // screenshots folder
+  // Find where the executable is located and create a screenshots folder
   auto screenshot_path =
       (xe::filesystem::GetExecutableFolder() / "screenshots" / title_id);
 

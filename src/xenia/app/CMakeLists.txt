@@ -9,6 +9,10 @@ endif()
 if(APPLE)
   # Drives the .app bundle directory name and the binary in Contents/MacOS/.
   set_target_properties(xenia-app PROPERTIES OUTPUT_NAME "Xenia-edge")
+elseif(WIN32)
+  # NVIDIA's driver applies its "Metrologic X4Metrolog" profile to any exe whose
+  # name starts with x and is 13 or more characters long.
+  set_target_properties(xenia-app PROPERTIES OUTPUT_NAME "xenia")
 else()
   set_target_properties(xenia-app PROPERTIES OUTPUT_NAME "xenia_edge")
 endif()
