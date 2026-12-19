@@ -9,10 +9,12 @@ Run with --help or no arguments for possible commands.
 from multiprocessing import Pool
 from functools import partial
 from argparse import ArgumentParser, ArgumentTypeError
+from datetime import datetime, timezone
 from glob import glob
-from json import loads as jsonloads
+from json import dump as jsondump, loads as jsonloads
 import hashlib
 import os
+import re
 from re import fullmatch as re_fullmatch
 import platform
 from shutil import rmtree, copy2, which as shutil_which
@@ -522,8 +524,69 @@ def download_github_release_asset(repo, tag, name, path):
         f.write(r.read())
 
 
+def parse_live_date(text):
+    """Returns a date in a title storage log as a FILETIME."""
+    exact = re.search(r"\(0x([0-9A-F]{16})\)$", text)
+    if exact:
+        return int(exact[1], 16)
+    date = datetime.strptime(text.split(" (")[0], "%d/%m/%Y - %H:%M:%S")
+    seconds = int(date.replace(tzinfo=timezone.utc).timestamp())
+    return (seconds + 11644473600) * 10000000
+
+
+def write_xstorage_index(repo_path, raw_url, path):
+    """Writes the index of the title files Xbox Live kept to path.
+
+    They're archived in the repo at repo_path, where a log for each title gives
+    their sizes, dates and SHA-1 as Live listed them. The index leaves out files
+    the repo has under another path. raw_url followed by the commit is where the
+    repo's files download from. Raises ValueError or KeyError when the logs
+    don't read as expected.
+    """
+    def git(*args):
+        return subprocess.check_output(["git", "-C", repo_path, *args],
+                                       encoding="utf-8")
+
+    commit = git("rev-parse", "HEAD").strip()
+    archived = set(
+        git("ls-tree", "-r", "-z", "--name-only", "HEAD").split("\0"))
+    titles = {}
+    logs_dir = os.path.join(repo_path, "$Logs")
+    for log_name in sorted(os.listdir(logs_dir)):
+        with open(os.path.join(logs_dir, log_name), encoding="utf-8") as f:
+            log = f.read()
+        entries = re.split(r"^File\[\d+\]: ", log, flags=re.MULTILINE)[1:]
+        total = re.search(r"^XStorageEnumerate: .* - Total: (\d+)$", log,
+                          re.MULTILINE)
+        if total and int(total[1]) != len(entries):
+            raise ValueError(f"{log_name} has {len(entries)} of {total[1]} files")
+        for entry in entries:
+            server_path = entry.split("\n", 1)[0]
+            file = re_fullmatch(r"//title\.([0-9a-f]{8})/t:\1/(.+)", server_path)
+            if not file:
+                raise ValueError(f"{log_name} has {server_path}")
+            title_id, name = file[1].upper(), file[2]
+            if f"{title_id}/{name}" not in archived:
+                continue
+            fields = dict(re.findall(r"^ *(\w+): (.+)$", entry, re.MULTILINE))
+            titles.setdefault(title_id, []).append({
+                "name": name,
+                "size": int(fields["StorageSize"].split()[0]),
+                "created": parse_live_date(fields["Created"]),
+                "modified": parse_live_date(fields["Modified"]),
+                "sha1": re_fullmatch(r"[0-9A-F]{40}", fields["SHA1"])[0],
+            })
+    if not titles:
+        raise ValueError("the logs name no archived files")
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as f:
+        jsondump({"url": f"{raw_url}/{commit}/", "titles": titles}, f,
+                 separators=(",", ":"))
+
+
 def fetch_data_repos():
-    """Fetches data repositories (game-patches, game-compat, controller db)
+    """Fetches data repositories (game-patches, game-compat, controller db,
+    title storage index)
     into build/data_repos/.
 
     Removes and re-clones all data repos fresh each time. They are not submodules
@@ -560,6 +623,12 @@ def fetch_data_repos():
             "branch": "master",
             "sparse_paths": ["gamecontrollerdb.txt"],
         },
+        {
+            "name": "TitleManagedStorageArchiveXbox360",
+            "url": "https://github.com/AdrianCassar/TitleManagedStorageArchiveXbox360.git",
+            "branch": "main",
+            "sparse_paths": ["/$Logs/"],
+        },
     ]
 
     # Clone each repo fresh
@@ -589,6 +658,17 @@ def fetch_data_repos():
                 repo["url"],
                 repo_path,
             ])
+
+    print("  - indexing Xbox Live title storage...")
+    try:
+        write_xstorage_index(
+            os.path.join(data_dir, "TitleManagedStorageArchiveXbox360"),
+            "https://raw.githubusercontent.com/AdrianCassar/"
+            "TitleManagedStorageArchiveXbox360",
+            os.path.join(data_dir, "xstorage", "xstorage.json"))
+    except (LookupError, OSError, TypeError, ValueError) as e:
+        print_error(f"the title storage archive's logs can't be read: {e!r}")
+        sys.exit(1)
 
     # Assemble the game-compatibility bake dir. compatibility_data.json comes
     # from the xenia-canary/game-compatibility release. master.json is vendored.
@@ -1117,7 +1197,7 @@ class FetchDataCommand(Command):
         super(FetchDataCommand, self).__init__(
             subparsers,
             name="fetchdata",
-            help_short="Fetches data repositories (game-patches, game-compat, controller db).",
+            help_short="Fetches data repositories (game-patches, game-compat, controller db, title storage index).",
             *args, **kwargs)
 
     def execute(self, args, pass_args, cwd):

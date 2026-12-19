@@ -49,6 +49,11 @@ class XLiveBaseApp : public App {
   X_HRESULT XOnlineQuerySearch(uint32_t task_ptr);
   X_HRESULT XStorageBuildServerPath(uint32_t args_ptr);
   X_HRESULT XStorageDownloadToMemory(uint32_t task_ptr);
+  // Downloads the file XStorageDownloadToMemory asks for first when Live had a
+  // newer one than Xenia keeps. None when no download started, otherwise this
+  // finishes the request and frees its task.
+  std::optional<X_HRESULT> StartStorageDownload(uint32_t task_ptr,
+                                                uint32_t overlapped_ptr);
   X_HRESULT XStorageUploadFromMemory(uint32_t task_ptr);
   X_HRESULT XStorageDelete(uint32_t task_ptr);
   // Frees the task once done, since it finishes by itself.

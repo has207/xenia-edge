@@ -564,6 +564,15 @@ class Emulator {
   using DiscPicker = std::function<std::filesystem::path()>;
   void set_disc_picker(DiscPicker picker) { disc_picker_ = std::move(picker); }
 
+  // GETs a URL into memory, blocking. False if that fails. Called on any
+  // thread, also by several at once. Empty without an app to download through.
+  using Downloader =
+      std::function<bool(const std::string& url, std::vector<uint8_t>& out)>;
+  const Downloader& downloader() const { return downloader_; }
+  void set_downloader(Downloader downloader) {
+    downloader_ = std::move(downloader);
+  }
+
   void WaitUntilExit();
 
   // Reports a crash of the calling guest thread at pc, which fault describes,
@@ -693,6 +702,7 @@ class Emulator {
   mutable std::mutex inserted_disc_mutex_;
   std::optional<InsertedDisc> inserted_disc_;
   DiscPicker disc_picker_;
+  Downloader downloader_;
   std::atomic<bool> picking_disc_{false};
   // Set by the UI, cleared by whichever thread launches.
   mutable std::mutex running_xbe_mutex_;

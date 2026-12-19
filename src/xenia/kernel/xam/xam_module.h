@@ -23,6 +23,7 @@
 #include "xenia/cpu/export_resolver.h"
 #include "xenia/kernel/kernel_module.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/xam/live_storage_downloads.h"
 #include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_task.h"
 #include "xenia/kernel/xam/xam_xhttp.h"
@@ -99,6 +100,8 @@ class XamModule : public KernelModule {
     return xhttp_state_;
   }
 
+  StorageDownloads& storage_downloads() { return *storage_downloads_; }
+
   using LocalPresences = std::array<LocalPresence, XUserMaxUserCount>;
   LocalPresences local_presence();
   // Changes user |user_index|'s presence with it locked. |edit| must not call
@@ -130,6 +133,8 @@ class XamModule : public KernelModule {
   std::unordered_map<uint32_t, XNetBlock> xnet_blocks_;
 
   std::shared_ptr<XHttpState> xhttp_state_ = CreateXHttpState();
+  const std::shared_ptr<StorageDownloads> storage_downloads_ =
+      std::make_shared<StorageDownloads>();
 
   // Never held while waiting on anything else.
   std::mutex presence_mutex_;

@@ -28,6 +28,10 @@ target_include_directories(xenia-kernel PRIVATE
   $<TARGET_PROPERTY:xenia-ui,BINARY_DIR>)
 xe_target_defaults(xenia-kernel)
 
+# What files titles kept on Live and where to download them.
+xe_embed_compressed_bundle(xenia-kernel
+    "${PROJECT_SOURCE_DIR}/build/data_repos/xstorage/xstorage.json" xstorage)
+
 if(XENIA_BUILD_TESTS)
   set(CMAKE_FOLDER "tests")
   add_subdirectory(testing)

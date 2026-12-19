@@ -10,12 +10,15 @@
 #ifndef XENIA_KERNEL_XAM_LIVE_STORAGE_H_
 #define XENIA_KERNEL_XAM_LIVE_STORAGE_H_
 
+#include <array>
 #include <cstdint>
 #include <filesystem>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 // Files titles keep in Live storage (shared by all players, per user, or game
 // clips) and where Xenia stores them instead.
@@ -46,6 +49,20 @@ struct StoredFile {
 // file on every host.
 std::optional<StoredFile> FindStoredFile(std::string_view server_path);
 
+// The title and name in the server path of a title's shared file. In a path to
+// list files by, the name is a pattern. Nullopt for other paths.
+struct TitlePath {
+  uint32_t title_id = 0;
+  std::string_view name;
+};
+std::optional<TitlePath> ParseTitlePath(std::string_view server_path);
+
+// Whether a title can have a shared file called |name|.
+bool IsTitleFileName(std::string_view name);
+
+// The folder of a title's shared files under the storage folder.
+std::filesystem::path TitleFolder(uint32_t title_id);
+
 // A storage request as titles send it, big-endian: user index, server path
 // length in characters, the path, then the size and address of the file's
 // buffer. Deletes have no buffer.
@@ -59,6 +76,61 @@ struct StorageRequest {
 // memory.
 std::optional<StorageRequest> ParseStorageRequest(
     std::span<const uint8_t> request, bool has_buffer);
+
+// A request to list files, which ends in how many to skip and the most to
+// return instead of a buffer.
+struct ListRequest {
+  uint32_t user_index = 0;
+  std::u16string path;
+  uint32_t start = 0;
+  uint32_t limit = 0;
+};
+// Nullopt if the request is too short.
+std::optional<ListRequest> ParseListRequest(std::span<const uint8_t> request);
+
+// A file shared by a title's players. The times are FILETIMEs.
+struct TitleFile {
+  std::string name;
+  uint32_t size = 0;
+  uint64_t created = 0;
+  uint64_t modified = 0;
+  // Only set for Live's.
+  std::array<uint8_t, 20> sha1 = {};
+};
+
+// Whether |local| was modified after |live|, to the second as some hosts keep
+// no more.
+bool NewerThanLive(const TitleFile& local, const TitleFile& live);
+
+// The files in either list, newest first. One in both is listed once as the
+// newer of the two.
+std::vector<TitleFile> MergeTitleFiles(std::span<const TitleFile> live,
+                                       std::span<const TitleFile> local);
+
+// The shared files Live had and where they can be downloaded.
+class LiveFiles {
+ public:
+  // Reads the index the build makes. Nullopt if it isn't one.
+  static std::optional<LiveFiles> Parse(std::string_view json);
+
+  std::span<const TitleFile> List(uint32_t title_id) const;
+  // Null if Live had no such file. Ignores case.
+  const TitleFile* Find(uint32_t title_id, std::string_view name) const;
+
+  // Where |file| of title |title_id| can be downloaded.
+  std::string Url(uint32_t title_id, const TitleFile& file) const;
+
+ private:
+  std::string url_;
+  std::map<uint32_t, std::vector<TitleFile>> titles_;
+};
+
+// Fills |results|, a buffer at guest address |address|, with
+// XSTORAGE_ENUMERATE_RESULTS for |files| of title |title_id|, skipping |start|
+// and returning up to |limit| of those that fit. False if not even one does.
+bool WriteTitleFiles(std::span<uint8_t> results, uint32_t address,
+                     uint32_t title_id, std::span<const TitleFile> files,
+                     uint32_t start, uint32_t limit);
 
 }  // namespace xe::kernel::xam
 

@@ -13,31 +13,43 @@
 #include <cstring>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <future>
 #include <memory>
 #include <span>
 #include <string>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <vector>
 
+#include "xenia/base/cvar.h"
+#include "xenia/base/embedded_bundle.h"
 #include "xenia/base/filesystem.h"
+#include "xenia/base/filesystem_wildcard.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/string.h"
 #include "xenia/base/utf8.h"
 #include "xenia/emulator.h"
 #include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/live_storage.h"
+#include "xenia/kernel/xam/live_storage_downloads.h"
 #include "xenia/kernel/xam/user_profile.h"
 #include "xenia/kernel/xam/xam_live.h"
+#include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/kernel/xenumerator.h"
+#include "xenia/kernel/xevent.h"
 #include "xenia/kernel/xthread.h"
 #include "xenia/net/live_directory.h"
 #include "xenia/net/title_servers/query_search.h"
 
+#include "embedded_bundle_xstorage.h"
+
 #include <asio.hpp>
+
+DECLARE_bool(network_live_local_only);
 
 struct XONLINE_SERVICE_INFO {
   xe::be<uint32_t> id;
@@ -396,12 +408,17 @@ std::optional<X_HRESULT> XLiveBaseApp::StartRequest(uint32_t message,
                                                     uint32_t overlapped_ptr) {
   const uint32_t task_ptr =
       RequestTask(memory_, message, buffer_ptr, buffer_length);
-  if (!task_ptr || xe::load_and_swap<uint32_t>(memory_->TranslateVirtual(
-                       task_ptr)) != kFindUsersRequest) {
+  if (!task_ptr) {
     return std::nullopt;
   }
-  XELOGD("XUserFindUsers({:08X})", task_ptr);
-  return XUserFindUsers(task_ptr, overlapped_ptr);
+  switch (xe::load_and_swap<uint32_t>(memory_->TranslateVirtual(task_ptr))) {
+    case kFindUsersRequest:
+      XELOGD("XUserFindUsers({:08X})", task_ptr);
+      return XUserFindUsers(task_ptr, overlapped_ptr);
+    case kStorageDownloadRequest:
+      return StartStorageDownload(task_ptr, overlapped_ptr);
+  }
+  return std::nullopt;
 }
 
 // Titles allocate a started request's task with XamAlloc and leave it to be
@@ -460,26 +477,6 @@ X_HRESULT XLiveBaseApp::XStringVerify(uint32_t task_ptr) {
   std::memset(results, 0, size);
   xe::store_and_swap<uint16_t>(results, count);
   xe::store_and_swap<uint32_t>(results + 2, results_ptr + kResponseSize);
-  return X_E_SUCCESS;
-}
-
-X_HRESULT XLiveBaseApp::XStorageEnumerate(uint32_t task_ptr) {
-  auto task = memory_->TranslateVirtual(task_ptr);
-  const uint32_t results_ptr =
-      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset);
-  const uint32_t results_size =
-      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset + 4);
-  if (!results_ptr) {
-    return X_E_INVALIDARG;
-  }
-  // XSTORAGE_ENUMERATE_RESULTS: the total, how many are returned and where.
-  // There is no storage server so nothing is ever stored.
-  if (results_size < 12) {
-    return X_E_INSUFFICIENT_BUFFER;
-  }
-  auto results = memory_->TranslateVirtual(results_ptr);
-  std::memset(results, 0, 12);
-  xe::store_and_swap<uint32_t>(results + 8, results_ptr + 12);
   return X_E_SUCCESS;
 }
 
@@ -545,6 +542,47 @@ X_HRESULT XLiveBaseApp::XStorageBuildServerPath(uint32_t args_ptr) {
 // Where Xenia keeps the files titles keep on Live.
 static std::filesystem::path StorageFolder(KernelState* kernel_state) {
   return kernel_state->emulator()->storage_root() / "xstorage";
+}
+
+// The shared files Live had, none when the build had no index of them.
+static const xam::LiveFiles& LiveIndex() {
+  static const xam::LiveFiles index = [] {
+    std::optional<xam::LiveFiles> parsed;
+    xe::EmbeddedBundle(xe::embedded_bundle_xstorage::kBundleData,
+                       xe::embedded_bundle_xstorage::kBundleSize)
+        .ForEach([&parsed](std::string_view, std::string_view json) {
+          parsed = xam::LiveFiles::Parse(json);
+        });
+    if (!parsed) {
+      XELOGW("XStorage: this build doesn't know the files Live had");
+      return xam::LiveFiles();
+    }
+    return *std::move(parsed);
+  }();
+  return index;
+}
+
+static bool CanDownload(KernelState* kernel_state) {
+  return !cvars::network_live_local_only &&
+         kernel_state->emulator()->downloader();
+}
+
+// The shared files of title |title_id| Xenia keeps.
+static std::vector<xam::TitleFile> KeptTitleFiles(KernelState* kernel_state,
+                                                  uint32_t title_id) {
+  std::vector<xam::TitleFile> files;
+  for (const auto& info : xe::filesystem::ListFiles(
+           StorageFolder(kernel_state) / xam::TitleFolder(title_id))) {
+    std::string name = xe::path_to_utf8(info.name);
+    if (info.type == xe::filesystem::FileInfo::Type::kFile &&
+        info.name.extension() != ".partial" && xam::IsTitleFileName(name)) {
+      files.push_back({.name = std::move(name),
+                       .size = uint32_t(info.total_size),
+                       .created = info.create_timestamp,
+                       .modified = info.write_timestamp});
+    }
+  }
+  return files;
 }
 
 // A storage request and the file it names.
@@ -629,33 +667,117 @@ X_HRESULT XLiveBaseApp::XStorageDownloadToMemory(uint32_t task_ptr) {
   return X_E_SUCCESS;
 }
 
+std::optional<X_HRESULT> XLiveBaseApp::StartStorageDownload(
+    uint32_t task_ptr, uint32_t overlapped_ptr) {
+  StorageTask storage;
+  if (!CanDownload(kernel_state_) ||
+      ReadStorageTask(kernel_state_, task_ptr, true, storage)) {
+    return std::nullopt;
+  }
+  const auto title = xam::ParseTitlePath(storage.path);
+  const auto* live =
+      title ? LiveIndex().Find(title->title_id, title->name) : nullptr;
+  auto path = StorageFolder(kernel_state_) / storage.file.path;
+  if (!live || !xam::NeedsDownload(*live, path)) {
+    return std::nullopt;
+  }
+  auto finish = [this, task_ptr] {
+    const X_HRESULT result = XStorageDownloadToMemory(task_ptr);
+    memory_->SystemHeapFree(task_ptr);
+    return result;
+  };
+  auto start = [&](std::function<void()> done) {
+    return kernel_state_->GetKernelModule<XamModule>("xam.xex")
+        ->storage_downloads()
+        .Start(kernel_state_->emulator()->downloader(),
+               LiveIndex().Url(title->title_id, *live), *live, std::move(path),
+               std::move(done));
+  };
+  if (overlapped_ptr) {
+    kernel_state_->PendOverlapped(overlapped_ptr);
+    const X_HANDLE thread = XThread::GetCurrentThreadHandle();
+    if (!start([this, finish, overlapped_ptr, thread] {
+          const auto completion = CompleteRequest(finish());
+          kernel_state_->CompleteOverlappedEx(overlapped_ptr, completion.result,
+                                              completion.extended_error,
+                                              completion.length, thread);
+        })) {
+      return std::nullopt;
+    }
+    return X_ERROR_IO_PENDING;
+  }
+  auto done = object_ref<XEvent>(new XEvent(kernel_state_, true));
+  done->Initialize(true, false);
+  auto result = std::make_shared<X_HRESULT>(X_E_FAIL);
+  if (!start([finish, done, result] {
+        *result = finish();
+        done->Set(0, false);
+      })) {
+    return std::nullopt;
+  }
+  // The results may be in this thread's stack.
+  done->Wait(0, 0, 0, nullptr, false);
+  return *result;
+}
+
+X_HRESULT XLiveBaseApp::XStorageEnumerate(uint32_t task_ptr) {
+  auto task = memory_->TranslateVirtual(task_ptr);
+  const uint32_t request_ptr =
+      xe::load_and_swap<uint32_t>(task + kTaskRequestOffset);
+  const uint32_t request_size =
+      xe::load_and_swap<uint32_t>(task + kTaskRequestOffset + 4);
+  const uint32_t results_ptr =
+      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset);
+  const uint32_t results_size =
+      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset + 4);
+  if (!request_ptr || !results_ptr) {
+    return X_E_INVALIDARG;
+  }
+  const auto request = xam::ParseListRequest(
+      {memory_->TranslateVirtual<const uint8_t*>(request_ptr), request_size});
+  if (!request) {
+    return X_E_INVALIDARG;
+  }
+  const std::string path = xe::to_utf8_lossy(request->path);
+  // Users' own files aren't listed.
+  const auto title = xam::ParseTitlePath(path);
+  std::vector<xam::TitleFile> files;
+  if (title && LiveConnected(kernel_state_)) {
+    files = xam::MergeTitleFiles(
+        CanDownload(kernel_state_) ? LiveIndex().List(title->title_id)
+                                   : std::span<const xam::TitleFile>(),
+        KeptTitleFiles(kernel_state_, title->title_id));
+    xe::filesystem::WildcardEngine pattern;
+    pattern.SetRule(title->name);
+    std::erase_if(files, [&pattern](const xam::TitleFile& file) {
+      return !pattern.Match(file.name);
+    });
+  }
+  XELOGI("XStorageEnumerate: {}, {} files", path, files.size());
+  return xam::WriteTitleFiles(
+             {memory_->TranslateVirtual(results_ptr), results_size},
+             results_ptr, title ? title->title_id : 0, files, request->start,
+             request->limit)
+             ? X_E_SUCCESS
+             : X_E_INSUFFICIENT_BUFFER;
+}
+
 X_HRESULT XLiveBaseApp::XStorageUploadFromMemory(uint32_t task_ptr) {
   StorageTask storage;
   if (const X_HRESULT error =
           ReadStorageTask(kernel_state_, task_ptr, true, storage)) {
     return error;
   }
-  const auto path = StorageFolder(kernel_state_) / storage.file.path;
-  // Written to a temporary file first so a failed write leaves the old file
-  // intact.
-  auto partial = path;
-  partial += ".partial";
-  std::error_code ec;
-  std::filesystem::create_directories(path.parent_path(), ec);
-  if (!ec && xe::filesystem::WriteAllBytes(
-                 partial, {memory_->TranslateVirtual<const uint8_t*>(
-                               storage.request.buffer_address),
-                           storage.request.buffer_size})) {
-    std::filesystem::rename(partial, path, ec);
-    if (!ec) {
-      XELOGI("XStorageUploadFromMemory: {}, {} bytes", storage.path,
-             storage.request.buffer_size);
-      return X_E_SUCCESS;
-    }
+  if (!xam::SaveStoredFile(StorageFolder(kernel_state_) / storage.file.path,
+                           {memory_->TranslateVirtual<const uint8_t*>(
+                                storage.request.buffer_address),
+                            storage.request.buffer_size})) {
+    XELOGE("XStorageUploadFromMemory: couldn't keep {}", storage.path);
+    return X_E_FAIL;
   }
-  std::filesystem::remove(partial, ec);
-  XELOGE("XStorageUploadFromMemory: couldn't keep {}", storage.path);
-  return X_E_FAIL;
+  XELOGI("XStorageUploadFromMemory: {}, {} bytes", storage.path,
+         storage.request.buffer_size);
+  return X_E_SUCCESS;
 }
 
 X_HRESULT XLiveBaseApp::XStorageDelete(uint32_t task_ptr) {

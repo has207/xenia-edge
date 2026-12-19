@@ -11,8 +11,10 @@
 #include <cstdlib>
 #include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "xenia/app/discord/discord_presence.h"
 #include "xenia/app/emulator_window.h"
@@ -29,6 +31,7 @@
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/net/internet_transport.h"
 #include "xenia/ui/file_picker.h"
+#include "xenia/ui/http_download.h"
 #include "xenia/ui/redist_installer_wx.h"
 #include "xenia/ui/window.h"
 #include "xenia/ui/window_listener.h"
@@ -322,6 +325,10 @@ class EmulatorApp final : public xe::ui::WindowedApp {
   void EmulatorThread();
   void ShutdownEmulatorThreadFromUIThread();
 
+  // What the emulator downloads through, for one thread at a time.
+  std::unique_ptr<ui::HttpDownloader> downloader_;
+  std::mutex downloader_mutex_;
+
   std::unique_ptr<Emulator> emulator_;
   std::unique_ptr<EmulatorWindow> emulator_window_;
 
@@ -510,6 +517,12 @@ bool EmulatorApp::OnInitialize() {
   // Create the emulator but don't initialize so we can setup the window.
   emulator_ =
       std::make_unique<Emulator>("", storage_root, content_root, cache_root);
+  downloader_ = std::make_unique<ui::HttpDownloader>();
+  emulator_->set_downloader(
+      [this](const std::string& url, std::vector<uint8_t>& out) {
+        std::lock_guard lock(downloader_mutex_);
+        return downloader_->DownloadToMemory(url, out);
+      });
 
 #if XE_PLATFORM_WIN32 && XE_ARCH_AMD64 == 1
   if (cvars::enable_rdrand_ntdll_patch) {

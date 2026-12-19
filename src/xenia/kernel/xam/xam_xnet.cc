@@ -85,7 +85,8 @@ DEFINE_string(network_tunnel_address, "255.255.255.255",
 DEFINE_bool(network_live_local_only, false,
             "Keeps Live sessions on the local network. They aren't listed on "
             "the Nostr relays, searches don't look there and players over "
-            "the internet can't join them.",
+            "the internet can't join them. Files titles kept on Live aren't "
+            "downloaded.",
             "Network");
 DEFINE_string(network_test_room, "",
               "For testing play over the internet: Xenia instances that set "

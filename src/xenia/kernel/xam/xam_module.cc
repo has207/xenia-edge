@@ -147,6 +147,7 @@ std::optional<net::secure::RegistrationKeys> XamModule::title_keys() {
 }
 
 void XamModule::ShutdownXNet() {
+  storage_downloads_->Stop();
   // Asked outside xnet_mutex_, as online() takes the XNet's own. The
   // reference goes before the move below, so the XNet still ends there.
   bool online;
