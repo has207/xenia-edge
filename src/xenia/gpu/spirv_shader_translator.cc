@@ -650,6 +650,8 @@ void SpirvShaderTranslator::StartTranslation() {
       {"alpha_to_mask", offsetof(SystemConstants, alpha_to_mask), type_uint_},
       {"zpd_counter_index", offsetof(SystemConstants, zpd_counter_index),
        type_uint_},
+      {"textures_float16_byte_filter",
+       offsetof(SystemConstants, textures_float16_byte_filter), type_uint_},
       {"guard_band_discard_adj",
        offsetof(SystemConstants, guard_band_discard_adj), type_float2_},
       {"color_exp_bias", offsetof(SystemConstants, color_exp_bias),

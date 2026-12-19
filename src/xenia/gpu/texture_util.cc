@@ -656,6 +656,26 @@ void GetClampModesForDimension(const xenos::xe_gpu_texture_fetch_t& fetch,
   }
 }
 
+bool IsFloat16ByteFiltered(const xenos::xe_gpu_texture_fetch_t& fetch) {
+  if (fetch.format != xenos::TextureFormat::k_16_FLOAT &&
+      fetch.format != xenos::TextureFormat::k_16_16_FLOAT &&
+      fetch.format != xenos::TextureFormat::k_16_16_16_16_FLOAT) {
+    return false;
+  }
+  if (fetch.dimension != xenos::DataDimension::k2DOrStacked ||
+      (fetch.stacked && fetch.size_2d.stack_depth)) {
+    return false;
+  }
+  if (xenos::ClampModeUsesBorder(fetch.clamp_x) ||
+      xenos::ClampModeUsesBorder(fetch.clamp_y)) {
+    return false;
+  }
+  uint32_t mip_max_level;
+  GetSubresourcesFromFetchConstant(fetch, nullptr, nullptr, nullptr, nullptr,
+                                   nullptr, nullptr, &mip_max_level);
+  return !mip_max_level;
+}
+
 }  // namespace texture_util
 }  // namespace gpu
 }  // namespace xe

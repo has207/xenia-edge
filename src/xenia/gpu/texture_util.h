@@ -355,6 +355,11 @@ void GetClampModesForDimension(const xenos::xe_gpu_texture_fetch_t& fetch,
                                xenos::ClampMode& clamp_y_out,
                                xenos::ClampMode& clamp_z_out);
 
+// Whether linear 2D fetches from the texture filter it in the shader like the
+// Xenos, which lerps the two bytes of each 16-bit float separately. Only for
+// single level 2D textures without border addressing.
+bool IsFloat16ByteFiltered(const xenos::xe_gpu_texture_fetch_t& fetch);
+
 }  // namespace texture_util
 }  // namespace gpu
 }  // namespace xe

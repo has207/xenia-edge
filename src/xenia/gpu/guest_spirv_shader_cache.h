@@ -175,6 +175,8 @@ class GuestSpirvShaderCache {
   // Whether a 2D fetch of the shader is from a 3D or a stacked texture, so the
   // modification has to translate 2D fetches as 3D ones.
   bool IsFetch2DFrom3D(const Shader& shader) const;
+  // Whether the shader filters a 16-bit float texture byte by byte.
+  bool IsFloat16ByteFilterUsed(const Shader& shader) const;
   // With SpirvShaderTranslator::Features::alpha_7e3_framebuffer_fetch, the 7e3
   // color render targets with alpha writes that fixed-function blending can't
   // keep at 2 bits, so the shader blends them.

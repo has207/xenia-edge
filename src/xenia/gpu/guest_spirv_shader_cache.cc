@@ -13,6 +13,7 @@
 #include "xenia/base/logging.h"
 #include "xenia/base/math.h"
 #include "xenia/gpu/draw_util.h"
+#include "xenia/gpu/gpu_flags.h"
 #include "xenia/gpu/register_file.h"
 #include "xenia/gpu/render_target_cache.h"
 #include "xenia/gpu/spirv_shader_translator.h"
@@ -104,6 +105,8 @@ uint64_t GuestSpirvShaderCache::GetVertexShaderModification(
   }
 
   modification.vertex.fetch_2d_as_3d = uint32_t(IsFetch2DFrom3D(shader));
+  modification.vertex.float16_byte_filter =
+      uint32_t(IsFloat16ByteFilterUsed(shader));
 
   // Written even when an expanding geometry shader writes its own.
   modification.vertex.flat_interpolator_copies =
@@ -116,6 +119,13 @@ uint64_t GuestSpirvShaderCache::GetVertexShaderModification(
 bool GuestSpirvShaderCache::IsFetch2DFrom3D(const Shader& shader) const {
   return translator_->features().fetch_2d_as_3d &&
          draw_util::IsFetch2DFrom3D(shader, register_file_);
+}
+
+bool GuestSpirvShaderCache::IsFloat16ByteFilterUsed(
+    const Shader& shader) const {
+  return cvars::texture_float16_byte_filter &&
+         translator_->features().image_fetch &&
+         draw_util::IsFloat16ByteFilterUsed(shader, register_file_);
 }
 
 uint32_t GuestSpirvShaderCache::GetAlpha7e3ShaderBlendedTargets(
@@ -323,6 +333,8 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
   }
 
   modification.pixel.fetch_2d_as_3d = uint32_t(IsFetch2DFrom3D(shader));
+  modification.pixel.float16_byte_filter =
+      uint32_t(IsFloat16ByteFilterUsed(shader));
   // A clear param_shade bit makes the interpolator flat.
   modification.pixel.interpolators_flat =
       uint32_t((interpolator_mask &

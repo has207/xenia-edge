@@ -268,3 +268,9 @@ DEFINE_bool(texture_border_color_frac, true,
             "uses it to apply border colors. Disabling it returns 0 and "
             "texture borders come out black in original Xbox titles.",
             "GPU");
+
+DEFINE_bool(texture_float16_byte_filter, true,
+            "Filter 16-bit float textures like the Xbox 360, which blends the "
+            "high and low bytes of each value separately. Disabling it uses "
+            "host filtering. Vulkan only.",
+            "GPU.Debug");

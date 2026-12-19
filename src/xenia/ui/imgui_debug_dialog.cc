@@ -30,6 +30,7 @@
 #include "xenia/ui/imgui_host_notification.h"
 
 DECLARE_int32(anisotropic_override);
+DECLARE_bool(texture_float16_byte_filter);
 DECLARE_bool(gpu_allow_invalid_fetch_constants);
 DECLARE_bool(half_pixel_offset);
 DECLARE_bool(depth_bias_shader_offset);
@@ -288,6 +289,7 @@ void ImGuiDebugDialog::SyncTextBuffers() {
 
 void ImGuiDebugDialog::LoadCurrentSettings() {
   anisotropic_override_ = cvars::anisotropic_override;
+  texture_float16_byte_filter_ = cvars::texture_float16_byte_filter;
   gpu_allow_invalid_fetch_constants_ = cvars::gpu_allow_invalid_fetch_constants;
   half_pixel_offset_ = cvars::half_pixel_offset;
   depth_bias_shader_offset_ = cvars::depth_bias_shader_offset;
@@ -598,6 +600,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
 
   bool show_common = AnyMatchesFilter({
       "anisotropic_override",
+      "texture_float16_byte_filter",
       "gpu_allow_invalid_fetch_constants",
       "half_pixel_offset",
       "submit_on_primary_buffer_end",
@@ -704,6 +707,18 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
               ApplyAnisoOverride(anisotropic_combo_index - 1);
             }
             ImGui::PopStyleColor(4);
+          }
+
+          if (MatchesFilter("texture_float16_byte_filter")) {
+            ImGui::TableNextRow();
+            ImGui::TableSetColumnIndex(0);
+            DrawLabelCell("texture_float16_byte_filter", "[Vulkan]");
+            ImGui::TableSetColumnIndex(1);
+            if (RightAlignedCheckbox("##texture_float16_byte_filter",
+                                     &texture_float16_byte_filter_)) {
+              ApplyBoolSetting("texture_float16_byte_filter",
+                               texture_float16_byte_filter_);
+            }
           }
 
           if (MatchesFilter("gpu_allow_invalid_fetch_constants")) {

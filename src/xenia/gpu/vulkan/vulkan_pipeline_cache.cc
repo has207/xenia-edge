@@ -106,6 +106,7 @@ std::unique_ptr<SpirvShaderTranslator> VulkanPipelineCache::CreateTranslator()
       command_processor_.GetVulkanDevice();
   SpirvShaderTranslator::Features features(vulkan_device);
   features.fetch_2d_as_3d = true;
+  features.image_fetch = true;
   return std::make_unique<SpirvShaderTranslator>(
       features, render_target_cache_.msaa_2x_attachments_supported(),
       render_target_cache_.msaa_2x_no_attachments_supported(),

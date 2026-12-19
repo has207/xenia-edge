@@ -1775,6 +1775,9 @@ bool MetalCommandProcessor::InitializeShaderTranslation() {
   spirv_features.rounding_mode_rte_float32 = false;
   spirv_features.fetch_2d_as_3d = true;
   spirv_features.alpha_7e3_framebuffer_fetch = true;
+  // TODO(has207): set image_fetch and fill textures_float16_byte_filter for
+  // texture_float16_byte_filter once spirv2air translates OpImageFetch from
+  // argument buffer textures (after xenios-jp/spirv2air#1).
 
   // Snapshotted so a compile thread can build its own translator without
   // reading the render target cache from off the draw thread.

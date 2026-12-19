@@ -77,6 +77,7 @@ class ImGuiDebugDialog : public ImGuiGamepadDialog {
   // Cached settings values.
   // Common Overrides
   int32_t anisotropic_override_;
+  bool texture_float16_byte_filter_;
   bool gpu_allow_invalid_fetch_constants_;
   bool half_pixel_offset_;
   bool submit_on_primary_buffer_end_;

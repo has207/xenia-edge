@@ -350,6 +350,34 @@ bool IsFetch2DFrom3D(const Shader& shader, const RegisterFile& regs) {
   return false;
 }
 
+bool IsFloat16ByteFilterUsed(const Shader& shader, const RegisterFile& regs) {
+  for (const Shader::TextureBinding& binding : shader.texture_bindings()) {
+    const ParsedTextureFetchInstruction& fetch_instr = binding.fetch_instr;
+    if (fetch_instr.opcode != ucode::FetchOpcode::kTextureFetch ||
+        fetch_instr.dimension != xenos::FetchOpDimension::k2D) {
+      continue;
+    }
+    xenos::xe_gpu_texture_fetch_t fetch =
+        regs.GetTextureFetch(binding.fetch_constant);
+    xenos::TextureFilter mag_filter =
+        fetch_instr.attributes.mag_filter ==
+                xenos::TextureFilter::kUseFetchConst
+            ? fetch.mag_filter
+            : fetch_instr.attributes.mag_filter;
+    xenos::TextureFilter min_filter =
+        fetch_instr.attributes.min_filter ==
+                xenos::TextureFilter::kUseFetchConst
+            ? fetch.min_filter
+            : fetch_instr.attributes.min_filter;
+    if (mag_filter == xenos::TextureFilter::kLinear &&
+        min_filter == xenos::TextureFilter::kLinear &&
+        texture_util::IsFloat16ByteFiltered(fetch)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // chrispy: todo, the int/float divides and the nan-checked mins show up
 // relatively high on uprof when i uc to 1.7ghz
 void GetHostViewportInfo(GetViewportInfoArgs* XE_RESTRICT args,

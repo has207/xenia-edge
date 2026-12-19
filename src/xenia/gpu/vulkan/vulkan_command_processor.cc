@@ -7031,6 +7031,26 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
     system_constants_.textures_resolved = textures_resolved;
   }
 
+  // Textures filtered byte by byte.
+  {
+    uint32_t textures_float16_byte_filter = 0;
+    if (cvars::texture_float16_byte_filter) {
+      uint32_t textures_remaining = used_texture_mask;
+      uint32_t texture_index;
+      while (xe::bit_scan_forward(textures_remaining, &texture_index)) {
+        textures_remaining &= ~(UINT32_C(1) << texture_index);
+        textures_float16_byte_filter |=
+            uint32_t(texture_util::IsFloat16ByteFiltered(
+                regs.GetTextureFetch(texture_index)))
+            << texture_index;
+      }
+    }
+    dirty |= system_constants_.textures_float16_byte_filter !=
+             textures_float16_byte_filter;
+    system_constants_.textures_float16_byte_filter =
+        textures_float16_byte_filter;
+  }
+
   // Textures loaded scaled with the guest size of the scissor, likely mapped to
   // the pixels one to one.
   {

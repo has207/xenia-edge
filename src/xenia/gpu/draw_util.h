@@ -383,6 +383,10 @@ bool IsPixelShaderNeededWithRasterization(const Shader& shader,
 // SpirvShaderTranslator::Features::fetch_2d_as_3d).
 bool IsFetch2DFrom3D(const Shader& shader, const RegisterFile& regs);
 
+// Whether a linear filtered 2D fetch of the shader is from a texture filtered
+// byte by byte (see texture_util::IsFloat16ByteFiltered).
+bool IsFloat16ByteFilterUsed(const Shader& shader, const RegisterFile& regs);
+
 struct ViewportInfo {
   // Offset from render target UV = 0 to +UV.
   // For simplicity of cropping to the maximum size on the host, to hide the

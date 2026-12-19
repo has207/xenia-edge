@@ -44,7 +44,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // version number! Backends add it to their dated
     // PipelineDescription::kVersion, so bumping either one is enough. Only
     // ever raise it, a reverted layout change needs another bump.
-    static constexpr uint32_t kVersion = 29;
+    static constexpr uint32_t kVersion = 30;
 
     enum class DepthStencilMode : uint32_t {
       kNoModifiers,
@@ -123,6 +123,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
       // Write a flat copy of each interpolator, for pixel shaders that take
       // their flat interpolators from them (UsesFlatInterpolatorCopies).
       uint32_t flat_interpolator_copies : 1;
+      // A linear 2D fetch of the shader is from a texture filtered byte by
+      // byte (see draw_util::IsFloat16ByteFilterUsed).
+      uint32_t float16_byte_filter : 1;
     } vertex;
     struct PixelShaderModification {
       // uint32_t 0.
@@ -161,7 +164,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
       // first vertex's value of the interpolators in the interpolators_flat
       // system constant.
       uint32_t interpolators_flat : 1;
-      uint32_t unused : 1;
+      // As vertex.float16_byte_filter.
+      uint32_t float16_byte_filter : 1;
       // Which color render targets are actually bound.
       uint32_t color_targets_used : xenos::kMaxColorRenderTargets;
       // The draw is inside a hybrid occlusion query
@@ -310,7 +314,11 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // draw is outside an active ZPD segment.
     uint32_t zpd_counter_index;
 
-    uint32_t unused_after_zpd_counter_index[2];
+    // Bit per fetch constant, whether linear 2D fetches filter the texture byte
+    // by byte (see texture_util::IsFloat16ByteFiltered).
+    uint32_t textures_float16_byte_filter;
+
+    uint32_t unused_after_textures_float16_byte_filter;
     // PA_CL_GB_HORZ_DISC_ADJ and PA_CL_GB_VERT_DISC_ADJ.
     float guard_band_discard_adj[2];
 
@@ -585,6 +593,11 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // translate the 2D fetches as 3D ones.
     bool fetch_2d_as_3d = false;
 
+    // Guest texture bindings can be read with OpImageFetch, for filtering
+    // 16-bit float textures byte by byte (see
+    // texture_util::IsFloat16ByteFiltered).
+    bool image_fetch = false;
+
     // The 7e3 render targets in the alpha companion mask of the modification
     // blend in the pixel shader with their current color read as the input
     // attachment of the same index instead of writing a companion. The
@@ -830,6 +843,15 @@ class SpirvShaderTranslator : public ShaderTranslator {
     Modification modification = GetSpirvShaderModification();
     return (is_pixel_shader() ? modification.pixel.fetch_2d_as_3d
                               : modification.vertex.fetch_2d_as_3d) != 0;
+  }
+
+  bool IsFloat16ByteFilterUsed() const {
+    if (!features_.image_fetch) {
+      return false;
+    }
+    Modification modification = GetSpirvShaderModification();
+    return (is_pixel_shader() ? modification.pixel.float16_byte_filter
+                              : modification.vertex.float16_byte_filter) != 0;
   }
 
   bool IsZpdTotal() const {
@@ -1108,6 +1130,15 @@ class SpirvShaderTranslator : public ShaderTranslator {
                      spv::Id lerp_factor = spv::NoResult,
                      spv::Id lerp_first_unsigned = spv::NoResult,
                      spv::Id lerp_first_signed = spv::NoResult);
+  // Bilinear filtering of a texture texture_util::IsFloat16ByteFiltered
+  // accepts at normalized coordinates, like the Xenos, from the unsigned
+  // binding if any component is unsigned. Takes the clamp modes from the fetch
+  // constant word 0.
+  spv::Id SampleTextureFloat16Bytes(spv::Id coordinate_x, spv::Id coordinate_y,
+                                    spv::Id image_unsigned,
+                                    spv::Id image_signed,
+                                    spv::Id is_any_unsigned,
+                                    spv::Id fetch_constant_word_0);
   // `texture_parameters` need to be set up except for `sampler`, which will be
   // set internally.
   spv::Id QueryTextureLod(spv::Builder::TextureParameters& texture_parameters,
@@ -1273,6 +1304,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSystemConstantAlphaTestReference,
     kSystemConstantAlphaToMask,
     kSystemConstantZpdCounterIndex,
+    kSystemConstantTexturesFloat16ByteFilter,
     kSystemConstantGuardBandDiscardAdj,
     kSystemConstantColorExpBias,
     kSystemConstantEdramPolyOffsetFrontScale,
