@@ -92,7 +92,8 @@ void CompleteOverlapped(XWSAOVERLAPPED* overlapped, uint32_t error,
 
 }  // namespace
 
-struct XSocket::OverlappedReceives {
+struct XSocket::OverlappedReceives
+    : std::enable_shared_from_this<OverlappedReceives> {
   struct Receive {
     std::vector<std::span<uint8_t>> buffers;
     XSOCKADDR_IN* from;
@@ -102,6 +103,10 @@ struct XSocket::OverlappedReceives {
   };
 
   explicit OverlappedReceives(net::XNetPort* port) : port(port) {}
+  explicit OverlappedReceives(asio::ip::udp::socket* host) : host(host) {}
+
+  // mutex held.
+  bool Closed() const { return !port && !host; }
 
   // mutex held.
   bool Pending(const XWSAOVERLAPPED* overlapped) const {
@@ -110,11 +115,33 @@ struct XSocket::OverlappedReceives {
     });
   }
 
+  // Takes one queued datagram without waiting. mutex held.
+  int ReceiveDatagram(std::span<uint8_t> data, net::Endpoint& source,
+                      uint32_t& error);
+
+  // Runs Complete again once the host socket has a datagram. mutex held.
+  void WaitForHost() {
+    if (host_wait) {
+      return;
+    }
+    host_wait = true;
+    // WSAEventSelect cancels every wait on the socket, so a cancelled one
+    // also goes through Complete to wait again.
+    host->async_wait(asio::socket_base::wait_read,
+                     [self = shared_from_this()](const asio::error_code&) {
+                       {
+                         std::lock_guard lock(self->mutex);
+                         self->host_wait = false;
+                       }
+                       self->Complete();
+                     });
+  }
+
   // Fills the pending receives in order while datagrams are queued.
   void Complete() {
     std::vector<object_ref<XEvent>> completed;
     std::unique_lock lock(mutex);
-    while (port && !pending.empty()) {
+    while (!Closed() && !pending.empty()) {
       Receive& receive = pending.front();
       size_t size = 0;
       for (const auto& buffer : receive.buffers) {
@@ -123,8 +150,11 @@ struct XSocket::OverlappedReceives {
       std::vector<uint8_t> data(size);
       net::Endpoint source;
       uint32_t error = 0;
-      const int received = port->Receive(data, false, source, 0, error);
+      const int received = ReceiveDatagram(data, source, error);
       if (received < 0 && error == net::kWsaWouldBlock) {
+        if (host) {
+          WaitForHost();
+        }
         break;
       }
       // A datagram too large for the buffers still fills them.
@@ -187,13 +217,17 @@ struct XSocket::OverlappedReceives {
     {
       std::lock_guard lock(mutex);
       port = nullptr;
+      host = nullptr;
     }
     Drop(cancel ? uint32_t(X_WSAError::X_WSAECANCELLED) : 0);
   }
 
   std::mutex mutex;
-  // Null once the socket closes.
-  net::XNetPort* port;
+  // Where datagrams come from, one of the two. Both null once the socket
+  // closes.
+  net::XNetPort* port = nullptr;
+  asio::ip::udp::socket* host = nullptr;
+  bool host_wait = false;
   std::deque<Receive> pending;
 };
 
@@ -329,6 +363,32 @@ static asio::error_code HostSocketErrorCode() {
 // The Winsock code of the last call that failed on a host socket.
 static uint32_t HostSocketError() {
   return AsioErrorToWSAError(HostSocketErrorCode());
+}
+
+int XSocket::OverlappedReceives::ReceiveDatagram(std::span<uint8_t> data,
+                                                 net::Endpoint& source,
+                                                 uint32_t& error) {
+  if (port) {
+    return port->Receive(data, false, source, 0, error);
+  }
+  asio::error_code ec;
+  asio::ip::udp::endpoint sender;
+  const size_t received =
+      host->receive_from(asio::buffer(data.data(), data.size()), sender, 0, ec);
+  // An ICMP error is for an earlier send and leaves the receive waiting.
+  if (ec == asio::error::connection_reset ||
+      ec == asio::error::connection_refused ||
+      ec == asio::error::network_reset ||
+      ec == asio::error::network_unreachable ||
+      ec == asio::error::host_unreachable) {
+    ec = asio::error::would_block;
+  }
+  if (ec) {
+    error = AsioErrorToWSAError(ec);
+    return -1;
+  }
+  source = {sender.address().to_v4().to_uint(), sender.port()};
+  return static_cast<int>(received);
 }
 
 // Starts a connect on a non-blocking host socket, would_block while it runs.
@@ -542,6 +602,14 @@ X_STATUS XSocket::Initialize(AddressFamily af, Type type, Protocol proto) {
     udp_socket_.emplace(GetIoContext());
     udp_socket_->open(asio::ip::udp::v4(), ec);
     on_xnet_ = xnet != nullptr;
+    if (!ec && !on_xnet_) {
+      // Stays non-blocking so receives on the I/O thread never wait.
+      // RunCooperatively does the waiting of a blocking guest.
+      ++cooperative_io_depth_;
+      udp_socket_->non_blocking(true, ec);
+      overlapped_receives_ =
+          std::make_shared<OverlappedReceives>(&*udp_socket_);
+    }
   } else {
     return X_STATUS_INVALID_PARAMETER;
   }
@@ -930,8 +998,6 @@ X_STATUS XSocket::IOControl(uint32_t cmd, uint8_t* arg_ptr) {
       acceptor_->non_blocking(non_blocking, ec);
     } else if (tcp_socket_) {
       tcp_socket_->non_blocking(non_blocking, ec);
-    } else if (udp_socket_) {
-      udp_socket_->non_blocking(non_blocking, ec);
     }
 
     if (ec) {
@@ -1371,9 +1437,10 @@ int XSocket::Shutdown(int how) {
     }
     return 0;
   }
-  if (UsesXNet()) {
+  if (udp_socket_) {
     // SD_RECEIVE and SD_BOTH complete the pending receive and fail every later
-    // one. Sends are left alone.
+    // one, though a host socket only fails overlapped ones. Sends are left
+    // alone.
     if (how != 1) {
       receive_shutdown_ = true;
       if (overlapped_receives_) {
@@ -1382,7 +1449,7 @@ int XSocket::Shutdown(int how) {
     }
     return 0;
   }
-  if (!tcp_socket_ && !udp_socket_) {
+  if (!tcp_socket_) {
     last_error_ = 10057;  // WSAENOTCONN
     return -1;
   }
@@ -1403,10 +1470,7 @@ int XSocket::Shutdown(int how) {
       break;
   }
 
-  if (tcp_socket_) {
-    tcp_socket_->shutdown(shutdown_type, ec);
-  }
-  // UDP sockets don't support shutdown (connectionless protocol)
+  tcp_socket_->shutdown(shutdown_type, ec);
 
   if (ec) {
     last_error_ = AsioErrorToWSAError(ec);
@@ -1605,11 +1669,14 @@ int XSocket::WSARecvFrom(std::vector<std::span<uint8_t>> buffers,
                          xe::be<uint32_t>* from_len,
                          XWSAOVERLAPPED* overlapped) {
   if (overlapped) {
-    if (!UsesXNet()) {
+    if (!udp_socket_) {
       last_error_ = 10045;  // WSAEOPNOTSUPP
       return -1;
     }
-    if (!overlapped_receives_) {
+    asio::error_code ec;
+    const bool bound = UsesXNet() ? xnet_port_ != nullptr
+                                  : udp_socket_->local_endpoint(ec).port() != 0;
+    if (!bound) {
       last_error_ = 10022;  // WSAEINVAL
       return -1;
     }
@@ -1622,7 +1689,7 @@ int XSocket::WSARecvFrom(std::vector<std::span<uint8_t>> buffers,
     {
       std::lock_guard lock(receives->mutex);
       // A socket being closed takes no new receives.
-      if (!receives->port) {
+      if (receives->Closed()) {
         last_error_ = uint32_t(X_WSAError::X_WSAENOTSOCK);
         return -1;
       }

@@ -177,8 +177,8 @@ class XSocket : public XObject {
                N_XSOCKADDR_IN* from, uint32_t* from_len);
   int SendTo(uint8_t* buf, uint32_t buf_len, uint32_t flags, N_XSOCKADDR_IN* to,
              uint32_t to_len);
-  // Receives one datagram across |buffers|. An |overlapped| receive (System
-  // Link only) pends until the I/O thread completes it.
+  // Receives one datagram across |buffers|. An |overlapped| receive (datagram
+  // sockets only) pends until the I/O thread completes it.
   int WSARecvFrom(std::vector<std::span<uint8_t>> buffers, uint32_t flags,
                   XSOCKADDR_IN* from, xe::be<uint32_t>* from_len,
                   XWSAOVERLAPPED* overlapped);
@@ -348,8 +348,8 @@ class XSocket : public XObject {
   std::unique_ptr<net::XNetStream> left_xnet_stream_;
   // Set by shutdown(SD_RECEIVE or SD_BOTH). Receives fail with WSAESHUTDOWN.
   std::atomic<bool> receive_shutdown_{false};
-  // Overlapped receives, shared with the port's ready callback that completes
-  // them on the I/O thread.
+  // Overlapped receives, shared with the port's ready callback or the host
+  // socket's wait that completes them on the I/O thread.
   struct OverlappedReceives;
   std::shared_ptr<OverlappedReceives> overlapped_receives_;
   // Set by connect(), where send() goes.
