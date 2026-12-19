@@ -190,6 +190,7 @@
 #include "version.h"
 
 DECLARE_path(target);
+DECLARE_bool(apply_title_update);
 DECLARE_bool(discord);
 DECLARE_bool(fps_overlay);
 DECLARE_bool(shader_status_overlay);
@@ -4233,7 +4234,8 @@ void EmulatorWindow::NoteMissingTitleUpdate(uint32_t title_id) {
   auto* kernel_state = emulator_->kernel_state();
   auto* profiles =
       kernel_state ? kernel_state->xam_state()->profile_manager() : nullptr;
-  if (!profiles || !imgui_drawer() || kernel::IsSystemTitle(title_id) ||
+  if (!cvars::apply_title_update || !profiles || !imgui_drawer() ||
+      kernel::IsSystemTitle(title_id) ||
       GetKnownTitleUpdates(title_id).empty()) {
     return;
   }
@@ -4253,7 +4255,7 @@ void EmulatorWindow::OfferTitleUpdate(const std::filesystem::path& path) {
   auto* kernel_state = emulator_->kernel_state();
   auto* profiles =
       kernel_state ? kernel_state->xam_state()->profile_manager() : nullptr;
-  if (!cvars::offer_title_updates || !profiles) {
+  if (!cvars::apply_title_update || !cvars::offer_title_updates || !profiles) {
     return;
   }
   // A release the library lists is known without reading its file.

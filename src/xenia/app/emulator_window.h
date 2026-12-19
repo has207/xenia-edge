@@ -122,7 +122,7 @@ class EmulatorWindow {
   // can turn the offer off.
   void OfferTitleUpdate(const std::filesystem::path& path);
   // Notes a title the update index lists while none of its updates is
-  // installed, whether or not the offer is on.
+  // installed, whether or not the offer is on. apply_title_update turns it off.
   void NoteMissingTitleUpdate(uint32_t title_id);
   void UpdateTitle();
 
