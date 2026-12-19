@@ -64,6 +64,40 @@ bool SpirvShaderTranslator::IsGuestPixelCenterVertexFetchNeeded() const {
   return false;
 }
 
+uint32_t SpirvShaderTranslator::GetSharedTextureOffsetAxes(
+    uint32_t fetch_constant_index) const {
+  const ParsedTextureFetchInstruction::Attributes* first_attributes = nullptr;
+  uint32_t axes = 0;
+  for (const Shader::TextureBinding& binding :
+       current_shader().texture_bindings()) {
+    if (binding.fetch_constant != fetch_constant_index) {
+      continue;
+    }
+    if (binding.fetch_instr.opcode == ucode::FetchOpcode::kGetTextureWeights) {
+      // Filtered in the shader.
+      return 0;
+    }
+    if (binding.fetch_instr.opcode != ucode::FetchOpcode::kTextureFetch) {
+      continue;
+    }
+    const ParsedTextureFetchInstruction::Attributes& attributes =
+        binding.fetch_instr.attributes;
+    if (!first_attributes) {
+      first_attributes = &attributes;
+      axes = uint32_t(attributes.offset_x != 0.0f) |
+             (uint32_t(attributes.offset_y != 0.0f) << 1);
+      continue;
+    }
+    if (attributes.offset_x != first_attributes->offset_x) {
+      axes &= ~UINT32_C(0b01);
+    }
+    if (attributes.offset_y != first_attributes->offset_y) {
+      axes &= ~UINT32_C(0b10);
+    }
+  }
+  return axes;
+}
+
 spv::Id SpirvShaderTranslator::NormalizedToFloat(spv::Id value, bool is_signed,
                                                  const int* widths,
                                                  uint32_t component_count) {
@@ -773,6 +807,15 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
       }
     }
 
+    // Axes along which all fetches of the texture have the same offset, which
+    // moves the whole image, such as to line the texels up with the pixels,
+    // rather than spaces the samples of a filter. With the PsParamGen position,
+    // which is in host pixels, it's a place within the host texel instead.
+    uint32_t shared_offset_axes =
+        GetSharedTextureOffsetAxes(fetch_constant_index) &
+        ~current_shader().GetTextureFetchAxesReachedByEntryXY(
+            current_instruction_address(), GetPsParamGenInterpolator());
+
     spv::Id sampler = spv::NoResult;
     spv::Id image_2d_array_or_cube_unsigned = spv::NoResult;
     spv::Id image_2d_array_or_cube_signed = spv::NoResult;
@@ -1256,7 +1299,9 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
     spv::Id scales_texture_offsets = spv::NoResult;
     // Both, for the size and offset calculations.
     spv::Id is_texture_resolved = spv::NoResult;
-    if (draw_resolution_scale_x_ > 1 || draw_resolution_scale_y_ > 1) {
+    // A draw at native resolution steps by guest texels.
+    if (GetCurrentDrawResolutionScaleX() > 1 ||
+        GetCurrentDrawResolutionScaleY() > 1) {
       // Load textures_resolved from system constants.
       id_vector_temp_.clear();
       id_vector_temp_.push_back(
@@ -1443,7 +1488,8 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
 
       // Normalize the XY coordinates, and apply the offset. When the texture
       // is resolution-scaled, size has already been scaled up to host texels
-      // above so dividing the offset by it yields a 1-host-texel step.
+      // above so dividing the offset by it yields a 1-host-texel step. An
+      // offset shared by all fetches stays in guest texels.
       for (uint32_t i = 0;
            i <= uint32_t(coordinate_dimension != xenos::FetchOpDimension::k1D);
            ++i) {
@@ -1451,6 +1497,19 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
         spv::Id component_offset =
             offset_values[i] ? builder_->makeFloatConstant(offset_values[i])
                              : spv::NoResult;
+        uint32_t axis_texture_scale =
+            i ? draw_resolution_scale_y_ : draw_resolution_scale_x_;
+        if (component_offset != spv::NoResult &&
+            (shared_offset_axes & (UINT32_C(1) << i)) &&
+            is_texture_resolved != spv::NoResult && axis_texture_scale > 1) {
+          float offset =
+              i ? instr.attributes.offset_y : instr.attributes.offset_x;
+          component_offset = builder_->createTriOp(
+              spv::OpSelect, type_float_, is_texture_resolved,
+              builder_->makeFloatConstant(
+                  offset_values[i] + offset * float(axis_texture_scale - 1)),
+              component_offset);
+        }
         spv::Id size_component = size[i];
         if (instr.attributes.unnormalized_coordinates) {
           // Convert the guest-texel coord to host texels for resolution-
@@ -2521,7 +2580,8 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                           spv::OpFAdd, type_float_, coordinates[i],
                           guest_center_deltas[i]),
                       size[i]);
-              if (texture_scale != const_float_1_ && offset_values[i]) {
+              if (texture_scale != const_float_1_ && offset_values[i] &&
+                  !(shared_offset_axes & (UINT32_C(1) << i))) {
                 // The offset was applied in host texels, while the guest
                 // steps by guest texels.
                 guest_center_host_texel = builder_->createNoContractionBinOp(

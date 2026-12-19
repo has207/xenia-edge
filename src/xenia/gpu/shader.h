@@ -1038,6 +1038,19 @@ class Shader {
     }
     return axes;
   }
+  // Coordinate axes (bit 0 for X, bit 1 for Y) of the texture fetch at the
+  // address that the X or the Y of the temporary register on entry may reach,
+  // alone or along with other values, such as samples spaced around the
+  // PsParamGen position. Pixel shaders only.
+  uint32_t GetTextureFetchAxesReachedByEntryXY(uint32_t address,
+                                               uint32_t reg) const {
+    if (address >= texture_fetch_coordinate_sources_.size() || reg >= 16) {
+      return 0;
+    }
+    uint64_t sources = texture_fetch_coordinate_sources_[address];
+    return uint32_t((sources >> reg) & 1) |
+           (uint32_t((sources >> (32 + reg)) & 1) << 1);
+  }
   // Whether the result of the 2D texture fetch at the address may reach the X
   // or the Y coordinate of a 2D texture fetch, such as a normal map offsetting
   // a reflection lookup. Pixel shaders only.
