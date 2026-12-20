@@ -26,6 +26,8 @@
 	<string>NSApplication</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Games that support a microphone record from it.</string>
 	<key>LSSupportsGameMode</key>
 	<true/>
 	<key>MetalCaptureEnabled</key>

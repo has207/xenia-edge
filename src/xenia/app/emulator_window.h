@@ -41,6 +41,11 @@
 class wxTimer;
 
 namespace xe {
+namespace helper {
+namespace sdl {
+class SDLMicrophone;
+}  // namespace sdl
+}  // namespace helper
 namespace kernel {
 namespace xam {
 class DashMouse;
@@ -330,6 +335,9 @@ class EmulatorWindow {
   // replaced.
   uint64_t session_counts_generation_ = 0;
   std::unique_ptr<WxToolbarState> wx_toolbar_state_;
+  // Lists the recording devices and refreshes the toolbar's microphone icon
+  // when one connects or disconnects.
+  std::unique_ptr<helper::sdl::SDLMicrophone> microphone_;
   // True when the app was started with --target and the title hasn't been
   // explicitly stopped yet — keeps the render pane visible during the gap
   // between the window appearing and on_launch firing.
@@ -364,6 +372,17 @@ class EmulatorWindow {
   // Sync the toolbar's audio icon (bucket) and slider value from cvars::volume.
   void RefreshAudioIcon();
   void ToggleMute();
+  // Creates it on first use, once the input system has initialized SDL on its
+  // own thread. Null if that fails.
+  helper::sdl::SDLMicrophone* GetMicrophone();
+  // Syncs the toolbar's microphone icon and tooltip from cvars::microphone and
+  // whether that device is connected.
+  void RefreshMicrophoneIcon();
+  // Lists the recording devices connected now, to pick the one titles see as a
+  // USB microphone, or none.
+  void ShowMicrophonePopupMenu();
+  // An empty name selects none.
+  void SelectMicrophone(const std::string& device_name);
   void ShowProfilePopupMenu();
   // Show or hide the icon toolbar pane and persist the preference.
   void SetToolbarVisible(bool visible);

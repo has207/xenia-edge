@@ -136,8 +136,10 @@
 #include "xenia/emulator.h"
 #include "xenia/gpu/command_processor.h"
 #include "xenia/gpu/graphics_system.h"
+#include "xenia/helper/sdl/sdl_microphone.h"
 #include "xenia/hid/input_system.h"
 #include "xenia/kernel/title_id_utils.h"
+#include "xenia/kernel/usb_microphone.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/xam/content_manager.h"
 #include "xenia/kernel/xam/dash_mouse.h"
@@ -198,6 +200,7 @@ DECLARE_bool(shader_status_overlay);
 DECLARE_string(hid);
 DECLARE_string(gpu);
 DECLARE_string(apu);
+DECLARE_string(microphone);
 
 DECLARE_string(config);
 
@@ -342,6 +345,8 @@ struct WxToolbarState {
   wxBitmapBundle audio_low_bundle;
   wxBitmapBundle audio_mid_bundle;
   wxBitmapBundle audio_full_bundle;
+  wxBitmapBundle microphone_bundle;
+  wxBitmapBundle microphone_off_bundle;
   wxStaticBitmap* audio_icon = nullptr;
   wxSlider* audio_slider = nullptr;
   // Per-subtype controller icons; picked by RefreshControllerToolbar.
@@ -448,6 +453,7 @@ void StripGameModeFromLdPreload() {
 constexpr int kToolIdOpenBack = 11000;
 constexpr int kToolIdSettings = 11001;
 constexpr int kToolIdProfile = 11002;
+constexpr int kToolIdMicrophone = 11003;
 // Controller tools occupy 11010..11013 (one per guest slot).
 constexpr int kToolIdControllerBase = 11010;
 constexpr int kToolbarIconSize = 32;
@@ -638,6 +644,7 @@ std::unique_ptr<EmulatorWindow> EmulatorWindow::Create(
 EmulatorWindow::~EmulatorWindow() {
   library_fill_alive_->store(false);
   session_counts_.reset();
+  microphone_.reset();
 
   // Stop the gamepad poll thread and wait for it to exit; it touches members of
   // this window and Thread::reset() does not join.
@@ -986,6 +993,7 @@ void EmulatorWindow::OnEmulatorInitialized() {
   window_->SetMainMenuEnabled(true);
   RefreshProfileMenu();
   RefreshControllersMenu();
+  RefreshMicrophoneIcon();
   // Live-refresh the Controllers menu on hotplug / auto-bind / detach.
   // Deferred — BindSlot fires this with input_system->lock_ held, and the
   // refresh path needs that lock to enumerate. CallInUIThread would run the
@@ -1451,6 +1459,15 @@ bool EmulatorWindow::Initialize() {
                        wxALIGN_CENTER_VERTICAL);
       audio_group->SetSizerAndFit(audio_sizer);
       toolbar->AddControl(audio_group);
+      wx_toolbar_state_->microphone_bundle =
+          load_bundle(ui::embedded_icons::icons8_mic_96_png_data,
+                      ui::embedded_icons::icons8_mic_96_png_size);
+      wx_toolbar_state_->microphone_off_bundle =
+          load_bundle(ui::embedded_icons::icons8_mic_mute_96_png_data,
+                      ui::embedded_icons::icons8_mic_mute_96_png_size);
+      toolbar->AddTool(kToolIdMicrophone, _("Microphone"),
+                       wx_toolbar_state_->microphone_off_bundle,
+                       _("Microphone"));
       wx_toolbar_state_->controller_gamepad_bundle =
           load_bundle(ui::embedded_icons::icons8_game_controller_96_png_data,
                       ui::embedded_icons::icons8_game_controller_96_png_size);
@@ -1484,7 +1501,7 @@ bool EmulatorWindow::Initialize() {
         wx_toolbar_state_->controller_empty_bundle =
             wxBitmapBundle::FromBitmap(wxBitmap(empty));
       }
-      // Reserve four controller slots between Audio and the stretch spacer.
+      // Reserve four controller slots before the stretch spacer.
       // They start disabled (and invisible via the transparent bundle) until
       // RefreshControllerToolbar enables the bound ones.
       for (int slot = 0; slot < XUserMaxUserCount; ++slot) {
@@ -1553,6 +1570,13 @@ bool EmulatorWindow::Initialize() {
       wx_toolbar_state_->audio_slider->Bind(wxEVT_SCROLL_THUMBRELEASE,
                                             save_volume);
       wx_toolbar_state_->audio_slider->Bind(wxEVT_SCROLL_CHANGED, save_volume);
+      frame->Bind(
+          wxEVT_TOOL, [this](wxCommandEvent&) { ShowMicrophonePopupMenu(); },
+          kToolIdMicrophone);
+      toolbar->Bind(
+          wxEVT_AUITOOLBAR_RIGHT_CLICK,
+          [this](wxAuiToolBarEvent&) { ShowMicrophonePopupMenu(); },
+          kToolIdMicrophone);
       frame->Bind(
           wxEVT_TOOL, [this](wxCommandEvent&) { ShowProfilePopupMenu(); },
           kToolIdProfile);
@@ -2549,6 +2573,7 @@ void EmulatorWindow::ApplyContentVisibility() {
                            title_open ? _("Guide") : _("Settings"));
     }
     RefreshAudioIcon();
+    RefreshMicrophoneIcon();
     tb->Refresh();
   }
 
@@ -3596,6 +3621,7 @@ void EmulatorWindow::OpenConfigDialog(const std::string& category) {
     dlg.SelectCategory(category);
   }
   dlg.ShowModal();
+  RefreshMicrophoneIcon();
 }
 
 void EmulatorWindow::ToggleAudioDialog() {
@@ -3681,6 +3707,95 @@ void EmulatorWindow::RefreshAudioIcon() {
       slider->SetValue(percent);
     }
   }
+}
+
+helper::sdl::SDLMicrophone* EmulatorWindow::GetMicrophone() {
+  if (!microphone_ && emulator_initialized_) {
+    microphone_ = helper::sdl::SDLMicrophone::Create(
+        [this, alive = library_fill_alive_]() {
+          app_context_.CallInUIThread([this, alive]() {
+            if (alive->load(std::memory_order_relaxed)) {
+              RefreshMicrophoneIcon();
+            }
+          });
+        });
+  }
+  return microphone_.get();
+}
+
+void EmulatorWindow::RefreshMicrophoneIcon() {
+  if (!emulator_initialized_ || !wx_toolbar_state_ ||
+      !wx_toolbar_state_->toolbar) {
+    return;
+  }
+  bool connected = false;
+  wxString help = _("Microphone: None");
+  if (!cvars::microphone.empty()) {
+    const wxString name = wxString::FromUTF8(cvars::microphone);
+    auto* microphone = GetMicrophone();
+    connected = microphone && microphone->FindDevice(cvars::microphone);
+    help = connected
+               ? wxString::Format(_("Microphone: %s"), name)
+               : wxString::Format(_("Microphone: %s (not connected)"), name);
+  }
+  auto* tb = wx_toolbar_state_->toolbar;
+  tb->SetToolBitmap(kToolIdMicrophone,
+                    connected ? wx_toolbar_state_->microphone_bundle
+                              : wx_toolbar_state_->microphone_off_bundle);
+  tb->SetToolShortHelp(kToolIdMicrophone, help);
+  tb->Refresh();
+}
+
+void EmulatorWindow::ShowMicrophonePopupMenu() {
+  if (!emulator_initialized_ || !wx_toolbar_state_ ||
+      !wx_toolbar_state_->toolbar) {
+    return;
+  }
+  std::vector<std::string> devices;
+  if (auto* microphone = GetMicrophone()) {
+    devices = microphone->GetDeviceNames();
+  }
+
+  // Detached menu like ShowControllersPopupMenu.
+  auto popup = ui::MenuItem::Create(ui::MenuItem::Type::kPopup, "");
+  auto add_device = [this, &popup](const std::string& device_name,
+                                   const wxString& label) {
+    popup->AddChild(ui::WxMenuItem::Create(
+        ui::MenuItem::Type::kString,
+        device_name == cvars::microphone ? wxT("✓ ") + label : label, "",
+        [this, device_name]() { SelectMicrophone(device_name); }));
+  };
+  add_device("", _("None"));
+  for (const std::string& device_name : devices) {
+    add_device(device_name,
+               wxControl::EscapeMnemonics(wxString::FromUTF8(device_name)));
+  }
+  if (!cvars::microphone.empty() &&
+      std::ranges::find(devices, cvars::microphone) == devices.end()) {
+    add_device(cvars::microphone,
+               wxString::Format(_("%s (not connected)"),
+                                wxControl::EscapeMnemonics(
+                                    wxString::FromUTF8(cvars::microphone))));
+  }
+
+  auto* wx_popup = dynamic_cast<ui::WxMenuItem*>(popup.get());
+  auto* menu = wx_popup ? wx_popup->GetMenu() : nullptr;
+  if (!menu) {
+    return;
+  }
+  auto* tb = wx_toolbar_state_->toolbar;
+  auto rect = tb->GetToolRect(kToolIdMicrophone);
+  tb->PopupMenu(menu, rect.GetLeft(), rect.GetBottom());
+}
+
+void EmulatorWindow::SelectMicrophone(const std::string& device_name) {
+  auto* kernel_state = emulator_->kernel_state();
+  if (!kernel_state) {
+    return;
+  }
+  kernel_state->usb_microphone()->SelectDevice(device_name);
+  config::SaveConfig();
+  RefreshMicrophoneIcon();
 }
 
 void EmulatorWindow::ToggleControllerVibration() {

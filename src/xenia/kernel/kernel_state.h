@@ -41,6 +41,7 @@ class Processor;
 }  // namespace cpu
 namespace kernel {
 class SystemManagementController;
+class UsbMicrophone;
 namespace xam {
 class AchievementManager;
 class AppManager;
@@ -210,6 +211,8 @@ class KernelState {
   SystemManagementController* smc() const { return smc_.get(); }
 
   NUIController* nui() const { return nui_.get(); }
+
+  UsbMicrophone* usb_microphone() const { return usb_microphone_.get(); }
 
   xam::AchievementManager* achievement_manager() const;
   xam::AppManager* app_manager() const;
@@ -399,6 +402,9 @@ class KernelState {
   // Returns false, leaving its arguments, if the DPC is already queued.
   bool QueueProcessorDpc(uint8_t cpu, uint32_t dpc_ptr, uint32_t arg1,
                          uint32_t arg2);
+  // Queues a host function to run there the same way.
+  void QueueProcessorHostDpc(
+      uint8_t cpu, std::function<void(cpu::ppc::PPCContext*)> routine);
   // Whether a KDPC waits in guest processor |cpu|'s DPC queue.
   bool IsProcessorDpcQueued(uint8_t cpu, uint32_t dpc_ptr);
   // Dequeues a KDPC QueueProcessorDpc queued if it hasn't run yet.
@@ -449,6 +455,7 @@ class KernelState {
   std::unique_ptr<SystemManagementController> smc_;
   std::unique_ptr<XConfig> xconfig_;
   std::unique_ptr<NUIController> nui_;
+  std::unique_ptr<UsbMicrophone> usb_microphone_;
 
   KernelVersion kernel_version_;
 
@@ -496,6 +503,8 @@ class KernelState {
     uint32_t dpc_ptr;
     uint32_t arg1;
     uint32_t arg2;
+    // Runs in place of a KDPC, with the rest zero.
+    std::function<void(cpu::ppc::PPCContext*)> host_routine;
   };
   // DPCs queued to each guest processor and the thread that runs them there.
   struct ProcessorDpcs {

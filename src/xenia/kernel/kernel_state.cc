@@ -19,6 +19,7 @@
 #include "xenia/kernel/guest_scheduler.h"
 #include "xenia/kernel/smc.h"
 #include "xenia/kernel/title_id_utils.h"
+#include "xenia/kernel/usb_microphone.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xam/xam_live.h"
@@ -86,6 +87,8 @@ KernelState::KernelState(Emulator* emulator)
       kMemoryProtectRead | kMemoryProtectWrite);
 
   xenia_assert(fixed_alloc_worked);
+
+  usb_microphone_ = std::make_unique<UsbMicrophone>(this);
 }
 
 KernelState::~KernelState() {
@@ -101,6 +104,8 @@ KernelState::~KernelState() {
   guest_scheduler_->Shutdown();
   // Guest code may have re-armed one since.
   XTimer::CancelAll();
+  // Its recording thread queues DPCs.
+  usb_microphone_.reset();
   for (auto& dpcs : processor_dpcs_) {
     dpcs.thread.reset();
     dpcs.event.reset();
@@ -1662,7 +1667,7 @@ bool KernelState::QueueProcessorDpc(uint8_t cpu, uint32_t dpc_ptr,
     if (dpcs.Find(dpc_ptr) != dpcs.queue.end()) {
       return false;
     }
-    dpcs.queue.push_back({dpc_ptr, arg1, arg2});
+    dpcs.queue.push_back({dpc_ptr, arg1, arg2, nullptr});
   }
   // Only the guest's copy, the runner takes the arguments from the queue.
   auto dpc = memory()->TranslateVirtual<XDPC*>(dpc_ptr);
@@ -1670,6 +1675,16 @@ bool KernelState::QueueProcessorDpc(uint8_t cpu, uint32_t dpc_ptr,
   dpc->arg2 = arg2;
   dpcs.event->Set(0, false);
   return true;
+}
+
+void KernelState::QueueProcessorHostDpc(
+    uint8_t cpu, std::function<void(cpu::ppc::PPCContext*)> routine) {
+  auto& dpcs = processor_dpcs_[cpu];
+  {
+    std::lock_guard lock(dpcs.lock);
+    dpcs.queue.push_back({0, 0, 0, std::move(routine)});
+  }
+  dpcs.event->Set(0, false);
 }
 
 bool KernelState::IsProcessorDpcQueued(uint8_t cpu, uint32_t dpc_ptr) {
@@ -1709,10 +1724,14 @@ void KernelState::RunProcessorDpcs(uint8_t cpu) {
         if (dpcs.queue.empty()) {
           break;
         }
-        entry = dpcs.queue.front();
+        entry = std::move(dpcs.queue.front());
         dpcs.queue.pop_front();
       }
-      xboxkrnl::xeRunDpc(context, entry.dpc_ptr, entry.arg1, entry.arg2);
+      if (entry.host_routine) {
+        entry.host_routine(context);
+      } else {
+        xboxkrnl::xeRunDpc(context, entry.dpc_ptr, entry.arg1, entry.arg2);
+      }
     }
     EndDPCImpersonation(context, dpc_scope);
   }
