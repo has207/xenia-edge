@@ -1081,8 +1081,6 @@ object_ref<XObject> XObject::GetNativeObject(KernelState* kernel_state,
       result = nullptr;
     }
     if (result) {
-      // The only place the guest hands us a raw dispatch header, so the only
-      // place a direct write to it can be picked up.
       result->SyncFromGuest();
     }
   } else if (auto object = kernel_state->object_table()->LookupAllocatedBody(

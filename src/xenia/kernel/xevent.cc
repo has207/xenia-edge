@@ -185,10 +185,9 @@ bool XEvent::CooperativeMayAcquire(XThread* thread) {
   return manual_reset_ || waiters_.MayAcquire(thread);
 }
 void XEvent::Query(uint32_t* out_type, uint32_t* out_state) {
-  auto [type, state] = event_->Query();
-
-  *out_type = type;
-  *out_state = state;
+  auto* kevent = memory()->TranslateVirtual<X_KEVENT*>(guest_object());
+  *out_type = kevent->header.type;
+  *out_state = kevent->header.signal_state;
 }
 void XEvent::Clear() { Reset(); }
 

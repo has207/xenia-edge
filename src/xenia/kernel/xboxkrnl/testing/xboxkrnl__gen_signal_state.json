@@ -1,0 +1,1883 @@
+{
+ "corpus": "signal_state",
+ "source": "RGH Jasper, kernel and xam 2.0.17559, 2026-12-20",
+ "steps": [
+  {
+   "scenario": "notification event",
+   "name": "create",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "create the other",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "reference",
+   "export": "ObReferenceObjectByHandle",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "object out",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "query, 0 stored",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event info": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "pointer": "event info",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "query, 1 stored",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event info": "0000000000000001"
+   },
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "pointer": "event info",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set, 0 stored",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "previous": "00000000"
+   },
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "pointer": "previous",
+     "offset": 40
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set, 1 stored",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "previous": "00000001"
+   },
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "pointer": "previous",
+     "offset": 40
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "poll, 0 stored",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "poll again, 0 stored",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "poll, 1 stored",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "poll again, 1 stored",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set the other",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "poll either, 0 stored",
+   "export": "NtWaitForMultipleObjectsEx",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "value": 2
+    },
+    {
+     "pointer": "handles",
+     "offset": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set the other",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "poll either, 1 stored",
+   "export": "NtWaitForMultipleObjectsEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "value": 2
+    },
+    {
+     "pointer": "handles",
+     "offset": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set the other",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "poll both, 0 stored",
+   "export": "NtWaitForMultipleObjectsEx",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "value": 2
+    },
+    {
+     "pointer": "handles",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set the other",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "poll both, 1 stored",
+   "export": "NtWaitForMultipleObjectsEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "value": 2
+    },
+    {
+     "pointer": "handles",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set the other and poll, 0 stored",
+   "export": "NtSignalAndWaitForSingleObjectEx",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "set the other and poll, 1 stored",
+   "export": "NtSignalAndWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "dereference",
+   "export": "ObDereferenceObject",
+   "args": [
+    {
+     "variable": "object"
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "close",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "notification event",
+   "name": "close",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "create",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "create the other",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "reference",
+   "export": "ObReferenceObjectByHandle",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "object out",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "query, 0 stored",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "pointer": "event info",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "query, 1 stored",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event info": "0000000100000001"
+   },
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "pointer": "event info",
+     "offset": 32
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set, 0 stored",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "previous": "00000000"
+   },
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "pointer": "previous",
+     "offset": 40
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set, 1 stored",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "previous": "00000001"
+   },
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "pointer": "previous",
+     "offset": 40
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "poll, 0 stored",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "poll again, 0 stored",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "poll, 1 stored",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "poll again, 1 stored",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set the other",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "poll either, 0 stored",
+   "export": "NtWaitForMultipleObjectsEx",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "value": 2
+    },
+    {
+     "pointer": "handles",
+     "offset": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set the other",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "poll either, 1 stored",
+   "export": "NtWaitForMultipleObjectsEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "value": 2
+    },
+    {
+     "pointer": "handles",
+     "offset": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set the other",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "poll both, 0 stored",
+   "export": "NtWaitForMultipleObjectsEx",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "value": 2
+    },
+    {
+     "pointer": "handles",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set the other",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "poll both, 1 stored",
+   "export": "NtWaitForMultipleObjectsEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "value": 2
+    },
+    {
+     "pointer": "handles",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000001",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set the other and poll, 0 stored",
+   "export": "NtSignalAndWaitForSingleObjectEx",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "clear",
+   "export": "NtClearEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "set the other and poll, 1 stored",
+   "export": "NtSignalAndWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    },
+    {
+     "variable": "event"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "dereference",
+   "export": "ObDereferenceObject",
+   "args": [
+    {
+     "variable": "object"
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "close",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event"
+    }
+   ]
+  },
+  {
+   "scenario": "synchronization event",
+   "name": "close",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "other"
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "create",
+   "export": "NtCreateSemaphore",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "semaphore handle",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 2
+    },
+    {
+     "value": 4
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "reference",
+   "export": "ObReferenceObjectByHandle",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "semaphore"
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "object out",
+     "offset": 8
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "store 0",
+   "export": "store signal state",
+   "r3": "0000000000000002",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "poll, 0 stored",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "variable": "semaphore"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "store 1",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "poll, 1 stored",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "semaphore"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "poll again, 1 stored",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "variable": "semaphore"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "store 2",
+   "export": "store signal state",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 2
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "release, 2 stored",
+   "export": "NtReleaseSemaphore",
+   "r3": "0000000000000000",
+   "capture": {
+    "previous": "00000002"
+   },
+   "args": [
+    {
+     "variable": "semaphore"
+    },
+    {
+     "value": 1
+    },
+    {
+     "pointer": "previous",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "store 0 after the release",
+   "export": "store signal state",
+   "r3": "0000000000000003",
+   "args": [
+    {
+     "variable": "object"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "dereference",
+   "export": "ObDereferenceObject",
+   "args": [
+    {
+     "variable": "object"
+    }
+   ]
+  },
+  {
+   "scenario": "semaphore",
+   "name": "close",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "semaphore"
+    }
+   ]
+  },
+  {
+   "scenario": "mutant",
+   "name": "create owned",
+   "export": "NtCreateMutant",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "mutant handle",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    }
+   ]
+  },
+  {
+   "scenario": "mutant",
+   "name": "acquire again",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "mutant"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 8
+    }
+   ]
+  },
+  {
+   "scenario": "mutant",
+   "name": "release inner",
+   "export": "NtReleaseMutant",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "mutant"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "mutant",
+   "name": "release outer",
+   "export": "NtReleaseMutant",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "mutant"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "mutant",
+   "name": "acquire",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "mutant"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "zero timeout",
+     "offset": 8
+    }
+   ]
+  },
+  {
+   "scenario": "mutant",
+   "name": "release",
+   "export": "NtReleaseMutant",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "mutant"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "mutant",
+   "name": "close",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "mutant"
+    }
+   ]
+  }
+ ]
+}

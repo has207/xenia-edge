@@ -12,6 +12,7 @@
 
 #include <atomic>
 
+#include "xenia/base/mutex.h"
 #include "xenia/base/threading.h"
 #include "xenia/kernel/xobject.h"
 #include "xenia/xbox.h"
@@ -54,6 +55,10 @@ class XMutant : public XObject {
   // Signaled while unowned. A count rather than a host mutant, whose owner is
   // the host thread, which many guest threads share and can migrate between.
   std::unique_ptr<xe::threading::Semaphore> free_signal_;
+  // Guards the guest header and the owner together, so SyncFromGuest never
+  // takes a release half done, or one the owner has since acquired again, for a
+  // guest write.
+  xe::global_critical_region global_critical_region_;
   // The only source of truth for ownership.
   std::atomic<XThread*> owning_thread_{nullptr};
   // Recursive acquires never touch free_signal_, so count them here. Only the

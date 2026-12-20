@@ -832,6 +832,7 @@ dword_result_t NtReleaseSemaphore_entry(dword_t sem_handle,
   auto sem =
       kernel_state()->object_table()->LookupObject<XSemaphore>(sem_handle);
   if (sem) {
+    sem->SyncFromGuest();
     bool success =
         sem->ReleaseSemaphore((int32_t)release_count, &previous_count);
     if (!success) {
@@ -1029,6 +1030,8 @@ uint32_t NtWaitForSingleObjectEx(uint32_t object_handle, uint32_t wait_mode,
   auto object =
       kernel_state()->object_table()->LookupObject<XObject>(object_handle);
   if (object) {
+    // The guest can write to the header of an object it waits on by handle.
+    object->SyncFromGuest();
     uint64_t timeout = timeout_ptr ? static_cast<uint64_t>(*timeout_ptr) : 0u;
     result =
         object->Wait(3, wait_mode, alertable, timeout_ptr ? &timeout : nullptr);
@@ -1125,6 +1128,7 @@ uint32_t xeNtWaitForMultipleObjectsEx(uint32_t count, xe::be<uint32_t>* handles,
       if (!object) {
         return X_STATUS_INVALID_PARAMETER;
       }
+      object->SyncFromGuest();
       objects[n] = std::move(object);
     }
   }
@@ -1183,6 +1187,8 @@ dword_result_t NtSignalAndWaitForSingleObjectEx_entry(dword_t signal_handle,
       kernel_state()->object_table()->LookupObject<XObject>(wait_handle, true);
   global_critical_region::mutex().unlock();
   if (signal_object && wait_object) {
+    signal_object->SyncFromGuest();
+    wait_object->SyncFromGuest();
     uint64_t timeout = timeout_ptr ? static_cast<uint64_t>(*timeout_ptr) : 0u;
     result = XObject::SignalAndWait(signal_object.get(), wait_object.get(), 3,
                                     wait_mode, alertable,
