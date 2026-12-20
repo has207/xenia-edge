@@ -995,6 +995,9 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
   // after rounding to tiles, with a 32bpp depth buffer at 0 requiring 675
   // tiles, and a 64bpp color buffer at 675 requiring 1350 tiles, but the
   // smallest distance between two render target bases is 675 tiles).
+  // The distance from the last render target to the first with EDRAM addressing
+  // wrapping limits only the last one. 4D530805 clears 720 tiles of color at 0
+  // along with depth at 1640, 408 tiles before the end of the EDRAM.
   uint32_t rt_max_distance_tiles_at_64bpp = edram_tile_count_ * 2;
   if (!window_offset_tiles && cvars::mrt_edram_used_range_clamp_to_min &&
       edram_bases_sorted_count >= 2) {
@@ -1006,14 +1009,6 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
                    (edram_bases_sorted[i].first - rt_base_prev.first)
                        << (((rts_are_64bpp >> rt_base_prev.second) & 1) ^ 1));
     }
-    // Clamp to the distance from the last render target to the first with
-    // EDRAM addressing wrapping.
-    const std::pair<uint32_t, uint32_t>& rt_base_last =
-        edram_bases_sorted[edram_bases_sorted_count - 1];
-    rt_max_distance_tiles_at_64bpp = std::min(
-        rt_max_distance_tiles_at_64bpp,
-        (edram_tile_count_ + edram_bases_sorted[0].first - rt_base_last.first)
-            << (((rts_are_64bpp >> rt_base_last.second) & 1) ^ 1));
   }
 
   // Make sure all the needed render targets are created, and gather lengths of
