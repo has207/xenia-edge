@@ -15,6 +15,7 @@
 #include <cstddef>
 #include <deque>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -46,7 +47,8 @@ class CooperativeWaiterFifo {
   bool Remove(XThread* thread);
   // True when |thread| is first in line (or no one is queued).
   bool MayAcquire(XThread* thread);
-  bool HasWaiters();
+  // The first in line, or null if no one is queued.
+  XThread* Front();
 
  private:
   std::mutex lock_;
@@ -300,7 +302,8 @@ class XObject {
   // Begin/End register the waiter and MayAcquire gates the poll to the queue
   // front. Call the Enter/Leave wrappers below rather than these directly.
   virtual void CooperativeWaitBegin(XThread* thread) {}
-  virtual void CooperativeWaitEnd(XThread* thread) {}
+  // Returns true if the next in line has to be woken.
+  virtual bool CooperativeWaitEnd(XThread* thread) { return false; }
   virtual bool CooperativeMayAcquire(XThread* thread) { return true; }
 
  public:
@@ -309,9 +312,6 @@ class XObject {
   uint32_t cooperative_signal_epoch() const {
     return cooperative_signal_epoch_.load();
   }
-  // Bumped by a release-everyone-then-reset transition (a manual-reset pulse),
-  // which is gone from the host primitive before any parked fiber re-polls it.
-  virtual uint32_t cooperative_pulse_epoch() const { return 0; }
   // Bumps the epoch, then wakes the dispatch threads. Call after the host
   // primitive is signaled, never before.
   void WakeCooperativeWaiters();
@@ -334,16 +334,26 @@ class XObject {
   // Keeps an object signalled at I/O rates out of the ring above.
   void set_signal_ring_quiet(bool quiet) { signal_ring_quiet_ = quiet; }
 
-  // Registers |thread| as a cooperative waiter on this object and records the
-  // registration on the thread, so a terminate that never unwinds the parked
-  // stack can still release it.
-  void EnterCooperativeWait(XThread* thread);
-  void LeaveCooperativeWait(XThread* thread);
+  // Registers |thread| as a cooperative waiter on each of |objects|, which have
+  // to outlive the registration. It is recorded on the thread, so a terminate
+  // that never unwinds the parked stack can still release it.
+  static void EnterCooperativeWait(XThread* thread, XObject* const* objects,
+                                   uint32_t count);
+  // Returns the object that ended the wait through SatisfyCooperativeWait, or
+  // null if none did.
+  static XObject* LeaveCooperativeWait(XThread* thread);
   // Releases whatever registration |thread| still holds, if any. Called when a
   // thread is torn down without returning through its wait.
   static void AbandonCooperativeWait(XThread* thread);
 
  protected:
+  // Ends |thread|'s wait with a signal of this object, taking it out of every
+  // queue so no other signal goes to it as well. The caller holds the global
+  // critical region.
+  void SatisfyCooperativeWait(XThread* thread);
+  // One attempt of |self| to acquire this object, the only one it waits on.
+  std::optional<X_STATUS> PollCooperativeWait(XThread* self, bool parked);
+
   // Handle to wait on for this object on behalf of the calling guest thread.
   // An already-owned mutant resolves to an always-signaled stand-in, so a
   // recursive acquire succeeds without consuming the primitive. |slot| is the

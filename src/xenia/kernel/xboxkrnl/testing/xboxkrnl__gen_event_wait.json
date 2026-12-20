@@ -1,0 +1,4801 @@
+{
+ "corpus": "event_wait",
+ "source": "RGH Jasper, kernel and xam 2.0.17559, 2026-12-20",
+ "steps": [
+  {
+   "scenario": "single wait, NtSetEvent then NtSetEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtSetEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtSetEvent",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 80
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 56
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtSetEvent",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcdcdcdcdcdcdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtSetEvent",
+   "name": "signal twice",
+   "export": "signal twice",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtSetEvent",
+   "name": "after the signals",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e50000000000000000cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtSetEvent",
+   "name": "query event 0",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 0 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "pointer": "event 0 info",
+     "offset": 88
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtSetEvent",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "00000000000000000000000000000102"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtSetEvent",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtSetEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtSetEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtPulseEvent then NtSetEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtPulseEvent then NtSetEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtPulseEvent then NtSetEvent",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 80
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 56
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtPulseEvent then NtSetEvent",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcdcdcdcdcdcdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtPulseEvent then NtSetEvent",
+   "name": "signal twice",
+   "export": "signal twice",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtPulseEvent then NtSetEvent",
+   "name": "after the signals",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e50000000000000000cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtPulseEvent then NtSetEvent",
+   "name": "query event 0",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 0 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "pointer": "event 0 info",
+     "offset": 88
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtPulseEvent then NtSetEvent",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "00000000000000000000000000000102"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtPulseEvent then NtSetEvent",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtPulseEvent then NtSetEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtPulseEvent then NtSetEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtClearEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtClearEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtClearEvent",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 80
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 56
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtClearEvent",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcdcdcdcdcdcdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtClearEvent",
+   "name": "signal twice",
+   "export": "signal twice",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtClearEvent",
+   "name": "after the signals",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e500000000cdcdcdcdcdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtClearEvent",
+   "name": "query event 0",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 0 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "pointer": "event 0 info",
+     "offset": 88
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtClearEvent",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "00000000000000000000010200000102"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtClearEvent",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtClearEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, NtSetEvent then NtClearEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, single wait",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, single wait",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, single wait",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, single wait",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, single wait",
+   "name": "set and poll",
+   "export": "set and poll",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "pointer": "handles",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, single wait",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, single wait",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, single wait",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, single wait",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before the timeout",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before the timeout",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before the timeout",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before the timeout",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before the timeout",
+   "name": "set, clear and spin",
+   "export": "set, clear and spin",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before the timeout",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before the timeout",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before the timeout",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before the timeout",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before a suspend",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before a suspend",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before a suspend",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before a suspend",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before a suspend",
+   "name": "set, clear and suspend",
+   "export": "set, clear and suspend",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before a suspend",
+   "name": "resume",
+   "export": "NtResumeThread",
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before a suspend",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before a suspend",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before a suspend",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single wait, set before a suspend",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtSetEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtSetEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtSetEvent",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 80
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 56
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtSetEvent",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcdcdcdcdcdcdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtSetEvent",
+   "name": "signal twice",
+   "export": "signal twice",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtSetEvent",
+   "name": "after the signals",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e50000000000000000cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtSetEvent",
+   "name": "query event 0",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 0 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "pointer": "event 0 info",
+     "offset": 88
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtSetEvent",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "00000000000000000000000000000102"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtSetEvent",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtSetEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtSetEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtPulseEvent then NtSetEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtPulseEvent then NtSetEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtPulseEvent then NtSetEvent",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 80
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 56
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtPulseEvent then NtSetEvent",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcdcdcdcdcdcdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtPulseEvent then NtSetEvent",
+   "name": "signal twice",
+   "export": "signal twice",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtPulseEvent then NtSetEvent",
+   "name": "after the signals",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e50000000000000000cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtPulseEvent then NtSetEvent",
+   "name": "query event 0",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 0 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "pointer": "event 0 info",
+     "offset": 88
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtPulseEvent then NtSetEvent",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "00000000000000000000000000000102"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtPulseEvent then NtSetEvent",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtPulseEvent then NtSetEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtPulseEvent then NtSetEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtClearEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtClearEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtClearEvent",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 80
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 56
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtClearEvent",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcdcdcdcdcdcdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtClearEvent",
+   "name": "signal twice",
+   "export": "signal twice",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtClearEvent",
+   "name": "after the signals",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e500000000cdcdcdcdcdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtClearEvent",
+   "name": "query event 0",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 0 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "pointer": "event 0 info",
+     "offset": 88
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtClearEvent",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "00000000000000000000010200000102"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtClearEvent",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtClearEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, NtSetEvent then NtClearEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, wait any",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, wait any",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, wait any",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, wait any",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, wait any",
+   "name": "set and poll",
+   "export": "set and poll",
+   "r3": "0000000000000102",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "pointer": "handles",
+     "offset": 0
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, wait any",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, wait any",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, wait any",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "setter polls, wait any",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before the timeout",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before the timeout",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before the timeout",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before the timeout",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before the timeout",
+   "name": "set, clear and spin",
+   "export": "set, clear and spin",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before the timeout",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before the timeout",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before the timeout",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before the timeout",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before a suspend",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before a suspend",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before a suspend",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before a suspend",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before a suspend",
+   "name": "set, clear and suspend",
+   "export": "set, clear and suspend",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before a suspend",
+   "name": "resume",
+   "export": "NtResumeThread",
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before a suspend",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before a suspend",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before a suspend",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, set before a suspend",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, both events set",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, both events set",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, both events set",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 80
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 56
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, both events set",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcdcdcdcdcdcdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, both events set",
+   "name": "set event 1 then event 0",
+   "export": "set both",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, both events set",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "00000000000000010000000000000102"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, both events set",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, both events set",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, both events set",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtSetEvent then a set",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtSetEvent then a set",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtSetEvent then a set",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtSetEvent then a set",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtSetEvent then a set",
+   "name": "signal both",
+   "export": "signal both",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtSetEvent then a set",
+   "name": "after the signals",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "0000000000000000"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtSetEvent then a set",
+   "name": "query event 1",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 1 info": "0000000100000001"
+   },
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "pointer": "event 1 info",
+     "offset": 80
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtSetEvent then a set",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtSetEvent then a set",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtSetEvent then a set",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtSetEvent then a set",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtPulseEvent then a set",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtPulseEvent then a set",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtPulseEvent then a set",
+   "name": "create worker",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "worker handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "worker parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtPulseEvent then a set",
+   "name": "let worker block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtPulseEvent then a set",
+   "name": "signal both",
+   "export": "signal both",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    },
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtPulseEvent then a set",
+   "name": "after the signals",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "0000000000000000"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtPulseEvent then a set",
+   "name": "query event 1",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 1 info": "0000000100000001"
+   },
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "pointer": "event 1 info",
+     "offset": 80
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtPulseEvent then a set",
+   "name": "wait for worker to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "worker record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtPulseEvent then a set",
+   "name": "close worker",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtPulseEvent then a set",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "wait any, notification NtPulseEvent then a set",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "create single 0",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "single 0 handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "single 0 parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "let single 0 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "create any 1",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "any 1 handle",
+     "offset": 120
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "any 1 parameters",
+     "offset": 96
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "let any 1 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "000003e5cdcdcdcd",
+    "any 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "signal once",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "signaled once",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000",
+    "any 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "signal twice",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "signaled twice",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000",
+    "any 1 record": "0000000000000001"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "query event 1",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 1 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "pointer": "event 1 info",
+     "offset": 128
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "wait for single 0 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "close single 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "wait for any 1 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 1 record": "0000000000000001"
+   },
+   "args": [
+    {
+     "variable": "worker 1"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "close any 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtSetEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "create any 0",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "any 0 handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "any 0 parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "let any 0 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 0 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "create single 1",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "single 1 handle",
+     "offset": 120
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "single 1 parameters",
+     "offset": 96
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "let single 1 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 0 record": "000003e5cdcdcdcd",
+    "single 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "signal once",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "signaled once",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 0 record": "0000000000000001",
+    "single 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "signal twice",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "signaled twice",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 0 record": "0000000000000001",
+    "single 1 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "query event 1",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 1 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "pointer": "event 1 info",
+     "offset": 128
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "wait for any 0 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 0 record": "0000000000000001"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "close any 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "wait for single 1 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 1 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 1"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "close single 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 1"
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtSetEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "create single 0",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "single 0 handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "single 0 parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "let single 0 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "create single 1",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "single 1 handle",
+     "offset": 120
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "single 1 parameters",
+     "offset": 96
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "let single 1 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "000003e5cdcdcdcd",
+    "single 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "signal once",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "signaled once",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000",
+    "single 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "signal twice",
+   "export": "NtSetEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "signaled twice",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000",
+    "single 1 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "query event 1",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 1 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "pointer": "event 1 info",
+     "offset": 128
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "wait for single 0 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "close single 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "wait for single 1 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 1 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 1"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "close single 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtSetEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "create single 0",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "single 0 handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "single 0 parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "let single 0 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "create any 1",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "any 1 handle",
+     "offset": 120
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "any 1 parameters",
+     "offset": 96
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "let any 1 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "000003e5cdcdcdcd",
+    "any 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "signal once",
+   "export": "NtPulseEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "signaled once",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000",
+    "any 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "signal twice",
+   "export": "NtPulseEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "signaled twice",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000",
+    "any 1 record": "0000000000000001"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "query event 1",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 1 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "pointer": "event 1 info",
+     "offset": 128
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "wait for single 0 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "close single 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "wait for any 1 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 1 record": "0000000000000001"
+   },
+   "args": [
+    {
+     "variable": "worker 1"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "close any 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before any 1, NtPulseEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "create any 0",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "any 0 handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "any 0 parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "let any 0 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 0 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "create single 1",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "single 1 handle",
+     "offset": 120
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "single 1 parameters",
+     "offset": 96
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "let single 1 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 0 record": "000003e5cdcdcdcd",
+    "single 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "signal once",
+   "export": "NtPulseEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "signaled once",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 0 record": "0000000000000001",
+    "single 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "signal twice",
+   "export": "NtPulseEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "signaled twice",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 0 record": "0000000000000001",
+    "single 1 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "query event 1",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 1 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "pointer": "event 1 info",
+     "offset": 128
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "wait for any 0 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "any 0 record": "0000000000000001"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "close any 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "wait for single 1 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 1 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 1"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "close single 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 1"
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "any 0 blocks before single 1, NtPulseEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "create event 0",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x0",
+     "offset": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "create event 1",
+   "export": "NtCreateEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "handles+0x4",
+     "offset": 4
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "create single 0",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "single 0 handle",
+     "offset": 72
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "single 0 parameters",
+     "offset": 48
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "let single 0 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "create single 1",
+   "export": "ExCreateThread",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "pointer": "single 1 handle",
+     "offset": 120
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "value": 0
+    },
+    {
+     "routine": "worker"
+    },
+    {
+     "pointer": "single 1 parameters",
+     "offset": 96
+    },
+    {
+     "value": 16777216
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "let single 1 block",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "000003e5cdcdcdcd",
+    "single 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "signal once",
+   "export": "NtPulseEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "signaled once",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000",
+    "single 1 record": "000003e5cdcdcdcd"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "signal twice",
+   "export": "NtPulseEvent",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "value": 0
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "signaled twice",
+   "export": "KeDelayExecutionThread",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000",
+    "single 1 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "settle time",
+     "offset": 16
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "query event 1",
+   "export": "NtQueryEvent",
+   "r3": "0000000000000000",
+   "capture": {
+    "event 1 info": "0000000100000000"
+   },
+   "args": [
+    {
+     "variable": "event 1"
+    },
+    {
+     "pointer": "event 1 info",
+     "offset": 128
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "wait for single 0 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 0 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 0"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "close single 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "wait for single 1 to exit",
+   "export": "NtWaitForSingleObjectEx",
+   "r3": "0000000000000000",
+   "capture": {
+    "single 1 record": "0000000000000000"
+   },
+   "args": [
+    {
+     "variable": "worker 1"
+    },
+    {
+     "value": 1
+    },
+    {
+     "value": 0
+    },
+    {
+     "pointer": "exit timeout",
+     "offset": 24
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "close single 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "worker 1"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "close event 0",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 0"
+    }
+   ]
+  },
+  {
+   "scenario": "single 0 blocks before single 1, NtPulseEvent",
+   "name": "close event 1",
+   "export": "NtClose",
+   "r3": "0000000000000000",
+   "args": [
+    {
+     "variable": "event 1"
+    }
+   ]
+  }
+ ]
+}

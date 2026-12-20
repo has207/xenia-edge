@@ -236,11 +236,12 @@ void WaitExit(X_KTHREAD* kthread, X_STATUS result) {
 // first yield: a thread_local read after one resolves against the dispatch
 // thread the fiber entered on, which by then may be running another fiber or
 // none. |poll| is told whether the waiter has blocked, as only a thread taken
-// out of a wait is boosted.
+// out of a wait is boosted. The caller ends the wait with LeaveCooperativeWait,
+// which may still find it satisfied, and then WaitExit.
 template <typename PollFn>
 X_STATUS CooperativeWait(GuestScheduler* scheduler, XThread* self,
-                         X_KTHREAD* kthread, XObject* wait_object,
-                         bool alertable, uint64_t deadline_ms, PollFn&& poll,
+                         XObject* wait_object, bool alertable,
+                         uint64_t deadline_ms, PollFn&& poll,
                          bool interruptible = true) {
   bool parked = false;
   // A kernel APC or a suspend interrupts a wait below APC_LEVEL, alertable or
@@ -252,7 +253,6 @@ X_STATUS CooperativeWait(GuestScheduler* scheduler, XThread* self,
   };
   while (true) {
     if (!parked && kernel_apc()) {
-      WaitExit(self, kthread, X_STATUS_KERNEL_APC);
       return X_STATUS_KERNEL_APC;
     }
     // Sampled before polling, so a signal landing after a failed poll changes
@@ -266,13 +266,11 @@ X_STATUS CooperativeWait(GuestScheduler* scheduler, XThread* self,
     }
     std::optional<X_STATUS> resolved = poll(parked);
     if (resolved) {
-      WaitExit(self, kthread, *resolved);
       return *resolved;
     }
     // Polled first once parked, as a signal or pulse during the park already
     // satisfied the wait.
     if (parked && kernel_apc()) {
-      WaitExit(self, kthread, X_STATUS_KERNEL_APC);
       return X_STATUS_KERNEL_APC;
     }
     // An alertable wait the objects don't satisfy returns on a queued user APC
@@ -280,18 +278,15 @@ X_STATUS CooperativeWait(GuestScheduler* scheduler, XThread* self,
     // caller runs xeProcessUserApcs. Signalled objects satisfy the wait first
     // and leave the APC queued.
     if (alertable && self && self->HasPendingUserApc()) {
-      WaitExit(self, kthread, X_STATUS_USER_APC);
       return X_STATUS_USER_APC;
     }
     if (deadline_ms != 0 && Clock::QueryHostUptimeMillis() >= deadline_ms) {
-      WaitExit(self, kthread, X_STATUS_TIMEOUT);
       return X_STATUS_TIMEOUT;
     }
     // Unwaited by a suspend, it leaves without polling and the caller waits
     // again.
     if (scheduler->BlockCurrentThread(deadline_ms, wait_epoch, alertable,
                                       interruptible, true)) {
-      WaitExit(self, kthread, X_STATUS_KERNEL_APC);
       return X_STATUS_KERNEL_APC;
     }
     parked = true;
@@ -370,9 +365,9 @@ bool CooperativeWaiterFifo::MayAcquire(XThread* thread) {
   return waiters_.empty() || waiters_.front() == thread;
 }
 
-bool CooperativeWaiterFifo::HasWaiters() {
+XThread* CooperativeWaiterFifo::Front() {
   std::lock_guard<std::mutex> lock(lock_);
-  return !waiters_.empty();
+  return waiters_.empty() ? nullptr : waiters_.front();
 }
 
 namespace {
@@ -433,29 +428,50 @@ void XObject::WakeCooperativeWaiters() {
   kernel_state()->guest_scheduler()->WakeForSignal(this);
 }
 
-void XObject::EnterCooperativeWait(XThread* thread) {
-  if (!thread) {
-    return;
+void XObject::EnterCooperativeWait(XThread* thread, XObject* const* objects,
+                                   uint32_t count) {
+  auto global_lock = xe::global_critical_region::AcquireDirect();
+  thread->cooperative_wait_queues() = {objects, count, nullptr};
+  for (uint32_t i = 0; i < count; ++i) {
+    objects[i]->CooperativeWaitBegin(thread);
   }
-  CooperativeWaitBegin(thread);
-  thread->set_cooperative_wait_object(this);
 }
 
-void XObject::LeaveCooperativeWait(XThread* thread) {
-  if (!thread) {
-    return;
-  }
+XObject* XObject::LeaveCooperativeWait(XThread* thread) {
   thread->set_cooperative_wait_object(nullptr);
-  CooperativeWaitEnd(thread);
+  XObject* signaled_by = nullptr;
+  XObject* wake = nullptr;
+  {
+    auto global_lock = xe::global_critical_region::AcquireDirect();
+    auto& queues = thread->cooperative_wait_queues();
+    for (uint32_t i = 0; i < queues.count; ++i) {
+      if (queues.objects[i]->CooperativeWaitEnd(thread)) {
+        wake = queues.objects[i];
+      }
+    }
+    signaled_by = queues.signaled_by;
+    queues = {};
+  }
+  // Poke the new front so it re-polls now.
+  if (wake) {
+    wake->WakeCooperativeWaiters();
+  }
+  return signaled_by;
+}
+
+void XObject::SatisfyCooperativeWait(XThread* thread) {
+  auto& queues = thread->cooperative_wait_queues();
+  for (uint32_t i = 0; i < queues.count; ++i) {
+    queues.objects[i]->CooperativeWaitEnd(thread);
+  }
+  queues = {nullptr, 0, this};
 }
 
 void XObject::AbandonCooperativeWait(XThread* thread) {
   if (!thread) {
     return;
   }
-  if (XObject* object = thread->cooperative_wait_object()) {
-    object->LeaveCooperativeWait(thread);
-  }
+  LeaveCooperativeWait(thread);
   // A terminated fiber exits inside the wait, skipping WaitExit, so the gate
   // pointers into its abandoned wait frame are dropped here.
   thread->clear_cooperative_wait_shape();
@@ -466,6 +482,41 @@ xe::threading::WaitHandle* XObject::GetWaitHandleForCurrentThread(size_t slot) {
     return AlwaysSignaledHandle(slot);
   }
   return GetWaitHandle();
+}
+
+std::optional<X_STATUS> XObject::PollCooperativeWait(XThread* self,
+                                                     bool parked) {
+  // An event's signal goes to a queued waiter, so acquiring the event and
+  // leaving its queue have to be one step.
+  auto global_lock = xe::global_critical_region::AcquireDeferred();
+  if (type_ == Type::Event) {
+    global_lock.lock();
+  }
+  if (self->cooperative_wait_queues().signaled_by) {
+    return X_STATUS_SUCCESS;
+  }
+  // Only the front-of-queue fiber may take a permit.
+  if (!CooperativeMayAcquire(self)) {
+    return std::nullopt;
+  }
+  switch (xe::threading::Wait(GetWaitHandleForCurrentThread(0),
+                              std::chrono::milliseconds(0))) {
+    case xe::threading::WaitResult::kSuccess:
+      if (global_lock.owns_lock()) {
+        LeaveCooperativeWait(self);
+      }
+      if (parked) {
+        self->BoostOnWake(priority_increment());
+      }
+      WaitCallback();
+      return AcquireStatus();
+    case xe::threading::WaitResult::kTimeout:
+      return std::nullopt;  // not signaled yet
+    default:
+    case xe::threading::WaitResult::kAbandoned:
+    case xe::threading::WaitResult::kFailed:
+      return X_STATUS_ABANDONED_WAIT_0;
+  }
 }
 
 X_STATUS XObject::Wait(uint32_t wait_reason, uint32_t processor_mode,
@@ -487,55 +538,26 @@ X_STATUS XObject::Wait(uint32_t wait_reason, uint32_t processor_mode,
                                              Clock::ScaleGuestDurationMillis(
                                                  TimeoutTicksToMs(*opt_timeout))
                                        : 0;
+    XObject* const wait_object = this;
     // A kernel APC leaves the wait, runs and the wait starts over.
     while (true) {
-      // The APC may have taken ownership of what is waited on.
-      wait_handle = GetWaitHandleForCurrentThread(0);
       X_KTHREAD* kthread =
           WaitEnter(self, wait_reason, processor_mode, alertable);
-      const uint32_t entry_pulse_epoch = cooperative_pulse_epoch();
-      EnterCooperativeWait(self);  // FIFO fairness for semaphores
-      if (self) {
-        const uint32_t wait_handle_id = handle();
-        self->set_cooperative_wait_shape(XThread::CooperativeWaitKind::kSingle,
-                                         &wait_handle_id, 1);
-      }
+      EnterCooperativeWait(self, &wait_object, 1);
+      self->set_cooperative_wait_object(this);
+      const uint32_t wait_handle_id = handle();
+      self->set_cooperative_wait_shape(XThread::CooperativeWaitKind::kSingle,
+                                       &wait_handle_id, 1);
       X_STATUS status = CooperativeWait(
-          scheduler, self, kthread, this, alertable != 0, deadline_ms,
-          [&](bool parked) -> std::optional<X_STATUS> {
-            // Released by a pulse that already reset the host primitive.
-            if (cooperative_pulse_epoch() != entry_pulse_epoch) {
-              if (self) {
-                self->BoostOnWake(priority_increment());
-              }
-              WaitCallback();
-              return AcquireStatus();
-            }
-            // Only the front-of-queue fiber may take a permit (no-op for
-            // events).
-            if (!CooperativeMayAcquire(self)) {
-              return std::nullopt;
-            }
-            auto poll =
-                xe::threading::Wait(wait_handle, std::chrono::milliseconds(0));
-            switch (poll) {
-              case xe::threading::WaitResult::kSuccess: {
-                if (self && parked) {
-                  self->BoostOnWake(priority_increment());
-                }
-                WaitCallback();
-                return AcquireStatus();
-              }
-              case xe::threading::WaitResult::kTimeout:
-                return std::nullopt;  // not signaled yet
-              default:
-              case xe::threading::WaitResult::kAbandoned:
-              case xe::threading::WaitResult::kFailed:
-                return X_STATUS_ABANDONED_WAIT_0;
-            }
-          },
+          scheduler, self, this, alertable != 0, deadline_ms,
+          [&](bool parked) { return PollCooperativeWait(self, parked); },
           interruptible);
-      LeaveCooperativeWait(self);
+      // A signal counts even if the wait was ending for another reason.
+      if (LeaveCooperativeWait(self)) {
+        self->BoostOnWake(priority_increment());
+        status = X_STATUS_SUCCESS;
+      }
+      WaitExit(self, kthread, status);
       if (status != X_STATUS_KERNEL_APC) {
         if (interruptible) {
           StopForSuspendOnWaitExit(self);
@@ -608,59 +630,34 @@ X_STATUS XObject::SignalAndWait(XObject* signal_object, XObject* wait_object,
     while (true) {
       X_KTHREAD* kthread =
           WaitEnter(self, wait_reason, processor_mode, alertable);
-      // Queued before the signal so a wake cannot land before we are a waiter.
-      const uint32_t entry_pulse_epoch = wait_object->cooperative_pulse_epoch();
-      wait_object->EnterCooperativeWait(self);  // FIFO fairness for semaphores
-      if (self) {
-        const uint32_t wait_handle_id = wait_object->handle();
-        self->set_cooperative_wait_shape(XThread::CooperativeWaitKind::kSingle,
-                                         &wait_handle_id, 1);
-      }
+      // Queueing and signaling are one step, so no wake lands before we are a
+      // waiter and none is spent on us if the signal fails.
+      auto global_lock = xe::global_critical_region::AcquireDirect();
+      EnterCooperativeWait(self, &wait_object, 1);
+      self->set_cooperative_wait_object(wait_object);
+      const uint32_t wait_handle_id = wait_object->handle();
+      self->set_cooperative_wait_shape(XThread::CooperativeWaitKind::kSingle,
+                                       &wait_handle_id, 1);
       if (!signaled) {
         signaled = true;
         X_STATUS signal_status = SignalObjectCooperatively(signal_object);
         if (XFAILED(signal_status)) {
-          wait_object->LeaveCooperativeWait(self);
+          LeaveCooperativeWait(self);
           WaitExit(self, kthread, signal_status);
           return signal_status;
         }
       }
+      global_lock.unlock();
       X_STATUS status = CooperativeWait(
-          scheduler, self, kthread, wait_object, alertable != 0, deadline_ms,
-          [&](bool parked) -> std::optional<X_STATUS> {
-            // Released by a pulse that already reset the host primitive.
-            if (wait_object->cooperative_pulse_epoch() != entry_pulse_epoch) {
-              if (self) {
-                self->BoostOnWake(wait_object->priority_increment());
-              }
-              wait_object->WaitCallback();
-              return wait_object->AcquireStatus();
-            }
-            // Only the front-of-queue fiber may take a permit (no-op for
-            // events).
-            if (!wait_object->CooperativeMayAcquire(self)) {
-              return std::nullopt;
-            }
-            auto poll = xe::threading::Wait(
-                wait_object->GetWaitHandleForCurrentThread(0),
-                std::chrono::milliseconds(0));
-            switch (poll) {
-              case xe::threading::WaitResult::kSuccess: {
-                if (self && parked) {
-                  self->BoostOnWake(wait_object->priority_increment());
-                }
-                wait_object->WaitCallback();
-                return wait_object->AcquireStatus();
-              }
-              case xe::threading::WaitResult::kTimeout:
-                return std::nullopt;
-              default:
-              case xe::threading::WaitResult::kAbandoned:
-              case xe::threading::WaitResult::kFailed:
-                return X_STATUS_ABANDONED_WAIT_0;
-            }
+          scheduler, self, wait_object, alertable != 0, deadline_ms,
+          [&](bool parked) {
+            return wait_object->PollCooperativeWait(self, parked);
           });
-      wait_object->LeaveCooperativeWait(self);
+      if (LeaveCooperativeWait(self)) {
+        self->BoostOnWake(wait_object->priority_increment());
+        status = X_STATUS_SUCCESS;
+      }
+      WaitExit(self, kthread, status);
       if (status != X_STATUS_KERNEL_APC) {
         StopForSuspendOnWaitExit(self);
         return status;
@@ -737,12 +734,18 @@ X_STATUS XObject::WaitMultiple(uint32_t count, XObject** objects,
     while (true) {
       X_KTHREAD* kthread =
           WaitEnter(self, wait_reason, processor_mode, alertable);
-      uint32_t entry_pulse_epochs[kMaxWaitHandles];
       uint32_t handle_ids[kMaxWaitHandles];
+      // The events a WaitAny is queued on, which signal it directly. The other
+      // types are only polled, as is everything in a WaitAll.
+      XObject* queued_events[kMaxWaitHandles];
+      uint32_t queued_event_count = 0;
       for (size_t i = 0; i < count; ++i) {
-        entry_pulse_epochs[i] = objects[i]->cooperative_pulse_epoch();
         handle_ids[i] = objects[i]->handle();
+        if (wait_type && objects[i]->type() == XObject::Type::Event) {
+          queued_events[queued_event_count++] = objects[i];
+        }
       }
+      EnterCooperativeWait(self, queued_events, queued_event_count);
       // A multi-wait registers no single wait object, so this is the only
       // record of what it blocks on. It also gates re-polling: only
       // Event/Semaphore/Mutant bump the signal epoch, so a set holding any
@@ -766,28 +769,26 @@ X_STATUS XObject::WaitMultiple(uint32_t count, XObject** objects,
             handle_ids, count, gateable_set ? objects : nullptr);
       }
       X_STATUS status = CooperativeWait(
-          scheduler, self, kthread, nullptr, alertable != 0, deadline_ms,
+          scheduler, self, nullptr, alertable != 0, deadline_ms,
           [&](bool parked) -> std::optional<X_STATUS> {
             resolve_handles();
             if (wait_type) {
-              // WaitAny only: WaitAll needs every object signaled at once,
-              // which a pulse this waiter already missed cannot give it.
-              for (uint32_t i = 0; i < count; ++i) {
-                if (objects[i]->cooperative_pulse_epoch() !=
-                    entry_pulse_epochs[i]) {
-                  objects[i]->WaitCallback();
-                  if (self) {
-                    self->BoostOnWake(objects[i]->priority_increment());
-                  }
-                  return objects[i]->AcquireStatus() == X_STATUS_SUCCESS
-                             ? X_STATUS(i)
-                             : X_STATUS(X_STATUS_ABANDONED_WAIT_0 + i);
-                }
+              // Acquiring an object and leaving the events' queues have to be
+              // one step.
+              auto global_lock = xe::global_critical_region::AcquireDeferred();
+              if (queued_event_count) {
+                global_lock.lock();
+              }
+              if (self->cooperative_wait_queues().signaled_by) {
+                return X_STATUS_SUCCESS;
               }
               auto r = xe::threading::WaitAny(wait_handles, count,
                                               std::chrono::milliseconds(0));
               switch (r.first) {
                 case xe::threading::WaitResult::kSuccess: {
+                  if (global_lock.owns_lock()) {
+                    LeaveCooperativeWait(self);
+                  }
                   objects[r.second]->WaitCallback();
                   if (self && parked) {
                     self->BoostOnWake(objects[r.second]->priority_increment());
@@ -834,6 +835,12 @@ X_STATUS XObject::WaitMultiple(uint32_t count, XObject** objects,
                 return X_STATUS_ABANDONED_WAIT_0;
             }
           });
+      if (XObject* signaled_by = LeaveCooperativeWait(self)) {
+        self->BoostOnWake(signaled_by->priority_increment());
+        status = X_STATUS(std::find(objects, objects + count, signaled_by) -
+                          objects);
+      }
+      WaitExit(self, kthread, status);
       if (status != X_STATUS_KERNEL_APC) {
         StopForSuspendOnWaitExit(self);
         return status;

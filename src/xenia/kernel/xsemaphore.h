@@ -42,7 +42,7 @@ class XSemaphore : public XObject {
   void WaitCallback() override;
 
   void CooperativeWaitBegin(XThread* thread) override;
-  void CooperativeWaitEnd(XThread* thread) override;
+  bool CooperativeWaitEnd(XThread* thread) override;
   bool CooperativeMayAcquire(XThread* thread) override;
 
  private:

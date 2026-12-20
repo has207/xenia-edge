@@ -269,11 +269,8 @@ void XMutant::SyncFromGuest() {
 
 void XMutant::CooperativeWaitBegin(XThread* thread) { waiters_.Add(thread); }
 
-void XMutant::CooperativeWaitEnd(XThread* thread) {
-  // Poke the new front so it re-polls now.
-  if (waiters_.Remove(thread)) {
-    WakeCooperativeWaiters();
-  }
+bool XMutant::CooperativeWaitEnd(XThread* thread) {
+  return waiters_.Remove(thread);
 }
 
 bool XMutant::CooperativeMayAcquire(XThread* thread) {

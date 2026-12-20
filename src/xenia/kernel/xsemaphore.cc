@@ -79,11 +79,8 @@ bool XSemaphore::ReleaseSemaphore(int32_t release_count,
 
 void XSemaphore::CooperativeWaitBegin(XThread* thread) { waiters_.Add(thread); }
 
-void XSemaphore::CooperativeWaitEnd(XThread* thread) {
-  // Poke the new front so it re-polls now.
-  if (waiters_.Remove(thread)) {
-    WakeCooperativeWaiters();
-  }
+bool XSemaphore::CooperativeWaitEnd(XThread* thread) {
+  return waiters_.Remove(thread);
 }
 
 bool XSemaphore::CooperativeMayAcquire(XThread* thread) {
