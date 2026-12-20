@@ -673,8 +673,8 @@ class Emulator {
                          const std::string_view module_path);
   // Links the flash and loads xam's resources for a system title.
   void PrepareSystemTitle();
-  // Plays the boot animation before the title and resumes the main thread
-  // once it ends, or returns false when it can't play.
+  // Starts a thread that plays the boot animation and then resumes the main
+  // thread, or returns false when it can't.
   bool PlayBootAnimation();
   // Forgets the title being launched, leaving none open.
   void ResetTitleState();

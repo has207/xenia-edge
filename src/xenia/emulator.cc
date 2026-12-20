@@ -2547,36 +2547,34 @@ bool Emulator::PlayBootAnimation() {
   auto xboxkrnl =
       kernel_state_->GetKernelModule<kernel::xboxkrnl::XboxkrnlModule>(
           "xboxkrnl.exe");
-  auto animation_thread =
-      xboxkrnl->StartBootAnimation(animation, /*main_thread=*/false);
-  if (!animation_thread) {
-    kernel_state_->UnloadUserModule(animation);
-    return false;
-  }
 
   uint32_t logo = 0;
   title->GetOptHeader(XEX_HEADER_XBOX360_LOGO, &logo);
-  const uint32_t first_frame = xe::logging::GetFrameNumber();
   // Does what xam's title startup routine does before the entry point.
   auto loader = kernel::object_ref<kernel::XHostThread>(new kernel::XHostThread(
       kernel_state_.get(), 128 * 1024, 0,
-      [this, xboxkrnl, animation, animation_thread, logo, first_frame,
-       main_thread = main_thread_]() {
-        // Its startup clears an end request made before its first frame.
-        uint64_t timeout = static_cast<uint64_t>(-100000ll);
-        while (xe::logging::GetFrameNumber() == first_frame &&
-               animation_thread->Wait(3, 1, 0, &timeout) == X_STATUS_TIMEOUT) {
-        }
-        if (logo) {
-          auto header =
-              memory_->TranslateVirtual<const xex2_opt_ms_logo*>(logo);
-          constexpr uint32_t kLogoOffset = offsetof(xex2_opt_ms_logo, logo);
-          if (header->section_size > kLogoOffset) {
-            xboxkrnl->SetBootAnimationLogo(logo + kLogoOffset,
-                                           header->logo_size);
+      [this, xboxkrnl, animation, logo, main_thread = main_thread_]() {
+        if (auto animation_thread = xboxkrnl->StartBootAnimation(
+                animation, /*main_thread=*/false)) {
+          const uint32_t first_frame = xe::logging::GetFrameNumber();
+          animation_thread->Resume();
+          // Its startup clears an end request made before its first frame.
+          uint64_t timeout = static_cast<uint64_t>(-100000ll);
+          while (xe::logging::GetFrameNumber() == first_frame &&
+                 animation_thread->Wait(3, 1, 0, &timeout) ==
+                     X_STATUS_TIMEOUT) {
           }
+          if (logo) {
+            auto header =
+                memory_->TranslateVirtual<const xex2_opt_ms_logo*>(logo);
+            constexpr uint32_t kLogoOffset = offsetof(xex2_opt_ms_logo, logo);
+            if (header->section_size > kLogoOffset) {
+              xboxkrnl->SetBootAnimationLogo(logo + kLogoOffset,
+                                             header->logo_size);
+            }
+          }
+          xboxkrnl->EndBootAnimation(0);
         }
-        xboxkrnl->EndBootAnimation(0);
         kernel_state_->UnloadUserModule(animation);
         main_thread->Resume();
         return 0;
@@ -2585,11 +2583,9 @@ bool Emulator::PlayBootAnimation() {
   loader->set_name("Boot Animation Loader");
   if (XFAILED(loader->Create())) {
     XELOGE("Could not create the boot animation loader thread");
-    animation_thread->Terminate(0);
     kernel_state_->UnloadUserModule(animation);
     return false;
   }
-  animation_thread->Resume();
   return true;
 }
 
