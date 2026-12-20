@@ -1952,3 +1952,24 @@ msgstr "Xbox Live: متصل نیست"
 #: src/xenia/app/emulator_window.cc:3031
 msgid "Xbox Live: Not enabled"
 msgstr "Xbox Live: فعال نیست"
+
+#: src/xenia/app/emulator_window.cc:3776
+msgid "%s (not connected)"
+msgstr "%s (متصل نیست)"
+
+#: src/xenia/app/emulator_window.cc:1468
+#: src/xenia/app/emulator_window.cc:1470
+msgid "Microphone"
+msgstr "میکروفون"
+
+#: src/xenia/app/emulator_window.cc:3738
+msgid "Microphone: %s"
+msgstr "میکروفون: %s"
+
+#: src/xenia/app/emulator_window.cc:3739
+msgid "Microphone: %s (not connected)"
+msgstr "میکروفون: %s (متصل نیست)"
+
+#: src/xenia/app/emulator_window.cc:3732
+msgid "Microphone: None"
+msgstr "میکروفون: هیچ‌کدام"

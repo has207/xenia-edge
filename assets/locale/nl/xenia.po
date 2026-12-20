@@ -1955,3 +1955,24 @@ msgstr "Xbox Live: Niet verbonden"
 #: src/xenia/app/emulator_window.cc:3031
 msgid "Xbox Live: Not enabled"
 msgstr "Xbox Live: Niet ingeschakeld"
+
+#: src/xenia/app/emulator_window.cc:3776
+msgid "%s (not connected)"
+msgstr "%s (niet verbonden)"
+
+#: src/xenia/app/emulator_window.cc:1468
+#: src/xenia/app/emulator_window.cc:1470
+msgid "Microphone"
+msgstr "Microfoon"
+
+#: src/xenia/app/emulator_window.cc:3738
+msgid "Microphone: %s"
+msgstr "Microfoon: %s"
+
+#: src/xenia/app/emulator_window.cc:3739
+msgid "Microphone: %s (not connected)"
+msgstr "Microfoon: %s (niet verbonden)"
+
+#: src/xenia/app/emulator_window.cc:3732
+msgid "Microphone: None"
+msgstr "Microfoon: Geen"
