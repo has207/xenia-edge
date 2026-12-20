@@ -16,6 +16,15 @@ namespace xe {
 namespace kernel {
 namespace xboxkrnl {
 
+// A front buffer that stays allocated across a title change.
+struct X_PERSISTED_DISPLAY {
+  xe::be<uint32_t> address;
+  xe::be<uint16_t> width;
+  xe::be<uint16_t> height;
+  xe::be<uint32_t> format;  // D3DFORMAT
+};
+static_assert_size(X_PERSISTED_DISPLAY, 0xC);
+
 void VdQueryVideoMode(X_VIDEO_MODE* video_mode, bool is_internal_resolution);
 
 }  // namespace xboxkrnl

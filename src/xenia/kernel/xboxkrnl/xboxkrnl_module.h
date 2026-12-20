@@ -22,6 +22,7 @@
 
 // All of the exported functions:
 #include "xenia/kernel/xboxkrnl/xboxkrnl_rtl.h"
+#include "xenia/kernel/xboxkrnl/xboxkrnl_video.h"
 
 namespace xe {
 namespace kernel {
@@ -63,6 +64,13 @@ class XboxkrnlModule : public KernelModule {
   void EndBootAnimation(uint32_t terminate);
   void SetBootAnimationLogo(uint32_t unk0, uint32_t unk1);
 
+  // Returns the persisted display, replacing it with |display| if not null.
+  X_PERSISTED_DISPLAY ExchangePersistedDisplay(
+      const X_PERSISTED_DISPLAY* display);
+  // Puts the persisted display at the top of title memory so it doesn't split
+  // the rest, allocating one if there is none.
+  void PlacePersistedDisplay();
+
  protected:
   uint32_t pix_function_ = 0;
   std::atomic<uint32_t> speaker_config_ = 0;
@@ -72,6 +80,8 @@ class XboxkrnlModule : public KernelModule {
   std::atomic<bool> ani_started_ = false;
   object_ref<XThread> ani_thread_;
   object_ref<XEvent> ani_ended_event_;
+
+  X_PERSISTED_DISPLAY persisted_display_ = {};
 };
 
 XboxkrnlModule* GetXboxkrnlModule();

@@ -91,6 +91,7 @@ void XboxkrnlModule::EndBootAnimation(uint32_t terminate) {
     ani_thread_->ReleaseHandle();
     ani_thread_.reset();
   }
+  PlacePersistedDisplay();
   // Whoever loaded the module unloads it.
   ani_ended_event_->Set(1, false);
 }

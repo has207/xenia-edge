@@ -10,12 +10,16 @@
 #include "xenia/kernel/xboxkrnl/xboxkrnl_video.h"
 
 #include <atomic>
+#include <cstring>
+#include <vector>
 
 #include "xenia/base/logging.h"
 #include "xenia/emulator.h"
 #include "xenia/gpu/graphics_system.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/shim_utils.h"
+#include "xenia/kernel/xboxkrnl/xboxkrnl_memory.h"
+#include "xenia/kernel/xboxkrnl/xboxkrnl_module.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_private.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_rtl.h"
 #include "xenia/xbox.h"
@@ -420,20 +424,55 @@ dword_result_t VdIsHSIOTrainingSucceeded_entry() {
 }
 DECLARE_XBOXKRNL_EXPORT1(VdIsHSIOTrainingSucceeded, kVideo, kStub);
 
-dword_result_t VdPersistDisplay_entry(unknown_t unk0, lpdword_t unk1_ptr) {
-  // unk1_ptr needs to be populated with a pointer passed to
-  // MmFreePhysicalMemory(1, *unk1_ptr).
-  if (unk1_ptr) {
-    auto heap = kernel_memory()->LookupHeapByType(true, 16 * 1024);
-    uint32_t unk1_value;
-    heap->Alloc(64, 32, kMemoryAllocationReserve | kMemoryAllocationCommit,
-                kMemoryProtectNoAccess, false, &unk1_value);
-    *unk1_ptr = unk1_value;
+X_PERSISTED_DISPLAY XboxkrnlModule::ExchangePersistedDisplay(
+    const X_PERSISTED_DISPLAY* display) {
+  auto global_lock = global_critical_region_.Acquire();
+  const X_PERSISTED_DISPLAY old_display = persisted_display_;
+  if (display) {
+    persisted_display_ = *display;
   }
-
-  return 1;
+  return old_display;
 }
-DECLARE_XBOXKRNL_EXPORT2(VdPersistDisplay, kVideo, kImplemented, kSketchy);
+
+void XboxkrnlModule::PlacePersistedDisplay() {
+  X_PERSISTED_DISPLAY display = ExchangePersistedDisplay(nullptr);
+  // 1280x720 at 32 bpp, its height aligned to 32.
+  uint32_t size = 1280 * 736 * 4;
+  std::vector<uint8_t> contents;
+  if (display.address) {
+    auto heap = memory_->LookupHeap(display.address);
+    heap->QuerySize(display.address, &size);
+    const uint8_t* source = memory_->TranslateVirtual(display.address);
+    contents.assign(source, source + size);
+    heap->Release(display.address);
+  } else {
+    display.width = 1280;
+    display.height = 720;
+    display.format = 0x28280106;  // D3DFMT_LE_X8R8G8B8
+  }
+  // Only the 64 KB page window reaches the top.
+  display.address = xeMmAllocatePhysicalMemoryEx(
+      1, size, X_MEM_LARGE_PAGES | X_PAGE_READWRITE | X_PAGE_WRITECOMBINE, 0,
+      UINT32_MAX, 0);
+  if (display.address && !contents.empty()) {
+    std::memcpy(memory_->TranslateVirtual(display.address), contents.data(),
+                contents.size());
+  }
+  ExchangePersistedDisplay(&display);
+}
+
+// The title frees the old display's memory.
+dword_result_t VdPersistDisplay_entry(
+    pointer_t<X_PERSISTED_DISPLAY> display_ptr,
+    pointer_t<X_PERSISTED_DISPLAY> old_display_ptr) {
+  const X_PERSISTED_DISPLAY old_display =
+      GetXboxkrnlModule()->ExchangePersistedDisplay(display_ptr);
+  if (old_display_ptr) {
+    *old_display_ptr = old_display;
+  }
+  return old_display.address ? 1 : 0;
+}
+DECLARE_XBOXKRNL_EXPORT1(VdPersistDisplay, kVideo, kImplemented);
 
 dword_result_t VdRetrainEDRAMWorker_entry(unknown_t unk0) { return 0; }
 DECLARE_XBOXKRNL_EXPORT1(VdRetrainEDRAMWorker, kVideo, kStub);

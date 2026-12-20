@@ -324,9 +324,10 @@ TEST_CASE("PhysicalHeap vE0000000 system heap", "[memory]") {
   CHECK(addr == 0xE1FFD000);
 }
 
-// The 64KB page reserve Memory makes at startup, top-down under the last 64KB
-// of physical memory it reserves first.
-TEST_CASE("PhysicalHeap 64KB pages Alloc", "[memory]") {
+// The range and size MmAllocatePhysicalMemoryEx gives the heap for the
+// persisted display, under the last 64KB of physical memory that Memory
+// reserves.
+TEST_CASE("PhysicalHeap 64KB pages AllocRange", "[memory]") {
   Memory memory;
   VirtualHeap parent;
   parent.Initialize(nullptr, nullptr, HeapType::kGuestPhysical, 0x00000000,
@@ -339,9 +340,10 @@ TEST_CASE("PhysicalHeap 64KB pages Alloc", "[memory]") {
                   0x20000000, 64 * 1024, &parent);
 
   uint32_t addr = 0;
-  REQUIRE(heap.Alloc(0x340000, 64 * 1024, kMemoryAllocationReserve,
-                     kMemoryProtectNoAccess, true, &addr));
-  CHECK(addr == 0xBFCB0000);
+  REQUIRE(heap.AllocRange(0xA2000000, 0xBFFFFFFF, 0x3A0000, 0x10000,
+                          kMemoryAllocationReserve, kMemoryProtectRead, true,
+                          &addr));
+  CHECK(addr == 0xBFC50000);
 }
 
 TEST_CASE("PhysicalHeap vE0000000 release", "[memory]") {

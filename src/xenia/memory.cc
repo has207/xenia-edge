@@ -367,11 +367,6 @@ bool Memory::Initialize() {
                         kKernelPageTableSize, this, KernelPageTableReadThunk,
                         KernelPageTableWriteThunk);
 
-  // ?
-  uint32_t unk_phys_alloc;
-  heaps_.vA0000000.Alloc(0x340000, 64 * 1024, kMemoryAllocationReserve,
-                         kMemoryProtectNoAccess, true, &unk_phys_alloc);
-
   uint32_t unknown_xex_range;  // Probably hypervisor?
   heaps_.v80000000.Alloc(0x40000, 4 * 1024, kMemoryAllocationCommit,
                          kMemoryProtectRead | kMemoryProtectWrite, false,
