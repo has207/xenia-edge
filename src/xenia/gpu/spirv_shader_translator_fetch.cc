@@ -33,6 +33,41 @@ spv::Op DerivativeXOp() {
 spv::Op DerivativeYOp() {
   return cvars::spirv_fine_derivatives ? spv::OpDPdyFine : spv::OpDPdyCoarse;
 }
+
+// Whether the fetch looks like a virtual texture page table lookup: three
+// components from a texture the shader also gets gradients for, followed by a
+// fetch from another texture with register gradients.
+bool IsPageTableFetch(const Shader& shader,
+                      const ParsedTextureFetchInstruction& instr) {
+  if (shader.type() != xenos::ShaderType::kPixel ||
+      !instr.attributes.use_computed_lod || instr.attributes.use_register_lod ||
+      instr.attributes.offset_x || instr.attributes.offset_y ||
+      instr.result.GetUsedResultComponents() != 0b0111) {
+    return false;
+  }
+  const uint32_t table = instr.operands[1].storage_index;
+  bool lookup = false;
+  bool table_gradients = false;
+  bool page_fetch = false;
+  for (const Shader::TextureBinding& binding : shader.texture_bindings()) {
+    const ParsedTextureFetchInstruction& fetch = binding.fetch_instr;
+    if (binding.fetch_constant == table) {
+      if (fetch.opcode == ucode::FetchOpcode::kGetTextureGradients) {
+        table_gradients = true;
+      } else if (fetch.opcode == ucode::FetchOpcode::kTextureFetch &&
+                 fetch.result.GetUsedResultComponents() == 0b0111 &&
+                 (fetch.operands[0].GetIdenticalComponents(instr.operands[0]) &
+                  0b0011) == 0b0011) {
+        lookup = true;
+      }
+    } else if (lookup && fetch.opcode == ucode::FetchOpcode::kTextureFetch &&
+               fetch.dimension == xenos::FetchOpDimension::k2D &&
+               fetch.attributes.use_register_gradients) {
+      page_fetch = true;
+    }
+  }
+  return table_gradients && page_fetch;
+}
 }  // namespace
 
 bool SpirvShaderTranslator::IsGuestPixelCenterCorrectionPossible() const {
@@ -782,8 +817,14 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
             : instr.dimension;
 
     // Texel center snap instead of the epsilon (see CanSnapToTexelCenter).
-    bool point_snap = cvars::texture_point_snap &&
-                      instr.CanSnapToTexelCenter(use_computed_lod);
+    // The shader also calculates the place within the page from the page table
+    // coordinates, so the page must be the one they're in at this host pixel,
+    // without the epsilon or the guest pixel center moving it.
+    bool can_point_snap = instr.CanSnapToTexelCenter(use_computed_lod);
+    bool is_page_table_fetch =
+        can_point_snap && IsPageTableFetch(current_shader(), instr);
+    bool point_snap =
+        can_point_snap && (cvars::texture_point_snap || is_page_table_fetch);
 
     // Coordinate axes from the PsParamGen position. At the guest pixel, they
     // restore the host pixel's place within the guest texel if the texture is
@@ -1408,7 +1449,7 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
     spv::Id guest_center_deltas[2] = {};
     const InstructionOperand& coordinates_operand_info = instr.operands[0];
     bool coordinates_interpolated =
-        point_snap &&
+        point_snap && !is_page_table_fetch &&
         coordinates_operand_info.storage_source ==
             InstructionStorageSource::kRegister &&
         coordinates_operand_info.storage_addressing_mode ==
