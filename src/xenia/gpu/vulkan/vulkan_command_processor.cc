@@ -6919,8 +6919,8 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
   }
 
   // Mapping to guest pixels for the geometry shaders of rectangles and single
-  // quads to cover whole guest pixels with resolution scaling. With
-  // multisampling, only some samples of a pixel on an edge may be covered,
+  // quads or triangles to cover whole guest pixels with resolution scaling.
+  // With multisampling, only some samples of a pixel on an edge may be covered,
   // which a guest pixel spanning multiple host pixels can't reproduce -
   // covering all of them is closer than leaving the host pixels before the
   // edge unwritten.
@@ -6928,9 +6928,11 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
   float rect_snap_ndc_to_guest_offset[2] = {};
   float rect_snap_quantization = 0.0f;
   float rect_snap_center_offset = 0.0f;
-  if ((vgt_draw_initiator.prim_type == xenos::PrimitiveType::kRectangleList ||
-       primitive_processing_result.IsQuadSized()) &&
-      (draw_resolution_scale_x > 1 || draw_resolution_scale_y > 1)) {
+  if ((draw_resolution_scale_x > 1 || draw_resolution_scale_y > 1) &&
+      (vgt_draw_initiator.prim_type == xenos::PrimitiveType::kRectangleList ||
+       primitive_processing_result.MayBeScreenPass(
+           draw_util::IsOpaqueColorOnlyDraw(regs, normalized_depth_control,
+                                            normalized_color_mask)))) {
     for (uint32_t i = 0; i < 2; ++i) {
       float axis_scale =
           float(i ? draw_resolution_scale_y : draw_resolution_scale_x);

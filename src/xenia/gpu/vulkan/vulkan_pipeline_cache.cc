@@ -1372,9 +1372,11 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
         // Full-screen passes cover whole guest pixels with resolution
         // scaling, like rectangle lists.
         if (device_properties.geometryShader &&
-            primitive_processing_result.IsQuadSized() &&
             (render_target_cache_.GetDrawScaleX() > 1 ||
-             render_target_cache_.GetDrawScaleY() > 1)) {
+             render_target_cache_.GetDrawScaleY() > 1) &&
+            primitive_processing_result.MayBeScreenPass(
+                draw_util::IsOpaqueColorOnlyDraw(regs, normalized_depth_control,
+                                                 normalized_color_mask))) {
           geometry_shader = PipelineGeometryShader::kSnappedTriangles;
         }
         break;

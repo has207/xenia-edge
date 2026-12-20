@@ -1166,6 +1166,24 @@ int32_t GetWindowOffsetTiles(const RegisterFile& XE_RESTRICT regs,
   return window_offset_tiles;
 }
 
+bool IsOpaqueColorOnlyDraw(const RegisterFile& regs,
+                           reg::RB_DEPTHCONTROL normalized_depth_control,
+                           uint32_t normalized_color_mask) {
+  if (!normalized_color_mask || normalized_depth_control.z_enable ||
+      normalized_depth_control.stencil_enable ||
+      DoesCoverageDependOnAlpha(regs.Get<reg::RB_COLORCONTROL>())) {
+    return false;
+  }
+  for (uint32_t i = 0; i < xenos::kMaxColorRenderTargets; ++i) {
+    if ((normalized_color_mask & (uint32_t(0b1111) << (4 * i))) &&
+        (regs[reg::RB_BLENDCONTROL::rt_register_indices[i]] & 0x1FFF1FFF) !=
+            0x00010001) {
+      return false;
+    }
+  }
+  return true;
+}
+
 uint32_t GetNormalizedColorMask(const RegisterFile& regs,
                                 uint32_t pixel_shader_writes_color_targets) {
   if (regs.Get<reg::RB_MODECONTROL>().edram_mode !=

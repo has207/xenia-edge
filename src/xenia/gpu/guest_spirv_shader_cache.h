@@ -43,7 +43,7 @@ enum class PipelineGeometryShader : uint32_t {
   // Only in geometry shader keys, chosen when the pipeline is created.
   kTrianglePassThrough,
   kLinePassThrough,
-  // Triangles of resolution-scaled draws with the vertices of one quad.
+  // Triangles of resolution-scaled draws of one quad or triangle.
   kSnappedTriangles,
 };
 

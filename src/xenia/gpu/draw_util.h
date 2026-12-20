@@ -701,6 +701,12 @@ inline reg::RB_BLENDCONTROL GetFixed16DualSourceBlendControl(
 uint32_t GetNormalizedColorMask(const RegisterFile& regs,
                                 uint32_t pixel_shader_writes_color_targets);
 
+// Whether the draw only overwrites color, with no depth/stencil, blending or
+// coverage from alpha, like passes generating an image do.
+bool IsOpaqueColorOnlyDraw(const RegisterFile& regs,
+                           reg::RB_DEPTHCONTROL normalized_depth_control,
+                           uint32_t normalized_color_mask);
+
 // Never an identity conversion - can always write conditional move instructions
 // to shaders that will be no-ops for conversion from guest to host samples.
 // While we don't know the exact guest sample pattern, due to the way
