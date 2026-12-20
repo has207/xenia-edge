@@ -376,7 +376,7 @@ void XeCryptShaUpdate_entry(pointer_t<XECRYPT_SHA_STATE> sha_state,
                             lpvoid_t input, dword_t input_size) {
   XeCryptShaUpdate(sha_state, input.as<uint8_t*>(), input_size);
 }
-DECLARE_XBOXKRNL_EXPORT1(XeCryptShaUpdate, kNone, kImplemented);
+DECLARE_XBOXKRNL_EXPORT2(XeCryptShaUpdate, kNone, kImplemented, kHighFrequency);
 
 void XeCryptShaFinal_entry(pointer_t<XECRYPT_SHA_STATE> sha_state,
                            pointer_t<uint8_t> out, dword_t out_size) {
