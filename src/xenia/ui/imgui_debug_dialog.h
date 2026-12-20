@@ -130,6 +130,10 @@ class ImGuiDebugDialog : public ImGuiGamepadDialog {
   bool log_guest_driven_gpu_register_written_values_;
   bool log_ringbuffer_kickoff_initiator_bts_;
 
+  // Scale and display size the window geometry was last applied for.
+  float last_font_size_ = 0.0f;
+  ImVec2 last_display_size_;
+
   char filter_buffer_[64] = {};
   char occlusion_query_fake_lower_threshold_buffer_[32] = {};
   char occlusion_query_fake_upper_threshold_buffer_[32] = {};

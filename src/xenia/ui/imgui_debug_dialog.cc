@@ -83,10 +83,16 @@ namespace {
 
 std::string g_debug_settings_filter;
 
-constexpr float kFilterWidth = 250.0f;
-constexpr float kTextInputWidth = 80.0f;
+// Window size in multiples of the font size and window center as a fraction of
+// the display, kept across openings.
+ImVec2 g_debug_window_size(32.0f, 36.0f);
+ImVec2 g_debug_window_center(0.5f, 0.5f);
+
+// Widths in multiples of the font size.
+constexpr float kFilterWidth = 18.0f;
+constexpr float kTextInputWidth = 5.75f;
 constexpr float kComboWidth = kTextInputWidth;
-constexpr float kControlColumnWidth = 90.0f;
+constexpr float kControlColumnWidth = 6.5f;
 
 void FormatDouble(char* buffer, size_t buffer_size, double value) {
   std::snprintf(buffer, buffer_size, "%.8f", value);
@@ -153,7 +159,8 @@ bool OverrideCvarByName(const char* name, T value) {
   return true;
 }
 
-void RightAlignNextItem(float width) {
+void RightAlignNextItem(float width_in_font_sizes) {
+  float width = width_in_font_sizes * ImGui::GetFontSize();
   float cursor_x = ImGui::GetCursorPosX();
   float available_width = ImGui::GetContentRegionAvail().x;
   if (available_width > width) {
@@ -180,7 +187,7 @@ bool BeginSettingsTable(const char* id) {
   }
   ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthStretch);
   ImGui::TableSetupColumn("Control", ImGuiTableColumnFlags_WidthFixed,
-                          kControlColumnWidth);
+                          kControlColumnWidth * ImGui::GetFontSize());
   return true;
 }
 
@@ -561,10 +568,20 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
   ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
   ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 0.0f);
 
-  // Center on screen
-  ImVec2 center = ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f);
-  ImGui::SetNextWindowPos(center, ImGuiCond_FirstUseEver, ImVec2(0.5f, 0.5f));
-  ImGui::SetNextWindowSize(ImVec2(450.0f, 500.0f), ImGuiCond_FirstUseEver);
+  // Follow the UI scale and the display size.
+  float font_size = ImGui::GetFontSize();
+  if (font_size != last_font_size_ ||
+      io.DisplaySize.x != last_display_size_.x ||
+      io.DisplaySize.y != last_display_size_.y) {
+    last_font_size_ = font_size;
+    last_display_size_ = io.DisplaySize;
+    ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * g_debug_window_center.x,
+                                   io.DisplaySize.y * g_debug_window_center.y),
+                            ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+    ImGui::SetNextWindowSize(ImVec2(font_size * g_debug_window_size.x,
+                                    font_size * g_debug_window_size.y),
+                             ImGuiCond_Always);
+  }
 
   const char* anisotropic_labels[] = {"Auto (-1)", "Off (0)", "1x", "2x",
                                       "4x",        "8x",      "16x"};
@@ -665,6 +682,17 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
 
   bool is_open = true;
   if (ImGui::Begin("Debug Settings", &is_open, ImGuiWindowFlags_NoCollapse)) {
+    // Keep the user's resizing and moving for the next scale change.
+    if (io.DisplaySize.x > 0.0f && io.DisplaySize.y > 0.0f) {
+      ImVec2 window_pos = ImGui::GetWindowPos();
+      ImVec2 window_size = ImGui::GetWindowSize();
+      g_debug_window_size =
+          ImVec2(window_size.x / font_size, window_size.y / font_size);
+      g_debug_window_center =
+          ImVec2((window_pos.x + window_size.x * 0.5f) / io.DisplaySize.x,
+                 (window_pos.y + window_size.y * 0.5f) / io.DisplaySize.y);
+    }
+
     // Handle keyboard escape, F8, or gamepad B/Back
     if (ImGui::IsKeyPressed(ImGuiKey_Escape) ||
         ImGui::IsKeyPressed(ImGuiKey_F8) || ShouldCloseFromGamepad()) {
@@ -673,7 +701,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
 
     ImGui::TextUnformatted("Filter:");
     ImGui::SameLine();
-    ImGui::SetNextItemWidth(kFilterWidth);
+    ImGui::SetNextItemWidth(kFilterWidth * font_size);
     if (ImGui::InputText("##debug_settings_filter", filter_buffer_,
                          sizeof(filter_buffer_))) {
       g_debug_settings_filter = filter_buffer_;
@@ -1422,7 +1450,7 @@ void ImGuiDebugDialog::OnDraw(ImGuiIO& io) {
             ImGui::BeginDisabled(trace_graphics == nullptr ||
                                  !kTraceWriterBuilt);
             RightAlignNextItem(kTextInputWidth);
-            if (ImGui::Button(label, ImVec2(kTextInputWidth, 0))) {
+            if (ImGui::Button(label, ImVec2(kTextInputWidth * font_size, 0))) {
               if (streaming) {
                 trace_graphics->RequestEndTracing();
                 ShowNotification("capture_gpu_trace", "Stopped");
