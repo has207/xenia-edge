@@ -375,11 +375,14 @@ class EmulatorWindow {
   // Creates it on first use, once the input system has initialized SDL on its
   // own thread. Null if that fails.
   helper::sdl::SDLMicrophone* GetMicrophone();
+  // Whether the device in cvars::microphone is connected.
+  bool IsMicrophoneConnected();
   // Syncs the toolbar's microphone icon and tooltip from cvars::microphone and
   // whether that device is connected.
   void RefreshMicrophoneIcon();
   // Lists the recording devices connected now, to pick the one titles see as a
   // USB microphone, or none.
+  void PopulateMicrophoneMenu(ui::MenuItem* parent);
   void ShowMicrophonePopupMenu();
   // An empty name selects none.
   void SelectMicrophone(const std::string& device_name);
