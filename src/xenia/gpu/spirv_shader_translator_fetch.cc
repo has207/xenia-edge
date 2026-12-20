@@ -33,6 +33,44 @@ spv::Op DerivativeXOp() {
 spv::Op DerivativeYOp() {
   return cvars::spirv_fine_derivatives ? spv::OpDPdyFine : spv::OpDPdyCoarse;
 }
+
+// A virtual texture page lookup reads a discrete page and scale. Look for
+// a three-component fetch followed by gradients from that table, then a
+// sample from another texture using explicit gradients. A small positive
+// bias on the first lookup can select an entirely different page.
+bool IsPageTableFetch(const Shader& shader,
+                      const ParsedTextureFetchInstruction& instr) {
+  if (shader.type() != xenos::ShaderType::kPixel ||
+      !instr.attributes.use_computed_lod ||
+      instr.attributes.use_register_gradients ||
+      instr.attributes.use_register_lod || instr.attributes.offset_x ||
+      instr.attributes.offset_y ||
+      instr.result.GetUsedResultComponents() != 0b0111) {
+    return false;
+  }
+  const uint32_t table = instr.operands[1].storage_index;
+  bool lookup = false;
+  bool gradients = false;
+  for (const auto& binding : shader.texture_bindings()) {
+    const auto& fetch = binding.fetch_instr;
+    if (binding.fetch_constant == table) {
+      if (fetch.opcode == ucode::FetchOpcode::kTextureFetch &&
+          fetch.result.GetUsedResultComponents() == 0b0111 &&
+          (fetch.operands[0].GetIdenticalComponents(instr.operands[0]) & 3) ==
+              3) {
+        lookup = true;
+      } else if (lookup &&
+                 fetch.opcode == ucode::FetchOpcode::kGetTextureGradients) {
+        gradients = true;
+      }
+    } else if (gradients && fetch.opcode == ucode::FetchOpcode::kTextureFetch &&
+               fetch.dimension == xenos::FetchOpDimension::k2D &&
+               fetch.attributes.use_register_gradients) {
+      return true;
+    }
+  }
+  return false;
+}
 }  // namespace
 
 bool SpirvShaderTranslator::IsGuestPixelCenterCorrectionPossible() const {
@@ -782,8 +820,14 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
             : instr.dimension;
 
     // Texel center snap instead of the epsilon (see CanSnapToTexelCenter).
-    bool point_snap = cvars::texture_point_snap &&
-                      instr.CanSnapToTexelCenter(use_computed_lod);
+    const bool can_snap = instr.CanSnapToTexelCenter(use_computed_lod);
+    // Keep the page and the in-page coordinates in the same sample space.
+    // Snapping just the page lookup to the guest pixel center at higher
+    // resolutions creates dotted seams even with the bias removed.
+    const bool page_lookup =
+        can_snap && IsPageTableFetch(current_shader(), instr);
+    const bool point_snap =
+        cvars::texture_point_snap && can_snap && !page_lookup;
 
     // Coordinate axes from the PsParamGen position. At the guest pixel, they
     // restore the host pixel's place within the guest texel if the texture is
@@ -925,7 +969,8 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
       // multiplication in texture sampling apparently round differently, so
       // `mul` gives a value that would be floored as expected, but the
       // left/upper pixel is still sampled instead.
-      const float kRoundingOffset = point_snap ? 0.0f : kTextureCoordEpsilon;
+      const bool omit_bias = point_snap || page_lookup;
+      const float kRoundingOffset = omit_bias ? 0.0f : kTextureCoordEpsilon;
       switch (coordinate_dimension) {
         case xenos::FetchOpDimension::k1D:
           offset_values[0] = instr.attributes.offset_x + kRoundingOffset;
