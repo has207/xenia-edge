@@ -5993,6 +5993,20 @@ void VulkanCommandProcessor::CollectCompletedGpuTimeQueries() {
   }
 }
 
+bool VulkanCommandProcessor::AwaitHostGpuTotals(HostGpuTotals& totals_out) {
+  if (gpu_time_query_pool_ == VK_NULL_HANDLE ||
+      !AwaitAllQueueOperationsCompletion()) {
+    return false;
+  }
+  CollectCompletedGpuTimeQueries();
+  totals_out.busy_ns = gpu_time_total_ns_;
+  totals_out.submissions = GetCompletedSubmission();
+  totals_out.untimed_submissions = gpu_time_untimed_submissions_;
+  totals_out.render_passes = render_passes_total_;
+  totals_out.pipelines = pipeline_cache_->pipeline_count();
+  return true;
+}
+
 bool VulkanCommandProcessor::EndSubmission(bool is_swap) {
   ui::vulkan::VulkanDevice* const vulkan_device = GetVulkanDevice();
   const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();

@@ -175,6 +175,7 @@ class VulkanCommandProcessor final : public CommandProcessor {
     ProvideResolveOutput(base, size, false);
     return true;
   }
+  bool AwaitHostGpuTotals(HostGpuTotals& totals_out) override;
 
   void InitializeShaderStorage(
       const std::filesystem::path& cache_root, uint32_t title_id, bool blocking,

@@ -225,6 +225,22 @@ class CommandProcessor {
   }
   virtual void TracePlaybackWroteMemory(uint32_t base_ptr, uint32_t length) = 0;
 
+  // Totals of the work given to the host GPU since initialization.
+  struct HostGpuTotals {
+    // Time the GPU spent on the submissions.
+    uint64_t busy_ns = 0;
+    uint64_t submissions = 0;
+    // Submissions with their time missing from busy_ns.
+    uint64_t untimed_submissions = 0;
+    uint64_t render_passes = 0;
+    // Guest pipelines created.
+    uint64_t pipelines = 0;
+  };
+  // Waits for the GPU work so far and gets the totals including it, on the
+  // command processor thread. Returns false if the work didn't complete or the
+  // GPU can't time it.
+  virtual bool AwaitHostGpuTotals(HostGpuTotals& totals_out) { return false; }
+
   // Shadowed by backends that route memory export through guest RAM (see
   // command_processor_memexport.inc). A no-op where export output never
   // reaches the CPU.

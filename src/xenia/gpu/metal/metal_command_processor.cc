@@ -1364,6 +1364,22 @@ uint64_t MetalCommandProcessor::GetCompletedSubmission() const {
   return completed_command_buffers_.load(std::memory_order_acquire);
 }
 
+bool MetalCommandProcessor::AwaitHostGpuTotals(HostGpuTotals& totals_out) {
+  AwaitAllQueueOperationsCompletion();
+  // Texture uploads and resolves can have command buffers of their own.
+  if (!WaitForPendingCompletionHandlers()) {
+    return false;
+  }
+  totals_out.busy_ns = completed_gpu_time_ns_.load(std::memory_order_relaxed);
+  totals_out.submissions =
+      gpu_time_command_buffers_.load(std::memory_order_relaxed);
+  totals_out.untimed_submissions = 0;
+  totals_out.render_passes = render_passes_total_;
+  std::lock_guard<std::mutex> lock(async_compile_mutex_);
+  totals_out.pipelines = async_pipeline_cache_.size();
+  return true;
+}
+
 void MetalCommandProcessor::MarkResolvedMemory(uint32_t base_ptr,
                                                uint32_t length) {
   if (length == 0) {
@@ -1813,19 +1829,19 @@ void MetalCommandProcessor::PollCompletedSubmission() {
   PumpQueryResolves();
 }
 
-void MetalCommandProcessor::WaitForPendingCompletionHandlers() {
+bool MetalCommandProcessor::WaitForPendingCompletionHandlers() {
   constexpr auto kMaxWait = std::chrono::seconds(5);
   const auto wait_start = std::chrono::steady_clock::now();
   while (pending_completion_handlers_.load(std::memory_order_acquire) != 0) {
     if (std::chrono::steady_clock::now() - wait_start >= kMaxWait) {
       XELOGW(
-          "MetalCommandProcessor: timed out waiting for {} completion "
-          "handler(s) during shutdown",
+          "MetalCommandProcessor: timed out waiting for {} completion handlers",
           pending_completion_handlers_.load(std::memory_order_relaxed));
-      break;
+      return false;
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(1));
   }
+  return true;
 }
 
 void MetalCommandProcessor::ShutdownContext() {

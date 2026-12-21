@@ -161,6 +161,7 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
   void ShutdownShaderStorage();
 
   void EndSubmission();
+  size_t pipeline_count() const { return pipelines_.size(); }
   // Whether the non-blocking storage warm-up is still creating pipelines.
   bool IsStorageWarmUpRunning() const {
     return creation_queue_.IsAwaitingCompletion();

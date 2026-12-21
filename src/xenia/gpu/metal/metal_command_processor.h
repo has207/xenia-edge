@@ -75,6 +75,7 @@ class MetalCommandProcessor : public CommandProcessor,
     AwaitAllQueueOperationsCompletion();
     return true;
   }
+  bool AwaitHostGpuTotals(HostGpuTotals& totals_out) override;
   void RestoreEdramSnapshot(const void* snapshot, size_t size_bytes) override;
   void InitializeTrace() override;
   bool DumpEdramSnapshotToFile(const std::filesystem::path& path) override;
@@ -237,7 +238,8 @@ class MetalCommandProcessor : public CommandProcessor,
   // Commits the open submission, then blocks until every submission completes.
   void AwaitAllQueueOperationsCompletion();
   void AddGpuTimeHandler(MTL::CommandBuffer* command_buffer);
-  void WaitForPendingCompletionHandlers();
+  // Returns false if the wait timed out.
+  bool WaitForPendingCompletionHandlers();
   void ProcessCompletedSubmissions();
   void ScheduleTransientBufferRelease(MTL::CommandBuffer* command_buffer);
 

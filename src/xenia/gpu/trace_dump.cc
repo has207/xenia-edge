@@ -26,6 +26,12 @@
 #include "xenia/ui/window.h"
 #include "xenia/xbox.h"
 
+#if XE_PLATFORM_WIN32
+#include "xenia/base/platform_win.h"
+#else
+#include <ctime>
+#endif  // XE_PLATFORM_WIN32
+
 #define STB_IMAGE_WRITE_IMPLEMENTATION
 #undef _CRT_SECURE_NO_WARNINGS
 #undef _CRT_NONSTDC_NO_DEPRECATE
@@ -91,6 +97,11 @@ DEFINE_bool(trace_dump_memory_series, false,
             "Also write guest memory alongside every image dumped by "
             "trace_dump_interval.",
             "GPU.Debug");
+
+DEFINE_uint32(trace_dump_benchmark, 0,
+              "Replay the trace this many more times and write the GPU and CPU "
+              "time of each replay to <output>_benchmark.csv. 0 disables.",
+              "GPU.Debug");
 
 namespace xe {
 namespace gpu {
@@ -227,6 +238,91 @@ void TraceDump::AwaitGuestMemoryWrites(uint32_t base, uint32_t size) {
   }
 }
 
+// CPU time the calling thread has used.
+static uint64_t GetThreadCpuTimeNs() {
+#if XE_PLATFORM_WIN32
+  // Advances in scheduler ticks, so only the mean of many replays is usable.
+  FILETIME creation_time, exit_time, kernel_time, user_time;
+  GetThreadTimes(GetCurrentThread(), &creation_time, &exit_time, &kernel_time,
+                 &user_time);
+  auto to_ns = [](const FILETIME& time) {
+    return ((uint64_t(time.dwHighDateTime) << 32) | time.dwLowDateTime) * 100;
+  };
+  return to_ns(kernel_time) + to_ns(user_time);
+#else
+  timespec time;
+  clock_gettime(CLOCK_THREAD_CPUTIME_ID, &time);
+  return uint64_t(time.tv_sec) * 1000000000 + uint64_t(time.tv_nsec);
+#endif  // XE_PLATFORM_WIN32
+}
+
+bool TraceDump::Benchmark(uint32_t replay_count) {
+  std::filesystem::path csv_path = base_output_path_;
+  csv_path.replace_filename(csv_path.stem().concat("_benchmark.csv"));
+  FILE* csv = filesystem::OpenFile(csv_path, "wb");
+  if (!csv) {
+    XELOGE("TraceDump: could not write the benchmark results");
+    return false;
+  }
+  std::fputs(
+      "gpu_ns,cpu_ns,submissions,untimed_submissions,render_passes,"
+      "pipelines\n",
+      csv);
+
+  CommandProcessor* command_processor = graphics_system_->command_processor();
+  // Taken with the GPU idle. The wait for that isn't part of the CPU time.
+  struct Sample {
+    CommandProcessor::HostGpuTotals gpu;
+    uint64_t cpu_ns_before_wait;
+    uint64_t cpu_ns_after_wait;
+  };
+  auto take_sample = [&](Sample& sample) {
+    bool timed = false;
+    threading::Fence fence;
+    command_processor->CallInThread([&]() {
+      sample.cpu_ns_before_wait = GetThreadCpuTimeNs();
+      timed = command_processor->AwaitHostGpuTotals(sample.gpu);
+      sample.cpu_ns_after_wait = GetThreadCpuTimeNs();
+      fence.Signal();
+    });
+    fence.Wait();
+    return timed;
+  };
+
+  XELOGI("TraceDump: benchmarking {} replays", replay_count);
+  Sample start;
+  bool timed = take_sample(start);
+  for (uint32_t i = 0; timed && i < replay_count; ++i) {
+    for (int frame = 0; frame < player_->frame_count(); ++frame) {
+      int last_command =
+          static_cast<int>(player_->frame(frame)->commands.size()) - 1;
+      if (last_command < 0) {
+        continue;
+      }
+      // Unlike seeking, keeps the caches.
+      player_->PlayFramePrefix(frame, last_command);
+      player_->WaitOnPlayback();
+    }
+    Sample end;
+    timed = take_sample(end);
+    if (timed) {
+      std::string row = fmt::format(
+          "{},{},{},{},{},{}\n", end.gpu.busy_ns - start.gpu.busy_ns,
+          end.cpu_ns_before_wait - start.cpu_ns_after_wait,
+          end.gpu.submissions - start.gpu.submissions,
+          end.gpu.untimed_submissions - start.gpu.untimed_submissions,
+          end.gpu.render_passes - start.gpu.render_passes, end.gpu.pipelines);
+      std::fputs(row.c_str(), csv);
+      start = end;
+    }
+  }
+  std::fclose(csv);
+  if (!timed) {
+    XELOGE("TraceDump: the GPU work could not be timed");
+  }
+  return timed;
+}
+
 int TraceDump::Run() {
   int capture_frame = cvars::trace_dump_capture_frame;
   if (capture_frame < 0) {
@@ -324,9 +420,14 @@ int TraceDump::Run() {
     EndHostCapture();
   }
 
+  bool benchmarked =
+      !cvars::trace_dump_benchmark || Benchmark(cvars::trace_dump_benchmark);
+
   // Capture.
   int result =
-      CaptureToPng(base_output_path_.replace_extension(".png")) ? 0 : 1;
+      CaptureToPng(base_output_path_.replace_extension(".png")) && benchmarked
+          ? 0
+          : 1;
 
   player_.reset();
   emulator_.reset();
