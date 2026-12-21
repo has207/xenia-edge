@@ -747,11 +747,13 @@ class VulkanCommandProcessor final : public CommandProcessor {
 
   // A timestamp pair per in-flight submission, so the summed GPU busy time is
   // comparable against the Metal backend's completion-handler figure.
-  static constexpr uint32_t kGpuTimeQuerySubmissions = 8;
+  static constexpr uint32_t kGpuTimeQuerySubmissions = 32;
   VkQueryPool gpu_time_query_pool_ = VK_NULL_HANDLE;
   uint64_t gpu_time_query_submissions_[kGpuTimeQuerySubmissions] = {};
   uint32_t gpu_time_query_slot_ = 0;
   uint64_t gpu_time_total_ns_ = 0;
+  // End of the latest submission in the total, in timestamp ticks.
+  uint64_t gpu_time_last_end_ = 0;
   // Submissions that found every query slot busy, so their GPU time is missing
   // from the total.
   uint64_t gpu_time_untimed_submissions_ = 0;

@@ -5968,7 +5968,9 @@ void VulkanCommandProcessor::CollectCompletedGpuTimeQueries() {
   const ui::vulkan::VulkanDevice::Functions& dfn = vulkan_device->functions();
   const double period = vulkan_device->properties().timestampPeriod;
   const uint64_t completed = GetCompletedSubmission();
-  for (uint32_t slot = 0; slot < kGpuTimeQuerySubmissions; ++slot) {
+  // Oldest submission first.
+  for (uint32_t i = 0; i < kGpuTimeQuerySubmissions; ++i) {
+    uint32_t slot = (gpu_time_query_slot_ + i) % kGpuTimeQuerySubmissions;
     uint64_t submission = gpu_time_query_submissions_[slot];
     if (!submission || submission > completed) {
       continue;
@@ -5979,7 +5981,13 @@ void VulkanCommandProcessor::CollectCompletedGpuTimeQueries() {
                                   sizeof(uint64_t),
                                   VK_QUERY_RESULT_64_BIT) == VK_SUCCESS &&
         timestamps[1] > timestamps[0]) {
-      gpu_time_total_ns_ += uint64_t((timestamps[1] - timestamps[0]) * period);
+      // A submission can start before the previous one ends. Submissions end in
+      // order, so an earlier end means the timestamps have wrapped around.
+      uint64_t start = timestamps[1] >= gpu_time_last_end_
+                           ? std::max(timestamps[0], gpu_time_last_end_)
+                           : timestamps[0];
+      gpu_time_total_ns_ += uint64_t((timestamps[1] - start) * period);
+      gpu_time_last_end_ = timestamps[1];
     }
     gpu_time_query_submissions_[slot] = 0;
   }
