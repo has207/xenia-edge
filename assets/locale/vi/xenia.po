@@ -1971,3 +1971,43 @@ msgstr "Micrô: %s (chưa kết nối)"
 #: src/xenia/app/emulator_window.cc:3732
 msgid "Microphone: None"
 msgstr "Micrô: Không có"
+
+#: src/xenia/ui/app_update_wx.cc:392
+msgid "&Download"
+msgstr "&Tải xuống"
+
+#: src/xenia/app/emulator_window.cc:1368
+msgid "Check for Updates..."
+msgstr "Kiểm tra bản cập nhật…"
+
+#: src/xenia/app/emulator_window.cc:3000
+msgid "Couldn't check for updates. Check your internet connection and try again."
+msgstr "Không thể kiểm tra bản cập nhật. Kiểm tra kết nối internet và thử lại."
+
+#: src/xenia/ui/app_update_wx.cc:307
+msgid "Downloading Xenia-edge %s..."
+msgstr "Đang tải xuống Xenia-edge %s…"
+
+#: src/xenia/ui/app_update_wx.cc:329
+#: src/xenia/ui/app_update_wx.cc:362
+msgid "The update couldn't be installed."
+msgstr "Không thể cài đặt bản cập nhật."
+
+#: src/xenia/app/emulator_window.cc:3048
+msgid "The update is installed. Start Xenia-edge again to use it."
+msgstr "Đã cài đặt bản cập nhật. Khởi động lại Xenia-edge để sử dụng."
+
+#: src/xenia/ui/app_update_wx.cc:380
+msgid "Xenia-edge %s is available. You have %s."
+msgstr "Đã có Xenia-edge %s. Phiên bản của bạn là %s."
+
+#: src/xenia/app/emulator_window.cc:3008
+msgid "Xenia-edge %s is the newest version."
+msgstr "Xenia-edge %s là phiên bản mới nhất."
+
+#: src/xenia/app/emulator_window.cc:3047
+#: src/xenia/ui/app_update_wx.cc:297
+#: src/xenia/ui/app_update_wx.cc:306
+#: src/xenia/ui/app_update_wx.cc:373
+msgid "Xenia-edge Update"
+msgstr "Cập nhật Xenia-edge"

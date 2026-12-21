@@ -1973,3 +1973,43 @@ msgstr "마이크: %s (연결 안 됨)"
 #: src/xenia/app/emulator_window.cc:3732
 msgid "Microphone: None"
 msgstr "마이크: 없음"
+
+#: src/xenia/ui/app_update_wx.cc:392
+msgid "&Download"
+msgstr "다운로드(&D)"
+
+#: src/xenia/app/emulator_window.cc:1368
+msgid "Check for Updates..."
+msgstr "업데이트 확인…"
+
+#: src/xenia/app/emulator_window.cc:3000
+msgid "Couldn't check for updates. Check your internet connection and try again."
+msgstr "업데이트를 확인하지 못했습니다. 인터넷 연결을 확인하고 다시 시도하세요."
+
+#: src/xenia/ui/app_update_wx.cc:307
+msgid "Downloading Xenia-edge %s..."
+msgstr "Xenia-edge %s 다운로드 중…"
+
+#: src/xenia/ui/app_update_wx.cc:329
+#: src/xenia/ui/app_update_wx.cc:362
+msgid "The update couldn't be installed."
+msgstr "업데이트를 설치하지 못했습니다."
+
+#: src/xenia/app/emulator_window.cc:3048
+msgid "The update is installed. Start Xenia-edge again to use it."
+msgstr "업데이트가 설치되었습니다. 사용하려면 Xenia-edge를 다시 시작하세요."
+
+#: src/xenia/ui/app_update_wx.cc:380
+msgid "Xenia-edge %s is available. You have %s."
+msgstr "Xenia-edge %s 버전을 사용할 수 있습니다. 현재 버전은 %s입니다."
+
+#: src/xenia/app/emulator_window.cc:3008
+msgid "Xenia-edge %s is the newest version."
+msgstr "Xenia-edge %s이(가) 최신 버전입니다."
+
+#: src/xenia/app/emulator_window.cc:3047
+#: src/xenia/ui/app_update_wx.cc:297
+#: src/xenia/ui/app_update_wx.cc:306
+#: src/xenia/ui/app_update_wx.cc:373
+msgid "Xenia-edge Update"
+msgstr "Xenia-edge 업데이트"

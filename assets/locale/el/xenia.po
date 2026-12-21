@@ -1978,3 +1978,43 @@ msgstr "Μικρόφωνο: %s (μη συνδεδεμένο)"
 #: src/xenia/app/emulator_window.cc:3732
 msgid "Microphone: None"
 msgstr "Μικρόφωνο: Κανένα"
+
+#: src/xenia/ui/app_update_wx.cc:392
+msgid "&Download"
+msgstr "Λήψη(&D)"
+
+#: src/xenia/app/emulator_window.cc:1368
+msgid "Check for Updates..."
+msgstr "Έλεγχος για ενημερώσεις…"
+
+#: src/xenia/app/emulator_window.cc:3000
+msgid "Couldn't check for updates. Check your internet connection and try again."
+msgstr "Δεν ήταν δυνατός ο έλεγχος για ενημερώσεις. Ελέγξτε τη σύνδεσή σας στο διαδίκτυο και δοκιμάστε ξανά."
+
+#: src/xenia/ui/app_update_wx.cc:307
+msgid "Downloading Xenia-edge %s..."
+msgstr "Γίνεται λήψη του Xenia-edge %s…"
+
+#: src/xenia/ui/app_update_wx.cc:329
+#: src/xenia/ui/app_update_wx.cc:362
+msgid "The update couldn't be installed."
+msgstr "Δεν ήταν δυνατή η εγκατάσταση της ενημέρωσης."
+
+#: src/xenia/app/emulator_window.cc:3048
+msgid "The update is installed. Start Xenia-edge again to use it."
+msgstr "Η ενημέρωση εγκαταστάθηκε. Εκκινήστε ξανά το Xenia-edge για να τη χρησιμοποιήσετε."
+
+#: src/xenia/ui/app_update_wx.cc:380
+msgid "Xenia-edge %s is available. You have %s."
+msgstr "Το Xenia-edge %s είναι διαθέσιμο. Έχετε το %s."
+
+#: src/xenia/app/emulator_window.cc:3008
+msgid "Xenia-edge %s is the newest version."
+msgstr "Το Xenia-edge %s είναι η νεότερη έκδοση."
+
+#: src/xenia/app/emulator_window.cc:3047
+#: src/xenia/ui/app_update_wx.cc:297
+#: src/xenia/ui/app_update_wx.cc:306
+#: src/xenia/ui/app_update_wx.cc:373
+msgid "Xenia-edge Update"
+msgstr "Ενημέρωση Xenia-edge"

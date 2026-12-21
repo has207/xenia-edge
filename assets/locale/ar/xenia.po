@@ -1971,3 +1971,43 @@ msgstr "الميكروفون: %s (غير متصل)"
 #: src/xenia/app/emulator_window.cc:3732
 msgid "Microphone: None"
 msgstr "الميكروفون: لا يوجد"
+
+#: src/xenia/ui/app_update_wx.cc:392
+msgid "&Download"
+msgstr "تنزيل(&D)"
+
+#: src/xenia/app/emulator_window.cc:1368
+msgid "Check for Updates..."
+msgstr "البحث عن تحديثات…"
+
+#: src/xenia/app/emulator_window.cc:3000
+msgid "Couldn't check for updates. Check your internet connection and try again."
+msgstr "تعذّر البحث عن تحديثات. تحقق من اتصالك بالإنترنت وحاول مرة أخرى."
+
+#: src/xenia/ui/app_update_wx.cc:307
+msgid "Downloading Xenia-edge %s..."
+msgstr "جارٍ تنزيل Xenia-edge %s…"
+
+#: src/xenia/ui/app_update_wx.cc:329
+#: src/xenia/ui/app_update_wx.cc:362
+msgid "The update couldn't be installed."
+msgstr "تعذّر تثبيت التحديث."
+
+#: src/xenia/app/emulator_window.cc:3048
+msgid "The update is installed. Start Xenia-edge again to use it."
+msgstr "تم تثبيت التحديث. شغّل Xenia-edge مرة أخرى لاستخدامه."
+
+#: src/xenia/ui/app_update_wx.cc:380
+msgid "Xenia-edge %s is available. You have %s."
+msgstr "يتوفر Xenia-edge %s. لديك الإصدار %s."
+
+#: src/xenia/app/emulator_window.cc:3008
+msgid "Xenia-edge %s is the newest version."
+msgstr "Xenia-edge %s هو أحدث إصدار."
+
+#: src/xenia/app/emulator_window.cc:3047
+#: src/xenia/ui/app_update_wx.cc:297
+#: src/xenia/ui/app_update_wx.cc:306
+#: src/xenia/ui/app_update_wx.cc:373
+msgid "Xenia-edge Update"
+msgstr "تحديث Xenia-edge"

@@ -1972,3 +1972,43 @@ msgstr "মাইক্রোফোন: %s (সংযুক্ত নয়)"
 #: src/xenia/app/emulator_window.cc:3732
 msgid "Microphone: None"
 msgstr "মাইক্রোফোন: কোনোটিই নয়"
+
+#: src/xenia/ui/app_update_wx.cc:392
+msgid "&Download"
+msgstr "ডাউনলোড করুন(&D)"
+
+#: src/xenia/app/emulator_window.cc:1368
+msgid "Check for Updates..."
+msgstr "আপডেট পরীক্ষা করুন…"
+
+#: src/xenia/app/emulator_window.cc:3000
+msgid "Couldn't check for updates. Check your internet connection and try again."
+msgstr "আপডেট পরীক্ষা করা যায়নি। আপনার ইন্টারনেট সংযোগ পরীক্ষা করে আবার চেষ্টা করুন।"
+
+#: src/xenia/ui/app_update_wx.cc:307
+msgid "Downloading Xenia-edge %s..."
+msgstr "Xenia-edge %s ডাউনলোড করা হচ্ছে…"
+
+#: src/xenia/ui/app_update_wx.cc:329
+#: src/xenia/ui/app_update_wx.cc:362
+msgid "The update couldn't be installed."
+msgstr "আপডেটটি ইনস্টল করা যায়নি।"
+
+#: src/xenia/app/emulator_window.cc:3048
+msgid "The update is installed. Start Xenia-edge again to use it."
+msgstr "আপডেটটি ইনস্টল করা হয়েছে। এটি ব্যবহার করতে Xenia-edge আবার চালু করুন।"
+
+#: src/xenia/ui/app_update_wx.cc:380
+msgid "Xenia-edge %s is available. You have %s."
+msgstr "Xenia-edge %s পাওয়া যাচ্ছে। আপনার কাছে %s সংস্করণটি আছে।"
+
+#: src/xenia/app/emulator_window.cc:3008
+msgid "Xenia-edge %s is the newest version."
+msgstr "Xenia-edge %s সর্বশেষ সংস্করণ।"
+
+#: src/xenia/app/emulator_window.cc:3047
+#: src/xenia/ui/app_update_wx.cc:297
+#: src/xenia/ui/app_update_wx.cc:306
+#: src/xenia/ui/app_update_wx.cc:373
+msgid "Xenia-edge Update"
+msgstr "Xenia-edge আপডেট"

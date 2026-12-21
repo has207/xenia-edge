@@ -1975,3 +1975,43 @@ msgstr "மைக்ரோஃபோன்: %s (இணைக்கப்படவ
 #: src/xenia/app/emulator_window.cc:3732
 msgid "Microphone: None"
 msgstr "மைக்ரோஃபோன்: எதுவுமில்லை"
+
+#: src/xenia/ui/app_update_wx.cc:392
+msgid "&Download"
+msgstr "பதிவிறக்கு(&D)"
+
+#: src/xenia/app/emulator_window.cc:1368
+msgid "Check for Updates..."
+msgstr "புதுப்பிப்புகளைச் சரிபார்…"
+
+#: src/xenia/app/emulator_window.cc:3000
+msgid "Couldn't check for updates. Check your internet connection and try again."
+msgstr "புதுப்பிப்புகளைச் சரிபார்க்க முடியவில்லை. உங்கள் இணைய இணைப்பைச் சரிபார்த்து மீண்டும் முயற்சிக்கவும்."
+
+#: src/xenia/ui/app_update_wx.cc:307
+msgid "Downloading Xenia-edge %s..."
+msgstr "Xenia-edge %s பதிவிறக்கப்படுகிறது…"
+
+#: src/xenia/ui/app_update_wx.cc:329
+#: src/xenia/ui/app_update_wx.cc:362
+msgid "The update couldn't be installed."
+msgstr "புதுப்பிப்பை நிறுவ முடியவில்லை."
+
+#: src/xenia/app/emulator_window.cc:3048
+msgid "The update is installed. Start Xenia-edge again to use it."
+msgstr "புதுப்பிப்பு நிறுவப்பட்டது. இதைப் பயன்படுத்த Xenia-edge-ஐ மீண்டும் தொடங்கவும்."
+
+#: src/xenia/ui/app_update_wx.cc:380
+msgid "Xenia-edge %s is available. You have %s."
+msgstr "Xenia-edge %s கிடைக்கிறது. உங்களிடம் %s உள்ளது."
+
+#: src/xenia/app/emulator_window.cc:3008
+msgid "Xenia-edge %s is the newest version."
+msgstr "Xenia-edge %s சமீபத்திய பதிப்பாகும்."
+
+#: src/xenia/app/emulator_window.cc:3047
+#: src/xenia/ui/app_update_wx.cc:297
+#: src/xenia/ui/app_update_wx.cc:306
+#: src/xenia/ui/app_update_wx.cc:373
+msgid "Xenia-edge Update"
+msgstr "Xenia-edge புதுப்பிப்பு"

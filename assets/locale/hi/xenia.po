@@ -1969,3 +1969,43 @@ msgstr "माइक्रोफ़ोन: %s (कनेक्ट नहीं �
 #: src/xenia/app/emulator_window.cc:3732
 msgid "Microphone: None"
 msgstr "माइक्रोफ़ोन: कोई नहीं"
+
+#: src/xenia/ui/app_update_wx.cc:392
+msgid "&Download"
+msgstr "डाउनलोड करें(&D)"
+
+#: src/xenia/app/emulator_window.cc:1368
+msgid "Check for Updates..."
+msgstr "अपडेट जाँचें…"
+
+#: src/xenia/app/emulator_window.cc:3000
+msgid "Couldn't check for updates. Check your internet connection and try again."
+msgstr "अपडेट जाँचे नहीं जा सके। अपना इंटरनेट कनेक्शन जाँचें और पुनः प्रयास करें।"
+
+#: src/xenia/ui/app_update_wx.cc:307
+msgid "Downloading Xenia-edge %s..."
+msgstr "Xenia-edge %s डाउनलोड किया जा रहा है…"
+
+#: src/xenia/ui/app_update_wx.cc:329
+#: src/xenia/ui/app_update_wx.cc:362
+msgid "The update couldn't be installed."
+msgstr "अपडेट इंस्टॉल नहीं हो सका।"
+
+#: src/xenia/app/emulator_window.cc:3048
+msgid "The update is installed. Start Xenia-edge again to use it."
+msgstr "अपडेट इंस्टॉल हो गया है। इसका उपयोग करने के लिए Xenia-edge को फिर से शुरू करें।"
+
+#: src/xenia/ui/app_update_wx.cc:380
+msgid "Xenia-edge %s is available. You have %s."
+msgstr "Xenia-edge %s उपलब्ध है। आपके पास %s है।"
+
+#: src/xenia/app/emulator_window.cc:3008
+msgid "Xenia-edge %s is the newest version."
+msgstr "Xenia-edge %s नवीनतम संस्करण है।"
+
+#: src/xenia/app/emulator_window.cc:3047
+#: src/xenia/ui/app_update_wx.cc:297
+#: src/xenia/ui/app_update_wx.cc:306
+#: src/xenia/ui/app_update_wx.cc:373
+msgid "Xenia-edge Update"
+msgstr "Xenia-edge अपडेट"
