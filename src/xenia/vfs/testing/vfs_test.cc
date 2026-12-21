@@ -526,6 +526,7 @@ TEST_CASE("XEX allowed media", "[xex]") {
     REQUIRE(m);
     REQUIRE(m->allowed_media_types == 0x18000000);
     REQUIRE(m->RunsFromPackageOnly());
+    REQUIRE(!m->RunsFromDiscOnly());
   }
 
   SECTION("A disc title, or one converted to Games on Demand, does not") {
@@ -534,7 +535,15 @@ TEST_CASE("XEX allowed media", "[xex]") {
       auto m = ExtractXexMetadata(xex.data(), xex.size());
       REQUIRE(m);
       REQUIRE(!m->RunsFromPackageOnly());
+      REQUIRE(m->RunsFromDiscOnly() == (media == 0x00000004));
     }
+  }
+
+  SECTION("An executable allowed on any media is not from a disc") {
+    const auto xex = MakeXex(0xFFFFFFFF);
+    auto m = ExtractXexMetadata(xex.data(), xex.size());
+    REQUIRE(m);
+    REQUIRE(!m->RunsFromDiscOnly());
   }
 
   SECTION("Security info past the header allows nothing") {
@@ -543,6 +552,7 @@ TEST_CASE("XEX allowed media", "[xex]") {
     REQUIRE(m);
     REQUIRE(m->allowed_media_types == 0);
     REQUIRE(!m->RunsFromPackageOnly());
+    REQUIRE(!m->RunsFromDiscOnly());
   }
 }
 

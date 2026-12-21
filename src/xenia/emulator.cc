@@ -1183,6 +1183,10 @@ X_STATUS Emulator::LaunchDiscArchive(const std::filesystem::path& path) {
 
 X_STATUS Emulator::LaunchStfsContainer(const std::filesystem::path& path) {
   std::string module_path = FindLaunchModule();
+  // Read ahead of the launch, which starts the title.
+  vfs::Entry* module_entry = file_system_->ResolvePath(module_path);
+  const auto xex =
+      module_entry ? vfs::ExtractXexMetadata(module_entry) : std::nullopt;
   X_STATUS result = CompleteLaunch(path, module_path);
 
   if (result == X_STATUS_NOT_FOUND && !cvars::launch_module.empty()) {
@@ -1192,9 +1196,11 @@ X_STATUS Emulator::LaunchStfsContainer(const std::filesystem::path& path) {
   auto* container = dynamic_cast<vfs::XContentContainerDevice*>(
       file_system_->GetDevice("\\Device\\Package_0"));
   const uint32_t content_type = container ? container->content_type() : 0;
-  // A disc rip installed to the HDD still runs as a disc title.
+  // A disc rip installed to the HDD still runs as a disc title, and so does one
+  // converted to Games on Demand.
   const bool is_disc_content =
-      content_type == static_cast<uint32_t>(XContentType::kInstalledGame);
+      content_type == static_cast<uint32_t>(XContentType::kInstalledGame) ||
+      (xex && xex->RunsFromDiscOnly());
   SetDeploymentType(is_disc_content ? XDeploymentType::kOpticalDisc
                                     : XDeploymentType::kDownload);
   XELOGI("LaunchStfsContainer: content type {:08X}, running as {}",

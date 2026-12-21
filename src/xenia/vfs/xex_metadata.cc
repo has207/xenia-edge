@@ -18,6 +18,8 @@
 #include "xenia/base/byte_order.h"
 #include "xenia/kernel/util/xex2_info.h"
 #include "xenia/kernel/util/xex2_util.h"
+#include "xenia/vfs/entry.h"
+#include "xenia/vfs/file.h"
 
 namespace xe {
 namespace vfs {
@@ -149,6 +151,12 @@ bool XexMetadata::RunsFromPackageOnly() const {
          !(allowed_media_types & kDiscMedia);
 }
 
+bool XexMetadata::RunsFromDiscOnly() const {
+  constexpr uint32_t kDvdMedia =
+      XEX_MEDIA_DVD_X2 | XEX_MEDIA_DVD_CD | XEX_MEDIA_DVD_5 | XEX_MEDIA_DVD_9;
+  return allowed_media_types && !(allowed_media_types & ~kDvdMedia);
+}
+
 std::optional<XexMetadata> ExtractXexMetadata(const uint8_t* data,
                                               size_t size) {
   if (size < sizeof(xex2_header)) {
@@ -267,6 +275,36 @@ std::optional<XexMetadata> ExtractXexMetadata(
   }
 
   return ExtractXexMetadata(header_data.data(), header_data.size());
+}
+
+std::optional<XexMetadata> ExtractXexMetadata(Entry* entry) {
+  File* file = nullptr;
+  if (XFAILED(entry->Open(FileAccess::kFileReadData, &file))) {
+    return std::nullopt;
+  }
+
+  auto read = [file](std::vector<uint8_t>& data) {
+    size_t bytes_read = 0;
+    return XSUCCEEDED(file->ReadSync(data, 0, &bytes_read)) &&
+           bytes_read == data.size();
+  };
+
+  std::optional<XexMetadata> metadata;
+  std::vector<uint8_t> data(sizeof(xex2_header));
+  if (read(data)) {
+    const auto* header = reinterpret_cast<const xex2_header*>(data.data());
+    const uint32_t magic = header->magic;
+    const uint32_t header_size = header->header_size;
+    if ((magic == kXex2Signature || magic == kXex1Signature) &&
+        header_size >= sizeof(xex2_header) && header_size <= entry->size()) {
+      data.resize(header_size);
+      if (read(data)) {
+        metadata = ExtractXexMetadata(data.data(), data.size());
+      }
+    }
+  }
+  file->Destroy();
+  return metadata;
 }
 
 }  // namespace vfs

@@ -21,6 +21,8 @@
 namespace xe {
 namespace vfs {
 
+class Entry;
+
 enum class XexFormat {
   kUnknown,
   kXex1,
@@ -77,11 +79,15 @@ struct XexMetadata {
   // True for an executable no disc can hold, so one an STFS package held.
   bool RunsFromPackageOnly() const;
 
+  // True for an executable from a disc, whatever kind of package now holds it.
+  bool RunsFromDiscOnly() const;
+
   toml::table ToToml() const;
 };
 
 std::optional<XexMetadata> ExtractXexMetadata(
     const std::filesystem::path& path);
+std::optional<XexMetadata> ExtractXexMetadata(Entry* entry);
 std::optional<XexMetadata> ExtractXexMetadata(const uint8_t* data, size_t size);
 
 }  // namespace vfs

@@ -165,11 +165,7 @@ std::optional<vfs::XexMetadata> ReadPackageXexMetadata(
     return std::nullopt;
   }
   vfs::Entry* xex = device->ResolvePath("default.xex");
-  if (!xex) {
-    return std::nullopt;
-  }
-  const auto data = ReadXexHeaders(xex);
-  return vfs::ExtractXexMetadata(data.data(), data.size());
+  return xex ? vfs::ExtractXexMetadata(xex) : std::nullopt;
 }
 
 }  // namespace
