@@ -291,6 +291,10 @@ class PosixConditionBase {
     auto predicate = [this, pulses_at_entry] { return ready(pulses_at_entry); };
     if (predicate()) {
       executed = true;
+    } else if (timeout && *timeout <= Duration::zero()) {
+      // Linux before 7.2 sleeps for the timer slack, 50 us by default, even if
+      // the deadline has already passed.
+      return WaitResult::kTimeout;
     } else {
       ScopedParked parked(*this);
       if (!timeout) {
