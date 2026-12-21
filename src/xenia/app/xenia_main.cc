@@ -582,6 +582,10 @@ void EmulatorApp::EmulatorThread() {
   xe::threading::set_name("Emulator");
   Profiler::ThreadEnter("Emulator");
 
+  if (emulator_window_->CheckForAppUpdateAtStartup()) {
+    return;
+  }
+
   // Setup is bare-essentials only (memory/cpu/kernel/vfs/input shell). The
   // factories are stored for SetupSubsystems, which runs at first title
   // launch — after per-game cvar overrides have been applied.

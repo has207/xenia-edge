@@ -14,6 +14,7 @@
 #include "xenia/app/game_title_db.h"
 #include "xenia/app/title_update_check.h"
 #include "xenia/ui/advanced_settings_dialog_wx.h"
+#include "xenia/ui/app_update_wx.h"
 #include "xenia/ui/cover_art_downloader.h"
 #include "xenia/ui/game_list_panel_wx.h"
 #include "xenia/ui/game_scan_progress_dialog_wx.h"
@@ -193,6 +194,9 @@
 
 DECLARE_path(target);
 DECLARE_bool(apply_title_update);
+DECLARE_bool(boot_animation);
+DECLARE_string(launch_module);
+DECLARE_bool(log_append);
 DECLARE_bool(discord);
 DECLARE_bool(fps_overlay);
 DECLARE_bool(shader_status_overlay);
@@ -212,6 +216,11 @@ DEFINE_transient_bool(return_to_ui, false,
                       "Return to UI process when game exits. Set automatically "
                       "when launching from UI.",
                       "General");
+
+DEFINE_bool(check_for_updates, true,
+            "Check for a newer release of Xenia-edge at startup, at most once "
+            "a day.",
+            "General");
 
 DEFINE_bool(boot_to_dashboard, false,
             "Start the installed dashboard after the boot animation instead of "
@@ -598,6 +607,25 @@ void ShowWindowMessage(ui::Window* window, const wxString& caption,
   wxMessageBox(message, caption, wxOK | icon,
                wx_window ? wx_window->frame() : nullptr);
 }
+
+#ifdef XE_BUILD_VERSION
+// False when GitHub can't be asked or its answer read.
+bool FetchNewestAppRelease(const Emulator::Downloader& downloader,
+                           std::optional<AppRelease>& newest) {
+  std::vector<uint8_t> json;
+  return downloader && downloader(std::string(kAppReleasesUrl), json) &&
+         FindNewestAppRelease(
+             std::string_view(reinterpret_cast<const char*>(json.data()),
+                              json.size()),
+             kAppReleaseAssetSuffix, newest);
+}
+
+// Any release is newer than a build whose number doesn't read as one.
+bool IsNewerRelease(const std::optional<AppRelease>& release) {
+  const auto current = ParseAppVersion(XE_BUILD_VERSION);
+  return release && (!current || release->version > *current);
+}
+#endif
 }  // namespace
 
 using xe::ui::FileDropEvent;
@@ -1335,6 +1363,11 @@ bool EmulatorWindow::Initialize() {
       tools_menu->AddChild(WxMenuItem::Create(
           MenuItem::Type::kString, _("Download Cover Art..."),
           std::bind(&EmulatorWindow::DownloadCoverArt, this)));
+#ifdef XE_BUILD_VERSION
+      tools_menu->AddChild(WxMenuItem::Create(
+          MenuItem::Type::kString, _("Check for Updates..."),
+          std::bind(&EmulatorWindow::CheckForAppUpdate, this)));
+#endif
     }
     tools_menu_ = tools_menu.get();
     main_menu->AddChild(std::move(tools_menu));
@@ -2923,6 +2956,110 @@ bool EmulatorWindow::InstallSystemFiles(const std::filesystem::path& zip_path) {
   return result == ui::SystemFilesResult::kSuccess;
 }
 
+bool EmulatorWindow::CheckForAppUpdateAtStartup() {
+#ifdef XE_BUILD_VERSION
+  CleanUpAppUpdate();
+  // Processes a running xenia starts belong to a session already checked.
+  if (!cvars::check_for_updates || cvars::log_append || xe::IsUnattended()) {
+    return false;
+  }
+  bool due = false;
+  app_context_.CallInUIThreadSynchronous(
+      [&due]() { due = TakeDailyAppUpdateCheck(); });
+  if (!due) {
+    return false;
+  }
+  std::optional<AppRelease> release;
+  if (!FetchNewestAppRelease(emulator_->downloader(), release)) {
+    XELOGW("Update: couldn't check for a newer release");
+    return false;
+  }
+  if (!IsNewerRelease(release)) {
+    return false;
+  }
+  bool quitting = false;
+  app_context_.CallInUIThreadSynchronous([this, &release, &quitting]() {
+    quitting = OfferAppUpdate(*release, true);
+  });
+  return quitting;
+#else
+  return false;
+#endif
+}
+
+void EmulatorWindow::CheckForAppUpdate() {
+#ifdef XE_BUILD_VERSION
+  std::optional<AppRelease> release;
+  bool fetched;
+  {
+    wxBusyCursor busy;
+    fetched = FetchNewestAppRelease(emulator_->downloader(), release);
+  }
+  if (!fetched) {
+    ShowWindowMessage(window_.get(), _("Check for Updates"),
+                      _("Couldn't check for updates. Check your internet "
+                        "connection and try again."),
+                      wxICON_ERROR);
+    return;
+  }
+  if (!IsNewerRelease(release)) {
+    ShowWindowMessage(
+        window_.get(), _("Check for Updates"),
+        wxString::Format(_("Xenia-edge %s is the newest version."),
+                         XE_BUILD_VERSION),
+        wxICON_INFORMATION);
+    return;
+  }
+  OfferAppUpdate(*release, false);
+#endif
+}
+
+bool EmulatorWindow::OfferAppUpdate(const AppRelease& release,
+                                    bool at_startup) {
+#ifdef XE_BUILD_VERSION
+  auto* wx_window = dynamic_cast<ui::WxWindow*>(window_.get());
+  std::filesystem::path executable;
+  switch (app::OfferAppUpdate(wx_window ? wx_window->frame() : nullptr, release,
+                              XE_BUILD_VERSION, executable)) {
+    case app::AppUpdateResult::kNone:
+      return false;
+    case app::AppUpdateResult::kOpenedReleasePage:
+      if (!at_startup) {
+        return false;
+      }
+      break;
+    case app::AppUpdateResult::kInstalled: {
+      std::vector<std::string> args;
+      std::string target;
+      if (at_startup) {
+        // SpawnEmulatorProcess drops launch options, but the update starts
+        // this launch over.
+        if (!cvars::launch_module.empty()) {
+          args.push_back("--launch_module=" + cvars::launch_module);
+        }
+        if (cvars::boot_animation) {
+          args.push_back("--boot_animation=true");
+        }
+        target = xe::path_to_utf8(cvars::target);
+      }
+      if (!SpawnEmulatorProcess(args, target, executable)) {
+        ShowWindowMessage(
+            window_.get(), _("Xenia-edge Update"),
+            _("The update is installed. Start Xenia-edge again to use it."),
+            wxICON_INFORMATION);
+        return false;
+      }
+      break;
+    }
+  }
+  xe::FlushLog();
+  app_context_.QuitFromUIThread();
+  return true;
+#else
+  return false;
+#endif
+}
+
 void EmulatorWindow::ShowContentDirectory() {
   auto content_root = emulator_->content_root();
 
@@ -4201,9 +4338,11 @@ std::string EmulatorWindow::CanonicalizeFileExtension(
   return xe::utf8::lower_ascii(xe::path_to_utf8(path.extension()));
 }
 
-bool EmulatorWindow::SpawnEmulatorProcess(const std::vector<std::string>& args,
-                                          const std::string& target) {
-  std::filesystem::path executable_path = xe::filesystem::GetExecutablePath();
+bool EmulatorWindow::SpawnEmulatorProcess(
+    const std::vector<std::string>& args, const std::string& target,
+    const std::filesystem::path& program) {
+  const std::filesystem::path executable_path =
+      program.empty() ? xe::filesystem::GetExecutablePath() : program;
 
   // The new process continues this session: it takes this one's options and
   // appends to the log rather than truncating it. Positional arguments are the

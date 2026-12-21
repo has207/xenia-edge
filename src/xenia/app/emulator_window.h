@@ -16,6 +16,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "xenia/app/app_update.h"
 #include "xenia/app/game_library.h"
 #include "xenia/emulator.h"
 #include "xenia/gpu/command_processor.h"
@@ -110,9 +111,14 @@ class EmulatorWindow {
   void OnEmulatorInitialized();
 
   // Starts a new xenia process continuing this session with |args|, then
-  // |target| (UTF-8, empty for the game list). Returns whether it started.
+  // |target| (UTF-8, empty for the game list). |program| starts in place of
+  // this executable when given. Returns whether it started.
   bool SpawnEmulatorProcess(const std::vector<std::string>& args,
-                            const std::string& target);
+                            const std::string& target,
+                            const std::filesystem::path& program = {});
+  // Offers a newer release at most once a day, before the emulator is set up.
+  // Off the UI thread. True when this process is quitting to start the update.
+  bool CheckForAppUpdateAtStartup();
   // With |boot_animation| the boot animation plays before the title starts.
   void LaunchTitleInNewProcess(const std::filesystem::path& path_to_file,
                                bool boot_animation = false);
@@ -265,6 +271,12 @@ class EmulatorWindow {
   // Whether the system files were installed.
   bool InstallSystemFiles(const std::filesystem::path& zip_path);
   void DownloadCoverArt();
+  void CheckForAppUpdate();
+  // Offers |release|, and when it gets installed, starts it and quits. At
+  // startup the update starts with this launch's game and options, and going
+  // to the release page also quits, to start the version the user downloads.
+  // True when quitting.
+  bool OfferAppUpdate(const AppRelease& release, bool at_startup);
   void ShowContentDirectory();
   void CpuTimeScalarReset();
   void CpuTimeScalarSetHalf();

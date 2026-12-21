@@ -15,6 +15,7 @@
 #include <functional>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 class wxWebSessionSync;
@@ -37,6 +38,10 @@ enum class DownloadResult {
 DownloadResult DownloadFile(
     const std::string& url, const std::filesystem::path& path,
     const std::function<bool(uint64_t received, uint64_t size)>& progress);
+
+// Whether the SHA-256 of the file at |path| is |expected_hex|, in lowercase.
+bool FileHasSha256(const std::filesystem::path& path,
+                   std::string_view expected_hex);
 
 // Blocking HTTP downloads through wxWebRequest, for one thread at a time.
 // Under curl, create and destroy every downloader on the same thread.

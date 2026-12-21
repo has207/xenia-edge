@@ -240,3 +240,7 @@ xe_embed_compressed_bundle(xenia-app
 
 target_include_directories(xenia-app PRIVATE
     "${PROJECT_SOURCE_DIR}/third_party/rapidjson/include")
+
+if(XENIA_BUILD_TESTS)
+  add_subdirectory(testing)
+endif()

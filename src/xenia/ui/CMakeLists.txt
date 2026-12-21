@@ -23,7 +23,7 @@ if(_ui_exclude AND _ui_srcs)
 endif()
 target_link_libraries(xenia-ui PUBLIC xenia-base)
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
-  # mbedtls: the system update's SHA-256 in system_files_installer_wx.cc.
+  # mbedtls: download SHA-256 checks in http_download_wx.cc.
   target_link_libraries(xenia-ui PUBLIC xe-wxWidgets PRIVATE mbedtls)
 endif()
 if(WIN32)

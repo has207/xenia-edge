@@ -18,6 +18,8 @@
 #include <wx/utils.h>
 #include <wx/webrequest.h>
 
+#include "third_party/fmt/include/fmt/format.h"
+#include "third_party/mbedtls/include/mbedtls/sha256.h"
 #include "xenia/base/filesystem.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/platform.h"
@@ -298,6 +300,35 @@ DownloadResult DownloadFile(
     std::filesystem::remove(path, ec);
   }
   return result;
+}
+
+bool FileHasSha256(const std::filesystem::path& path,
+                   std::string_view expected_hex) {
+  FILE* file = xe::filesystem::OpenFile(path, "rb");
+  if (!file) {
+    return false;
+  }
+  mbedtls_sha256_context context;
+  mbedtls_sha256_init(&context);
+  mbedtls_sha256_starts(&context, 0);
+  std::vector<uint8_t> buffer(1024 * 1024);
+  size_t read;
+  while ((read = std::fread(buffer.data(), 1, buffer.size(), file)) != 0) {
+    mbedtls_sha256_update(&context, buffer.data(), read);
+  }
+  const bool read_failed = std::ferror(file) != 0;
+  std::fclose(file);
+  uint8_t digest[32];
+  mbedtls_sha256_finish(&context, digest);
+  mbedtls_sha256_free(&context);
+  if (read_failed) {
+    return false;
+  }
+  std::string hex;
+  for (const uint8_t byte : digest) {
+    hex += fmt::format("{:02x}", byte);
+  }
+  return hex == expected_hex;
 }
 
 }  // namespace ui
