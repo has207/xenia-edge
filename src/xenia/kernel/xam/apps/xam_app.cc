@@ -148,8 +148,8 @@ X_HRESULT XamApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
       }* data = reinterpret_cast<XTITLE_GET_DEPLOYMENT_TYPE*>(buffer);
       assert_true(!buffer_length ||
                   buffer_length == sizeof(XTITLE_GET_DEPLOYMENT_TYPE));
-      auto deployment_type =
-          memory_->TranslateVirtual<uint32_t*>(data->deployment_type_ptr);
+      auto deployment_type = memory_->TranslateVirtual<xe::be<uint32_t>*>(
+          data->deployment_type_ptr);
       *deployment_type = static_cast<uint32_t>(kernel_state_->deployment_type_);
       XELOGD("XTitleGetDeploymentType({:08X}, {:08X}",
              data->deployment_type_ptr.get(), data->overlapped_ptr.get());
