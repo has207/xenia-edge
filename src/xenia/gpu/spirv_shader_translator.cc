@@ -2567,6 +2567,23 @@ void SpirvShaderTranslator::StartVertexOrTessEvalShaderInMain() {
       spv::Id vertex_index = builder_->createUnaryOp(
           spv::OpBitcast, type_uint_,
           builder_->createLoad(input_vertex_index_, spv::NoPrecision));
+      if (shader_modification.vertex.direct_index_8_in_16) {
+        // Swapping a zero-extended 16-bit index leaves it in [0, 65535].
+        spv::Id eight = builder_->makeUintConstant(8);
+        vertex_index = builder_->createBinOp(
+            spv::OpBitwiseOr, type_uint_,
+            builder_->createBinOp(spv::OpShiftRightLogical, type_uint_,
+                                  vertex_index, eight),
+            builder_->createBinOp(
+                spv::OpShiftLeftLogical, type_uint_,
+                builder_->createBinOp(spv::OpBitwiseAnd, type_uint_,
+                                      vertex_index,
+                                      builder_->makeUintConstant(255)),
+                eight));
+        WriteVertexIndexToRegister0(
+            builder_->createUnaryOp(spv::OpBitcast, type_int_, vertex_index));
+        return;
+      }
       id_vector_temp_.clear();
       id_vector_temp_.push_back(
           builder_->makeIntConstant(kSystemConstantVertexIndexCount));
@@ -2994,6 +3011,10 @@ void SpirvShaderTranslator::CompleteVertexOrTessEvalShaderInMain() {
   }
   spv::Id guest_position = builder_->createLoad(position_ptr, spv::NoPrecision);
 
+  const spv::Id position_flags =
+      shader_modification.vertex.clip_space_position
+          ? builder_->makeUintConstant(kSysFlag_WNotReciprocal)
+          : main_system_constant_flags_;
   // Check if the shader already returns W, not 1/W, and if it doesn't, turn 1/W
   // into W.
   spv::Id position_w =
@@ -3001,7 +3022,7 @@ void SpirvShaderTranslator::CompleteVertexOrTessEvalShaderInMain() {
   spv::Id is_w_not_reciprocal = builder_->createBinOp(
       spv::OpINotEqual, type_bool_,
       builder_->createBinOp(
-          spv::OpBitwiseAnd, type_uint_, main_system_constant_flags_,
+          spv::OpBitwiseAnd, type_uint_, position_flags,
           builder_->makeUintConstant(
               static_cast<unsigned int>(kSysFlag_WNotReciprocal))),
       const_uint_0_);
@@ -3026,7 +3047,7 @@ void SpirvShaderTranslator::CompleteVertexOrTessEvalShaderInMain() {
     spv::Id is_xy_divided_by_w = builder_->createBinOp(
         spv::OpINotEqual, type_bool_,
         builder_->createBinOp(
-            spv::OpBitwiseAnd, type_uint_, main_system_constant_flags_,
+            spv::OpBitwiseAnd, type_uint_, position_flags,
             builder_->makeUintConstant(
                 static_cast<unsigned int>(kSysFlag_XYDividedByW))),
         const_uint_0_);
@@ -3045,7 +3066,7 @@ void SpirvShaderTranslator::CompleteVertexOrTessEvalShaderInMain() {
     spv::Id is_z_divided_by_w = builder_->createBinOp(
         spv::OpINotEqual, type_bool_,
         builder_->createBinOp(
-            spv::OpBitwiseAnd, type_uint_, main_system_constant_flags_,
+            spv::OpBitwiseAnd, type_uint_, position_flags,
             builder_->makeUintConstant(
                 static_cast<unsigned int>(kSysFlag_ZDividedByW))),
         const_uint_0_);

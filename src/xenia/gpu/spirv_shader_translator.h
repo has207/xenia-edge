@@ -126,6 +126,11 @@ class SpirvShaderTranslator : public ShaderTranslator {
       // A linear 2D fetch of the shader is from a texture filtered byte by
       // byte (see draw_util::IsFloat16ByteFilterUsed).
       uint32_t float16_byte_filter : 1;
+      // Ordinary indexed draws can start with just a byte swap when the
+      // host supplies a 16-bit index and the base and clamps have no effect.
+      uint32_t direct_index_8_in_16 : 1;
+      // The vertex shader already outputs (X, Y, Z, W) in clip space.
+      uint32_t clip_space_position : 1;
     } vertex;
     struct PixelShaderModification {
       // uint32_t 0.

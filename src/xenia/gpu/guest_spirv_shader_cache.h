@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "xenia/base/assert.h"
+#include "xenia/gpu/primitive_processor.h"
 #include "xenia/gpu/registers.h"
 #include "xenia/gpu/shader.h"
 #include "xenia/gpu/xenos.h"
@@ -115,8 +116,7 @@ class GuestSpirvShaderCache {
   // affects kPointListAsTriangleStrip host vertex shaders. The pixel shader
   // modification is 0 without a pixel shader.
   uint64_t GetVertexShaderModification(
-      const Shader& shader,
-      Shader::HostVertexShaderType host_vertex_shader_type,
+      const Shader& shader, const PrimitiveProcessor::ProcessingResult& draw,
       uint32_t interpolator_mask, bool ps_param_gen_used,
       uint64_t pixel_shader_modification) const;
   uint64_t GetPixelShaderModification(

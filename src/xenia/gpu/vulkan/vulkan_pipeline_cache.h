@@ -212,8 +212,7 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
   // Retrieves the shader modification for the current state. The shader must
   // have microcode analyzed. The vertex shader's depends on the pixel shader's.
   SpirvShaderTranslator::Modification GetCurrentVertexShaderModification(
-      const Shader& shader,
-      Shader::HostVertexShaderType host_vertex_shader_type,
+      const Shader& shader, const PrimitiveProcessor::ProcessingResult& draw,
       uint32_t interpolator_mask, bool ps_param_gen_used,
       SpirvShaderTranslator::Modification pixel_shader_modification) const;
   SpirvShaderTranslator::Modification GetCurrentPixelShaderModification(

@@ -43,13 +43,14 @@ GuestSpirvShaderCache::CreateWorkerTranslator() const {
 }
 
 uint64_t GuestSpirvShaderCache::GetVertexShaderModification(
-    const Shader& shader, Shader::HostVertexShaderType host_vertex_shader_type,
+    const Shader& shader, const PrimitiveProcessor::ProcessingResult& draw,
     uint32_t interpolator_mask, bool ps_param_gen_used,
     uint64_t pixel_shader_modification) const {
   assert_true(shader.type() == xenos::ShaderType::kVertex);
   assert_true(shader.is_ucode_analyzed());
   const auto& regs = register_file_;
 
+  const auto host_vertex_shader_type = draw.host_vertex_shader_type;
   SpirvShaderTranslator::Modification modification(
       translator_->GetDefaultVertexShaderModification(
           shader.GetDynamicAddressableRegisterCount(
@@ -57,6 +58,23 @@ uint64_t GuestSpirvShaderCache::GetVertexShaderModification(
           host_vertex_shader_type));
 
   modification.vertex.interpolator_mask = interpolator_mask;
+  if (host_vertex_shader_type == Shader::HostVertexShaderType::kVertex) {
+    // The host supplies the fetched index for ordinary indexed draws. With
+    // no guest base and a clamp covering all 16-bit values, only the byte
+    // swap remains. Keep the general path for shader-side index loads.
+    using Buffer = PrimitiveProcessor::ProcessedIndexBufferType;
+    modification.vertex.direct_index_8_in_16 =
+        (draw.index_buffer_type == Buffer::kGuestDMA ||
+         draw.index_buffer_type == Buffer::kHostConverted) &&
+        draw.host_index_format == xenos::IndexFormat::kInt16 &&
+        draw.host_shader_index_endian == xenos::Endian::k8in16 &&
+        !regs.Get<reg::VGT_INDX_OFFSET>().indx_offset &&
+        !regs.Get<reg::VGT_MIN_VTX_INDX>().min_indx &&
+        regs.Get<reg::VGT_MAX_VTX_INDX>().max_indx >= UINT16_MAX;
+    const auto vte = regs.Get<reg::PA_CL_VTE_CNTL>();
+    modification.vertex.clip_space_position =
+        !vte.vtx_xy_fmt && !vte.vtx_z_fmt && vte.vtx_w0_fmt;
+  }
 
   // Tessellation mode selects the domain shader spacing.
   if (Shader::IsHostVertexShaderTypeDomain(host_vertex_shader_type)) {

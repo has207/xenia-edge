@@ -3500,7 +3500,7 @@ bool MetalCommandProcessor::EncodeDraw(
           : 0);
   SpirvShaderTranslator::Modification vertex_shader_modification(
       guest_spirv_shader_cache_->GetVertexShaderModification(
-          *metal_vertex_shader, host_vertex_shader_type, interpolator_mask,
+          *metal_vertex_shader, primitive_processing_result, interpolator_mask,
           ps_param_gen_pos != UINT32_MAX, pixel_shader_modification.value));
 
   const bool is_tessellated = primitive_processing_result.IsTessellated();

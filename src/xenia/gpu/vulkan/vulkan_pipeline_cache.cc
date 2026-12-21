@@ -499,12 +499,12 @@ VulkanShader* VulkanPipelineCache::LoadShader(xenos::ShaderType shader_type,
 
 SpirvShaderTranslator::Modification
 VulkanPipelineCache::GetCurrentVertexShaderModification(
-    const Shader& shader, Shader::HostVertexShaderType host_vertex_shader_type,
+    const Shader& shader, const PrimitiveProcessor::ProcessingResult& draw,
     uint32_t interpolator_mask, bool ps_param_gen_used,
     SpirvShaderTranslator::Modification pixel_shader_modification) const {
   return SpirvShaderTranslator::Modification(
       guest_shader_cache_.GetVertexShaderModification(
-          shader, host_vertex_shader_type, interpolator_mask, ps_param_gen_used,
+          shader, draw, interpolator_mask, ps_param_gen_used,
           pixel_shader_modification.value));
 }
 

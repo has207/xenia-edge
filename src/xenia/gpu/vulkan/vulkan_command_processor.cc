@@ -3748,9 +3748,8 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
     pixel_shader_modification = get_pixel_shader_modification();
     vertex_shader_modification =
         pipeline_cache_->GetCurrentVertexShaderModification(
-            *vertex_shader, primitive_processing_result.host_vertex_shader_type,
-            interpolator_mask, ps_param_gen_pos != UINT32_MAX,
-            pixel_shader_modification);
+            *vertex_shader, primitive_processing_result, interpolator_mask,
+            ps_param_gen_pos != UINT32_MAX, pixel_shader_modification);
 
     // Translate the shaders now to obtain the sampler bindings.
     vertex_shader_translation = static_cast<VulkanShader::VulkanTranslation*>(
