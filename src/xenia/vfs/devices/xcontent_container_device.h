@@ -51,6 +51,9 @@ class XContentContainerDevice : public Device {
   static std::unique_ptr<XContentContainerHeader> ReadContainerHeader(
       File* file);
 
+  static std::unique_ptr<XContentContainerHeader> ReadContainerHeader(
+      Entry* entry);
+
   ~XContentContainerDevice() override;
 
   bool Initialize() override;

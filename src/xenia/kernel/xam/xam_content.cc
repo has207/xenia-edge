@@ -610,12 +610,7 @@ static void WriteOpenedContentData(uint32_t user_index,
                                    const std::string_view path,
                                    vfs::Entry* entry,
                                    XCONTENT_DATA_INTERNAL* data) {
-  std::unique_ptr<vfs::XContentContainerHeader> header;
-  vfs::File* file = nullptr;
-  if (entry->Open(vfs::FileAccess::kFileReadData, &file) == X_STATUS_SUCCESS) {
-    header = vfs::XContentContainerDevice::ReadContainerHeader(file);
-    file->Destroy();
-  }
+  auto header = vfs::XContentContainerDevice::ReadContainerHeader(entry);
   if (header && !header->content_header.is_magic_valid()) {
     header.reset();
   }

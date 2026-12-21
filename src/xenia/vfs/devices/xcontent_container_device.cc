@@ -195,6 +195,17 @@ XContentContainerDevice::ReadContainerHeader(File* file) {
   return header;
 }
 
+std::unique_ptr<XContentContainerHeader>
+XContentContainerDevice::ReadContainerHeader(Entry* entry) {
+  File* file = nullptr;
+  if (entry->Open(FileAccess::kFileReadData, &file) != X_STATUS_SUCCESS) {
+    return nullptr;
+  }
+  auto header = ReadContainerHeader(file);
+  file->Destroy();
+  return header;
+}
+
 Entry* XContentContainerDevice::ResolvePath(const std::string_view path) {
   // The filesystem will have stripped our prefix off already, so the path will
   // be in the form:

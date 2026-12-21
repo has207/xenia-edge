@@ -409,6 +409,15 @@ std::unordered_set<uint32_t> ContentManager::FindPublisherTitleIds(
   return title_ids;
 }
 
+// The name in a package's header, or |file_name| if that's empty.
+static std::u16string PackageDisplayName(
+    const vfs::XContentContainerHeader& header,
+    const std::u16string& file_name) {
+  auto name = vfs::XContentContainerDevice::ContentDataFromHeader(header)
+                  .display_name();
+  return name.empty() ? file_name : name;
+}
+
 std::vector<XCONTENT_AGGREGATE_DATA> ContentManager::ListContent(
     const uint32_t device_id, const uint64_t xuid, const uint32_t title_id,
     const XContentType content_type) const {
@@ -453,12 +462,7 @@ std::vector<XCONTENT_AGGREGATE_DATA> ContentManager::ListContent(
         if (!header || !header->content_header.is_magic_valid()) {
           continue;
         }
-        auto container_name =
-            vfs::XContentContainerDevice::ContentDataFromHeader(*header)
-                .display_name();
-        if (!container_name.empty()) {
-          display_name = container_name;
-        }
+        display_name = PackageDisplayName(*header, display_name);
       }
 
       content_data.device_id = device_id;
@@ -557,9 +561,16 @@ std::vector<XCONTENT_AGGREGATE_DATA> ContentManager::ListContentODD(
   for (const auto& child : entry->children()) {
     XCONTENT_AGGREGATE_DATA content_data;
 
+    std::u16string display_name = xe::to_utf16(child->name());
+    const auto header =
+        vfs::XContentContainerDevice::ReadContainerHeader(child.get());
+    if (header && header->content_header.is_magic_valid()) {
+      display_name = PackageDisplayName(*header, display_name);
+    }
+
     content_data.device_id = device_id;
     content_data.content_type = content_type;
-    content_data.set_display_name(xe::path_to_utf16(child->name()));
+    content_data.set_display_name(display_name);
     content_data.set_file_name(xe::path_to_utf8(child->name()));
     content_data.title_id = title_id;
     content_data.xuid = xuid;
