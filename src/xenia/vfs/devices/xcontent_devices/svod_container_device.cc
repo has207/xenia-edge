@@ -30,7 +30,7 @@ SvodContainerDevice::SvodContainerDevice(
                               files_size),
       svod_base_offset_(),
       svod_layout_() {
-  SetName("FATX");
+  SetName("GDFX");
 }
 
 SvodContainerDevice::~SvodContainerDevice() {}
