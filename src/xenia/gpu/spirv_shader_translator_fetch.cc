@@ -3822,7 +3822,8 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                 scale_offset);
             if (instr.AllowsPointSampling(use_computed_lod)) {
               // Host decode precision varies since NVIDIA bit replication turns
-              // 1/31 into 8/255, giving a scaled value of 0.9725. Point
+              // 1/31 into 8/255, giving a scaled value of 0.9725, and rounding
+              // toward zero can leave the value just below the integer. Point
               // sampling gives the guest an integer texel value, while
               // filtering keeps the fractional result.
               spv::Id point_sampled = builder_->createBinOp(
@@ -3831,6 +3832,41 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                       spv::OpBitwiseAnd, type_uint_, integer_scale_bits_packed,
                       builder_->makeUintConstant(UINT32_C(1) << 26)),
                   const_uint_0_);
+              if (instr.dimension != xenos::FetchOpDimension::k3DOrStacked &&
+                  instr.attributes.mag_filter == xenos::TextureFilter::kPoint &&
+                  instr.attributes.min_filter == xenos::TextureFilter::kPoint) {
+                // The instruction overrides the filters of the fetch constant,
+                // so only blending between mips can give a fraction.
+                spv::Id no_mip_blend = builder_->makeBoolConstant(true);
+                if (instr.attributes.mip_filter ==
+                    xenos::TextureFilter::kUseFetchConst) {
+                  auto extract = [&](spv::Id word, uint32_t offset,
+                                     uint32_t count) {
+                    return builder_->createTriOp(
+                        spv::OpBitFieldUExtract, type_uint_, word,
+                        builder_->makeUintConstant(offset),
+                        builder_->makeUintConstant(count));
+                  };
+                  // mip_filter is in the word 3 bits 23:24, mip_min_level and
+                  // mip_max_level are in the word 4 bits 2:5 and 6:9.
+                  no_mip_blend = builder_->createBinOp(
+                      spv::OpLogicalOr, type_bool_,
+                      builder_->createBinOp(
+                          spv::OpINotEqual, type_bool_,
+                          extract(builder_->createUnaryOp(
+                                      spv::OpBitcast, type_uint_,
+                                      fetch_constant_word_3_signed),
+                                  23, 2),
+                          builder_->makeUintConstant(
+                              uint32_t(xenos::TextureFilter::kLinear))),
+                      builder_->createBinOp(
+                          spv::OpULessThanEqual, type_bool_,
+                          extract(fetch_constant_word_4, 6, 4),
+                          extract(fetch_constant_word_4, 2, 4)));
+                }
+                point_sampled = builder_->createBinOp(
+                    spv::OpLogicalOr, type_bool_, point_sampled, no_mip_blend);
+              }
               scaled_result = builder_->createTriOp(
                   spv::OpSelect, type_float4_,
                   builder_->smearScalar(spv::NoPrecision, point_sampled,
