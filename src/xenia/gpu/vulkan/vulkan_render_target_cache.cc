@@ -3965,12 +3965,16 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
                   ? host_depth_source_vulkan_rt->key().msaa_samples
                   : xenos::MsaaSamples::k1X;
           if (j) {
-            new_transfer_shader_key.mode =
-                source_rt_key.is_depth ? EdramTransferMode::kDepthToStencilBit
-                                       : EdramTransferMode::kColorToStencilBit;
             stencil_clear_rectangle_count +=
                 transfer.GetRectangles(dest_rt_key, edram_tile_count(), nullptr,
                                        resolve_clear_rectangle);
+            if (transfer.source_stencil.HasClearValue()) {
+              // The stencil clear alone sets the stencil.
+              continue;
+            }
+            new_transfer_shader_key.mode =
+                source_rt_key.is_depth ? EdramTransferMode::kDepthToStencilBit
+                                       : EdramTransferMode::kColorToStencilBit;
           } else {
             if (dest_rt_key.is_depth) {
               if (host_depth_source_vulkan_rt) {
@@ -4040,39 +4044,70 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
           dest_rt_key.is_depth);
 
       if (stencil_clear_rectangle_count) {
-        VkClearAttachment* stencil_clear_attachment;
-        VkClearRect* stencil_clear_rect_write_ptr;
-        command_buffer.CmdClearAttachmentsEmplace(1, stencil_clear_attachment,
-                                                  stencil_clear_rectangle_count,
-                                                  stencil_clear_rect_write_ptr);
-        stencil_clear_attachment->aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
-        stencil_clear_attachment->colorAttachment = 0;
-        stencil_clear_attachment->clearValue.depthStencil.depth = 0.0f;
-        stencil_clear_attachment->clearValue.depthStencil.stencil = 0;
-        for (const Transfer& transfer : current_transfers) {
-          Transfer::Rectangle transfer_stencil_clear_rectangles
-              [Transfer::kMaxRectanglesWithCutout];
-          uint32_t transfer_stencil_clear_rectangle_count =
-              transfer.GetRectangles(dest_rt_key, edram_tile_count(),
-                                     transfer_stencil_clear_rectangles,
-                                     resolve_clear_rectangle);
-          for (uint32_t j = 0; j < transfer_stencil_clear_rectangle_count;
-               ++j) {
-            const Transfer::Rectangle& stencil_clear_rectangle =
-                transfer_stencil_clear_rectangles[j];
-            stencil_clear_rect_write_ptr->rect.offset.x = int32_t(
-                stencil_clear_rectangle.x_pixels * GetKeyScaleX(dest_rt_key));
-            stencil_clear_rect_write_ptr->rect.offset.y = int32_t(
-                stencil_clear_rectangle.y_pixels * GetKeyScaleY(dest_rt_key));
-            stencil_clear_rect_write_ptr->rect.extent.width =
-                stencil_clear_rectangle.width_pixels *
-                GetKeyScaleX(dest_rt_key);
-            stencil_clear_rect_write_ptr->rect.extent.height =
-                stencil_clear_rectangle.height_pixels *
-                GetKeyScaleY(dest_rt_key);
-            stencil_clear_rect_write_ptr->baseArrayLayer = 0;
-            stencil_clear_rect_write_ptr->layerCount = 1;
-            ++stencil_clear_rect_write_ptr;
+        // Bits copied by drawing start from 0. One clear per value.
+        uint32_t stencil_clear_values_done[256 / 32] = {};
+        for (const Transfer& value_transfer : current_transfers) {
+          uint8_t stencil_clear_value =
+              value_transfer.source_stencil.GetClearValue();
+          uint32_t& stencil_clear_values_done_word =
+              stencil_clear_values_done[stencil_clear_value >> 5];
+          uint32_t stencil_clear_value_bit = uint32_t(1)
+                                             << (stencil_clear_value & 31);
+          if (stencil_clear_values_done_word & stencil_clear_value_bit) {
+            continue;
+          }
+          stencil_clear_values_done_word |= stencil_clear_value_bit;
+          uint32_t value_rectangle_count = 0;
+          for (const Transfer& transfer : current_transfers) {
+            if (transfer.source_stencil.GetClearValue() ==
+                stencil_clear_value) {
+              value_rectangle_count +=
+                  transfer.GetRectangles(dest_rt_key, edram_tile_count(),
+                                         nullptr, resolve_clear_rectangle);
+            }
+          }
+          if (!value_rectangle_count) {
+            continue;
+          }
+          VkClearAttachment* stencil_clear_attachment;
+          VkClearRect* stencil_clear_rect_write_ptr;
+          command_buffer.CmdClearAttachmentsEmplace(
+              1, stencil_clear_attachment, value_rectangle_count,
+              stencil_clear_rect_write_ptr);
+          stencil_clear_attachment->aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+          stencil_clear_attachment->colorAttachment = 0;
+          stencil_clear_attachment->clearValue.depthStencil.depth = 0.0f;
+          stencil_clear_attachment->clearValue.depthStencil.stencil =
+              stencil_clear_value;
+          for (const Transfer& transfer : current_transfers) {
+            if (transfer.source_stencil.GetClearValue() !=
+                stencil_clear_value) {
+              continue;
+            }
+            Transfer::Rectangle transfer_stencil_clear_rectangles
+                [Transfer::kMaxRectanglesWithCutout];
+            uint32_t transfer_stencil_clear_rectangle_count =
+                transfer.GetRectangles(dest_rt_key, edram_tile_count(),
+                                       transfer_stencil_clear_rectangles,
+                                       resolve_clear_rectangle);
+            for (uint32_t j = 0; j < transfer_stencil_clear_rectangle_count;
+                 ++j) {
+              const Transfer::Rectangle& stencil_clear_rectangle =
+                  transfer_stencil_clear_rectangles[j];
+              stencil_clear_rect_write_ptr->rect.offset.x = int32_t(
+                  stencil_clear_rectangle.x_pixels * GetKeyScaleX(dest_rt_key));
+              stencil_clear_rect_write_ptr->rect.offset.y = int32_t(
+                  stencil_clear_rectangle.y_pixels * GetKeyScaleY(dest_rt_key));
+              stencil_clear_rect_write_ptr->rect.extent.width =
+                  stencil_clear_rectangle.width_pixels *
+                  GetKeyScaleX(dest_rt_key);
+              stencil_clear_rect_write_ptr->rect.extent.height =
+                  stencil_clear_rectangle.height_pixels *
+                  GetKeyScaleY(dest_rt_key);
+              stencil_clear_rect_write_ptr->baseArrayLayer = 0;
+              stencil_clear_rect_write_ptr->layerCount = 1;
+              ++stencil_clear_rect_write_ptr;
+            }
           }
         }
       }
