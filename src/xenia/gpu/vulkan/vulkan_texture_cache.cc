@@ -1389,7 +1389,8 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
   //
   // Plan the levels first. Each level's scratch layout is worked out once here
   // and reused by the copy below, and levels are stacked down the staging image
-  // so the whole chain dispatches without barriers between them. A level whose
+  // so the whole chain dispatches without barriers between them, with array
+  // layers following each other down it every blit_staging_rows. A level whose
   // extent is not a whole number of blocks cannot be expressed as a copy out of
   // the staging image (the destination always receives a multiple of the block
   // size), so a compressed texture's smallest levels - and everything under
@@ -1502,9 +1503,9 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
   VkImageView staging_load_view = VK_NULL_HANDLE;
   if (load_to_staging) {
     VkImage staging_load_image;
-    if (AcquireScratchBlitStagingImage(
-            blit_shader_index, blit_staging_format, staging_load_columns,
-            blit_staging_rows, 1, staging_load_image, staging_load_view)) {
+    if (AcquireScratchBlitStagingImage(blit_shader_index, blit_staging_format,
+                                       staging_load_columns, blit_staging_rows,
+                                       staging_load_image, staging_load_view)) {
       blit_staging_image = staging_load_image;
     } else {
       load_to_staging = false;
@@ -1900,12 +1901,7 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
         scratch_blit_staging_[blit_shader_index];
     bool staging_initialized = blit_staging.layout == VK_IMAGE_LAYOUT_GENERAL;
     command_processor_.PushImageMemoryBarrier(
-        blit_staging.image,
-        // Only the initialising transition needs every layer.
-        staging_initialized
-            ? ui::vulkan::util::InitializeSubresourceRange(
-                  VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, array_size)
-            : ui::vulkan::util::InitializeSubresourceRange(),
+        blit_staging.image, ui::vulkan::util::InitializeSubresourceRange(),
         staging_initialized ? VK_PIPELINE_STAGE_TRANSFER_BIT
                             : VK_PIPELINE_STAGE_TOP_OF_PIPE_BIT,
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
@@ -1917,8 +1913,7 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
   auto end_staging_write = [&]() {
     command_processor_.PushImageMemoryBarrier(
         scratch_blit_staging_[blit_shader_index].image,
-        ui::vulkan::util::InitializeSubresourceRange(VK_IMAGE_ASPECT_COLOR_BIT,
-                                                     0, 1, 0, array_size),
+        ui::vulkan::util::InitializeSubresourceRange(),
         VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
         VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT,
         VK_IMAGE_LAYOUT_GENERAL, VK_IMAGE_LAYOUT_GENERAL);
@@ -2080,7 +2075,7 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
     VkDescriptorSet blit_descriptor_set = VK_NULL_HANDLE;
     if (AcquireScratchBlitStagingImage(
             blit_shader_index, blit_staging_format, blit_staging_columns,
-            blit_staging_rows, array_size, staging_image, staging_view)) {
+            blit_staging_rows * array_size, staging_image, staging_view)) {
       blit_descriptor_set =
           command_processor_.AllocateSingleTransientDescriptor(
               VulkanCommandProcessor::SingleTransientDescriptorLayout::
@@ -2141,6 +2136,7 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
         blit_constants.pitch_blocks = blit_level.pitch_blocks;
         blit_constants.slice_blocks = blit_level.slice_blocks;
         blit_constants.dest_offset_y = blit_level.dest_offset_y;
+        blit_constants.dest_layer_rows = blit_staging_rows;
         blit_constants.size_blocks[0] = blit_level.size_blocks_x;
         blit_constants.size_blocks[1] = blit_level.size_blocks_y;
         command_buffer.CmdVkPushConstants(
@@ -2208,29 +2204,32 @@ bool VulkanTextureCache::LoadTextureDataFromResidentMemoryImpl(Texture& texture,
     // Size-compatible formats - the staging image is an integer image with one
     // texel per host block, so this moves the blocks without conversion. For a
     // compressed destination the extent is in staging texels and the
-    // destination receives extent times the block dimensions.
-    std::array<VkImageCopy, xenos::kTextureMaxMips> blit_copy_regions;
-    for (uint32_t i = 0; i < blit_level_count; ++i) {
-      const BlitLevel& blit_level = blit_levels[i];
-      VkImageCopy& blit_copy_region = blit_copy_regions[i];
-      blit_copy_region = {};
-      blit_copy_region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-      blit_copy_region.srcSubresource.mipLevel = 0;
-      blit_copy_region.srcSubresource.baseArrayLayer = 0;
-      blit_copy_region.srcSubresource.layerCount = array_size;
-      blit_copy_region.srcOffset.y = int32_t(blit_level.dest_offset_y);
-      blit_copy_region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-      blit_copy_region.dstSubresource.mipLevel = blit_level.level;
-      blit_copy_region.dstSubresource.baseArrayLayer = 0;
-      blit_copy_region.dstSubresource.layerCount = array_size;
-      blit_copy_region.extent.width = blit_level.size_blocks_x;
-      blit_copy_region.extent.height = blit_level.size_blocks_y;
-      blit_copy_region.extent.depth = 1;
+    // destination receives extent times the block dimensions. The layers are
+    // rows apart in the staging image, so each takes a region of its own.
+    VkImageCopy* blit_copy_regions = command_buffer.CmdCopyImageEmplace(
+        blit_staging_image, VK_IMAGE_LAYOUT_GENERAL, vulkan_texture.image(),
+        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, blit_level_count * array_size);
+    for (uint32_t layer = 0; layer < array_size; ++layer) {
+      for (uint32_t i = 0; i < blit_level_count; ++i) {
+        const BlitLevel& blit_level = blit_levels[i];
+        VkImageCopy& blit_copy_region =
+            blit_copy_regions[layer * blit_level_count + i];
+        blit_copy_region = {};
+        blit_copy_region.srcSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        blit_copy_region.srcSubresource.mipLevel = 0;
+        blit_copy_region.srcSubresource.baseArrayLayer = 0;
+        blit_copy_region.srcSubresource.layerCount = 1;
+        blit_copy_region.srcOffset.y =
+            int32_t(layer * blit_staging_rows + blit_level.dest_offset_y);
+        blit_copy_region.dstSubresource.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+        blit_copy_region.dstSubresource.mipLevel = blit_level.level;
+        blit_copy_region.dstSubresource.baseArrayLayer = layer;
+        blit_copy_region.dstSubresource.layerCount = 1;
+        blit_copy_region.extent.width = blit_level.size_blocks_x;
+        blit_copy_region.extent.height = blit_level.size_blocks_y;
+        blit_copy_region.extent.depth = 1;
+      }
     }
-    command_buffer.CmdVkCopyImage(blit_staging_image, VK_IMAGE_LAYOUT_GENERAL,
-                                  vulkan_texture.image(),
-                                  VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
-                                  blit_level_count, blit_copy_regions.data());
   }
   if (copy_level_first <= level_last) {
     VkBufferImageCopy* copy_regions =
@@ -3586,10 +3585,10 @@ VkFormat VulkanTextureCache::GetScratchBlitStagingFormat(
 
 bool VulkanTextureCache::AcquireScratchBlitStagingImage(
     uint32_t shader_index, VkFormat format, uint32_t width, uint32_t height,
-    uint32_t layers, VkImage& image_out, VkImageView& view_out) {
+    VkImage& image_out, VkImageView& view_out) {
   ScratchBlitStagingImage& staging = scratch_blit_staging_[shader_index];
   if (staging.image != VK_NULL_HANDLE && staging.width >= width &&
-      staging.height >= height && staging.layers >= layers) {
+      staging.height >= height) {
     image_out = staging.image;
     view_out = staging.view;
     return true;
@@ -3601,33 +3600,29 @@ bool VulkanTextureCache::AcquireScratchBlitStagingImage(
   const VkDevice device = vulkan_device->device();
 
   // Only ever grow, so a title alternating between sizes stops reallocating.
-  // Width, height and layers grow independently and converge on the cross
-  // product of the largest of each, so cap it - past the cap the upload falls
-  // back to the copy rather than being sized to the request, which would
-  // reallocate on every alternation and leave each replaced image resident
-  // until the submission completes. Declining leaves the image as it is, so
-  // uploads that still fit keep reusing it. A 4096x4096 mipped 32bpp texture
-  // stacks to exactly 128 MiB, so the cap has to be above that.
+  // Width and height grow independently and converge on the product of the
+  // largest of each, so cap it - past the cap the upload falls back to the copy
+  // rather than being sized to the request, which would reallocate on every
+  // alternation and leave each replaced image resident until the submission
+  // completes. Declining leaves the image as it is, so uploads that still fit
+  // keep reusing it. A 4096x4096 mipped 32bpp texture stacks to exactly 128
+  // MiB, so the cap has to be above that.
   static constexpr VkDeviceSize kStagingMaxBytes = 256 * 1024 * 1024;
   const VkDeviceSize texel_bytes = VkDeviceSize(4) << shader_index;
   uint32_t new_width = std::max(width, staging.width);
   uint32_t new_height = std::max(height, staging.height);
-  uint32_t new_layers = std::max(layers, staging.layers);
-  if (VkDeviceSize(new_width) * new_height * new_layers * texel_bytes >
-      kStagingMaxBytes) {
+  if (VkDeviceSize(new_width) * new_height * texel_bytes > kStagingMaxBytes) {
     return false;
   }
   const ui::vulkan::VulkanDevice::Properties& device_properties =
       vulkan_device->properties();
   if (new_width > device_properties.maxImageDimension2D ||
-      new_height > device_properties.maxImageDimension2D ||
-      new_layers > device_properties.maxImageArrayLayers) {
+      new_height > device_properties.maxImageDimension2D) {
     return false;
   }
   // This is the per-draw upload path, so a size that already failed is not
   // tried again.
-  VkDeviceSize new_bytes =
-      VkDeviceSize(new_width) * new_height * new_layers * texel_bytes;
+  VkDeviceSize new_bytes = VkDeviceSize(new_width) * new_height * texel_bytes;
   if (staging.failed_bytes && new_bytes >= staging.failed_bytes) {
     return false;
   }
@@ -3640,7 +3635,7 @@ bool VulkanTextureCache::AcquireScratchBlitStagingImage(
   image_create_info.extent.height = new_height;
   image_create_info.extent.depth = 1;
   image_create_info.mipLevels = 1;
-  image_create_info.arrayLayers = new_layers;
+  image_create_info.arrayLayers = 1;
   image_create_info.samples = VK_SAMPLE_COUNT_1_BIT;
   image_create_info.tiling = VK_IMAGE_TILING_OPTIMAL;
   image_create_info.usage =
@@ -3654,21 +3649,20 @@ bool VulkanTextureCache::AcquireScratchBlitStagingImage(
           ui::vulkan::util::MemoryPurpose::kDeviceLocal, new_image,
           new_memory)) {
     XELOGE(
-        "VulkanTextureCache: Failed to create a {}x{}x{} texture blit staging "
+        "VulkanTextureCache: Failed to create a {}x{} texture blit staging "
         "image",
-        new_width, new_height, new_layers);
+        new_width, new_height);
     staging.failed_bytes = new_bytes;
     return false;
   }
   VkImageViewCreateInfo view_create_info = {};
   view_create_info.sType = VK_STRUCTURE_TYPE_IMAGE_VIEW_CREATE_INFO;
   view_create_info.image = new_image;
-  // Always an array view, so one shader serves plain 2D, arrays and cubes.
-  view_create_info.viewType = VK_IMAGE_VIEW_TYPE_2D_ARRAY;
+  view_create_info.viewType = VK_IMAGE_VIEW_TYPE_2D;
   view_create_info.format = format;
   view_create_info.subresourceRange.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
   view_create_info.subresourceRange.levelCount = 1;
-  view_create_info.subresourceRange.layerCount = new_layers;
+  view_create_info.subresourceRange.layerCount = 1;
   VkImageView new_view;
   if (dfn.vkCreateImageView(device, &view_create_info, nullptr, &new_view) !=
       VK_SUCCESS) {
@@ -3688,7 +3682,6 @@ bool VulkanTextureCache::AcquireScratchBlitStagingImage(
   staging.view = new_view;
   staging.width = new_width;
   staging.height = new_height;
-  staging.layers = new_layers;
   staging.layout = VK_IMAGE_LAYOUT_UNDEFINED;
   // The shortage that stopped an earlier allocation is over.
   staging.failed_bytes = 0;

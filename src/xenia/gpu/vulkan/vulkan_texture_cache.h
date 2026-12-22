@@ -465,6 +465,8 @@ class VulkanTextureCache final : public TextureCache {
     // Row of the staging image this level starts at - levels are stacked so a
     // whole chain dispatches without barriers between them.
     uint32_t dest_offset_y;
+    // Rows of the staging image between array layers.
+    uint32_t dest_layer_rows;
     // Extent of this level in host blocks.
     uint32_t size_blocks[2];
   };
@@ -478,7 +480,7 @@ class VulkanTextureCache final : public TextureCache {
   // Grown as needed and reused, like the command processor's scratch buffer.
   bool AcquireScratchBlitStagingImage(uint32_t shader_index, VkFormat format,
                                       uint32_t width, uint32_t height,
-                                      uint32_t layers, VkImage& image_out,
+                                      VkImage& image_out,
                                       VkImageView& view_out);
   struct ScratchBlitStagingImage {
     VkImage image = VK_NULL_HANDLE;
@@ -486,7 +488,6 @@ class VulkanTextureCache final : public TextureCache {
     VkImageView view = VK_NULL_HANDLE;
     uint32_t width = 0;
     uint32_t height = 0;
-    uint32_t layers = 0;
     // UNDEFINED until the first upload, GENERAL for the rest of its life.
     VkImageLayout layout = VK_IMAGE_LAYOUT_UNDEFINED;
     // Size of an allocation that already failed, so it is not retried on every

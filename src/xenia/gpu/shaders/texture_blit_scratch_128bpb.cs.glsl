@@ -18,8 +18,9 @@
 // One texel per host block, so nothing here interprets the blocks: the same
 // shader serves colour and block-compressed destinations of that block size.
 // Levels are stacked down the staging image (dest_offset_y) so a whole mip
-// chain dispatches without barriers between levels, and the array layer is the
-// dispatch's z.
+// chain dispatches without barriers between levels. Array layers, the
+// dispatch's z, follow each other down it too, dest_layer_rows apart, so the
+// staging image has two dimensions to grow in rather than three.
 
 #version 450
 
@@ -34,6 +35,8 @@ layout(push_constant) uniform XeTextureBlitScratchConstants {
   uint slice_blocks;
   // Row of the staging image this level starts at.
   uint dest_offset_y;
+  // Rows of the staging image between array layers.
+  uint dest_layer_rows;
   // Extent of this level in host blocks.
   uint size_x;
   uint size_y;
@@ -43,7 +46,7 @@ layout(set = 0, binding = 0, std430) readonly buffer XeTextureBlitScratchSource 
   uvec4 xe_texture_blit_scratch_source[];
 };
 
-layout(set = 0, binding = 1, rgba32ui) uniform writeonly uimage2DArray
+layout(set = 0, binding = 1, rgba32ui) uniform writeonly uimage2D
     xe_texture_blit_scratch_dest;
 
 void main() {
@@ -57,8 +60,10 @@ void main() {
       xe_texture_blit_scratch.slice_blocks * block_index.z +
       xe_texture_blit_scratch.pitch_blocks * block_index.y + block_index.x];
   imageStore(xe_texture_blit_scratch_dest,
-             ivec3(int(block_index.x),
-                   int(xe_texture_blit_scratch.dest_offset_y + block_index.y),
-                   int(block_index.z)),
+             ivec2(int(block_index.x),
+                   int(xe_texture_blit_scratch.dest_offset_y +
+                       xe_texture_blit_scratch.dest_layer_rows *
+                           block_index.z +
+                       block_index.y)),
              value);
 }

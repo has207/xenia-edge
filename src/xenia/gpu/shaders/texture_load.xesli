@@ -74,7 +74,7 @@ push_const_end_xe
     entry_binding_next_xe                                                   \
     byte_buffer_binding_xe(xe_texture_load_source, buffer(2))               \
     entry_binding_next_xe                                                   \
-    image_wo_xe(image_2d_array_uint_xe, XE_TEXTURE_LOAD_DEST_FORMAT,        \
+    image_wo_xe(image_2d_uint_xe, XE_TEXTURE_LOAD_DEST_FORMAT,              \
                 XE_TEXTURE_LOAD_DEST_FORMAT_SPIRV, xe_texture_load_dest, 0, \
                 1, u0, space0, texture(0))                                  \
   entry_bindings_end_inputs_begin_compute_xe                                \
@@ -190,13 +190,13 @@ uint XeTextureLoadSourceAddress(const XeTextureLoadInfo load_info,
 }
 
 #ifdef XE_TEXTURE_LOAD_DEST_IMAGE
-uint3_xe XeTextureLoadDestPosition(const XeTextureLoadInfo load_info,
+uint2_xe XeTextureLoadDestPosition(const XeTextureLoadInfo load_info,
                                    const uint host_byte_offset) {
   uint row = host_byte_offset / load_info.host_pitch;
-  return uint3_xe(
+  return uint2_xe(
       (host_byte_offset - row * load_info.host_pitch) >>
           XE_TEXTURE_LOAD_HOST_BPB_LOG2,
-      row, 0u);
+      row);
 }
 #endif
 
@@ -206,38 +206,38 @@ uint3_xe XeTextureLoadDestPosition(const XeTextureLoadInfo load_info,
   #if XE_TEXTURE_LOAD_HOST_BPB_LOG2 == 2
     #define XE_TEXTURE_LOAD_STORE16(load_info, host_byte_offset, blocks)    \
       {                                                                     \
-        uint3_xe xe_store_position =                                        \
+        uint2_xe xe_store_position =                                        \
             XeTextureLoadDestPosition(load_info, host_byte_offset);         \
         uint4_xe xe_store_blocks = (blocks);                                \
-        image_store_2d_array_xe(xe_texture_load_dest, xe_store_position,    \
-                                xe_store_blocks.xxxx);                      \
+        image_store_2d_rgba_xe(xe_texture_load_dest, xe_store_position,     \
+                               xe_store_blocks.xxxx);                       \
         xe_store_position.x += 1u;                                          \
-        image_store_2d_array_xe(xe_texture_load_dest, xe_store_position,    \
-                                xe_store_blocks.yyyy);                      \
+        image_store_2d_rgba_xe(xe_texture_load_dest, xe_store_position,     \
+                               xe_store_blocks.yyyy);                       \
         xe_store_position.x += 1u;                                          \
-        image_store_2d_array_xe(xe_texture_load_dest, xe_store_position,    \
-                                xe_store_blocks.zzzz);                      \
+        image_store_2d_rgba_xe(xe_texture_load_dest, xe_store_position,     \
+                               xe_store_blocks.zzzz);                       \
         xe_store_position.x += 1u;                                          \
-        image_store_2d_array_xe(xe_texture_load_dest, xe_store_position,    \
-                                xe_store_blocks.wwww);                      \
+        image_store_2d_rgba_xe(xe_texture_load_dest, xe_store_position,     \
+                               xe_store_blocks.wwww);                       \
       }
   #elif XE_TEXTURE_LOAD_HOST_BPB_LOG2 == 3
     #define XE_TEXTURE_LOAD_STORE16(load_info, host_byte_offset, blocks)    \
       {                                                                     \
-        uint3_xe xe_store_position =                                        \
+        uint2_xe xe_store_position =                                        \
             XeTextureLoadDestPosition(load_info, host_byte_offset);         \
         uint4_xe xe_store_blocks = (blocks);                                \
-        image_store_2d_array_xe(                                            \
+        image_store_2d_rgba_xe(                                             \
             xe_texture_load_dest, xe_store_position,                        \
             (xe_store_blocks.xxyy >> uint4_xe(0u, 16u, 0u, 16u)) & 0xFFFFu); \
         xe_store_position.x += 1u;                                          \
-        image_store_2d_array_xe(                                            \
+        image_store_2d_rgba_xe(                                             \
             xe_texture_load_dest, xe_store_position,                        \
             (xe_store_blocks.zzww >> uint4_xe(0u, 16u, 0u, 16u)) & 0xFFFFu); \
       }
   #else
     #define XE_TEXTURE_LOAD_STORE16(load_info, host_byte_offset, blocks)    \
-      image_store_2d_array_xe(                                              \
+      image_store_2d_rgba_xe(                                               \
           xe_texture_load_dest,                                             \
           XeTextureLoadDestPosition(load_info, host_byte_offset), (blocks))
   #endif
