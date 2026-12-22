@@ -7,6 +7,7 @@
  ******************************************************************************
  */
 
+#define XE_TEXTURE_LOAD_HOST_BPB_LOG2 2
 #include "texture_load.xesli"
 
 XE_TEXTURE_LOAD_ENTRY(16)
@@ -28,7 +29,7 @@ XE_TEXTURE_LOAD_ENTRY(16)
   uint4_xe guest_blocks = XeEndianSwap32(
       byte_buffer_align16_load16_xe(xe_texture_load_source, block_offset_guest),
       load_info.endian_32);
-  byte_buffer_align16_store16_xe(xe_texture_load_dest, block_offset_host,
+  XE_TEXTURE_LOAD_STORE16(load_info, block_offset_host,
                                  XE_TEXTURE_LOAD_32BPB_TRANSFORM(guest_blocks));
   block_offset_host += 16u;
   block_offset_guest +=
@@ -36,7 +37,7 @@ XE_TEXTURE_LOAD_ENTRY(16)
   guest_blocks = XeEndianSwap32(
       byte_buffer_align16_load16_xe(xe_texture_load_source, block_offset_guest),
       load_info.endian_32);
-  byte_buffer_align16_store16_xe(xe_texture_load_dest, block_offset_host,
+  XE_TEXTURE_LOAD_STORE16(load_info, block_offset_host,
                                  XE_TEXTURE_LOAD_32BPB_TRANSFORM(guest_blocks));
 }
 entry_code_end_compute_xe

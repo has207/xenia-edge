@@ -49,6 +49,38 @@ push_const_begin_xe(b0, space0)
   uint xe_texture_load_height_texels;
 push_const_end_xe
 
+#ifdef XE_TEXTURE_LOAD_DEST_IMAGE
+// Writes the staging image of an upload, one texel per host block, instead of
+// the scratch buffer. host_offset and host_pitch still describe a linear
+// layout, with a row of the image every host_pitch bytes. The body defines
+// XE_TEXTURE_LOAD_HOST_BPB_LOG2.
+#if XE_TEXTURE_LOAD_HOST_BPB_LOG2 == 2
+  #define XE_TEXTURE_LOAD_DEST_FORMAT image_format_r32ui_xe
+  #define XE_TEXTURE_LOAD_DEST_FORMAT_SPIRV "r32ui"
+#elif XE_TEXTURE_LOAD_HOST_BPB_LOG2 == 3
+  // rg32ui would need StorageImageExtendedFormats, so 8 bytes are 4 16-bit
+  // components in the same order.
+  #define XE_TEXTURE_LOAD_DEST_FORMAT image_format_rgba16ui_xe
+  #define XE_TEXTURE_LOAD_DEST_FORMAT_SPIRV "rgba16ui"
+#else
+  #define XE_TEXTURE_LOAD_DEST_FORMAT image_format_rgba32ui_xe
+  #define XE_TEXTURE_LOAD_DEST_FORMAT_SPIRV "rgba32ui"
+#endif
+#define XE_TEXTURE_LOAD_ENTRY(source_byte_buffer_alignment)                 \
+  byte_buffer_align##source_byte_buffer_alignment##_declare_xe(             \
+      xe_texture_load_source, 0, 0, t0, space0, 2)                          \
+  entry_bindings_begin_compute_xe                                           \
+    XE_TEXTURE_LOAD_PUSH_CONST_BINDING                                      \
+    entry_binding_next_xe                                                   \
+    byte_buffer_binding_xe(xe_texture_load_source, buffer(2))               \
+    entry_binding_next_xe                                                   \
+    image_wo_xe(image_2d_array_uint_xe, XE_TEXTURE_LOAD_DEST_FORMAT,        \
+                XE_TEXTURE_LOAD_DEST_FORMAT_SPIRV, xe_texture_load_dest, 0, \
+                1, u0, space0, texture(0))                                  \
+  entry_bindings_end_inputs_begin_compute_xe                                \
+    entry_in_global_thread_id_xe                                            \
+  entry_inputs_end_code_begin_compute_xe
+#else
 #define XE_TEXTURE_LOAD_ENTRY(source_byte_buffer_alignment)                 \
   byte_buffer_align16_wo_declare_xe(xe_texture_load_dest, 0, 0, \
                                     u0, space0, 1)                             \
@@ -63,6 +95,7 @@ push_const_end_xe
   entry_bindings_end_inputs_begin_compute_xe                                \
     entry_in_global_thread_id_xe                                            \
   entry_inputs_end_code_begin_compute_xe
+#endif
 
 #define XE_TEXTURE_LOAD_PUSH_CONST_BINDING push_const_binding_xe(buffer(0))
 
@@ -155,6 +188,64 @@ uint XeTextureLoadSourceAddress(const XeTextureLoadInfo load_info,
   address += load_info.guest_offset;
   return address;
 }
+
+#ifdef XE_TEXTURE_LOAD_DEST_IMAGE
+uint3_xe XeTextureLoadDestPosition(const XeTextureLoadInfo load_info,
+                                   const uint host_byte_offset) {
+  uint row = host_byte_offset / load_info.host_pitch;
+  return uint3_xe(
+      (host_byte_offset - row * load_info.host_pitch) >>
+          XE_TEXTURE_LOAD_HOST_BPB_LOG2,
+      row, 0u);
+}
+#endif
+
+// Stores 16 bytes of host blocks at the byte offset in the host layout. A row
+// never ends within them.
+#ifdef XE_TEXTURE_LOAD_DEST_IMAGE
+  #if XE_TEXTURE_LOAD_HOST_BPB_LOG2 == 2
+    #define XE_TEXTURE_LOAD_STORE16(load_info, host_byte_offset, blocks)    \
+      {                                                                     \
+        uint3_xe xe_store_position =                                        \
+            XeTextureLoadDestPosition(load_info, host_byte_offset);         \
+        uint4_xe xe_store_blocks = (blocks);                                \
+        image_store_2d_array_xe(xe_texture_load_dest, xe_store_position,    \
+                                xe_store_blocks.xxxx);                      \
+        xe_store_position.x += 1u;                                          \
+        image_store_2d_array_xe(xe_texture_load_dest, xe_store_position,    \
+                                xe_store_blocks.yyyy);                      \
+        xe_store_position.x += 1u;                                          \
+        image_store_2d_array_xe(xe_texture_load_dest, xe_store_position,    \
+                                xe_store_blocks.zzzz);                      \
+        xe_store_position.x += 1u;                                          \
+        image_store_2d_array_xe(xe_texture_load_dest, xe_store_position,    \
+                                xe_store_blocks.wwww);                      \
+      }
+  #elif XE_TEXTURE_LOAD_HOST_BPB_LOG2 == 3
+    #define XE_TEXTURE_LOAD_STORE16(load_info, host_byte_offset, blocks)    \
+      {                                                                     \
+        uint3_xe xe_store_position =                                        \
+            XeTextureLoadDestPosition(load_info, host_byte_offset);         \
+        uint4_xe xe_store_blocks = (blocks);                                \
+        image_store_2d_array_xe(                                            \
+            xe_texture_load_dest, xe_store_position,                        \
+            (xe_store_blocks.xxyy >> uint4_xe(0u, 16u, 0u, 16u)) & 0xFFFFu); \
+        xe_store_position.x += 1u;                                          \
+        image_store_2d_array_xe(                                            \
+            xe_texture_load_dest, xe_store_position,                        \
+            (xe_store_blocks.zzww >> uint4_xe(0u, 16u, 0u, 16u)) & 0xFFFFu); \
+      }
+  #else
+    #define XE_TEXTURE_LOAD_STORE16(load_info, host_byte_offset, blocks)    \
+      image_store_2d_array_xe(                                              \
+          xe_texture_load_dest,                                             \
+          XeTextureLoadDestPosition(load_info, host_byte_offset), (blocks))
+  #endif
+#else
+  #define XE_TEXTURE_LOAD_STORE16(load_info, host_byte_offset, blocks) \
+    byte_buffer_align16_store16_xe(xe_texture_load_dest, host_byte_offset, \
+                                   blocks)
+#endif
 
 // XOR to apply to the byte address to flip the bits corresponding to the given
 // X coordinate bits within:

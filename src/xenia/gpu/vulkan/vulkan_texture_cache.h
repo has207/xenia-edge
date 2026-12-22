@@ -447,8 +447,8 @@ class VulkanTextureCache final : public TextureCache {
   // Compute blit moving loaded levels out of the scratch buffer into the
   // image, in place of vkCmdCopyBufferToImage - NVIDIA runs that copy at about
   // an eighth of the rate a shader writing the same bytes reaches. Covers host
-  // blocks of 4, 8 or 16 bytes, colour or block-compressed. 3D and depth keep
-  // the copy. See texture_blit_scratch_*.cs.glsl.
+  // blocks of 4, 8 or 16 bytes, colour or block-compressed. 3D keeps the copy.
+  // See texture_blit_scratch_*.cs.glsl.
   enum ScratchBlitShaderIndex {
     kScratchBlitShaderIndex32bpb,
     kScratchBlitShaderIndex64bpb,
@@ -502,6 +502,12 @@ class VulkanTextureCache final : public TextureCache {
   VkPipelineLayout load_pipeline_layout_ = VK_NULL_HANDLE;
   std::array<VkPipeline, kLoadShaderCount> load_pipelines_{};
   std::array<VkPipeline, kLoadShaderCount> load_pipelines_scaled_{};
+  // Resolution-scaled loads of whole 2D levels writing the blit staging image
+  // directly, without the scratch buffer and the blit. The single set has the
+  // kStorageBufferAndStorageImage layout, source at binding 0, staging image at
+  // binding 1.
+  VkPipelineLayout load_scaled_staging_pipeline_layout_ = VK_NULL_HANDLE;
+  std::array<VkPipeline, kLoadShaderCount> load_pipelines_scaled_staging_{};
 
   // Persistent descriptor binding the whole shared memory buffer
   // (kStorageBuffer layout) for compute load/store, so per-operation

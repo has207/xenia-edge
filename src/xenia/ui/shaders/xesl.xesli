@@ -756,8 +756,12 @@ float4_xe float_x4_xe(float x) { return float4_xe(x, x, x, x); }
   #define texture_2d_ms_xe texture2DMS
   #define sampler_2d_xe sampler2D
   #define image_2d_xe image2D
+  #define image_2d_array_uint_xe uimage2DArray
   #define image_format_rgb10_a2_xe rgb10_a2
   #define image_format_rgba16f_xe rgba16f
+  #define image_format_r32ui_xe r32ui
+  #define image_format_rgba16ui_xe rgba16ui
+  #define image_format_rgba32ui_xe rgba32ui
   // Binding declarations.
   #define texture_xe(texture_type, name, glsl_set, glsl_binding, hlsl_t, \
                      hlsl_t_space, msl_texture)                          \
@@ -802,6 +806,8 @@ float4_xe float_x4_xe(float x) { return float4_xe(x, x, x, x); }
       textureGather(texture_sampler_name, position, 3)
   #define image_store_2d_rgba_xe(name, position, data) \
       imageStore(name, int2_xe(position), data)
+  #define image_store_2d_array_xe(name, position, data) \
+      imageStore(name, int3_xe(position), data)
 #elif SHADING_LANGUAGE_HLSL_XE
   // Types.
   #define texture_buffer_xe Buffer<float4_xe>
@@ -812,8 +818,13 @@ float4_xe float_x4_xe(float x) { return float4_xe(x, x, x, x); }
   #define texture_2d_xe Texture2D<float4_xe>
   #define texture_2d_ms_xe Texture2DMS<float4_xe>
   #define image_2d_xe RWTexture2D
+  #define image_2d_array_uint_xe RWTexture2DArray
   #define image_format_rgb10_a2_xe unorm float4
   #define image_format_rgba16f_xe float4
+  // Four components whatever the format, like imageStore in GLSL.
+  #define image_format_r32ui_xe uint4_xe
+  #define image_format_rgba16ui_xe uint4_xe
+  #define image_format_rgba32ui_xe uint4_xe
   // Binding declarations.
   #define texture_xe(texture_type, name, glsl_set, glsl_binding, hlsl_t, \
                      hlsl_t_space, msl_texture)                          \
@@ -847,6 +858,8 @@ float4_xe float_x4_xe(float x) { return float4_xe(x, x, x, x); }
       ((texture_name).GatherAlpha(sampler_name, position))
   #define image_store_2d_rgba_xe(name, position, data) \
       ((name)[int2_xe(position)] = (data))
+  #define image_store_2d_array_xe(name, position, data) \
+      ((name)[uint3_xe(position)] = (data))
 #elif SHADING_LANGUAGE_MSL_XE
   // Types.
   #define texture_buffer_xe texture_buffer<float>
@@ -854,8 +867,12 @@ float4_xe float_x4_xe(float x) { return float4_xe(x, x, x, x); }
   #define texture_2d_xe texture2d<float>
   #define texture_2d_ms_xe texture2d_ms<float>
   #define image_2d_xe texture2d
+  #define image_2d_array_uint_xe texture2d_array
   #define image_format_rgb10_a2_xe float
   #define image_format_rgba16f_xe float
+  #define image_format_r32ui_xe uint
+  #define image_format_rgba16ui_xe uint
+  #define image_format_rgba32ui_xe uint
   // Binding declarations.
   #define texture_xe(texture_type, name, glsl_set, glsl_binding, hlsl_t, \
                      hlsl_t_space, msl_texture)                          \
@@ -885,6 +902,8 @@ float4_xe float_x4_xe(float x) { return float4_xe(x, x, x, x); }
       ((texture_name).gather(sampler_name, position, int2_xe(0), component::w))
   #define image_store_2d_rgba_xe(name, position, data) \
       ((name).write(data, uint2_xe(position)))
+  #define image_store_2d_array_xe(name, position, data) \
+      ((name).write(data, uint2_xe((position).xy), uint((position).z)))
 #else
   #error Buffers and textures not defined for the target language.
 #endif  // SHADING_LANGUAGE_*_XE
