@@ -538,9 +538,10 @@ def write_xstorage_index(repo_path, raw_url, path):
     """Writes the index of the title files Xbox Live kept to path.
 
     They're archived in the repo at repo_path, where a log for each title gives
-    their sizes, dates and SHA-1 as Live listed them. The index leaves out files
-    the repo has under another path. raw_url followed by the commit is where the
-    repo's files download from. Raises ValueError or KeyError when the logs
+    its version and their sizes, dates and SHA-1 as Live listed them. The index
+    has the version as in the title's XEX header. It leaves out files the repo
+    has under another path. raw_url followed by the commit is where the repo's
+    files download from. Raises ValueError, KeyError or TypeError when the logs
     don't read as expected.
     """
     def git(*args):
@@ -560,6 +561,9 @@ def write_xstorage_index(repo_path, raw_url, path):
                           re.MULTILINE)
         if total and int(total[1]) != len(entries):
             raise ValueError(f"{log_name} has {len(entries)} of {total[1]} files")
+        major, minor, build, qfe = map(int, re.search(
+            r"^Version: (\d+\.\d+\.\d+\.\d+)$", log, re.MULTILINE)[1].split("."))
+        version = major << 28 | minor << 24 | build << 8 | qfe
         for entry in entries:
             server_path = entry.split("\n", 1)[0]
             file = re_fullmatch(r"//title\.([0-9a-f]{8})/t:\1/(.+)", server_path)
@@ -569,7 +573,9 @@ def write_xstorage_index(repo_path, raw_url, path):
             if f"{title_id}/{name}" not in archived:
                 continue
             fields = dict(re.findall(r"^ *(\w+): (.+)$", entry, re.MULTILINE))
-            titles.setdefault(title_id, []).append({
+            title = titles.setdefault(title_id,
+                                      {"version": version, "files": []})
+            title["files"].append({
                 "name": name,
                 "size": int(fields["StorageSize"].split()[0]),
                 "created": parse_live_date(fields["Created"]),

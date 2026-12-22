@@ -318,16 +318,24 @@ std::optional<LiveFiles> LiveFiles::Parse(std::string_view json) {
   parsed.url_ = url->value.GetString();
   for (const auto& title : titles->value.GetObject()) {
     const auto title_id = Hex(title.name.GetString(), 8);
-    if (!title_id || !title.value.IsArray()) {
+    if (!title_id || !title.value.IsObject()) {
       return std::nullopt;
     }
-    auto& files = parsed.titles_[uint32_t(*title_id)];
-    for (const auto& value : title.value.GetArray()) {
+    const auto version = title.value.FindMember("version");
+    const auto files = title.value.FindMember("files");
+    const auto title_end = title.value.MemberEnd();
+    if (version == title_end || !version->value.IsUint() ||
+        files == title_end || !files->value.IsArray()) {
+      return std::nullopt;
+    }
+    auto& parsed_title = parsed.titles_[uint32_t(*title_id)];
+    parsed_title.version = version->value.GetUint();
+    for (const auto& value : files->value.GetArray()) {
       auto file = ParseTitleFile(value);
       if (!file) {
         return std::nullopt;
       }
-      files.push_back(std::move(*file));
+      parsed_title.files.push_back(std::move(*file));
     }
   }
   return parsed;
@@ -335,8 +343,17 @@ std::optional<LiveFiles> LiveFiles::Parse(std::string_view json) {
 
 std::span<const TitleFile> LiveFiles::List(uint32_t title_id) const {
   const auto it = titles_.find(title_id);
-  return it != titles_.end() ? std::span<const TitleFile>(it->second)
+  return it != titles_.end() ? std::span<const TitleFile>(it->second.files)
                              : std::span<const TitleFile>();
+}
+
+uint32_t LiveFiles::Version(uint32_t title_id) const {
+  const auto it = titles_.find(title_id);
+  return it != titles_.end() ? it->second.version : 0;
+}
+
+bool LiveFiles::NeedsUpdate(uint32_t title_id, uint32_t version) const {
+  return version >> 8 < Version(title_id) >> 8;
 }
 
 const TitleFile* LiveFiles::Find(uint32_t title_id,

@@ -107,10 +107,11 @@ std::vector<std::string> Names(const std::vector<xam::TitleFile>& files) {
 
 // An index of one title with "Data (1).bin", which holds "data".
 constexpr std::string_view kIndex =
-    R"({"url":"https://example.com/files/","titles":{"1234ABCD":[{)"
+    R"({"url":"https://example.com/files/","titles":{"1234ABCD":{)"
+    R"("version":1027,"files":[{)"
     R"("name":"Data (1).bin","size":4,"created":129817188237170000,)"
     R"("modified":129817188247170000,)"
-    R"("sha1":"A17C9AAA61E80A1BF71D0D850AF4E5BAA9800BBD"}]}})";
+    R"("sha1":"A17C9AAA61E80A1BF71D0D850AF4E5BAA9800BBD"}]}}})";
 
 const Bytes kData = {'d', 'a', 't', 'a'};
 
@@ -333,6 +334,13 @@ TEST_CASE("Live storage knows the files Live had", "[live_storage]") {
   REQUIRE(index);
   CHECK(index->List(kTitle).size() == 1);
   CHECK(index->List(kTitle + 1).empty());
+  CHECK(index->Version(kTitle) == 1027);
+  CHECK(index->Version(kTitle + 1) == 0);
+  CHECK(index->NeedsUpdate(kTitle, 0));
+  CHECK(index->NeedsUpdate(kTitle, 0x307));
+  CHECK_FALSE(index->NeedsUpdate(kTitle, 0x401));
+  CHECK_FALSE(index->NeedsUpdate(kTitle, 0x501));
+  CHECK_FALSE(index->NeedsUpdate(kTitle + 1, 0));
   const auto* file = index->Find(kTitle, "data (1).BIN");
   REQUIRE(file);
   CHECK(file->name == "Data (1).bin");
@@ -350,8 +358,15 @@ TEST_CASE("Live storage knows the files Live had", "[live_storage]") {
            "[]",
            R"({"titles":{}})",
            R"({"url":"https://example.com/"})",
-           R"({"url":"https://example.com/","titles":{"1234":[]}})",
-           R"({"url":"https://example.com/","titles":{"1234ABCD":[{}]}})",
+           R"({"url":"https://example.com/","titles":{"1234":)"
+           R"({"version":1,"files":[]}}})",
+           R"({"url":"https://example.com/","titles":{"1234ABCD":[]}})",
+           R"({"url":"https://example.com/","titles":{"1234ABCD":)"
+           R"({"files":[]}}})",
+           R"({"url":"https://example.com/","titles":{"1234ABCD":)"
+           R"({"version":1}}})",
+           R"({"url":"https://example.com/","titles":{"1234ABCD":)"
+           R"({"version":1,"files":[{}]}}})",
        }) {
     INFO(json);
     CHECK_FALSE(xam::LiveFiles::Parse(json));
@@ -410,9 +425,11 @@ TEST_CASE("Live storage downloads what's missing or older than Live's",
   TestFolder folder;
   const auto path = folder / "Data.bin";
   CHECK(xam::NeedsDownload(live, path));
+  CHECK_FALSE(xam::HasLiveContents(live, path));
   // Newer.
   REQUIRE(xam::SaveStoredFile(path, Bytes{'n', 'e', 'w', '!'}));
   CHECK_FALSE(xam::NeedsDownload(live, path));
+  CHECK_FALSE(xam::HasLiveContents(live, path));
   // As old with other contents.
   SetModified(path, kTime);
   CHECK(xam::NeedsDownload(live, path));
@@ -422,6 +439,7 @@ TEST_CASE("Live storage downloads what's missing or older than Live's",
   REQUIRE(xam::SaveStoredFile(path, kData));
   SetModified(path, kTime - 10 * kSecond);
   CHECK_FALSE(xam::NeedsDownload(live, path));
+  CHECK(xam::HasLiveContents(live, path));
 }
 
 TEST_CASE("Live storage keeps a downloaded file with Live's times",

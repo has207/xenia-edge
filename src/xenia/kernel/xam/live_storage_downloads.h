@@ -30,6 +30,9 @@ namespace xe::kernel::xam {
 bool SaveStoredFile(const std::filesystem::path& path,
                     std::span<const uint8_t> data);
 
+// Whether the file at |path| has the contents of |live|.
+bool HasLiveContents(const TitleFile& live, const std::filesystem::path& path);
+
 // Whether |live| replaces the file at |path|, which it doesn't when that has
 // the same contents or is newer.
 bool NeedsDownload(const TitleFile& live, const std::filesystem::path& path);

@@ -83,6 +83,10 @@ bool SaveStoredFile(const std::filesystem::path& path,
   return false;
 }
 
+bool HasLiveContents(const TitleFile& live, const std::filesystem::path& path) {
+  return HasContents(live, xe::filesystem::ReadAllBytes(path));
+}
+
 bool NeedsDownload(const TitleFile& live, const std::filesystem::path& path) {
   const auto info = xe::filesystem::GetInfo(path);
   if (!info || info->type != xe::filesystem::FileInfo::Type::kFile) {
@@ -90,8 +94,7 @@ bool NeedsDownload(const TitleFile& live, const std::filesystem::path& path) {
   }
   TitleFile local;
   local.modified = info->write_timestamp;
-  return !NewerThanLive(local, live) &&
-         !HasContents(live, xe::filesystem::ReadAllBytes(path));
+  return !NewerThanLive(local, live) && !HasLiveContents(live, path);
 }
 
 bool StorageDownloads::Start(Downloader downloader, std::string url,

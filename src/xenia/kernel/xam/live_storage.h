@@ -114,6 +114,12 @@ class LiveFiles {
   static std::optional<LiveFiles> Parse(std::string_view json);
 
   std::span<const TitleFile> List(uint32_t title_id) const;
+  // The version of the title its files were archived with, as in its XEX
+  // header. 0 if Live had no files for it.
+  uint32_t Version(uint32_t title_id) const;
+  // Whether |version| of the title is older than that. Ignores the last number,
+  // which differs between releases of a title with the same update.
+  bool NeedsUpdate(uint32_t title_id, uint32_t version) const;
   // Null if Live had no such file. Ignores case.
   const TitleFile* Find(uint32_t title_id, std::string_view name) const;
 
@@ -121,8 +127,13 @@ class LiveFiles {
   std::string Url(uint32_t title_id, const TitleFile& file) const;
 
  private:
+  struct TitleFiles {
+    uint32_t version = 0;
+    std::vector<TitleFile> files;
+  };
+
   std::string url_;
-  std::map<uint32_t, std::vector<TitleFile>> titles_;
+  std::map<uint32_t, TitleFiles> titles_;
 };
 
 // Fills |results|, a buffer at guest address |address|, with
