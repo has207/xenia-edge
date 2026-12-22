@@ -362,6 +362,7 @@ void SpirvShaderTranslator::Reset() {
   std::ranges::fill(input_interpolators_per_vertex_, spv::NoResult);
   std::ranges::fill(input_interpolators_first_vertex_, spv::NoResult);
   input_interpolators_equal_ = spv::NoResult;
+  std::ranges::fill(spec_constants_texture_state_, spv::NoResult);
   std::ranges::fill(input_output_interpolators_, spv::NoResult);
   std::ranges::fill(var_main_rect_list_guest_interpolators_, spv::NoResult);
   output_point_coordinates_ = spv::NoResult;

@@ -2138,11 +2138,13 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
       // All 32 bits containing the values for 4 fetch constants (use
       // OpBitFieldUExtract to get the signednesses for the specific components
       // of this texture).
-      spv::Id swizzled_signs_word =
+      spv::Id swizzled_signs_word = SpecializeTextureState(
           builder_->createLoad(builder_->createAccessChain(
                                    spv::StorageClassUniform,
                                    uniform_system_constants_, id_vector_temp_),
-                               spv::NoPrecision);
+                               spv::NoPrecision),
+          offsetof(TextureStateSpecialization, texture_swizzled_signs) +
+              sizeof(uint32_t) * (fetch_constant_index >> 2));
       uint32_t swizzled_signs_word_offset = 8 * (fetch_constant_index & 3);
 
       spv::Builder::TextureParameters texture_parameters = {};
@@ -2531,11 +2533,14 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
             builder_->makeIntConstant(int32_t(fetch_constant_index >> 2)));
         id_vector_temp_.push_back(
             builder_->makeIntConstant(int32_t(fetch_constant_index & 3)));
-        spv::Id integer_scale_bits_packed = builder_->createLoad(
-            builder_->createAccessChain(spv::StorageClassUniform,
-                                        uniform_system_constants_,
-                                        id_vector_temp_),
-            spv::NoPrecision);
+        spv::Id integer_scale_bits_packed = SpecializeTextureState(
+            builder_->createLoad(
+                builder_->createAccessChain(spv::StorageClassUniform,
+                                            uniform_system_constants_,
+                                            id_vector_temp_),
+                spv::NoPrecision),
+            offsetof(TextureStateSpecialization, texture_integer_scale_bits) +
+                sizeof(uint32_t) * fetch_constant_index);
         // A texture filtered byte by byte takes the coordinates without the
         // rounding epsilon, which would move its weights.
         bool float16_byte_filter_possible =
@@ -4049,6 +4054,29 @@ spv::Id SpirvShaderTranslator::TextureFetchLod(
         builder_->makeFloatConstant(instr.attributes.lod_bias));
   }
   return lod;
+}
+
+spv::Id SpirvShaderTranslator::SpecializeTextureState(
+    spv::Id value, size_t specialization_offset) {
+  if (!features_.texture_state_specialization || !is_pixel_shader()) {
+    return value;
+  }
+  auto get_constant = [this](size_t offset) {
+    size_t constant_id = offset / sizeof(uint32_t);
+    spv::Id& constant = spec_constants_texture_state_[constant_id];
+    if (constant == spv::NoResult) {
+      constant = offset == offsetof(TextureStateSpecialization, enabled)
+                     ? builder_->makeBoolConstant(false, true)
+                     : builder_->makeUintConstant(0u, true);
+      builder_->addDecoration(constant, spv::DecorationSpecId,
+                              int(constant_id));
+    }
+    return constant;
+  };
+  return builder_->createTriOp(
+      spv::OpSelect, type_uint_,
+      get_constant(offsetof(TextureStateSpecialization, enabled)),
+      get_constant(specialization_offset), value);
 }
 
 void SpirvShaderTranslator::SampleTexture(

@@ -4036,6 +4036,16 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
     }
   }
 
+  if (!bound_is_placeholder &&
+      (!pipeline_late_bound || !cvars::async_shader_compilation)) {
+    VkPipeline texture_state_pipeline =
+        pipeline_cache_->GetTextureStatePipeline(*pipeline, *texture_cache_);
+    if (texture_state_pipeline != VK_NULL_HANDLE) {
+      current_pipeline = texture_state_pipeline;
+      pipeline_late_bound = false;
+    }
+  }
+
   // Update the graphics pipeline, and if the new graphics pipeline has a
   // different layout, invalidate incompatible descriptor sets before updating
   // current_guest_graphics_pipeline_layout_.

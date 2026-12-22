@@ -107,6 +107,7 @@ std::unique_ptr<SpirvShaderTranslator> VulkanPipelineCache::CreateTranslator()
   SpirvShaderTranslator::Features features(vulkan_device);
   features.fetch_2d_as_3d = true;
   features.image_fetch = true;
+  features.texture_state_specialization = true;
   return std::make_unique<SpirvShaderTranslator>(
       features, render_target_cache_.msaa_2x_attachments_supported(),
       render_target_cache_.msaa_2x_no_attachments_supported(),
@@ -398,6 +399,14 @@ void VulkanPipelineCache::Shutdown() {
     }
   }
   pipelines_.clear();
+  for (const TextureStatePipeline& texture_state_pipeline :
+       texture_state_pipelines_) {
+    if (texture_state_pipeline.pipeline != VK_NULL_HANDLE) {
+      dfn.vkDestroyPipeline(device, texture_state_pipeline.pipeline, nullptr);
+    }
+  }
+  texture_state_pipelines_.clear();
+  texture_state_pipelines_pending_ = 0;
 
   // Destroy the pipeline cache.
   if (vk_pipeline_cache_ != VK_NULL_HANDLE) {
@@ -790,6 +799,8 @@ bool VulkanPipelineCache::ConfigurePipeline(
         tessellation_control_shader;
     creation_arguments.render_pass = render_pass;
     creation_arguments.render_pass_key = render_pass_key;
+    pipeline_pair.second.creation_arguments =
+        std::make_shared<const PipelineCreationArguments>(creation_arguments);
     pipeline_pair.second.creation_pending.store(true,
                                                 std::memory_order_relaxed);
     pipeline_pair.second.creation_sequence.store(
@@ -822,6 +833,8 @@ bool VulkanPipelineCache::ConfigurePipeline(
         tessellation_control_shader;
     creation_arguments.render_pass = render_pass;
     creation_arguments.render_pass_key = render_pass_key;
+    pipeline_pair.second.creation_arguments =
+        std::make_shared<const PipelineCreationArguments>(creation_arguments);
     if (async_plan.late_bind) {
       // Created on a creation thread while the submission is recorded, which
       // waits for it in the end.
@@ -842,6 +855,72 @@ bool VulkanPipelineCache::ConfigurePipeline(
   last_pipeline_ = &pipeline_pair;
   *pipeline_out = &pipeline_pair.second;
   return true;
+}
+
+VkPipeline VulkanPipelineCache::GetTextureStatePipeline(
+    Pipeline& pipeline, const TextureCache& texture_cache) {
+  const PipelineCreationArguments& pipeline_arguments =
+      *pipeline.creation_arguments;
+  if (!pipeline_arguments.pixel_shader) {
+    return VK_NULL_HANDLE;
+  }
+  uint32_t textures_remaining = static_cast<const VulkanShader&>(
+                                    pipeline_arguments.pixel_shader->shader())
+                                    .GetUsedTextureMaskAfterTranslation();
+  if (!textures_remaining) {
+    return VK_NULL_HANDLE;
+  }
+
+  SpirvShaderTranslator::TextureStateSpecialization texture_state = {};
+  texture_state.enabled = VK_TRUE;
+  uint32_t texture_index;
+  while (xe::bit_scan_forward(textures_remaining, &texture_index)) {
+    textures_remaining &= ~(UINT32_C(1) << texture_index);
+    texture_state.texture_swizzled_signs[texture_index >> 2] |=
+        uint32_t(texture_cache.GetActiveTextureSwizzledSigns(texture_index))
+        << (8 * (texture_index & 3));
+    texture_state.texture_integer_scale_bits[texture_index] =
+        texture_cache.GetActiveIntegerScaleBits(texture_index);
+  }
+  for (const TextureStatePipeline* texture_state_pipeline =
+           pipeline.texture_state_pipelines;
+       texture_state_pipeline;
+       texture_state_pipeline = texture_state_pipeline->next) {
+    if (!std::memcmp(&texture_state_pipeline->texture_state, &texture_state,
+                     sizeof(texture_state))) {
+      return texture_state_pipeline->pipeline.load(std::memory_order_acquire);
+    }
+  }
+
+  if (pipeline.texture_state_pipeline_count >=
+      kMaxTextureStatePipelinesPerPipeline) {
+    return VK_NULL_HANDLE;
+  }
+  if (cvars::async_shader_compilation &&
+      (texture_state_pipelines_pending_.load(std::memory_order_relaxed) >=
+           kMaxPendingTextureStatePipelines ||
+       !creation_queue_.has_threads() || IsStorageWarmUpRunning())) {
+    return VK_NULL_HANDLE;
+  }
+  TextureStatePipeline& new_texture_state_pipeline =
+      texture_state_pipelines_.emplace_back();
+  new_texture_state_pipeline.texture_state = texture_state;
+  new_texture_state_pipeline.next = pipeline.texture_state_pipelines;
+  pipeline.texture_state_pipelines = &new_texture_state_pipeline;
+  ++pipeline.texture_state_pipeline_count;
+  texture_state_pipelines_pending_.fetch_add(1, std::memory_order_relaxed);
+  PipelineCreationArguments creation_arguments = pipeline_arguments;
+  creation_arguments.texture_state_pipeline = &new_texture_state_pipeline;
+  if (!cvars::async_shader_compilation) {
+    StoreCreatedPipeline(
+        creation_arguments,
+        CreateQueuedPipeline(creation_arguments,
+                             &guest_shader_cache_.translator()),
+        false);
+    return new_texture_state_pipeline.pipeline.load(std::memory_order_acquire);
+  }
+  creation_queue_.PushUnordered(creation_arguments);
+  return VK_NULL_HANDLE;
 }
 
 void VulkanPipelineCache::EndSubmission() {
@@ -1832,7 +1911,8 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
       std::memory_order_acquire);
   bool creating_placeholder = fragment_shader_override != VK_NULL_HANDLE;
 
-  if (existing_pipeline != VK_NULL_HANDLE) {
+  if (existing_pipeline != VK_NULL_HANDLE &&
+      !creation_arguments.texture_state_pipeline) {
     if (!is_placeholder || creating_placeholder) {
       // Already have a real pipeline, or trying to create another placeholder.
       return true;
@@ -1976,6 +2056,29 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
   shader_stage_fragment.module = VK_NULL_HANDLE;
   shader_stage_fragment.pName = "main";
   shader_stage_fragment.pSpecializationInfo = nullptr;
+  // The dwords of the texture state, with their indices as the constant IDs.
+  std::array<VkSpecializationMapEntry,
+             sizeof(SpirvShaderTranslator::TextureStateSpecialization) /
+                 sizeof(uint32_t)>
+      texture_state_specialization_entries;
+  VkSpecializationInfo texture_state_specialization;
+  if (creation_arguments.texture_state_pipeline) {
+    for (uint32_t i = 0; i < texture_state_specialization_entries.size(); ++i) {
+      VkSpecializationMapEntry& entry = texture_state_specialization_entries[i];
+      entry.constantID = i;
+      entry.offset = uint32_t(sizeof(uint32_t) * i);
+      entry.size = sizeof(uint32_t);
+    }
+    texture_state_specialization.mapEntryCount =
+        uint32_t(texture_state_specialization_entries.size());
+    texture_state_specialization.pMapEntries =
+        texture_state_specialization_entries.data();
+    texture_state_specialization.dataSize =
+        sizeof(creation_arguments.texture_state_pipeline->texture_state);
+    texture_state_specialization.pData =
+        &creation_arguments.texture_state_pipeline->texture_state;
+    shader_stage_fragment.pSpecializationInfo = &texture_state_specialization;
+  }
   // Whether the fragment shader converts the depth to float24 per sample.
   bool fragment_float24_depth_per_sample = false;
   if (fragment_shader_override != VK_NULL_HANDLE) {
@@ -2601,6 +2704,18 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
 void VulkanPipelineCache::StoreCreatedPipeline(
     const PipelineCreationArguments& creation_arguments, VkPipeline pipeline,
     bool creating_placeholder) {
+  if (creation_arguments.texture_state_pipeline) {
+    // Draws keep using the pipeline it's a copy of if it couldn't be created.
+    if (pipeline != VK_NULL_HANDLE) {
+      creation_arguments.texture_state_pipeline->pipeline.store(
+          pipeline, std::memory_order_release);
+      XELOGI("Texture state pipeline created for VS {:016X}, PS {:016X}",
+             creation_arguments.vertex_shader->shader().ucode_data_hash(),
+             creation_arguments.pixel_shader->shader().ucode_data_hash());
+    }
+    texture_state_pipelines_pending_.fetch_sub(1, std::memory_order_relaxed);
+    return;
+  }
   if (pipeline == VK_NULL_HANDLE) {
     // Nothing else will be created for this entry, so say what it is left as.
     // Clearing the flag also stops it reporting as "waiting for real" forever,
@@ -2936,6 +3051,8 @@ const char* VulkanPipelineCache::QueueStoredPipeline(
   creation_arguments.tessellation_control_shader = tessellation_control_shader;
   creation_arguments.render_pass = render_pass;
   creation_arguments.render_pass_key = pipeline_description.render_pass_key;
+  pipeline_pair.second.creation_arguments =
+      std::make_shared<const PipelineCreationArguments>(creation_arguments);
   // Nothing is drawing these yet, so they publish as they are built.
   pipeline_pair.second.creation_pending.store(true, std::memory_order_relaxed);
   creation_queue_.PushUnordered(creation_arguments);

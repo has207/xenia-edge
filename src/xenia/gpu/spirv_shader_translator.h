@@ -401,6 +401,16 @@ class SpirvShaderTranslator : public ShaderTranslator {
     float rect_snap_padding[2];
   };
 
+  // The members of SystemConstants describing the textures a pixel shader uses,
+  // zero for the others, as 32-bit specialization constants with the index of
+  // the dword here as the ID. They replace the system constants if enabled is
+  // set, which lets the host compiler drop the paths the textures don't need.
+  struct TextureStateSpecialization {
+    uint32_t texture_swizzled_signs[8];
+    uint32_t texture_integer_scale_bits[32];
+    uint32_t enabled;
+  };
+
   // For host render targets, how the pixel shader converts the color to what
   // the render target stores itself, 0 where the host converts. For a
   // fixed-point format, the maximum of the RGB in bits 0:14 and of the alpha in
@@ -604,6 +614,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // backend disables fixed-function blending for them and provides
     // kDescriptorSetBlendControl.
     bool alpha_7e3_framebuffer_fetch = false;
+
+    // Pixel shaders have the specialization constants of
+    // TextureStateSpecialization.
+    bool texture_state_specialization = false;
   };
 
   SpirvShaderTranslator(const Features& features,
@@ -1117,6 +1131,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
                                  xenos::TextureFilter min_filter,
                                  xenos::TextureFilter mip_filter,
                                  xenos::AnisoFilter aniso_filter);
+  // With texture state specialization, the dword at the offset in
+  // TextureStateSpecialization if the pipeline is specialized, otherwise
+  // |value| loaded from the system constants.
+  spv::Id SpecializeTextureState(spv::Id value, size_t specialization_offset);
   // `texture_parameters` need to be set up except for `sampler`, which will be
   // set internally, optionally doing linear interpolation between the an
   // existing value and the new one (the result location may be the same as for
@@ -1373,6 +1391,11 @@ class SpirvShaderTranslator : public ShaderTranslator {
   std::array<spv::Id, xenos::kMaxInterpolators>
       input_interpolators_first_vertex_;
   spv::Id input_interpolators_equal_;
+
+  // The specialization constant for each dword of TextureStateSpecialization,
+  // spv::NoResult until something uses it.
+  std::array<spv::Id, sizeof(TextureStateSpecialization) / sizeof(uint32_t)>
+      spec_constants_texture_state_;
 
   // VS output or PS input, only the ones that are needed (spv::NoResult for the
   // unneeded interpolators), indexed by the guest interpolator index - float4.
