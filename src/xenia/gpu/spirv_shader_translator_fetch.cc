@@ -77,7 +77,7 @@ bool SpirvShaderTranslator::IsGuestPixelCenterCorrectionPossible() const {
 }
 
 bool SpirvShaderTranslator::IsGuestPixelCenterFetchNeeded() const {
-  return cvars::texture_point_snap && IsGuestPixelCenterCorrectionPossible() &&
+  return IsGuestPixelCenterCorrectionPossible() &&
          (current_shader().point_fetch_coordinate_registers() &
           GetModificationInterpolatorMask());
 }
@@ -820,11 +820,13 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
     // The shader also calculates the place within the page from the page table
     // coordinates, so the page must be the one they're in at this host pixel,
     // without the epsilon or the guest pixel center moving it.
-    bool can_point_snap = instr.CanSnapToTexelCenter(use_computed_lod);
+    bool point_snap = instr.CanSnapToTexelCenter(use_computed_lod);
     bool is_page_table_fetch =
-        can_point_snap && IsPageTableFetch(current_shader(), instr);
-    bool point_snap =
-        can_point_snap && (cvars::texture_point_snap || is_page_table_fetch);
+        point_snap && IsPageTableFetch(current_shader(), instr);
+    float point_snap_epsilon =
+        (cvars::texture_point_snap || is_page_table_fetch)
+            ? 0.0f
+            : kPointSnapTextureCoordEpsilon;
 
     // Coordinate axes from the PsParamGen position. At the guest pixel, they
     // restore the host pixel's place within the guest texel if the texture is
@@ -2571,23 +2573,70 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
         if (point_snap) {
           // Point sampled fetch constant uses the texel center in host texels
           // for a resolution scaled texture (the size already is) instead of
-          // the epsilon. Branching as the snapping is only needed for point
-          // sampled fetch constants and is uniform.
+          // the full epsilon. Branching as the snapping is only needed for
+          // point sampled fetch constants and is uniform.
           spv::Id snap = builder_->createBinOp(
               spv::OpINotEqual, type_bool_,
               builder_->createBinOp(
                   spv::OpBitwiseAnd, type_uint_, integer_scale_bits_packed,
                   builder_->makeUintConstant(UINT32_C(1) << 26)),
               const_uint_0_);
+          if (point_snap_epsilon &&
+              is_texture_resolve_scaled != spv::NoResult) {
+            // When a resolution-scaled texture is copied one to one, the host
+            // pixels may be exactly between the host texels, where the
+            // interpolation error exceeds the smaller epsilon, as at 3x in
+            // 545407F8.
+            snap = builder_->createBinOp(
+                spv::OpLogicalAnd, type_bool_, snap,
+                builder_->createUnaryOp(spv::OpLogicalNot, type_bool_,
+                                        is_texture_resolve_scaled));
+          }
           SpirvBuilder::IfBuilder if_snap(
               snap, spv::SelectionControlDontFlattenMask, *builder_);
+          auto get_texel = [&](spv::Id coordinate, spv::Id size_component) {
+            spv::Id coordinate_texels = builder_->createNoContractionBinOp(
+                spv::OpFMul, type_float_, coordinate, size_component);
+            if (point_snap_epsilon) {
+              coordinate_texels = builder_->createNoContractionBinOp(
+                  spv::OpFAdd, type_float_, coordinate_texels,
+                  builder_->makeFloatConstant(point_snap_epsilon));
+            }
+            return builder_->createUnaryBuiltinCall(
+                type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
+                coordinate_texels);
+          };
+          // The host pixels added by snapping a primitive to whole guest pixels
+          // are outside of it, and so are their coordinates, such as in the
+          // neighbor tile of an atlas in 58410971. The guest pixel center is
+          // inside.
+          spv::Id use_guest_center = spv::NoResult;
+          if (!cvars::texture_point_snap && coordinates_interpolated) {
+            id_vector_temp_.clear();
+            id_vector_temp_.push_back(builder_->makeIntConstant(
+                kSystemConstantRectSnapNdcToGuestScale));
+            id_vector_temp_.push_back(const_int_0_);
+            use_guest_center = builder_->createBinOp(
+                spv::OpFOrdNotEqual, type_bool_,
+                builder_->createLoad(
+                    builder_->createAccessChain(spv::StorageClassUniform,
+                                                uniform_system_constants_,
+                                                id_vector_temp_),
+                    spv::NoPrecision),
+                const_float_0_);
+          }
           spv::Id coordinates_snapped[2];
           for (uint32_t i = 0; i < 2; ++i) {
-            spv::Id snapped = builder_->createUnaryBuiltinCall(
-                type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
-                builder_->createNoContractionBinOp(spv::OpFMul, type_float_,
-                                                   coordinates[i], size[i]));
-            if (guest_center_deltas[i] != spv::NoResult) {
+            spv::Id snapped = get_texel(coordinates[i], size[i]);
+            if (use_guest_center != spv::NoResult) {
+              snapped = builder_->createTriOp(
+                  spv::OpSelect, type_float_, use_guest_center,
+                  get_texel(builder_->createNoContractionBinOp(
+                                spv::OpFAdd, type_float_, coordinates[i],
+                                guest_center_deltas[i]),
+                            size[i]),
+                  snapped);
+            } else if (guest_center_deltas[i] != spv::NoResult) {
               // Stay within the host texels of the guest texel that the guest
               // pixel center samples, keeping the host texel of this host
               // pixel within it for detail if the texture is

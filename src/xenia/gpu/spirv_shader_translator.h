@@ -391,7 +391,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
     // For snapping rectangles to whole guest pixels in the geometry shader
     // with resolution scaling. The position in guest pixels of the render
     // target, with the half-pixel offset, is NDC * scale + offset. All zero
-    // when not snapping.
+    // when not snapping. The scale also tells pixel shaders if the draw may be
+    // snapped.
     float rect_snap_ndc_to_guest_scale[2];
     float rect_snap_ndc_to_guest_offset[2];
     // Vertex position quantization steps per pixel and the half-pixel offset
@@ -1208,8 +1209,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // Whether the main pixel shader runs at host pixels that may be away from the
   // guest pixel center.
   bool IsGuestPixelCenterCorrectionPossible() const;
-  // Whether point sampled fetches at an interpolated coordinate pick the guest
-  // texel sampled at the guest pixel center, rather than at the host pixel.
+  // Whether point sampled fetches at an interpolated coordinate may need to
+  // pick the guest texel sampled at the guest pixel center, rather than at the
+  // host pixel. Without texture_point_snap, only textures that aren't
+  // resolution-scaled do, in draws that may be snapped to whole guest pixels.
   bool IsGuestPixelCenterFetchNeeded() const;
   // Whether interpolants that may reach a vertex fetch address are taken at the
   // guest pixel center, rather than at the host pixel.
@@ -1342,6 +1345,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSystemConstantParamGenWindowOffset,
     kSystemConstantColorAlphaExpBias,
     kSystemConstantColorUnormMax,
+    kSystemConstantRectSnapNdcToGuestScale,
   };
   spv::Id uniform_system_constants_;
   spv::Id uniform_float_constants_;

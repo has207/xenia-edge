@@ -565,6 +565,11 @@ struct ParsedTextureFetchInstruction {
 // Fixed point texture coordinate ULP (see ProcessTextureFetchInstruction).
 constexpr float kTextureCoordEpsilon = 1.5f / 1024.0f;
 
+// Smaller epsilon for picking the texel of a point sampled fetch in the shader.
+// It only has to cover the interpolation error, not the rounding in the host
+// sampler. 58410971 moves mirrored tiles 0.001 texels away from the next tile.
+constexpr float kPointSnapTextureCoordEpsilon = 0.5f / 1024.0f;
+
 struct ParsedAluInstruction {
   // Opcode for the vector part of the instruction.
   ucode::AluVectorOpcode vector_opcode = ucode::AluVectorOpcode::kAdd;

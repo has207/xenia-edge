@@ -692,6 +692,8 @@ void SpirvShaderTranslator::StartTranslation() {
        type_float4_},
       {"color_unorm_max", offsetof(SystemConstants, color_unorm_max),
        type_uint4_},
+      {"rect_snap_ndc_to_guest_scale",
+       offsetof(SystemConstants, rect_snap_ndc_to_guest_scale), type_float2_},
   };
   id_vector_temp_.clear();
   id_vector_temp_.reserve(xe::countof(system_constants));
