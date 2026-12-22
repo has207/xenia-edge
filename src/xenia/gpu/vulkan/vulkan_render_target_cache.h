@@ -714,8 +714,15 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   // samples. If there was a failure to create a pipeline, returns nullptr.
   VkPipeline const* GetTransferPipelines(TransferPipelineKey key);
 
+  // The clear of the render target to an EDRAM clear value - RB_DEPTH_CLEAR for
+  // depth, RB_COLOR_CLEAR for 32bpp color, RB_COLOR_CLEAR_LO in the low and
+  // RB_COLOR_CLEAR in the high 32 bits for 64bpp color.
+  static VkClearAttachment GetClearAttachment(RenderTargetKey key,
+                                              uint64_t clear_value);
+
   // Do ownership transfers for render targets - each render target / vector may
-  // be null / empty in case there's nothing to do for them.
+  // be null / empty in case there's nothing to do for them. Transfers from
+  // cleared EDRAM become clears to the same value.
   // resolve_clear_rectangle is expected to be provided by
   // PrepareHostRenderTargetsResolveClear which should do all the needed size
   // bound checks. Returns false if any transfer or clear has been dropped.

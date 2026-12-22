@@ -375,42 +375,54 @@ class RenderTargetCache {
     uint64_t last_use_frame_ = 0;
   };
 
-  // What the stencil bits (7:0 of the 32-bit samples) of EDRAM tiles hold.
-  struct StencilContents {
+  // What the 32-bit samples of EDRAM tiles hold.
+  struct EdramContents {
     enum class Kind : uint8_t {
-      // Nothing has written them since the EDRAM contents were lost.
+      // Nothing has written the stencil bits (7:0) since the EDRAM contents
+      // were lost.
       kInitial,
-      // Only the value of a depth clear, or the initial contents where the
-      // clear didn't reach.
+      // The stencil bits hold only the stencil of a clear value, or the initial
+      // contents where the clear didn't reach.
+      kStencilCleared,
+      // Only the value of a clear.
       kCleared,
       // Anything else.
       kWritten,
     };
     Kind kind = Kind::kInitial;
-    // Only for kCleared.
-    uint8_t value = 0;
+    // Only the stencil bits for kStencilCleared.
+    uint32_t value = 0;
 
-    static StencilContents Cleared(uint8_t value) {
-      StencilContents contents;
+    static EdramContents Cleared(uint32_t value) {
+      EdramContents contents;
       contents.kind = Kind::kCleared;
       contents.value = value;
       return contents;
     }
-    static StencilContents Written() {
-      StencilContents contents;
+    static EdramContents StencilCleared(uint8_t value) {
+      EdramContents contents;
+      contents.kind = Kind::kStencilCleared;
+      contents.value = value;
+      return contents;
+    }
+    static EdramContents Written() {
+      EdramContents contents;
       contents.kind = Kind::kWritten;
       return contents;
     }
-    bool operator==(const StencilContents& other) const {
+    bool operator==(const EdramContents& other) const {
       return kind == other.kind && value == other.value;
     }
-    bool operator!=(const StencilContents& other) const {
+    bool operator!=(const EdramContents& other) const {
       return !(*this == other);
     }
-    // Whether clearing the stencil to GetClearValue() reproduces the contents.
-    // The initial contents may be anything.
-    bool HasClearValue() const { return kind != Kind::kWritten; }
-    uint8_t GetClearValue() const { return value; }
+    // Whether clearing the stencil to GetStencilClearValue() reproduces the
+    // stencil bits. The initial contents may be anything.
+    bool HasStencilClearValue() const { return kind != Kind::kWritten; }
+    uint8_t GetStencilClearValue() const { return uint8_t(value); }
+    // Whether a clear to value, as the depth / stencil or the color clear
+    // value, reproduces the samples.
+    bool IsCleared() const { return kind == Kind::kCleared; }
   };
 
   struct Transfer {
@@ -419,14 +431,14 @@ class RenderTargetCache {
     RenderTarget* source;
     RenderTarget* host_depth_source;
     // Of the source range.
-    StencilContents source_stencil;
+    EdramContents source_contents;
     Transfer(uint32_t start_tiles, uint32_t end_tiles, RenderTarget* source,
-             RenderTarget* host_depth_source, StencilContents source_stencil)
+             RenderTarget* host_depth_source, EdramContents source_contents)
         : start_tiles(start_tiles),
           end_tiles(end_tiles),
           source(source),
           host_depth_source(host_depth_source),
-          source_stencil(source_stencil) {
+          source_contents(source_contents) {
       assert_true(start_tiles < end_tiles);
     }
     struct Rectangle {
@@ -795,7 +807,7 @@ class RenderTargetCache {
     // precision here, loaded without host depth or written by draws
     // converting to float24.
     bool float24_guest_precision = false;
-    StencilContents stencil;
+    EdramContents contents;
     OwnershipRange(uint32_t end_tiles, RenderTargetKey render_target,
                    RenderTargetKey host_depth_render_target_unorm24,
                    RenderTargetKey host_depth_render_target_float24)
@@ -843,7 +855,7 @@ class RenderTargetCache {
              host_depth_render_target_float24 ==
                  other_range.host_depth_render_target_float24 &&
              float24_guest_precision == other_range.float24_guest_precision &&
-             stencil == other_range.stencil;
+             contents == other_range.contents;
     }
   };
 
@@ -878,13 +890,15 @@ class RenderTargetCache {
                                 uint32_t start_tiles_base_relative,
                                 uint32_t length_tiles, bool value,
                                 const Transfer::Rectangle* cutout = nullptr);
-  // Sets the stencil contents in the extent, or only where the cutout covers
-  // it. A range that the cutout covers only partly keeps a cleared value only
-  // if it had the initial contents or the same value.
-  void SetStencilContents(RenderTargetKey key,
-                          uint32_t start_tiles_base_relative,
-                          uint32_t length_tiles, StencilContents contents,
-                          const Transfer::Rectangle* cutout = nullptr);
+  // Sets the EDRAM contents in the extent, or only where the cutout covers it.
+  // A range that the cutout covers only partly keeps the cleared value where
+  // it had the same, or the stencil of it where it had the initial stencil or
+  // the same. With stencil_kept, contents, which must be Written(), are only
+  // of the bits above the stencil, and the stencil bits keep what they had.
+  void SetEdramContents(RenderTargetKey key, uint32_t start_tiles_base_relative,
+                        uint32_t length_tiles, EdramContents contents,
+                        const Transfer::Rectangle* cutout = nullptr,
+                        bool stencil_kept = false);
   // Updates ownership_ranges_, adds the transfers needed for the ownership
   // change to transfers_append_out if it's not null. If keep_depth_bits is true
   // the existing depth bits target is preserved.

@@ -1187,12 +1187,15 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
                     rt_lengths_tiles[i], &last_update_transfers_[rt_bit_index],
                     nullptr, rts_keep_depth_bits[rt_bit_index]);
   }
-  // After the transfers, which take the stencil contents from before the draw.
+  // After the transfers, which take the EDRAM contents from before the draw.
   for (uint32_t i = 0; i < edram_bases_sorted_count; ++i) {
     uint32_t rt_bit_index = edram_bases_sorted[i].second;
-    if (rts_write_stencil_bits[rt_bit_index]) {
-      SetStencilContents(rt_keys[rt_bit_index], rt_starts_tiles[i],
-                         rt_lengths_tiles[i], StencilContents::Written());
+    bool writes_stencil_bits = rts_write_stencil_bits[rt_bit_index];
+    if (writes_stencil_bits || rt_bit_index ||
+        normalized_depth_control.z_write_enable) {
+      SetEdramContents(rt_keys[rt_bit_index], rt_starts_tiles[i],
+                       rt_lengths_tiles[i], EdramContents::Written(), nullptr,
+                       !writes_stencil_bits);
     }
   }
 
@@ -1833,11 +1836,10 @@ bool RenderTargetCache::PrepareHostRenderTargetsResolveClear(
     ChangeOwnership(
         depth_render_target_key, depth_clear_start_tiles_base_relative,
         depth_clear_length_tiles, &depth_transfers_out, &clear_rectangle);
-    SetStencilContents(
+    SetEdramContents(
         depth_render_target_key, depth_clear_start_tiles_base_relative,
         depth_clear_length_tiles,
-        StencilContents::Cleared(uint8_t(resolve_info.rb_depth_clear & 0xFF)),
-        &clear_rectangle);
+        EdramContents::Cleared(resolve_info.rb_depth_clear), &clear_rectangle);
     // Cleared depth is exact at any precision.
     SetFloat24GuestPrecision(depth_render_target_key,
                              depth_clear_start_tiles_base_relative,
@@ -1849,11 +1851,16 @@ bool RenderTargetCache::PrepareHostRenderTargetsResolveClear(
     ChangeOwnership(
         color_render_target_key, color_clear_start_tiles_base_relative,
         color_clear_length_tiles, &color_transfers_out, &clear_rectangle);
-    // The stencil bits get the clear value through the host color format,
-    // which may not keep them exactly.
-    SetStencilContents(
+    // Samples of 64bpp formats hold one value only if both halves are the
+    // same.
+    SetEdramContents(
         color_render_target_key, color_clear_start_tiles_base_relative,
-        color_clear_length_tiles, StencilContents::Written(), &clear_rectangle);
+        color_clear_length_tiles,
+        (!resolve_info.color_edram_info.format_is_64bpp ||
+         resolve_info.rb_color_clear_lo == resolve_info.rb_color_clear)
+            ? EdramContents::Cleared(resolve_info.rb_color_clear)
+            : EdramContents::Written(),
+        &clear_rectangle);
   }
   return true;
 }
@@ -1942,7 +1949,7 @@ RenderTargetCache::PrepareFullEdram1280xRenderTargetForSnapshotRestoration(
       std::piecewise_construct, std::forward_as_tuple(uint32_t(0)),
       std::forward_as_tuple(edram_tile_count_, render_target_key,
                             RenderTargetKey(), RenderTargetKey()));
-  ownership_ranges_.begin()->second.stencil = StencilContents::Written();
+  ownership_ranges_.begin()->second.contents = EdramContents::Written();
   return render_target;
 }
 
@@ -1966,8 +1973,8 @@ RenderTargetCache::RenderTarget* RenderTargetCache::GetOrCreateRenderTarget(
           max_height);
       // Copy the ranges that still use the render target, including retained
       // host depth. ChangeOwnership would skip transfers to the same key.
-      // The stencil contents of a range are those of its owner, so copy the
-      // stencil as it is.
+      // The EDRAM contents of a range are those of its owner, so copy them as
+      // they are.
       grow_transfers_.clear();
       for (const auto& range_pair : ownership_ranges_) {
         const OwnershipRange& range = range_pair.second;
@@ -1982,12 +1989,12 @@ RenderTargetCache::RenderTarget* RenderTargetCache::GetOrCreateRenderTarget(
         if (start_tiles < key.base_tiles && range.end_tiles > key.base_tiles) {
           grow_transfers_.emplace_back(start_tiles, uint32_t(key.base_tiles),
                                        render_target, nullptr,
-                                       StencilContents::Written());
+                                       EdramContents::Written());
           start_tiles = key.base_tiles;
         }
         grow_transfers_.emplace_back(start_tiles, range.end_tiles,
                                      render_target, nullptr,
-                                     StencilContents::Written());
+                                     EdramContents::Written());
       }
       if (RenderTarget* grown_render_target =
               GrowRenderTarget(render_target, height, grow_transfers_)) {
@@ -2121,9 +2128,15 @@ void RenderTargetCache::LogTransfers(
         host_depth_name = ", host depth from " +
                           transfer.host_depth_source->key().GetDebugName();
       }
-      XELOGI("log_transfers: slot {}, {} <= {}, tiles [{}, {}){}", i, dest_name,
-             transfer.source->key().GetDebugName(), transfer.start_tiles,
-             transfer.end_tiles, host_depth_name);
+      std::string cleared_value;
+      if (transfer.source_contents.IsCleared()) {
+        cleared_value =
+            fmt::format(", cleared to {:08X}", transfer.source_contents.value);
+      }
+      XELOGI("log_transfers: slot {}, {} <= {}, tiles [{}, {}){}{}", i,
+             dest_name, transfer.source->key().GetDebugName(),
+             transfer.start_tiles, transfer.end_tiles, host_depth_name,
+             cleared_value);
     }
   }
 }
@@ -2258,12 +2271,14 @@ void RenderTargetCache::SetFloat24GuestPrecision(
   }
 }
 
-void RenderTargetCache::SetStencilContents(RenderTargetKey key,
-                                           uint32_t start_tiles_base_relative,
-                                           uint32_t length_tiles,
-                                           StencilContents contents,
-                                           const Transfer::Rectangle* cutout) {
+void RenderTargetCache::SetEdramContents(RenderTargetKey key,
+                                         uint32_t start_tiles_base_relative,
+                                         uint32_t length_tiles,
+                                         EdramContents contents,
+                                         const Transfer::Rectangle* cutout,
+                                         bool stencil_kept) {
   assert_true(length_tiles <= edram_tile_count_);
+  assert_true(!stencil_kept || contents == EdramContents::Written());
   if (!length_tiles) {
     return;
   }
@@ -2276,7 +2291,14 @@ void RenderTargetCache::SetStencilContents(RenderTargetKey key,
       }
     }
     while (it != ownership_ranges_.end() && it->first < extent_end) {
-      StencilContents range_contents = contents;
+      EdramContents old_contents = it->second.contents;
+      EdramContents range_contents = contents;
+      if (stencil_kept) {
+        range_contents =
+            old_contents.IsCleared()
+                ? EdramContents::StencilCleared(uint8_t(old_contents.value))
+                : old_contents;
+      }
       uint32_t part_start = std::max(it->first, extent_start);
       uint32_t part_end = std::min(it->second.end_tiles, extent_end);
       if (cutout &&
@@ -2301,13 +2323,19 @@ void RenderTargetCache::SetStencilContents(RenderTargetKey key,
           ++it;
           continue;
         }
-        if (contents.kind != StencilContents::Kind::kCleared ||
-            (it->second.stencil.kind != StencilContents::Kind::kInitial &&
-             it->second.stencil != contents)) {
-          range_contents = StencilContents::Written();
+        if (old_contents != contents) {
+          range_contents =
+              (contents.HasStencilClearValue() &&
+               (old_contents.kind == EdramContents::Kind::kInitial ||
+                (old_contents.HasStencilClearValue() &&
+                 old_contents.GetStencilClearValue() ==
+                     contents.GetStencilClearValue())))
+                  ? EdramContents::StencilCleared(
+                        contents.GetStencilClearValue())
+                  : EdramContents::Written();
         }
       }
-      if (it->second.stencil == range_contents) {
+      if (old_contents == range_contents) {
         ++it;
         continue;
       }
@@ -2322,7 +2350,7 @@ void RenderTargetCache::SetStencilContents(RenderTargetKey key,
         ownership_ranges_.emplace_hint(std::next(it), extent_end, it->second);
         it->second.end_tiles = extent_end;
       }
-      it->second.stencil = range_contents;
+      it->second.contents = range_contents;
       // Merge with the next and the previous ranges if they're the same now.
       auto it_next = std::next(it);
       if (it_next != ownership_ranges_.end() &&
@@ -2453,8 +2481,8 @@ void RenderTargetCache::ChangeOwnership(
             if (!transfers_append_out->empty() &&
                 transfers_append_out->back().end_tiles == it->first &&
                 transfers_append_out->back().source->key() == transfer_source &&
-                transfers_append_out->back().source_stencil ==
-                    it->second.stencil &&
+                transfers_append_out->back().source_contents ==
+                    it->second.contents &&
                 ((transfers_append_out->back().host_depth_source == nullptr) ==
                  transfer_host_depth_source.IsEmpty()) &&
                 (transfer_host_depth_source.IsEmpty() ||
@@ -2483,7 +2511,7 @@ void RenderTargetCache::ChangeOwnership(
                       transfer_host_depth_source_rt_it != render_targets_.end()
                           ? transfer_host_depth_source_rt_it->second
                           : nullptr,
-                      it->second.stencil);
+                      it->second.contents);
                 }
               }
             }

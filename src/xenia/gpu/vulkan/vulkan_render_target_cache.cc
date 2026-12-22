@@ -9,6 +9,7 @@
 
 #include "xenia/gpu/vulkan/vulkan_render_target_cache.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
@@ -3569,6 +3570,101 @@ VkPipeline const* VulkanRenderTargetCache::GetTransferPipelines(
   return transfer_pipelines_.emplace(key, pipelines).first->second.data();
 }
 
+VkClearAttachment VulkanRenderTargetCache::GetClearAttachment(
+    RenderTargetKey key, uint64_t clear_value) {
+  VkClearAttachment attachment;
+  attachment.colorAttachment = 0;
+  std::memset(&attachment.clearValue, 0, sizeof(attachment.clearValue));
+  if (key.is_depth) {
+    attachment.aspectMask =
+        VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
+    uint32_t depth_guest_clear_value = (uint32_t(clear_value) >> 8) & 0xFFFFFF;
+    switch (key.GetDepthFormat()) {
+      case xenos::DepthRenderTargetFormat::kD24S8:
+        attachment.clearValue.depthStencil.depth =
+            xenos::UNorm24To32(depth_guest_clear_value);
+        break;
+      case xenos::DepthRenderTargetFormat::kD24FS8:
+        // Taking [0, 2) -> [0, 1) remapping into account.
+        attachment.clearValue.depthStencil.depth =
+            xenos::Float20e4To32(depth_guest_clear_value) * 0.5f;
+        break;
+    }
+    attachment.clearValue.depthStencil.stencil = uint32_t(clear_value) & 0xFF;
+  } else {
+    attachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
+    switch (key.GetColorFormat()) {
+      case xenos::ColorRenderTargetFormat::k_8_8_8_8:
+      case xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA: {
+        for (uint32_t j = 0; j < 4; ++j) {
+          attachment.clearValue.color.float32[j] =
+              ((clear_value >> (j * 8)) & 0xFF) * (1.0f / 0xFF);
+        }
+        if (key.GetColorFormat() ==
+            xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA) {
+          // Stored as linear in the unorm16 host render target.
+          for (uint32_t j = 0; j < 3; ++j) {
+            attachment.clearValue.color.float32[j] =
+                xenos::PWLGammaToLinear(attachment.clearValue.color.float32[j]);
+          }
+        }
+      } break;
+      case xenos::ColorRenderTargetFormat::k_2_10_10_10:
+      case xenos::ColorRenderTargetFormat::k_2_10_10_10_AS_10_10_10_10: {
+        for (uint32_t j = 0; j < 3; ++j) {
+          attachment.clearValue.color.float32[j] =
+              ((clear_value >> (j * 10)) & 0x3FF) * (1.0f / 0x3FF);
+        }
+        attachment.clearValue.color.float32[3] =
+            ((clear_value >> 30) & 0x3) * (1.0f / 0x3);
+      } break;
+      case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT:
+      case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT_AS_16_16_16_16: {
+        for (uint32_t j = 0; j < 3; ++j) {
+          attachment.clearValue.color.float32[j] =
+              xenos::Float7e3To32((clear_value >> (j * 10)) & 0x3FF);
+        }
+        attachment.clearValue.color.float32[3] =
+            ((clear_value >> 30) & 0x3) * (1.0f / 0x3);
+      } break;
+      case xenos::ColorRenderTargetFormat::k_16_16:
+      case xenos::ColorRenderTargetFormat::k_16_16_FLOAT: {
+        // Using uint for transfers and clears of both. Disregarding the
+        // current -32...32 vs. -1...1 settings for consistency with color
+        // clear via depth aliasing.
+        // TODO(Triang3l): Handle cases of unsupported multisampled 16_UINT
+        // and completely unsupported 16_UNORM.
+        for (uint32_t j = 0; j < 2; ++j) {
+          attachment.clearValue.color.uint32[j] =
+              uint32_t(clear_value >> (j * 16)) & 0xFFFF;
+        }
+      } break;
+      case xenos::ColorRenderTargetFormat::k_16_16_16_16:
+      case xenos::ColorRenderTargetFormat::k_16_16_16_16_FLOAT: {
+        // Using uint for transfers and clears of both. Disregarding the
+        // current -32...32 vs. -1...1 settings for consistency with color
+        // clear via depth aliasing.
+        // TODO(Triang3l): Handle cases of unsupported multisampled 16_UINT
+        // and completely unsupported 16_UNORM.
+        for (uint32_t j = 0; j < 4; ++j) {
+          attachment.clearValue.color.uint32[j] =
+              uint32_t(clear_value >> (j * 16)) & 0xFFFF;
+        }
+      } break;
+      case xenos::ColorRenderTargetFormat::k_32_FLOAT: {
+        // Using uint for proper denormal and NaN handling.
+        attachment.clearValue.color.uint32[0] = uint32_t(clear_value);
+      } break;
+      case xenos::ColorRenderTargetFormat::k_32_32_FLOAT: {
+        // Using uint for proper denormal and NaN handling.
+        attachment.clearValue.color.uint32[0] = uint32_t(clear_value);
+        attachment.clearValue.color.uint32[1] = uint32_t(clear_value >> 32);
+      } break;
+    }
+  }
+  return attachment;
+}
+
 bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
     uint32_t render_target_count, RenderTarget* const* render_targets,
     const std::vector<Transfer>* render_target_transfers,
@@ -3607,6 +3703,9 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
       continue;
     }
     for (const Transfer& transfer : render_target_transfers[i]) {
+      if (transfer.source_contents.IsCleared()) {
+        continue;
+      }
       UpdateFloat16Alpha7e3Range(
           *static_cast<VulkanRenderTarget*>(transfer.source),
           transfer.start_tiles, transfer.end_tiles);
@@ -3664,7 +3763,8 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
     }
     const std::vector<Transfer>& depth_transfers = render_target_transfers[i];
     for (const Transfer& transfer : depth_transfers) {
-      if (transfer.host_depth_source != dest_rt) {
+      if (transfer.host_depth_source != dest_rt ||
+          transfer.source_contents.IsCleared()) {
         continue;
       }
       assert_false(dest_rt_key.scale_native);
@@ -3757,8 +3857,9 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
     bool dest_used_previously_as_source = false;
     for (uint32_t j = 0; j < i; ++j) {
       for (const Transfer& previous_transfer : render_target_transfers[j]) {
-        if (previous_transfer.source == dest_rt ||
-            previous_transfer.host_depth_source == dest_rt) {
+        if (!previous_transfer.source_contents.IsCleared() &&
+            (previous_transfer.source == dest_rt ||
+             previous_transfer.host_depth_source == dest_rt)) {
           dest_used_previously_as_source = true;
           break;
         }
@@ -3777,6 +3878,9 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
     // Transition the sources, only if not going to be used as destinations
     // earlier.
     for (const Transfer& transfer : dest_transfers) {
+      if (transfer.source_contents.IsCleared()) {
+        continue;
+      }
       bool source_previously_used_as_dest = false;
       bool host_depth_source_previously_used_as_dest = false;
       for (uint32_t j = 0; j < i; ++j) {
@@ -3901,7 +4005,7 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
       uint32_t dest_pitch_tiles = dest_rt_key.GetPitchTiles();
 
       // Gather shader keys and sort to reduce pipeline state and binding
-      // switches. Also gather stencil rectangles to clear if needed.
+      // switches.
       bool need_stencil_bit_draws =
           dest_rt_key.is_depth &&
           !vulkan_device->extensions().ext_EXT_shader_stencil_export;
@@ -3914,7 +4018,6 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
       new_transfer_shader_key.dest_resource_format =
           dest_rt_key.resource_format;
       new_transfer_shader_key.dest_scale_native = dest_rt_key.scale_native;
-      uint32_t stencil_clear_rectangle_count = 0;
       for (uint32_t j = 0; j <= uint32_t(need_stencil_bit_draws); ++j) {
         // j == 0 - color or depth.
         // j == 1 - stencil bits.
@@ -3933,6 +4036,11 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
           source_vulkan_rt.SetTemporarySortIndex(UINT32_MAX);
         }
         for (const Transfer& transfer : current_transfers) {
+          if (transfer.source_contents.IsCleared() ||
+              (j && transfer.source_contents.HasStencilClearValue())) {
+            // The clear alone sets the contents or the stencil.
+            continue;
+          }
           assert_not_null(transfer.source);
           auto& source_vulkan_rt =
               *static_cast<VulkanRenderTarget*>(transfer.source);
@@ -3965,13 +4073,6 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
                   ? host_depth_source_vulkan_rt->key().msaa_samples
                   : xenos::MsaaSamples::k1X;
           if (j) {
-            stencil_clear_rectangle_count +=
-                transfer.GetRectangles(dest_rt_key, edram_tile_count(), nullptr,
-                                       resolve_clear_rectangle);
-            if (transfer.source_stencil.HasClearValue()) {
-              // The stencil clear alone sets the stencil.
-              continue;
-            }
             new_transfer_shader_key.mode =
                 source_rt_key.is_depth ? EdramTransferMode::kDepthToStencilBit
                                        : EdramTransferMode::kColorToStencilBit;
@@ -4043,71 +4144,78 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
           transfer_render_pass, transfer_framebuffer, transfer_dest_view,
           dest_rt_key.is_depth);
 
-      if (stencil_clear_rectangle_count) {
-        // Bits copied by drawing start from 0. One clear per value.
-        uint32_t stencil_clear_values_done[256 / 32] = {};
-        for (const Transfer& value_transfer : current_transfers) {
-          uint8_t stencil_clear_value =
-              value_transfer.source_stencil.GetClearValue();
-          uint32_t& stencil_clear_values_done_word =
-              stencil_clear_values_done[stencil_clear_value >> 5];
-          uint32_t stencil_clear_value_bit = uint32_t(1)
-                                             << (stencil_clear_value & 31);
-          if (stencil_clear_values_done_word & stencil_clear_value_bit) {
+      // Transfers from cleared EDRAM are clears to the same value. Stencil bit
+      // draws need the stencil cleared to 0 first, which the cleared stencil of
+      // the source replaces. One clear per value.
+      auto get_transfer_clear = [&](const Transfer& transfer) -> uint64_t {
+        const EdramContents& contents = transfer.source_contents;
+        if (contents.IsCleared()) {
+          return (uint64_t(1) << 32) | contents.value;
+        }
+        if (need_stencil_bit_draws) {
+          return contents.HasStencilClearValue()
+                     ? contents.GetStencilClearValue()
+                     : 0;
+        }
+        return UINT64_MAX;
+      };
+      for (auto it = current_transfers.cbegin(); it != current_transfers.cend();
+           ++it) {
+        uint64_t clear = get_transfer_clear(*it);
+        if (clear == UINT64_MAX ||
+            std::any_of(current_transfers.cbegin(), it,
+                        [&](const Transfer& previous_transfer) {
+                          return get_transfer_clear(previous_transfer) == clear;
+                        })) {
+          continue;
+        }
+        uint32_t clear_rectangle_count = 0;
+        for (auto it_value = it; it_value != current_transfers.cend();
+             ++it_value) {
+          if (get_transfer_clear(*it_value) == clear) {
+            clear_rectangle_count +=
+                it_value->GetRectangles(dest_rt_key, edram_tile_count(),
+                                        nullptr, resolve_clear_rectangle);
+          }
+        }
+        assert_not_zero(clear_rectangle_count);
+        VkClearAttachment* clear_attachment;
+        VkClearRect* clear_rect_write_ptr;
+        command_buffer.CmdClearAttachmentsEmplace(
+            1, clear_attachment, clear_rectangle_count, clear_rect_write_ptr);
+        if (clear >> 32) {
+          uint32_t clear_value = uint32_t(clear);
+          *clear_attachment = GetClearAttachment(
+              dest_rt_key, clear_value | (uint64_t(clear_value) << 32));
+        } else {
+          clear_attachment->aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+          clear_attachment->colorAttachment = 0;
+          clear_attachment->clearValue.depthStencil.depth = 0.0f;
+          clear_attachment->clearValue.depthStencil.stencil = uint32_t(clear);
+        }
+        for (auto it_value = it; it_value != current_transfers.cend();
+             ++it_value) {
+          if (get_transfer_clear(*it_value) != clear) {
             continue;
           }
-          stencil_clear_values_done_word |= stencil_clear_value_bit;
-          uint32_t value_rectangle_count = 0;
-          for (const Transfer& transfer : current_transfers) {
-            if (transfer.source_stencil.GetClearValue() ==
-                stencil_clear_value) {
-              value_rectangle_count +=
-                  transfer.GetRectangles(dest_rt_key, edram_tile_count(),
-                                         nullptr, resolve_clear_rectangle);
-            }
-          }
-          if (!value_rectangle_count) {
-            continue;
-          }
-          VkClearAttachment* stencil_clear_attachment;
-          VkClearRect* stencil_clear_rect_write_ptr;
-          command_buffer.CmdClearAttachmentsEmplace(
-              1, stencil_clear_attachment, value_rectangle_count,
-              stencil_clear_rect_write_ptr);
-          stencil_clear_attachment->aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
-          stencil_clear_attachment->colorAttachment = 0;
-          stencil_clear_attachment->clearValue.depthStencil.depth = 0.0f;
-          stencil_clear_attachment->clearValue.depthStencil.stencil =
-              stencil_clear_value;
-          for (const Transfer& transfer : current_transfers) {
-            if (transfer.source_stencil.GetClearValue() !=
-                stencil_clear_value) {
-              continue;
-            }
-            Transfer::Rectangle transfer_stencil_clear_rectangles
-                [Transfer::kMaxRectanglesWithCutout];
-            uint32_t transfer_stencil_clear_rectangle_count =
-                transfer.GetRectangles(dest_rt_key, edram_tile_count(),
-                                       transfer_stencil_clear_rectangles,
-                                       resolve_clear_rectangle);
-            for (uint32_t j = 0; j < transfer_stencil_clear_rectangle_count;
-                 ++j) {
-              const Transfer::Rectangle& stencil_clear_rectangle =
-                  transfer_stencil_clear_rectangles[j];
-              stencil_clear_rect_write_ptr->rect.offset.x = int32_t(
-                  stencil_clear_rectangle.x_pixels * GetKeyScaleX(dest_rt_key));
-              stencil_clear_rect_write_ptr->rect.offset.y = int32_t(
-                  stencil_clear_rectangle.y_pixels * GetKeyScaleY(dest_rt_key));
-              stencil_clear_rect_write_ptr->rect.extent.width =
-                  stencil_clear_rectangle.width_pixels *
-                  GetKeyScaleX(dest_rt_key);
-              stencil_clear_rect_write_ptr->rect.extent.height =
-                  stencil_clear_rectangle.height_pixels *
-                  GetKeyScaleY(dest_rt_key);
-              stencil_clear_rect_write_ptr->baseArrayLayer = 0;
-              stencil_clear_rect_write_ptr->layerCount = 1;
-              ++stencil_clear_rect_write_ptr;
-            }
+          Transfer::Rectangle
+              clear_rectangles[Transfer::kMaxRectanglesWithCutout];
+          uint32_t transfer_clear_rectangle_count = it_value->GetRectangles(
+              dest_rt_key, edram_tile_count(), clear_rectangles,
+              resolve_clear_rectangle);
+          for (uint32_t j = 0; j < transfer_clear_rectangle_count; ++j) {
+            const Transfer::Rectangle& clear_rectangle = clear_rectangles[j];
+            clear_rect_write_ptr->rect.offset.x =
+                int32_t(clear_rectangle.x_pixels * GetKeyScaleX(dest_rt_key));
+            clear_rect_write_ptr->rect.offset.y =
+                int32_t(clear_rectangle.y_pixels * GetKeyScaleY(dest_rt_key));
+            clear_rect_write_ptr->rect.extent.width =
+                clear_rectangle.width_pixels * GetKeyScaleX(dest_rt_key);
+            clear_rect_write_ptr->rect.extent.height =
+                clear_rectangle.height_pixels * GetKeyScaleY(dest_rt_key);
+            clear_rect_write_ptr->baseArrayLayer = 0;
+            clear_rect_write_ptr->layerCount = 1;
+            ++clear_rect_write_ptr;
           }
         }
       }
@@ -4452,105 +4560,8 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
       command_processor_.SubmitBarriersAndEnterRenderTargetCacheRenderPass(
           transfer_render_pass, transfer_framebuffer, transfer_dest_view,
           dest_rt_key.is_depth);
-      VkClearAttachment resolve_clear_attachment;
-      resolve_clear_attachment.colorAttachment = 0;
-      std::memset(&resolve_clear_attachment.clearValue, 0,
-                  sizeof(resolve_clear_attachment.clearValue));
-      uint64_t clear_value = render_target_resolve_clear_values[i];
-      if (dest_rt_key.is_depth) {
-        resolve_clear_attachment.aspectMask =
-            VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
-        uint32_t depth_guest_clear_value =
-            (uint32_t(clear_value) >> 8) & 0xFFFFFF;
-        switch (dest_rt_key.GetDepthFormat()) {
-          case xenos::DepthRenderTargetFormat::kD24S8:
-            resolve_clear_attachment.clearValue.depthStencil.depth =
-                xenos::UNorm24To32(depth_guest_clear_value);
-            break;
-          case xenos::DepthRenderTargetFormat::kD24FS8:
-            // Taking [0, 2) -> [0, 1) remapping into account.
-            resolve_clear_attachment.clearValue.depthStencil.depth =
-                xenos::Float20e4To32(depth_guest_clear_value) * 0.5f;
-            break;
-        }
-        resolve_clear_attachment.clearValue.depthStencil.stencil =
-            uint32_t(clear_value) & 0xFF;
-      } else {
-        resolve_clear_attachment.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT;
-        switch (dest_rt_key.GetColorFormat()) {
-          case xenos::ColorRenderTargetFormat::k_8_8_8_8:
-          case xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA: {
-            for (uint32_t j = 0; j < 4; ++j) {
-              resolve_clear_attachment.clearValue.color.float32[j] =
-                  ((clear_value >> (j * 8)) & 0xFF) * (1.0f / 0xFF);
-            }
-            if (dest_rt_key.GetColorFormat() ==
-                xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA) {
-              // Stored as linear in the unorm16 host render target.
-              for (uint32_t j = 0; j < 3; ++j) {
-                resolve_clear_attachment.clearValue.color.float32[j] =
-                    xenos::PWLGammaToLinear(
-                        resolve_clear_attachment.clearValue.color.float32[j]);
-              }
-            }
-          } break;
-          case xenos::ColorRenderTargetFormat::k_2_10_10_10:
-          case xenos::ColorRenderTargetFormat::k_2_10_10_10_AS_10_10_10_10: {
-            for (uint32_t j = 0; j < 3; ++j) {
-              resolve_clear_attachment.clearValue.color.float32[j] =
-                  ((clear_value >> (j * 10)) & 0x3FF) * (1.0f / 0x3FF);
-            }
-            resolve_clear_attachment.clearValue.color.float32[3] =
-                ((clear_value >> 30) & 0x3) * (1.0f / 0x3);
-          } break;
-          case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT:
-          case xenos::ColorRenderTargetFormat::
-              k_2_10_10_10_FLOAT_AS_16_16_16_16: {
-            for (uint32_t j = 0; j < 3; ++j) {
-              resolve_clear_attachment.clearValue.color.float32[j] =
-                  xenos::Float7e3To32((clear_value >> (j * 10)) & 0x3FF);
-            }
-            resolve_clear_attachment.clearValue.color.float32[3] =
-                ((clear_value >> 30) & 0x3) * (1.0f / 0x3);
-          } break;
-          case xenos::ColorRenderTargetFormat::k_16_16:
-          case xenos::ColorRenderTargetFormat::k_16_16_FLOAT: {
-            // Using uint for transfers and clears of both. Disregarding the
-            // current -32...32 vs. -1...1 settings for consistency with color
-            // clear via depth aliasing.
-            // TODO(Triang3l): Handle cases of unsupported multisampled 16_UINT
-            // and completely unsupported 16_UNORM.
-            for (uint32_t j = 0; j < 2; ++j) {
-              resolve_clear_attachment.clearValue.color.uint32[j] =
-                  uint32_t(clear_value >> (j * 16)) & 0xFFFF;
-            }
-          } break;
-          case xenos::ColorRenderTargetFormat::k_16_16_16_16:
-          case xenos::ColorRenderTargetFormat::k_16_16_16_16_FLOAT: {
-            // Using uint for transfers and clears of both. Disregarding the
-            // current -32...32 vs. -1...1 settings for consistency with color
-            // clear via depth aliasing.
-            // TODO(Triang3l): Handle cases of unsupported multisampled 16_UINT
-            // and completely unsupported 16_UNORM.
-            for (uint32_t j = 0; j < 4; ++j) {
-              resolve_clear_attachment.clearValue.color.uint32[j] =
-                  uint32_t(clear_value >> (j * 16)) & 0xFFFF;
-            }
-          } break;
-          case xenos::ColorRenderTargetFormat::k_32_FLOAT: {
-            // Using uint for proper denormal and NaN handling.
-            resolve_clear_attachment.clearValue.color.uint32[0] =
-                uint32_t(clear_value);
-          } break;
-          case xenos::ColorRenderTargetFormat::k_32_32_FLOAT: {
-            // Using uint for proper denormal and NaN handling.
-            resolve_clear_attachment.clearValue.color.uint32[0] =
-                uint32_t(clear_value);
-            resolve_clear_attachment.clearValue.color.uint32[1] =
-                uint32_t(clear_value >> 32);
-          } break;
-        }
-      }
+      VkClearAttachment resolve_clear_attachment = GetClearAttachment(
+          dest_rt_key, render_target_resolve_clear_values[i]);
       command_buffer.CmdVkClearAttachments(1, &resolve_clear_attachment, 1,
                                            &resolve_clear_rect);
     }
