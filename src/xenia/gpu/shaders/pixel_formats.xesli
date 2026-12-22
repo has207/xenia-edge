@@ -575,8 +575,8 @@ uint2_xe XeSNorm10To16(uint2_xe s10) {
   // Take the absolute value.
   s10 = (s10 ^ select_xe(is_negative, uint_x2_xe(0x3FFu), uint_x2_xe(0u))) +
         signs;
-  // Expand the 9-bit absolute value to 15 bits like unorm.
-  s10 = (s10 << 6u) | (s10 >> 3u);
+  // Expand the 9-bit absolute value to 15 bits, rounding to the nearest.
+  s10 = (s10 * 32767u + 255u) / 511u;
   // Apply the sign.
   return (s10 ^ select_xe(is_negative, uint_x2_xe(0xFFFFu), uint_x2_xe(0u))) +
          signs;
@@ -591,8 +591,10 @@ uint2_xe XeSNorm11To16(uint2_xe s11) {
   // Take the absolute value.
   s11 = (s11 ^ select_xe(is_negative, uint_x2_xe(0x7FFu), uint_x2_xe(0u))) +
         signs;
-  // Expand the 10-bit absolute value to 15 bits like unorm.
-  s11 = (s11 << 5u) | (s11 >> 5u);
+  // Expand the 10-bit absolute value to 15 bits, rounding to the nearest.
+  // Repeating the bits may give the next value, which is enough to skip a texel
+  // in 584108D0, where the texture contains coordinates for another fetch.
+  s11 = (s11 * 32767u + 511u) / 1023u;
   // Apply the sign.
   return (s11 ^ select_xe(is_negative, uint_x2_xe(0xFFFFu), uint_x2_xe(0u))) +
          signs;
