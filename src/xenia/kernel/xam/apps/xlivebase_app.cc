@@ -671,7 +671,7 @@ void XLiveBaseApp::ReportNewerLiveFiles(uint32_t title_id) {
                    "off network_ignore_xstorage_version.");
   ShowLiveToast(kernel_state_,
                 skipped ? "Online files skipped, they need a newer title update"
-                        : "Online files need a newer title update, may crash");
+                        : "Online files are from a newer version, may crash");
 }
 
 bool XLiveBaseApp::SkipsLiveFile(std::string_view server_path,

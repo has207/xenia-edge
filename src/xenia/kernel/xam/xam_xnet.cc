@@ -88,11 +88,12 @@ DEFINE_bool(network_live_local_only, false,
             "the internet can't join them. Files titles kept on Live aren't "
             "downloaded.",
             "Network");
-DEFINE_bool(network_ignore_xstorage_version, false,
+DEFINE_bool(network_ignore_xstorage_version, true,
             "Gives titles the files they kept on Live even if the files are "
             "from a newer version of the title. Some titles crash or exit when "
             "they can't read them.",
             "Network");
+UPDATE_from_bool(network_ignore_xstorage_version, 2026, 12, 23, 15, false);
 DEFINE_string(network_test_room, "",
               "For testing play over the internet: Xenia instances that set "
               "the same room name join each other's network, as if they were "
