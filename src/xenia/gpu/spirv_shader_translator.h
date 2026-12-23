@@ -406,6 +406,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // zero for the others, as 32-bit specialization constants with the index of
   // the dword here as the ID. They replace the system constants if enabled is
   // set, which lets the host compiler drop the paths the textures don't need.
+  // Part of the Vulkan pipeline storage, so update
+  // VulkanPipelineCache::PipelineDescription::kVersion if anything is changed.
   struct TextureStateSpecialization {
     uint32_t texture_swizzled_signs[8];
     uint32_t texture_integer_scale_bits[32];

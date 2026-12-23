@@ -9,6 +9,7 @@
 
 #include "xenia/gpu/vulkan/vulkan_pipeline_cache.h"
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
 #include <cstring>
@@ -691,12 +692,7 @@ bool VulkanPipelineCache::ConfigurePipeline(
       }
     }
 
-    pipeline_storage_file_flush_needed_ = true;
-    PipelineStoredDescription stored_description;
-    stored_description.description_hash = description.GetHash();
-    std::memcpy(&stored_description.description, &description,
-                sizeof(description));
-    storage_writer_.QueuePipelineWrite(stored_description);
+    StorePipelineDescription(description, {});
   }
 
   // Get tessellation shaders if needed.
@@ -857,6 +853,36 @@ bool VulkanPipelineCache::ConfigurePipeline(
   return true;
 }
 
+void VulkanPipelineCache::StorePipelineDescription(
+    const PipelineDescription& description,
+    const SpirvShaderTranslator::TextureStateSpecialization& texture_state) {
+  if (!storage_writer_.is_active()) {
+    return;
+  }
+  PipelineStoredDescription stored_description;
+  stored_description.description = description;
+  stored_description.texture_state = texture_state;
+  stored_description.description_hash =
+      GetStoredDescriptionHash(stored_description);
+  storage_writer_.QueuePipelineWrite(stored_description);
+  pipeline_storage_file_flush_needed_ = true;
+}
+
+VulkanPipelineCache::PipelineCreationArguments
+VulkanPipelineCache::AddTextureStatePipeline(
+    Pipeline& pipeline,
+    const SpirvShaderTranslator::TextureStateSpecialization& texture_state) {
+  TextureStatePipeline& texture_state_pipeline =
+      texture_state_pipelines_.emplace_back();
+  texture_state_pipeline.texture_state = texture_state;
+  texture_state_pipeline.next = pipeline.texture_state_pipelines;
+  pipeline.texture_state_pipelines = &texture_state_pipeline;
+  texture_state_pipelines_pending_.fetch_add(1, std::memory_order_relaxed);
+  PipelineCreationArguments creation_arguments = *pipeline.creation_arguments;
+  creation_arguments.texture_state_pipeline = &texture_state_pipeline;
+  return creation_arguments;
+}
+
 VkPipeline VulkanPipelineCache::GetTextureStatePipeline(
     Pipeline& pipeline, const TextureCache& texture_cache) {
   const PipelineCreationArguments& pipeline_arguments =
@@ -892,32 +918,23 @@ VkPipeline VulkanPipelineCache::GetTextureStatePipeline(
     }
   }
 
-  if (pipeline.texture_state_pipeline_count >=
-      kMaxTextureStatePipelinesPerPipeline) {
-    return VK_NULL_HANDLE;
-  }
   if (cvars::async_shader_compilation &&
       (texture_state_pipelines_pending_.load(std::memory_order_relaxed) >=
            kMaxPendingTextureStatePipelines ||
        !creation_queue_.has_threads() || IsStorageWarmUpRunning())) {
     return VK_NULL_HANDLE;
   }
-  TextureStatePipeline& new_texture_state_pipeline =
-      texture_state_pipelines_.emplace_back();
-  new_texture_state_pipeline.texture_state = texture_state;
-  new_texture_state_pipeline.next = pipeline.texture_state_pipelines;
-  pipeline.texture_state_pipelines = &new_texture_state_pipeline;
-  ++pipeline.texture_state_pipeline_count;
-  texture_state_pipelines_pending_.fetch_add(1, std::memory_order_relaxed);
-  PipelineCreationArguments creation_arguments = pipeline_arguments;
-  creation_arguments.texture_state_pipeline = &new_texture_state_pipeline;
+  const PipelineCreationArguments creation_arguments =
+      AddTextureStatePipeline(pipeline, texture_state);
+  StorePipelineDescription(pipeline_arguments.pipeline->first, texture_state);
   if (!cvars::async_shader_compilation) {
     StoreCreatedPipeline(
         creation_arguments,
         CreateQueuedPipeline(creation_arguments,
                              &guest_shader_cache_.translator()),
         false);
-    return new_texture_state_pipeline.pipeline.load(std::memory_order_acquire);
+    return creation_arguments.texture_state_pipeline->pipeline.load(
+        std::memory_order_acquire);
   }
   creation_queue_.PushUnordered(creation_arguments);
   return VK_NULL_HANDLE;
@@ -934,7 +951,7 @@ void VulkanPipelineCache::EndSubmission() {
       if (pipeline->creation_pending.load(std::memory_order_acquire)) {
         creation_queue_.AwaitStored(
             [pipeline](const PipelineCreationArguments& request) {
-              return &request.pipeline->second == pipeline;
+              return request.IsFor(pipeline);
             },
             &guest_shader_cache_.translator());
         ++awaited_count;
@@ -968,7 +985,7 @@ void VulkanPipelineCache::EndSubmission() {
 void VulkanPipelineCache::ExpeditePipeline(Pipeline* pipeline) {
   creation_queue_.Expedite(
       [pipeline](const PipelineCreationArguments& request) {
-        return &request.pipeline->second == pipeline;
+        return request.IsFor(pipeline);
       },
       &guest_shader_cache_.translator());
 }
@@ -994,7 +1011,7 @@ bool VulkanPipelineCache::PrepareLateBoundPipeline(
   pipeline->late_bound.store(true, std::memory_order_release);
   creation_queue_.Prioritize(
       [pipeline](const PipelineCreationArguments& request) {
-        return &request.pipeline->second == pipeline;
+        return request.IsFor(pipeline);
       });
   return true;
 }
@@ -2913,6 +2930,12 @@ void VulkanPipelineCache::InitializeShaderStorage(
                               &vk_pipeline_cache_);
   }
 
+  // Draws may be waiting for the pipelines, but not for the copies.
+  std::stable_partition(
+      pipeline_stored_descriptions.begin(), pipeline_stored_descriptions.end(),
+      [](const PipelineStoredDescription& pipeline_stored_description) {
+        return !pipeline_stored_description.texture_state.enabled;
+      });
   if (ReplayStoredPipelines(
           pipeline_stored_descriptions,
           [this](const PipelineStoredDescription& pipeline_stored_description) {
@@ -2938,8 +2961,31 @@ const char* VulkanPipelineCache::QueueStoredPipeline(
     return "requirements not met";
   }
 
+  auto existing_pipeline_it = pipelines_.find(pipeline_description);
+
+  const SpirvShaderTranslator::TextureStateSpecialization& texture_state =
+      pipeline_stored_description.texture_state;
+  if (texture_state.enabled) {
+    if (existing_pipeline_it == pipelines_.end()) {
+      return "copies without their pipeline";
+    }
+    Pipeline& pipeline = existing_pipeline_it->second;
+    for (const TextureStatePipeline* texture_state_pipeline =
+             pipeline.texture_state_pipelines;
+         texture_state_pipeline;
+         texture_state_pipeline = texture_state_pipeline->next) {
+      if (!std::memcmp(&texture_state_pipeline->texture_state, &texture_state,
+                       sizeof(texture_state))) {
+        return "already exist";
+      }
+    }
+    creation_queue_.PushUnordered(
+        AddTextureStatePipeline(pipeline, texture_state));
+    return nullptr;
+  }
+
   // Skip already known pipelines.
-  if (pipelines_.find(pipeline_description) != pipelines_.end()) {
+  if (existing_pipeline_it != pipelines_.end()) {
     return "already exist";
   }
 

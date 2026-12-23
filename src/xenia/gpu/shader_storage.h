@@ -183,6 +183,17 @@ XEPACKEDSTRUCT(PipelineStorageFileHeader, {
   uint32_t version_swapped;
 });
 
+// Hash of everything in a stored pipeline description after description_hash,
+// its first member.
+template <typename TPipelineStoredDescription>
+uint64_t GetStoredDescriptionHash(
+    const TPipelineStoredDescription& stored_description) {
+  constexpr size_t kHashSize = sizeof(stored_description.description_hash);
+  return XXH3_64bits(
+      reinterpret_cast<const uint8_t*>(&stored_description) + kHashSize,
+      sizeof(stored_description) - kHashSize);
+}
+
 // Template class for shader and pipeline storage management.
 // TPipelineStoredDescription is the API-specific pipeline description type.
 template <typename TPipelineStoredDescription>
@@ -280,8 +291,7 @@ class ShaderStorageWriter {
         size_t valid_count = 0;
         for (size_t i = 0; i < pipeline_descriptions_out.size(); ++i) {
           const TPipelineStoredDescription& desc = pipeline_descriptions_out[i];
-          if (XXH3_64bits(&desc.description, sizeof(desc.description)) !=
-              desc.description_hash) {
+          if (GetStoredDescriptionHash(desc) != desc.description_hash) {
             break;
           }
           ++valid_count;
