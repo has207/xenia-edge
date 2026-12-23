@@ -58,6 +58,7 @@
 #include "xenia/kernel/xbdm/xbdm_module.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_module.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_private.h"
+#include "xenia/kernel/xboxkrnl/xboxkrnl_threading.h"
 #include "xenia/kernel/xconfig.h"
 #include "xenia/kernel/xfile.h"
 #include "xenia/kernel/xthread.h"
@@ -2557,8 +2558,9 @@ bool Emulator::PlayBootAnimation() {
   uint32_t logo = 0;
   title->GetOptHeader(XEX_HEADER_XBOX360_LOGO, &logo);
   // Does what xam's title startup routine does before the entry point.
+  // Not on CPU 3, where the higher-priority animation thread would starve it.
   auto loader = kernel::object_ref<kernel::XHostThread>(new kernel::XHostThread(
-      kernel_state_.get(), 128 * 1024, 0,
+      kernel_state_.get(), 128 * 1024, kernel::xboxkrnl::AffinityCpu0,
       [this, xboxkrnl, animation, logo, main_thread = main_thread_]() {
         if (auto animation_thread = xboxkrnl->StartBootAnimation(
                 animation, /*main_thread=*/false)) {
