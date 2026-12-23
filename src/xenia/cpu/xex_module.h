@@ -275,8 +275,9 @@ class XexModule : public xe::cpu::Module {
   virtual void Precompile() override;
   // Compiles everything early precompilation discovers, if enabled.
   void PrecompileDiscoveredFunctions();
-  // Compiles the CRT static initializers and their callees. Call after all
-  // code patching and before the entry point runs.
+  // Compiles the CRT static initializers and their callees, if early
+  // precompilation is enabled. Call after all code patching and before the
+  // entry point runs.
   void PrecompileStaticInitializers();
 
  protected:

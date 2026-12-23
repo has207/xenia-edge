@@ -1822,6 +1822,9 @@ std::vector<uint32_t> XexModule::FindStaticInitializers() const {
 }
 
 void XexModule::PrecompileStaticInitializers() {
+  if (!cvars::enable_early_precompilation) {
+    return;
+  }
   auto start_time = std::chrono::steady_clock::now();
   std::vector<uint32_t> initializers = FindStaticInitializers();
   if (initializers.empty()) {
