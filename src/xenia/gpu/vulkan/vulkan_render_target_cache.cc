@@ -4188,7 +4188,10 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
           *clear_attachment = GetClearAttachment(
               dest_rt_key, clear_value | (uint64_t(clear_value) << 32));
         } else {
-          clear_attachment->aspectMask = VK_IMAGE_ASPECT_STENCIL_BIT;
+          // The transfer overwrites the depth, but if it isn't cleared first,
+          // NVIDIA may stop rejecting hidden pixels early in later draws.
+          clear_attachment->aspectMask =
+              VK_IMAGE_ASPECT_DEPTH_BIT | VK_IMAGE_ASPECT_STENCIL_BIT;
           clear_attachment->colorAttachment = 0;
           clear_attachment->clearValue.depthStencil.depth = 0.0f;
           clear_attachment->clearValue.depthStencil.stencil = uint32_t(clear);
