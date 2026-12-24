@@ -1220,9 +1220,11 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // guest pixel center, rather than at the host pixel.
   bool IsGuestPixelCenterVertexFetchNeeded() const;
 
-  // Axes (bit 0 for X, bit 1 for Y) along which all fetches of the texture in
-  // the shader have the same nonzero offset.
-  uint32_t GetSharedTextureOffsetAxes(uint32_t fetch_constant_index) const;
+  // The part of the X and Y offsets of the fetches of the texture in the shader
+  // that moves the whole image, such as to line the texels up with the pixels,
+  // rather than spaces the samples of a filter.
+  std::array<float, 2> GetTextureAlignmentOffset(
+      uint32_t fetch_constant_index) const;
 
   // A device and cvar constant, not draw state.
   bool precise_interpolation_;
