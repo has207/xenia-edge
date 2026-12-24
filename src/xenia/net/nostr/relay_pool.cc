@@ -59,6 +59,11 @@ bool Matches(const Filter& filter, const Event& event) {
           filter.kinds.end()) {
     return false;
   }
+  if (!filter.authors.empty() &&
+      std::find(filter.authors.begin(), filter.authors.end(), event.pubkey) ==
+          filter.authors.end()) {
+    return false;
+  }
   if (filter.since && event.created_at < *filter.since) {
     return false;
   }

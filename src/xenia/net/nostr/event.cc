@@ -316,6 +316,12 @@ bool Verify(const Event& event) {
          VerifySignature(event.pubkey, event.id, event.sig);
 }
 
+std::string EventJson(const Event& event) {
+  std::string out;
+  AppendEvent(out, event);
+  return out;
+}
+
 std::string EventMessage(const Event& event) {
   std::string out = "[\"EVENT\",";
   AppendEvent(out, event);
@@ -349,6 +355,14 @@ std::string RequestMessage(std::string_view subscription,
       }
       out.push_back(']');
     }
+    if (!filter.authors.empty()) {
+      key("authors");
+      std::vector<std::string> authors;
+      for (const PublicKey& author : filter.authors) {
+        authors.push_back(ToHex(author));
+      }
+      AppendStrings(out, authors);
+    }
     for (const auto& [name, values] : filter.tags) {
       key(std::string{'#', name});
       AppendStrings(out, values);
@@ -356,6 +370,10 @@ std::string RequestMessage(std::string_view subscription,
     if (filter.since) {
       key("since");
       out += std::to_string(*filter.since);
+    }
+    if (filter.limit) {
+      key("limit");
+      out += std::to_string(*filter.limit);
     }
     out.push_back('}');
   }

@@ -302,11 +302,15 @@ TEST_CASE("Builds client messages", "[nostr]") {
   room.kinds = {20001, 20002};
   room.tags = {{'x', {"r1", "r2"}}};
   room.since = 1764600000;
+  Filter mine;
+  mine.authors = {PublicKey{}};
+  mine.limit = 50;
   Filter any;
-  const Filter filters[] = {room, any};
+  const Filter filters[] = {room, mine, any};
   CHECK(RequestMessage("s1", filters) ==
         R"(["REQ","s1",{"kinds":[20001,20002],"#x":["r1","r2"],)"
-        R"("since":1764600000},{}])");
+        R"("since":1764600000},{"authors":[")" +
+            std::string(64, '0') + R"("],"limit":50},{}])");
   CHECK(CloseMessage("s1") == R"(["CLOSE","s1"])");
 }
 

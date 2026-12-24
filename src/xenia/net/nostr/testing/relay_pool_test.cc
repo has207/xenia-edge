@@ -133,6 +133,26 @@ TEST_CASE("Events that don't match or verify are dropped", "[nostr]") {
   CHECK(heard.events[0] == good);
 }
 
+TEST_CASE("Events by authors a filter doesn't name are dropped", "[nostr]") {
+  FakeRelay relay;
+  RelayPool pool({relay.url()}, Fast());
+  const auto mine = Keys::Generate();
+  Filter filter = RoomFilter("room");
+  filter.authors = {mine.public_key()};
+  Heard heard;
+  pool.Subscribe({filter}, heard.Handlers());
+  REQUIRE(WaitFor([&] { return heard.end_count() == 1; }));
+  const Event other = Signed(Keys::Generate(), kKind, "room", "other");
+  const Event good = Signed(mine, kKind, "room", "good");
+  relay.SendToSubscriptions(EventJson(other));
+  relay.SendToSubscriptions(EventJson(good));
+  REQUIRE(WaitFor([&] { return heard.event_count() == 1; }));
+  std::this_thread::sleep_for(100ms);
+  CHECK(heard.event_count() == 1);
+  std::lock_guard lock(heard.mutex);
+  CHECK(heard.events[0] == good);
+}
+
 TEST_CASE("Publishing waits for the connection", "[nostr]") {
   FakeRelay relay(false);
   RelayPool pool({relay.url()}, Fast());

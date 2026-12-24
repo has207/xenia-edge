@@ -82,10 +82,15 @@ bool Verify(const Event& event);
 // A REQ filter. Tag queries are by single-letter name, "#x" for 'x'.
 struct Filter {
   std::vector<uint32_t> kinds;
+  std::vector<PublicKey> authors;
   std::vector<std::pair<char, std::vector<std::string>>> tags;
   std::optional<int64_t> since;
+  // How many of the newest stored events relays send, not what comes after.
+  std::optional<size_t> limit;
 };
 
+// An event as the JSON object EventMessage sends.
+std::string EventJson(const Event& event);
 std::string EventMessage(const Event& event);
 std::string RequestMessage(std::string_view subscription,
                            std::span<const Filter> filters);
