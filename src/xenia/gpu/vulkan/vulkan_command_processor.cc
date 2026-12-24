@@ -4190,11 +4190,15 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
       !render_target_cache_->IsDrawScaleNative()) {
     draw_util::Scissor scissor;
     draw_util::GetScissor(regs, scissor);
-    if (scissor.extent[0] && scissor.extent[1] &&
-        texture_cache_->IsActiveScaledColorTextureLargerThan(
-            pixel_shader->GetUsedTextureMaskAfterTranslation(),
-            scissor.extent[0], scissor.extent[1])) {
-      render_target_cache_->LearnDrawPitchClassAtNextUpdate();
+    if (scissor.extent[0] && scissor.extent[1]) {
+      uint32_t downsampled_width =
+          texture_cache_->GetWidestActiveScaledColorTextureLargerThan(
+              pixel_shader->GetUsedTextureMaskAfterTranslation(),
+              scissor.extent[0], scissor.extent[1]);
+      if (downsampled_width) {
+        render_target_cache_->LearnDrawPitchClassAtNextUpdate(
+            downsampled_width);
+      }
     }
   }
 

@@ -664,16 +664,20 @@ void RenderTargetCache::LearnNativePitchClass(uint32_t pitch_tiles_at_32bpp,
           : "upscaling them breaks a texture made from their resolve");
 }
 
-void RenderTargetCache::LearnDrawPitchClassAtNextUpdate() {
+void RenderTargetCache::LearnDrawPitchClassAtNextUpdate(uint32_t source_width) {
   if (!learn_downsamples_) {
     return;
   }
   auto rb_surface_info = register_file().Get<reg::RB_SURFACE_INFO>();
   // Half-resolution and wider surfaces also hold effects that gain from
   // upscaling, like ambient occlusion and shadows. Narrower ones are blur and
-  // luminance chains.
-  if (uint32_t(rb_surface_info.surface_pitch) * 2 >=
-      widest_color_surface_pitch_) {
+  // luminance chains. The scene may be narrower than the widest surface, such
+  // as the one the UI is drawn to, but not half as wide, unlike the chains.
+  uint32_t full_width = widest_color_surface_pitch_;
+  if (source_width * 2 > full_width) {
+    full_width = std::min(full_width, source_width);
+  }
+  if (uint32_t(rb_surface_info.surface_pitch) * 2 >= full_width) {
     return;
   }
   // Same pitch normalization as in Update.

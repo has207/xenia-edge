@@ -121,8 +121,9 @@ class RenderTargetCache {
   // Learns the pitch class of the current draw at the next update, for a draw
   // downsampling an upscaled image, which aliases when it's upscaled too. Not
   // right away, as the draw must not mix scales. Only for surfaces narrower
-  // than half of the widest drawn with color.
-  void LearnDrawPitchClassAtNextUpdate();
+  // than half of the image if it's the size of the scene, or else of the widest
+  // surface drawn with color.
+  void LearnDrawPitchClassAtNextUpdate(uint32_t source_width);
   // Same for RB_SURFACE_INFO
   bool IsDrawScaleNative() const;
   // Scale of the current draw, the global scale or 1x1 under the threshold.

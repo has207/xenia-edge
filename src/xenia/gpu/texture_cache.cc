@@ -1709,8 +1709,9 @@ const TextureCache::TextureKey* TextureCache::GetActiveScaledResolveTextureKey(
   return &texture->key();
 }
 
-bool TextureCache::IsActiveScaledColorTextureLargerThan(
+uint32_t TextureCache::GetWidestActiveScaledColorTextureLargerThan(
     uint32_t fetch_constant_mask, uint32_t width, uint32_t height) const {
+  uint32_t widest = 0;
   uint32_t fetch_constant_index;
   while (xe::bit_scan_forward(fetch_constant_mask, &fetch_constant_index)) {
     fetch_constant_mask = xe::clear_lowest_bit(fetch_constant_mask);
@@ -1723,10 +1724,10 @@ bool TextureCache::IsActiveScaledColorTextureLargerThan(
     }
     if (key->GetWidth() * 2 >= width * 3 &&
         key->GetHeight() * 2 >= height * 3) {
-      return true;
+      widest = std::max(widest, key->GetWidth());
     }
   }
-  return false;
+  return widest;
 }
 
 uint32_t TextureCache::GetActiveScaledTexturesSized(
