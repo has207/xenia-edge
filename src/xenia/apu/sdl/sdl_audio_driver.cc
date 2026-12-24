@@ -14,6 +14,7 @@
 #include "xenia/apu/apu_flags.h"
 #include "xenia/apu/conversion.h"
 #include "xenia/base/assert.h"
+#include "xenia/base/clock.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/profiling.h"
 #include "xenia/helper/sdl/sdl_helper.h"
@@ -116,6 +117,10 @@ void SDLAudioDriver::SubmitFrame(float* frame) {
     std::unique_lock<std::mutex> guard(frames_mutex_);
     frames_queued_.push(output_frame);
   }
+
+  // Keep playback in sync with the guest clock.
+  SDL_SetAudioStreamFrequencyRatio(
+      sdl_stream_, static_cast<float>(xe::Clock::guest_time_scalar()));
 }
 
 void SDLAudioDriver::Shutdown() {
