@@ -174,6 +174,11 @@ class FakeRelay {
     std::lock_guard lock(mutex_);
     return requests_;
   }
+  // Each REQ as it came.
+  std::vector<std::string> request_texts() {
+    std::lock_guard lock(mutex_);
+    return request_texts_;
+  }
   std::vector<std::string> closes() {
     std::lock_guard lock(mutex_);
     return closes_;
@@ -316,6 +321,7 @@ class FakeRelay {
       {
         std::lock_guard lock(mutex_);
         requests_.push_back(subscription);
+        request_texts_.push_back(text);
         for (const auto& [address, json] : stored_) {
           stored.push_back(json);
         }
@@ -432,6 +438,7 @@ class FakeRelay {
   // Each event's JSON, by its address when it's addressable.
   std::vector<std::pair<std::string, std::string>> stored_;
   std::vector<std::string> requests_;
+  std::vector<std::string> request_texts_;
   std::vector<std::string> closes_;
   std::vector<Event> events_;
   size_t accepted_ = 0;
