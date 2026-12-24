@@ -49,8 +49,7 @@
       "checks": [
         {
           "date": "2026-12-24",
-          "ok": false,
-          "reason": "lost 1 of 4 signals"
+          "ok": true
         }
       ],
       "operator": "efe5d120df0cc290fa748727fb45ac487caad346d4f2293ab069e8f01fc51981",
@@ -62,7 +61,7 @@
         {
           "date": "2026-12-24",
           "ok": false,
-          "reason": "rejected: blocked: ASN 16509 not allowed; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings"
+          "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings"
         }
       ],
       "operator": "b707d6be7fd9cc9e1aee83e81c3994156cfcf74ded5b09111930fdeeeb5a0c20",
@@ -243,214 +242,103 @@
     "maxFailures": 5
   },
   "run": {
-    "time": "2026-12-24T06:05:20.984Z",
+    "time": "2026-12-24T16:40:04.425Z",
     "counted": true,
     "results": {
       "wss://nos.lol": {
         "ok": true,
         "reason": "",
         "notes": [
-          "690 notes/h, 81 authors",
-          "248 ms"
+          "872 notes/h, 54 authors",
+          "178 ms"
         ]
       },
       "wss://nostr.mom": {
         "ok": true,
         "reason": "",
         "notes": [
-          "179 notes/h, 68 authors",
-          "272 ms"
+          "644 notes/h, 36 authors",
+          "175 ms"
         ]
       },
       "wss://offchain.pub": {
         "ok": true,
         "reason": "",
         "notes": [
-          "1765 notes/h, 36 authors",
-          "137 ms"
+          "1053 notes/h, 12 authors",
+          "125 ms"
         ]
       },
       "wss://nostr.bitcoiner.social": {
         "ok": true,
         "reason": "",
         "notes": [
-          "410 notes/h, 90 authors",
-          "118 ms"
+          "519 notes/h, 75 authors",
+          "161 ms"
         ]
       },
       "wss://relay.nostr.net": {
-        "ok": false,
-        "reason": "lost 1 of 4 signals",
+        "ok": true,
+        "reason": "",
         "notes": [
-          "647 notes/h, 70 authors",
-          "359 ms"
+          "863 notes/h, 75 authors",
+          "1617 ms"
         ]
       },
       "wss://yabu.me": {
         "ok": false,
-        "reason": "rejected: blocked: ASN 16509 not allowed; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings",
         "notes": [
-          "190 notes/h, 46 authors"
+          "155 notes/h, 46 authors",
+          "236 ms"
         ]
       },
       "wss://relay.ditto.pub": {
         "ok": true,
         "reason": "",
         "notes": [
-          "1457 notes/h, 86 authors",
-          "96 ms"
+          "2647 notes/h, 75 authors",
+          "71 ms"
         ]
       },
       "wss://relay.snort.social": {
         "ok": true,
         "reason": "",
         "notes": [
-          "3051 notes/h, 83 authors",
-          "169 ms"
+          "2590 notes/h, 61 authors",
+          "94 ms"
         ]
       },
       "wss://relay.primal.net": {
         "ok": true,
         "reason": "",
         "notes": [
-          "5527 notes/h, 23 authors",
-          "273 ms"
-        ]
-      },
-      "wss://relay.decentnewsroom.com": {
-        "ok": false,
-        "reason": "lost 1 of 4 signals",
-        "notes": [
-          "3636 notes/h, 1 authors",
-          "1112 ms"
+          "4320 notes/h, 32 authors",
+          "184 ms"
         ]
       },
       "wss://nostr.wecsats.io": {
         "ok": true,
         "reason": "",
         "notes": [
-          "854 notes/h, 97 authors",
-          "196 ms"
-        ]
-      },
-      "wss://rdc.feeds.relay.tools": {
-        "ok": false,
-        "reason": "rejected: restricted: not in this relay's web of trust; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "54 notes/h, 37 authors"
+          "243 notes/h, 93 authors",
+          "173 ms"
         ]
       },
       "wss://strfry.jeannesbryan.my.id": {
         "ok": true,
         "reason": "",
         "notes": [
-          "48 notes/h, 29 authors",
-          "370 ms"
+          "65 notes/h, 41 authors",
+          "399 ms"
         ]
       },
       "wss://bridge.tagomago.me": {
         "ok": true,
         "reason": "",
         "notes": [
-          "45 notes/h, 32 authors",
-          "220 ms"
-        ]
-      },
-      "wss://relay.libertas-primordium.com": {
-        "ok": false,
-        "reason": "rejected: blocked: relay is writable only by the operator; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "1 notes/h, 1 authors"
-        ]
-      },
-      "wss://relay.4evr.ink": {
-        "ok": false,
-        "reason": "rejected: blocked: this relay only accepts events from 4EVR; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "1 notes/h, 1 authors"
-        ]
-      },
-      "wss://nostrich.zonemix.tech": {
-        "ok": false,
-        "reason": "can't connect: Unexpected server response: 403",
-        "notes": []
-      },
-      "wss://relay.editwentyone.net": {
-        "ok": false,
-        "reason": "rejected: blocked: only notes signed by the owner of this relay are allowed; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "0 notes/h, 0 authors"
-        ]
-      },
-      "wss://relay.cesarbgoncalves.com.br": {
-        "ok": false,
-        "reason": "rejected: blocked: pubkey not in whitelist; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "0 notes/h, 0 authors"
-        ]
-      },
-      "wss://relay.redsh1ft.com": {
-        "ok": false,
-        "reason": "rejected: restricted: your pubkey is not in the whitelist; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "0 notes/h, 0 authors"
-        ]
-      },
-      "wss://relay.bitfest.uk": {
-        "ok": false,
-        "reason": "rejected: auth-required: you must be authenticated to post to this relay; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "0 notes/h, 0 authors"
-        ]
-      },
-      "wss://relay.yadha.net": {
-        "ok": false,
-        "reason": "rejected: auth-required: publishing requires NIP-42 auth; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "0 notes/h, 1 authors"
-        ]
-      },
-      "wss://xn.hashstr.com": {
-        "ok": false,
-        "reason": "doesn't store listings",
-        "notes": [
-          "0 notes/h, 0 authors",
-          "119 ms"
-        ]
-      },
-      "wss://relay.vertexlab.io": {
-        "ok": false,
-        "reason": "rejected: unsupported kind: we only support kinds 5312 to 5315: 35360, unsupported kind: we only support kinds 5312 to 5315: 23360; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "0 notes/h, 0 authors"
-        ]
-      },
-      "wss://freeewilll.xyz": {
-        "ok": false,
-        "reason": "rejected: blocked: pubkey 6599ceb43b40bdc8b8bd2d783341312606c35266f59ceeb9a1118a22281b9a2b not in whitelist; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "0 notes/h, 0 authors"
-        ]
-      },
-      "wss://relay.bulletinboard.online": {
-        "ok": false,
-        "reason": "rejected: blocked: relay only accepts kind:1 notes, kind:1111 comments and kind:9735 zap receipts; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "0 notes/h, 0 authors"
-        ]
-      },
-      "wss://relay.usefusion.ai": {
-        "ok": false,
-        "reason": "rejected: restricted: pubkey not authorized; closed the subscription: restricted: only kind 4 (DM) queries are allowed; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "0 notes/h, 0 authors"
-        ]
-      },
-      "wss://czas.top": {
-        "ok": false,
-        "reason": "rejected: public key does not have permission to write to relay; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
-        "notes": [
-          "0 notes/h, 3 authors"
+          "65 notes/h, 49 authors",
+          "230 ms"
         ]
       }
     }
