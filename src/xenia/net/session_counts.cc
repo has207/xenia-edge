@@ -19,13 +19,15 @@
 #include "xenia/net/nostr/event.h"
 #include "xenia/net/nostr/relay_pool.h"
 #include "xenia/net/session_listings.h"
+#include "xenia/net/title_servers/relay_store.h"
 
 namespace xe::net {
 namespace {
 
 // Listings dated further ahead don't count.
 constexpr int64_t kAheadSeconds = 60;
-// Listings beyond this many are left out, whoever publishes them.
+// Listings beyond this many are left out, whoever publishes them, and so are
+// players seen beyond as many.
 constexpr size_t kMaxListings = 10000;
 
 int64_t Now() {
@@ -49,6 +51,10 @@ struct SessionCounts::State {
         relays(this->config.relays) {}
 
   void Received(const nostr::Event& event) {
+    if (event.kind == title_servers::kPostKind) {
+      Played(event);
+      return;
+    }
     auto summary = ReadListingSummary(event);
     if (!summary || event.created_at > Now() + kAheadSeconds) {
       return;
@@ -72,13 +78,37 @@ struct SessionCounts::State {
     kept = {event.created_at, event.id, std::move(*summary)};
   }
 
-  // Drops the stale listings.
+  // Notes the author of |event| playing on a title server until it shows no
+  // longer that they still do.
+  void Played(const nostr::Event& event) {
+    const auto summary = title_servers::ReadPostSummary(event);
+    if (!summary || !summary->playing_until ||
+        event.created_at > Now() + kAheadSeconds) {
+      return;
+    }
+    const int64_t until = *summary->playing_until;
+    if (until <= Now()) {
+      return;
+    }
+    std::lock_guard lock(mutex);
+    std::pair key{summary->title_id, event.pubkey};
+    const auto found = seen.find(key);
+    if (found != seen.end()) {
+      found->second = std::max(found->second, until);
+    } else if (seen.size() < kMaxListings) {
+      seen.emplace(key, until);
+    }
+  }
+
+  // Drops the stale listings and the players no longer seen.
   Counts Count() {
-    const int64_t oldest = Now() - config.freshness.count();
+    const int64_t now = Now();
+    const int64_t oldest = now - config.freshness.count();
     std::lock_guard lock(mutex);
     std::erase_if(listings, [&](const auto& entry) {
       return entry.second.created_at < oldest;
     });
+    std::erase_if(seen, [&](const auto& entry) { return entry.second <= now; });
     Counts counts;
     // A host's sessions of a title hold the same players, such as a party and
     // the game it plays, so a host counts as many as its fullest session. A
@@ -98,6 +128,16 @@ struct SessionCounts::State {
     }
     for (const auto& [host, players] : fullest) {
       counts[host.first].players += players;
+    }
+    std::map<uint32_t, uint32_t> on_server;
+    for (const auto& [player, until] : seen) {
+      ++on_server[player.first];
+    }
+    // Those in the title's sessions play on its title server too.
+    for (const auto& [title_id, players] : on_server) {
+      auto& title = counts[title_id];
+      ++title.sessions;
+      title.players = std::max(title.players, players);
     }
     return counts;
   }
@@ -126,6 +166,9 @@ struct SessionCounts::State {
   std::mutex mutex;
   // By publisher and session.
   std::map<std::pair<nostr::PublicKey, std::string>, Listing> listings;
+  // Until when each player was seen on each title's server, by title and the
+  // key they post with.
+  std::map<std::pair<uint32_t, nostr::PublicKey>, int64_t> seen;
 
   std::mutex stop_mutex;
   std::condition_variable stop_cv;
@@ -141,7 +184,7 @@ SessionCounts::SessionCounts(Config config,
   filter.kinds = {kSessionListingKind};
   filter.since = Now() - state->config.freshness.count();
   state->subscription = state->relays.Subscribe(
-      {filter},
+      {filter, title_servers::PlayingFilter()},
       {[state](const nostr::Event& event) { state->Received(event); }, {}});
   state->thread = std::thread([state] { state->Run(); });
 }

@@ -9,6 +9,7 @@
 
 #include <chrono>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <vector>
@@ -18,6 +19,7 @@
 #include "xenia/net/nostr/testing/fake_relay.h"
 #include "xenia/net/session_counts.h"
 #include "xenia/net/session_listings.h"
+#include "xenia/net/title_servers/relay_store.h"
 
 #include "third_party/catch/include/catch.hpp"
 
@@ -64,6 +66,24 @@ std::vector<std::vector<std::string>> Tags(std::string session,
     tags.push_back(std::move(slots));
   }
   return tags;
+}
+
+// A post of title |title| as a title server's player makes it, showing they
+// play until |until| unless it's nullopt.
+std::string PostJson(const nostr::Keys& keys, int64_t created_at,
+                     std::optional<int64_t> until,
+                     std::string title = "584109DD") {
+  nostr::Event event;
+  event.created_at = created_at;
+  event.kind = title_servers::kPostKind;
+  event.tags = {{"t", std::move(title)}, {"y", "ghost"}, {"z", "10"}};
+  if (until) {
+    event.tags.push_back({"l", "playing"});
+    event.tags.push_back({"expiration", std::to_string(*until)});
+  }
+  event.content = "sealed";
+  nostr::Sign(event, keys);
+  return nostr::EventJson(event);
 }
 
 SessionCounts::Config Fast(const FakeRelay& relay) {
@@ -198,6 +218,44 @@ TEST_CASE("Session counts drop listings that go stale", "[net][live][counts]") {
                   Tags("s1", "584109DD", {"1", "0", "1", "0"}), Now()));
   REQUIRE(WaitFor([&] { return !watcher.Latest().empty(); }));
   CHECK(WaitFor([&] { return watcher.Latest().empty(); }, 4s));
+}
+
+TEST_CASE("Session counts count the players seen on title servers",
+          "[net][live][counts]") {
+  FakeRelay relay;
+  const auto a = nostr::Keys::Generate(), b = nostr::Keys::Generate(),
+             c = nostr::Keys::Generate();
+  const int64_t now = Now();
+  // Two players now, one of them twice, and one of another title.
+  relay.AddStored(PostJson(a, now - 30, now + 150));
+  relay.AddStored(PostJson(a, now - 100, now + 80));
+  relay.AddStored(PostJson(b, now - 60, now + 60));
+  relay.AddStored(PostJson(c, now - 10, now + 170, "4D5307E6"));
+  // Gone, and not showing that they play.
+  relay.AddStored(PostJson(c, now - 200, now - 20));
+  relay.AddStored(PostJson(c, now - 10, std::nullopt));
+  // A session of one of them, whose player is on the title server too.
+  relay.AddStored(
+      ListingJson(a, Tags("s1", "584109DD", {"3", "0", "1", "0"}), now - 5));
+
+  Watcher watcher(Fast(relay));
+  // The title server is one more session, of everyone on it.
+  const Counts expected = {{kFinalFight, Title{2, 2, 3}},
+                           {0x4D5307E6, Title{1, 1, 0}}};
+  CHECK(WaitFor([&] { return watcher.Latest() == expected; }));
+}
+
+TEST_CASE("Session counts drop players no longer seen", "[net][live][counts]") {
+  FakeRelay relay;
+  Watcher watcher(Fast(relay));
+  REQUIRE(WaitFor([&] { return !relay.requests().empty(); }));
+  // Seen for a second at least, whenever in the second it comes.
+  relay.SendToSubscriptions(
+      PostJson(nostr::Keys::Generate(), Now(), Now() + 2));
+  REQUIRE(WaitFor([&] {
+    return watcher.Latest() == Counts{{kFinalFight, Title{1, 1, 0}}};
+  }));
+  CHECK(WaitFor([&] { return watcher.Latest().empty(); }, 5s));
 }
 
 TEST_CASE("Session counts report only changes", "[net][live][counts]") {

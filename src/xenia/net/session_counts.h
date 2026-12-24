@@ -20,14 +20,17 @@
 
 namespace xe::net {
 
-// The Live sessions listed on Nostr relays now, counted by title from what
-// anyone can read of their listings. Every title's are counted, whoever has
-// it. It connects to the relays when made.
+// The Live sessions listed on Nostr relays now, and the players seen on title
+// servers, counted by title from what anyone can read of their listings and
+// posts. Every title's are counted, whoever has it. It connects to the relays
+// when made.
 class SessionCounts {
  public:
   struct Title {
+    // A title server counts as one, of everyone seen on it.
     uint32_t sessions = 0;
-    // The filled slots of each host's fullest session.
+    // The filled slots of each host's fullest session, or those seen on the
+    // title server when more.
     uint32_t players = 0;
     uint32_t open_public_slots = 0;
     bool operator==(const Title&) const = default;
