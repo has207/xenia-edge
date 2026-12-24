@@ -45,7 +45,7 @@ constexpr auto kPublishWindow = std::chrono::seconds(60);
 constexpr size_t kMaxQueued = 64;
 constexpr size_t kMaxSent = 256;
 constexpr size_t kMaxSeen = 1024;
-// A connection that lasted this long starts its retries over.
+// A connection or subscription that lasted this long starts its retries over.
 constexpr auto kStableConnection = std::chrono::seconds(60);
 
 int RandomBytes(void*, unsigned char* output, size_t size) {
@@ -77,7 +77,7 @@ bool Matches(const Filter& filter, const Event& event) {
   return true;
 }
 
-// Rejections that will repeat for every event of the kind.
+// Rejections that will repeat for every event of the kind or subscription.
 bool Permanent(std::string_view message) {
   return message.starts_with("blocked:") ||
          message.starts_with("restricted:") ||
@@ -197,6 +197,7 @@ class RelayPool::Relay {
   }
 
   void Unsubscribe(RelayPool::SubscriptionId id) {
+    closed_.erase(id);
     if (phase_ == Phase::kOpen) {
       SendText(CloseMessage(SubscriptionName(id)));
     }
@@ -218,6 +219,16 @@ class RelayPool::Relay {
 
  private:
   enum class Phase { kWaiting, kConnecting, kTls, kUpgrading, kOpen };
+
+  // A subscription the relay closed on this connection.
+  struct ClosedSubscription {
+    ClosedSubscription(asio::io_context& io, std::chrono::milliseconds retry)
+        : timer(io), retry(retry) {}
+    asio::steady_timer timer;
+    std::chrono::milliseconds retry;
+    bool waiting = false;
+    Clock::time_point subscribed;
+  };
 
   void Connect() {
     phase_ = Phase::kConnecting;
@@ -547,8 +558,7 @@ class RelayPool::Relay {
         }
         break;
       case RelayMessage::Type::kClosed:
-        XELOGD("Nostr: {} closed subscription {}: {}", text_,
-               message->subscription, message->message);
+        Closed(message->subscription, message->message);
         break;
       case RelayMessage::Type::kNotice:
         XELOGD("Nostr: {} notice: {}", text_, message->message);
@@ -556,6 +566,51 @@ class RelayPool::Relay {
       case RelayMessage::Type::kAuth:
         break;
     }
+  }
+
+  void Closed(const std::string& name, const std::string& reason) {
+    const auto id = ParseSubscriptionName(name);
+    // Relays may confirm that one was unsubscribed.
+    if (!id || !pool_.subscriptions.contains(*id)) {
+      return;
+    }
+    if (Permanent(reason)) {
+      if (!refused_) {
+        refused_ = true;
+        XELOGW("Nostr: {} won't take subscriptions: {}", text_, reason);
+      }
+    } else {
+      XELOGD("Nostr: {} closed subscription {}: {}", text_, name, reason);
+      SubscribeAgain(*id);
+    }
+    // The handler may unsubscribe.
+    pool_.EndOfStored(name, text_);
+  }
+
+  void SubscribeAgain(RelayPool::SubscriptionId id) {
+    auto& closed = closed_.try_emplace(id, pool_.io, pool_.timing.first_retry)
+                       .first->second;
+    if (closed.waiting) {
+      return;
+    }
+    if (Clock::now() - closed.subscribed >= kStableConnection) {
+      closed.retry = pool_.timing.first_retry;
+    }
+    closed.waiting = true;
+    closed.timer.expires_after(closed.retry);
+    closed.retry = std::min(closed.retry * 2, pool_.timing.max_retry);
+    const uint64_t attempt = attempt_;
+    closed.timer.async_wait([this, attempt, id](const asio::error_code& error) {
+      const auto subscription = pool_.subscriptions.find(id);
+      const auto closed = closed_.find(id);
+      if (error || attempt != attempt_ || closed == closed_.end() ||
+          subscription == pool_.subscriptions.end()) {
+        return;
+      }
+      closed->second.waiting = false;
+      closed->second.subscribed = Clock::now();
+      Subscribe(id, subscription->second.filters);
+    });
   }
 
   void Rejected(const EventId& id, const std::string& reason) {
@@ -627,6 +682,7 @@ class RelayPool::Relay {
     ResetTls();
     writes_.clear();
     unanswered_.clear();
+    closed_.clear();
     head_.clear();
     reader_ = websocket::FrameReader(kMaxMessage);
     const uint64_t attempt = attempt_;
@@ -667,6 +723,9 @@ class RelayPool::Relay {
   // Sent events no OK message has answered yet.
   std::set<EventId> unanswered_;
   std::set<uint32_t> blocked_kinds_;
+  std::map<RelayPool::SubscriptionId, ClosedSubscription> closed_;
+  // Whether it logged that the relay blocks subscriptions.
+  bool refused_ = false;
 };
 
 void RelayPool::State::Deliver(std::string_view name, const Event& event) {

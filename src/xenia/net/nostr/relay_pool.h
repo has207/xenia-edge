@@ -26,8 +26,9 @@ namespace xe::net::nostr {
 std::vector<std::string> SplitRelayList(std::string_view text);
 
 // Connections to a set of relays, kept open on a thread of the pool's own.
-// Subscriptions go to every relay and again after each reconnect and every
-// verified event that matches one reaches its handler once.
+// Subscriptions go to every relay, again after each reconnect and a while after
+// a relay closes them, and every verified event that matches one reaches its
+// handler once.
 class RelayPool {
  public:
   struct Timing {
@@ -42,7 +43,8 @@ class RelayPool {
   // Both run on the pool's thread.
   struct Handlers {
     std::function<void(const Event& event)> event;
-    // |relay| has sent everything it stored that matches.
+    // |relay| has sent everything it stored that matches, or closed the
+    // subscription.
     std::function<void(std::string_view relay)> end_of_stored;
   };
 

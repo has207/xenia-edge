@@ -106,6 +106,24 @@ class FakeRelay {
     rejected_[kind] = std::move(reason);
   }
 
+  // Closes the subscriptions it has with |reason|, as it does new ones until
+  // Allow.
+  void Refuse(std::string reason) {
+    asio::post(io_, [this, reason = std::move(reason)] {
+      refusal_ = reason;
+      for (auto& connection : connections_) {
+        for (const auto& subscription : connection->subscriptions) {
+          Send(connection,
+               "[\"CLOSED\",\"" + subscription + "\",\"" + refusal_ + "\"]");
+        }
+        connection->subscriptions.clear();
+      }
+    });
+  }
+  void Allow() {
+    asio::post(io_, [this] { refusal_.clear(); });
+  }
+
   // Keeps the events it takes from now on and sends them to new
   // subscriptions, only the newest of an addressable event.
   void Store() {
@@ -132,6 +150,12 @@ class FakeRelay {
   // Stops answering anything, pings included.
   void Mute() {
     asio::post(io_, [this] { muted_ = true; });
+  }
+
+  // Sends what it holds to new subscriptions, and that it sent it all, only
+  // after |delay|.
+  void Delay(std::chrono::milliseconds delay) {
+    asio::post(io_, [this, delay] { delay_ = delay; });
   }
 
   // Sends |event_json| to every subscription as is.
@@ -288,7 +312,6 @@ class FakeRelay {
     const std::string type = message[0].GetString();
     if (type == "REQ") {
       const std::string subscription = message[1].GetString();
-      connection->subscriptions.push_back(subscription);
       std::vector<std::string> stored;
       {
         std::lock_guard lock(mutex_);
@@ -297,10 +320,30 @@ class FakeRelay {
           stored.push_back(json);
         }
       }
-      for (const auto& json : stored) {
-        Send(connection, "[\"EVENT\",\"" + subscription + "\"," + json + "]");
+      if (!refusal_.empty()) {
+        Send(connection,
+             "[\"CLOSED\",\"" + subscription + "\",\"" + refusal_ + "\"]");
+        return;
       }
-      Send(connection, "[\"EOSE\",\"" + subscription + "\"]");
+      connection->subscriptions.push_back(subscription);
+      auto answer = [this, connection, subscription,
+                     stored = std::move(stored)] {
+        for (const auto& json : stored) {
+          Send(connection, "[\"EVENT\",\"" + subscription + "\"," + json + "]");
+        }
+        Send(connection, "[\"EOSE\",\"" + subscription + "\"]");
+      };
+      if (delay_.count()) {
+        auto timer = std::make_shared<asio::steady_timer>(io_, delay_);
+        timer->async_wait(
+            [timer, answer = std::move(answer)](const asio::error_code& error) {
+              if (!error) {
+                answer();
+              }
+            });
+      } else {
+        answer();
+      }
     } else if (type == "CLOSE") {
       const std::string subscription = message[1].GetString();
       std::erase(connection->subscriptions, subscription);
@@ -379,6 +422,8 @@ class FakeRelay {
   // Used on the relay's thread only.
   bool answering_;
   bool muted_ = false;
+  std::chrono::milliseconds delay_{0};
+  std::string refusal_;
   std::vector<ConnectionPtr> connections_;
 
   std::mutex mutex_;

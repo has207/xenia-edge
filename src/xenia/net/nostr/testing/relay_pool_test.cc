@@ -168,6 +168,63 @@ TEST_CASE("Subscriptions come back after a reconnect", "[nostr]") {
   REQUIRE(WaitFor([&] { return heard.event_count() == 1; }));
 }
 
+TEST_CASE("Subscriptions a relay closes come back", "[nostr]") {
+  FakeRelay relay;
+  RelayPool pool({relay.url()}, Fast());
+  Heard heard;
+  pool.Subscribe({RoomFilter("room")}, heard.Handlers());
+  REQUIRE(WaitFor([&] { return heard.end_count() == 1; }));
+
+  relay.Refuse("rate-limited: slow down");
+  REQUIRE(WaitFor([&] { return relay.requests().size() >= 4; }));
+  relay.Allow();
+  const auto keys = Keys::Generate();
+  int published = 0;
+  REQUIRE(WaitFor([&] {
+    pool.Publish(Signed(keys, kKind, "room", std::to_string(published++)));
+    std::this_thread::sleep_for(20ms);
+    return heard.event_count() > 0;
+  }));
+  CHECK(relay.accepted() == 1);
+  const size_t requests = relay.requests().size();
+  std::this_thread::sleep_for(200ms);
+  CHECK(relay.requests().size() == requests);
+}
+
+TEST_CASE("Subscriptions a relay blocks wait for the next connection",
+          "[nostr]") {
+  FakeRelay relay;
+  relay.Refuse("auth-required: log in first");
+  RelayPool pool({relay.url()}, Fast());
+  Heard heard;
+  pool.Subscribe({RoomFilter("room")}, heard.Handlers());
+  REQUIRE(WaitFor([&] { return relay.requests().size() == 1; }));
+  std::this_thread::sleep_for(200ms);
+  CHECK(relay.requests().size() == 1);
+  // It has nothing to send.
+  CHECK(heard.end_count() == 1);
+
+  relay.Allow();
+  relay.DropConnections();
+  REQUIRE(WaitFor([&] { return relay.requests().size() == 2; }));
+  REQUIRE(WaitFor([&] { return heard.end_count() == 2; }));
+}
+
+TEST_CASE("A closed subscription doesn't come back once it's gone", "[nostr]") {
+  FakeRelay relay;
+  RelayPool::Timing timing = Fast();
+  timing.first_retry = 100ms;
+  RelayPool pool({relay.url()}, timing);
+  Heard heard;
+  const auto id = pool.Subscribe({RoomFilter("room")}, heard.Handlers());
+  REQUIRE(WaitFor([&] { return heard.end_count() == 1; }));
+  relay.Refuse("error: restarting");
+  std::this_thread::sleep_for(30ms);
+  pool.Unsubscribe(id);
+  std::this_thread::sleep_for(250ms);
+  CHECK(relay.requests().size() == 1);
+}
+
 TEST_CASE("A kind a relay blocks isn't sent to it again", "[nostr]") {
   FakeRelay relay;
   relay.Reject(kKind, "blocked: kind not allowed");

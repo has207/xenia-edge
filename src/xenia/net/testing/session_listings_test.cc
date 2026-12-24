@@ -314,6 +314,31 @@ TEST_CASE(
   }
 }
 
+TEST_CASE("Searches don't wait for relays that refuse them",
+          "[net][live][listings]") {
+  for (const char* reason : {"rate-limited: slow down", "blocked: no"}) {
+    FakeRelay relay, refusing;
+    relay.Store();
+    refusing.Refuse(reason);
+    Instance host(relay);
+    host.listings.List(kId, Listing({1}));
+    host.Publish(relay, 1);
+
+    nostr::RelayPool relays({relay.url(), refusing.url()}, FastRelays());
+    REQUIRE(WaitFor([&] { return relays.connected() == 2; }));
+    SessionListings listings(relays, Fast());
+    std::optional<Details> found;
+    const auto started = std::chrono::steady_clock::now();
+    listings.Search([&](Details details) { found = std::move(details); });
+    REQUIRE(WaitFor([&] {
+      listings.Tick();
+      return found.has_value();
+    }));
+    CHECK(std::chrono::steady_clock::now() - started < 1s);
+    CHECK(*found == Details{{1}});
+  }
+}
+
 TEST_CASE("Searches under way end with nothing when the listings go",
           "[net][live][listings]") {
   FakeRelay relay;
