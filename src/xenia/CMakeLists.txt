@@ -42,8 +42,4 @@ endif()
 add_subdirectory(vfs)
 add_subdirectory(app/discord)
 add_subdirectory(app)
-
-if(WIN32)
-  add_subdirectory(apu/xaudio2)
-endif()
 add_subdirectory(hid/keyboard)

@@ -144,9 +144,10 @@ DEFINE_bool(allow_game_relative_writes, false,
 // Emulator rather than in xenia_main.cc - the trace dumps, trace viewers and
 // demos all host an Emulator without linking the app.
 #if XE_PLATFORM_WIN32
-#define APU_OPTIONS "[xaudio2, sdl, nop]"
+#define APU_OPTIONS "[sdl, nop]"
 #define GPU_OPTIONS "[vulkan, null]"
-DEFINE_string(apu, "xaudio2", "Audio system. Use: " APU_OPTIONS, "APU");
+DEFINE_string(apu, "sdl", "Audio system. Use: " APU_OPTIONS, "APU");
+UPDATE_from_string(apu, 2026, 12, 24, 17, "xaudio2");
 DEFINE_string(gpu, "vulkan", "Graphics system. Use: " GPU_OPTIONS, "GPU");
 UPDATE_from_string(gpu, 2026, 11, 30, 1, "d3d12");
 #elif XE_PLATFORM_MAC

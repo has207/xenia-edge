@@ -111,7 +111,6 @@ endif()
 
 if(WIN32)
   target_link_libraries(xenia-app PRIVATE
-    xenia-apu-xaudio2
     xenia-hid-keyboard
     uxtheme
   )

@@ -114,8 +114,8 @@ void AudioSystem::WorkerThreadMain() {
   };
 
   // The host mixer finishes a client's frames on its own coarse cadence,
-  // but Xenos audio subsystem operates at 5.333ms interval (see
-  // xaudio2_audio_driver.cc) Interval scales inversely with guest_time_scalar.
+  // but Xenos audio subsystem operates at 5.333ms interval. Interval scales
+  // inversely with guest_time_scalar.
   // We therefore pace pumps to each client's next_pump_us deadline and use
   // the semaphore only to count the frames the host has finished. Pumps due
   // while the host queue is full are skipped.

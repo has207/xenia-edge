@@ -54,7 +54,8 @@ inline const std::vector<CvarAlias>& GetCvarAliases() {
 #if XE_PLATFORM_WIN32
       {"gpu", "any", "gpu", "vulkan"},
       {"gpu", "d3d12", "gpu", "vulkan"},
-      {"apu", "any", "apu", "xaudio2"},
+      {"apu", "any", "apu", "sdl"},
+      {"apu", "xaudio2", "apu", "sdl"},
       {"hid", "any", "hid", "sdl"},
 #elif XE_PLATFORM_LINUX
       {"gpu", "any", "gpu", "vulkan"},
@@ -320,7 +321,7 @@ GetKnownEnumOptions() {
     std::map<std::string, std::vector<std::string>> m = {
 #if XE_PLATFORM_WIN32
         {"gpu", {"vulkan", "null"}},
-        {"apu", {"xaudio2", "sdl", "nop"}},
+        {"apu", {"sdl", "nop"}},
         {"hid", {"sdl", "nop"}},
 #elif XE_PLATFORM_LINUX
         {"gpu", {"vulkan", "null"}},
