@@ -1,0 +1,469 @@
+{
+  "relays": {
+    "wss://nos.lol": {
+      "status": "listed",
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": true
+        }
+      ],
+      "operator": "c5fadeb5d90d68baffc631455a07ca340ccf1e31110955e16d45eb5f87147cd9",
+      "wasListed": true
+    },
+    "wss://nostr.mom": {
+      "status": "listed",
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": true
+        }
+      ],
+      "operator": "c5fadeb5d90d68baffc631455a07ca340ccf1e31110955e16d45eb5f87147cd9",
+      "wasListed": true
+    },
+    "wss://offchain.pub": {
+      "status": "listed",
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": true
+        }
+      ],
+      "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
+      "wasListed": true
+    },
+    "wss://nostr.bitcoiner.social": {
+      "status": "listed",
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": true
+        }
+      ],
+      "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
+      "wasListed": true
+    },
+    "wss://relay.nostr.net": {
+      "status": "listed",
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": false,
+          "reason": "lost 1 of 4 signals"
+        }
+      ],
+      "operator": "efe5d120df0cc290fa748727fb45ac487caad346d4f2293ab069e8f01fc51981",
+      "wasListed": true
+    },
+    "wss://yabu.me": {
+      "status": "listed",
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": false,
+          "reason": "rejected: blocked: ASN 16509 not allowed; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings"
+        }
+      ],
+      "operator": "b707d6be7fd9cc9e1aee83e81c3994156cfcf74ded5b09111930fdeeeb5a0c20",
+      "wasListed": true
+    },
+    "wss://relay.ditto.pub": {
+      "status": "listed",
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": true
+        }
+      ],
+      "operator": "0461fcbecc4c3374439932d6b8f11269ccdb7cc973ad7a50ae362db135a474dd",
+      "wasListed": true
+    },
+    "wss://relay.snort.social": {
+      "status": "listed",
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": true
+        }
+      ],
+      "wasListed": true
+    },
+    "wss://relay.primal.net": {
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": true
+        }
+      ],
+      "operator": "dd9b989dfe5e0840a92538f3e9f84f674e5f17ab05932efbacb4d8e6c905f302",
+      "status": "trial"
+    },
+    "wss://relay.decentnewsroom.com": {
+      "checks": [],
+      "operator": "d475ce4b3977507130f42c7f86346ef936800f3ae74d5ecf8089280cdc1923e9",
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://nostr.wecsats.io": {
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": true
+        }
+      ],
+      "operator": "8b0548c57067522b615b19aa1e0f2693571d5f68724eb7eab009af03d0e2ccab",
+      "status": "trial"
+    },
+    "wss://rdc.feeds.relay.tools": {
+      "checks": [],
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://strfry.jeannesbryan.my.id": {
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": true
+        }
+      ],
+      "operator": "16bce6ed5b498e1f794a6d2f1b494e08f6f188a41733d4915eec6c2520b39ac7",
+      "status": "trial"
+    },
+    "wss://bridge.tagomago.me": {
+      "checks": [
+        {
+          "date": "2026-12-24",
+          "ok": true
+        }
+      ],
+      "status": "trial"
+    },
+    "wss://relay.libertas-primordium.com": {
+      "checks": [],
+      "operator": "e4e847f9b3e29e930b3f05218767828f8ddd5ac177f5ad46a6616f52e5c37d6d",
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://relay.4evr.ink": {
+      "checks": [],
+      "operator": "e6bef2fc320df7af871d5f44b86d0e45fa6e137e587dc617a439e05b426dd328",
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://nostrich.zonemix.tech": {
+      "checks": [],
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://relay.editwentyone.net": {
+      "checks": [],
+      "operator": "fff19947841c84c567401f2fe5728b19a76d7cc5d46d0e3cd029df37ff20545e",
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://relay.cesarbgoncalves.com.br": {
+      "checks": [],
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://relay.redsh1ft.com": {
+      "checks": [],
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://relay.bitfest.uk": {
+      "checks": [],
+      "operator": "1944e6c8fd88a9cc948310de5aee0886f49c3c5b69f96bdb79401dd41d77853a",
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://relay.yadha.net": {
+      "checks": [],
+      "operator": "9b62d4fde9ffbd417f0bb051dc5c93242d688f80fed03acfddf5ca86b70803c0",
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://xn.hashstr.com": {
+      "checks": [],
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://relay.vertexlab.io": {
+      "checks": [],
+      "operator": "b0565a0d950477811f35ff76e5981ede67a90469a97feec13dc17f36290debfe",
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://freeewilll.xyz": {
+      "checks": [],
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://relay.bulletinboard.online": {
+      "checks": [],
+      "operator": "5cdedcc88ad977ee445451aaa32a122454c503cb65a1129f3cb38d977a367a4e",
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://relay.usefusion.ai": {
+      "checks": [],
+      "operator": "5f3a52d8027cdde03a41857e98224dafd69495204d93071199aa86921aa02674",
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    },
+    "wss://czas.top": {
+      "checks": [],
+      "operator": "814f25417bb4654abc0e63c0f5e9d87b49e13caf4031f597241fdcd01254f2c5",
+      "drops": 1,
+      "retry": "2027-01-23",
+      "status": "dropped"
+    }
+  },
+  "policy": {
+    "target": 8,
+    "maxListed": 12,
+    "trials": 4,
+    "checks": 7,
+    "maxFailures": 5
+  },
+  "run": {
+    "time": "2026-12-24T06:05:20.984Z",
+    "counted": true,
+    "results": {
+      "wss://nos.lol": {
+        "ok": true,
+        "reason": "",
+        "notes": [
+          "690 notes/h, 81 authors",
+          "248 ms"
+        ]
+      },
+      "wss://nostr.mom": {
+        "ok": true,
+        "reason": "",
+        "notes": [
+          "179 notes/h, 68 authors",
+          "272 ms"
+        ]
+      },
+      "wss://offchain.pub": {
+        "ok": true,
+        "reason": "",
+        "notes": [
+          "1765 notes/h, 36 authors",
+          "137 ms"
+        ]
+      },
+      "wss://nostr.bitcoiner.social": {
+        "ok": true,
+        "reason": "",
+        "notes": [
+          "410 notes/h, 90 authors",
+          "118 ms"
+        ]
+      },
+      "wss://relay.nostr.net": {
+        "ok": false,
+        "reason": "lost 1 of 4 signals",
+        "notes": [
+          "647 notes/h, 70 authors",
+          "359 ms"
+        ]
+      },
+      "wss://yabu.me": {
+        "ok": false,
+        "reason": "rejected: blocked: ASN 16509 not allowed; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "190 notes/h, 46 authors"
+        ]
+      },
+      "wss://relay.ditto.pub": {
+        "ok": true,
+        "reason": "",
+        "notes": [
+          "1457 notes/h, 86 authors",
+          "96 ms"
+        ]
+      },
+      "wss://relay.snort.social": {
+        "ok": true,
+        "reason": "",
+        "notes": [
+          "3051 notes/h, 83 authors",
+          "169 ms"
+        ]
+      },
+      "wss://relay.primal.net": {
+        "ok": true,
+        "reason": "",
+        "notes": [
+          "5527 notes/h, 23 authors",
+          "273 ms"
+        ]
+      },
+      "wss://relay.decentnewsroom.com": {
+        "ok": false,
+        "reason": "lost 1 of 4 signals",
+        "notes": [
+          "3636 notes/h, 1 authors",
+          "1112 ms"
+        ]
+      },
+      "wss://nostr.wecsats.io": {
+        "ok": true,
+        "reason": "",
+        "notes": [
+          "854 notes/h, 97 authors",
+          "196 ms"
+        ]
+      },
+      "wss://rdc.feeds.relay.tools": {
+        "ok": false,
+        "reason": "rejected: restricted: not in this relay's web of trust; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "54 notes/h, 37 authors"
+        ]
+      },
+      "wss://strfry.jeannesbryan.my.id": {
+        "ok": true,
+        "reason": "",
+        "notes": [
+          "48 notes/h, 29 authors",
+          "370 ms"
+        ]
+      },
+      "wss://bridge.tagomago.me": {
+        "ok": true,
+        "reason": "",
+        "notes": [
+          "45 notes/h, 32 authors",
+          "220 ms"
+        ]
+      },
+      "wss://relay.libertas-primordium.com": {
+        "ok": false,
+        "reason": "rejected: blocked: relay is writable only by the operator; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "1 notes/h, 1 authors"
+        ]
+      },
+      "wss://relay.4evr.ink": {
+        "ok": false,
+        "reason": "rejected: blocked: this relay only accepts events from 4EVR; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "1 notes/h, 1 authors"
+        ]
+      },
+      "wss://nostrich.zonemix.tech": {
+        "ok": false,
+        "reason": "can't connect: Unexpected server response: 403",
+        "notes": []
+      },
+      "wss://relay.editwentyone.net": {
+        "ok": false,
+        "reason": "rejected: blocked: only notes signed by the owner of this relay are allowed; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "0 notes/h, 0 authors"
+        ]
+      },
+      "wss://relay.cesarbgoncalves.com.br": {
+        "ok": false,
+        "reason": "rejected: blocked: pubkey not in whitelist; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "0 notes/h, 0 authors"
+        ]
+      },
+      "wss://relay.redsh1ft.com": {
+        "ok": false,
+        "reason": "rejected: restricted: your pubkey is not in the whitelist; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "0 notes/h, 0 authors"
+        ]
+      },
+      "wss://relay.bitfest.uk": {
+        "ok": false,
+        "reason": "rejected: auth-required: you must be authenticated to post to this relay; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "0 notes/h, 0 authors"
+        ]
+      },
+      "wss://relay.yadha.net": {
+        "ok": false,
+        "reason": "rejected: auth-required: publishing requires NIP-42 auth; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "0 notes/h, 1 authors"
+        ]
+      },
+      "wss://xn.hashstr.com": {
+        "ok": false,
+        "reason": "doesn't store listings",
+        "notes": [
+          "0 notes/h, 0 authors",
+          "119 ms"
+        ]
+      },
+      "wss://relay.vertexlab.io": {
+        "ok": false,
+        "reason": "rejected: unsupported kind: we only support kinds 5312 to 5315: 35360, unsupported kind: we only support kinds 5312 to 5315: 23360; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "0 notes/h, 0 authors"
+        ]
+      },
+      "wss://freeewilll.xyz": {
+        "ok": false,
+        "reason": "rejected: blocked: pubkey 6599ceb43b40bdc8b8bd2d783341312606c35266f59ceeb9a1118a22281b9a2b not in whitelist; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "0 notes/h, 0 authors"
+        ]
+      },
+      "wss://relay.bulletinboard.online": {
+        "ok": false,
+        "reason": "rejected: blocked: relay only accepts kind:1 notes, kind:1111 comments and kind:9735 zap receipts; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "0 notes/h, 0 authors"
+        ]
+      },
+      "wss://relay.usefusion.ai": {
+        "ok": false,
+        "reason": "rejected: restricted: pubkey not authorized; closed the subscription: restricted: only kind 4 (DM) queries are allowed; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "0 notes/h, 0 authors"
+        ]
+      },
+      "wss://czas.top": {
+        "ok": false,
+        "reason": "rejected: public key does not have permission to write to relay; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings",
+        "notes": [
+          "0 notes/h, 3 authors"
+        ]
+      }
+    }
+  },
+  "log": [
+    {
+      "time": "2026-12-24T06:05:20.984Z",
+      "changes": [
+        "Trying wss://relay.primal.net",
+        "Trying wss://nostr.wecsats.io",
+        "Trying wss://strfry.jeannesbryan.my.id",
+        "Trying wss://bridge.tagomago.me"
+      ]
+    }
+  ]
+}
