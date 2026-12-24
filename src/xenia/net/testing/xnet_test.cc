@@ -851,6 +851,64 @@ TEST_CASE("XNet carries datagrams to and from title servers", "[net][xnet]") {
   CHECK(error == kWsaTimedOut);
 }
 
+TEST_CASE("XNet serves title servers in-process", "[net][xnet]") {
+  struct Echo final : TitleServer {
+    std::string_view name() const override { return "Echo"; }
+    void Receive(const std::shared_ptr<Client>& client, uint16_t port,
+                 std::span<const uint8_t> datagram) override {
+      clients.push_back(client);
+      client->Send(port, datagram);
+    }
+    std::vector<std::shared_ptr<Client>> clients;
+  };
+  Pair pair;
+  auto echo = std::make_shared<Echo>();
+  // TEST-NET-1, which nothing leaves the process for.
+  constexpr uint32_t kServer = 0xC0000201;
+  pair.a->ServeTitle(kServer, echo);
+  uint32_t server;
+  REQUIRE(pair.a->MapServer(kServer, 1, server) == 0);
+  CHECK(pair.a->Serves(kServer));
+  CHECK(!pair.a->Serves(kServer + 1));
+  // So streams don't leave for its address on the internet.
+  CHECK(!pair.a->Server(server));
+  auto port = Bind(*pair.a, 1001, false);
+  auto other = Bind(*pair.a, 1002, false);
+  REQUIRE(port);
+  REQUIRE(other);
+
+  const std::vector<uint8_t> data{0, 1, 2, 3};
+  const int size = static_cast<int>(data.size());
+  uint32_t error = 0;
+  REQUIRE(port->Send({server, 1000}, data, error) == size);
+  std::array<uint8_t, 32> buffer{};
+  Endpoint source;
+  REQUIRE(port->Receive(buffer, false, source, 5000, error) == size);
+  CHECK(source == Endpoint{server, 1000});
+  CHECK(std::vector<uint8_t>(buffer.begin(), buffer.begin() + size) == data);
+
+  // Each socket is one client of the server.
+  REQUIRE(port->Send({server, 1000}, data, error) == size);
+  REQUIRE(other->Send({server, 1000}, data, error) == size);
+  REQUIRE(echo->clients.size() == 3);
+  CHECK(echo->clients[1] == echo->clients[0]);
+  CHECK(echo->clients[2] != echo->clients[0]);
+  CHECK(other->Receive(buffer, false, source, 5000, error) == size);
+
+  // A closed socket's client sends nowhere.
+  port->Close();
+  port.reset();
+  echo->clients[0]->Send(1000, data);
+  CHECK(other->Receive(buffer, false, source, 100, error) == -1);
+  CHECK(error == kWsaTimedOut);
+
+  // Nor does the server outlive XNet, whatever sockets are left.
+  const std::weak_ptr<Echo> served = echo;
+  echo.reset();
+  pair.a.reset();
+  CHECK(served.expired());
+}
+
 TEST_CASE("XNet reports addresses it has not mapped as lost", "[net][xnet]") {
   Pair pair;
   // 4D5307EA polls the broadcast address and waits while it reads idle.

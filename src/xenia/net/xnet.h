@@ -17,6 +17,7 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string_view>
 #include <vector>
 
 #include "xenia/net/packet_transport.h"
@@ -220,6 +221,27 @@ class XNetService {
   virtual void Stop() = 0;
 };
 
+// A publisher's server that titles reach through Live, served in-process in
+// its place.
+class TitleServer {
+ public:
+  // One of the title's sockets, as the server sees it.
+  class Client {
+   public:
+    virtual ~Client() = default;
+    // Sends from the server's |port|, or nothing once the socket closed.
+    virtual void Send(uint16_t port, std::span<const uint8_t> datagram) = 0;
+  };
+
+  virtual ~TitleServer() = default;
+  // The name of the title it serves, for logs.
+  virtual std::string_view name() const = 0;
+  // What |client| sent to the server's |port|, on the thread sending it with
+  // XNet unlocked.
+  virtual void Receive(const std::shared_ptr<Client>& client, uint16_t port,
+                       std::span<const uint8_t> datagram) = 0;
+};
+
 // One console's XNet: its keys, the peers it mapped to secure addresses and
 // the secure associations with them, run over a packet transport. Methods are
 // thread safe. Secure addresses are opaque handles in 0.0.0.0/8 that the guest
@@ -269,6 +291,10 @@ class XNet {
   uint32_t MapServer(uint32_t server, uint32_t service_id, uint32_t& secure);
   // The internet address of the title server mapped to |secure|.
   std::optional<uint32_t> Server(uint32_t secure) const;
+  // Datagrams to the title server at |server| go to |title_server| from now
+  // on, rather than to the internet.
+  void ServeTitle(uint32_t server, std::shared_ptr<TitleServer> title_server);
+  bool Serves(uint32_t server) const;
   // Releases a peer or title server address.
   uint32_t Unmap(uint32_t secure);
   uint32_t Connect(uint32_t secure);

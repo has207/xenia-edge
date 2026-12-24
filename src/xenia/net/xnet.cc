@@ -377,6 +377,8 @@ struct XNet::State {
     uint32_t service_id = 0;
   };
   std::map<uint32_t, ServerRoute> servers;
+  // Title servers served in-process, by their address.
+  std::map<uint32_t, std::shared_ptr<TitleServer>> served;
   uint32_t next_address = 1;
   Associations associations;
   std::map<std::pair<uint16_t, bool>, std::weak_ptr<Inbox>> ports;
@@ -1279,6 +1281,24 @@ class ServerSocket {
   std::jthread thread_;
 };
 
+// A port as a title server served in-process sees it.
+class ServedClient final : public TitleServer::Client {
+ public:
+  ServedClient(std::weak_ptr<Inbox> inbox, uint32_t server)
+      : inbox_(std::move(inbox)), server_(server) {}
+
+  void Send(uint16_t port, std::span<const uint8_t> datagram) override {
+    if (auto inbox = inbox_.lock()) {
+      inbox->Push({{server_, port}, {datagram.begin(), datagram.end()}});
+    }
+  }
+
+ private:
+  std::weak_ptr<Inbox> inbox_;
+  // The address the title knows the server by.
+  uint32_t server_;
+};
+
 class XNet::Port final : public XNetPort {
  public:
   Port(std::shared_ptr<State> state, std::shared_ptr<Inbox> inbox,
@@ -1336,7 +1356,7 @@ class XNet::Port final : public XNetPort {
         return -1;
       }
     }
-    std::lock_guard lock(state_->mutex);
+    std::unique_lock lock(state_->mutex);
     if (!state_->transport->healthy()) {
       error = kWsaNetworkDown;
       return -1;
@@ -1351,6 +1371,10 @@ class XNet::Port final : public XNetPort {
     } else {
       auto server = state_->servers.find(destination.address);
       if (server != state_->servers.end()) {
+        auto served = state_->served.find(server->second.server);
+        if (served != state_->served.end()) {
+          return SendToServed(lock, served->second, destination, bytes, error);
+        }
         return SendToServer(destination, server->second.server, bytes, error);
       }
       const bool loopback = destination.address == kLoopback;
@@ -1445,6 +1469,27 @@ class XNet::Port final : public XNetPort {
     return static_cast<int>(bytes.size());
   }
 
+  // Unlocks |lock| for the server.
+  int SendToServed(std::unique_lock<std::mutex>& lock,
+                   std::shared_ptr<TitleServer> title_server,
+                   Endpoint destination, std::span<const uint8_t> bytes,
+                   uint32_t& error) {
+    if (bytes.size() > kMaxDatagramSize) {
+      error = kWsaMessageSize;
+      return -1;
+    }
+    auto& client = clients_[destination.address];
+    if (!client) {
+      XELOGI("XNet: title server {:08X} is served in-process",
+             destination.address);
+      client = std::make_shared<ServedClient>(inbox_, destination.address);
+    }
+    const std::shared_ptr<TitleServer::Client> from = client;
+    lock.unlock();
+    title_server->Receive(from, destination.port, bytes);
+    return static_cast<int>(bytes.size());
+  }
+
   std::shared_ptr<State> state_;
   std::shared_ptr<Inbox> inbox_;
   uint16_t port_;
@@ -1452,6 +1497,9 @@ class XNet::Port final : public XNetPort {
   // Opened the first time the port sends to a title server. Guarded by the
   // mutex.
   std::shared_ptr<ServerSocket> servers_;
+  // What title servers served in-process know the port as, by the address
+  // the title reaches each at. Guarded by the mutex.
+  std::map<uint32_t, std::shared_ptr<ServedClient>> clients_;
 };
 
 class XNet::Stream final : public XNetStream {
@@ -1859,12 +1907,15 @@ XNet::~XNet() {
   state_->worker.join();
   std::shared_ptr<secure::PacketTransport> transport;
   std::function<void(std::span<const uint8_t>)> receiver;
+  std::map<uint32_t, std::shared_ptr<TitleServer>> served;
   {
     // Lookups end and services go without writing results once XNet is
-    // gone.
+    // gone, and so do the title servers served in-process.
     std::lock_guard lock(state_->mutex);
     state_->qos_lookups.clear();
     state_->services.clear();
+    served = std::move(state_->served);
+    state_->served.clear();
     // The transport closes and the frame receiver goes even while ports and
     // streams keep the state alive.
     transport =
@@ -2066,10 +2117,22 @@ uint32_t XNet::MapServer(uint32_t server, uint32_t service_id,
 std::optional<uint32_t> XNet::Server(uint32_t secure) const {
   std::lock_guard lock(state_->mutex);
   auto found = state_->servers.find(secure);
-  if (found == state_->servers.end()) {
+  if (found == state_->servers.end() ||
+      state_->served.contains(found->second.server)) {
     return std::nullopt;
   }
   return found->second.server;
+}
+
+void XNet::ServeTitle(uint32_t server,
+                      std::shared_ptr<TitleServer> title_server) {
+  std::lock_guard lock(state_->mutex);
+  state_->served[server] = std::move(title_server);
+}
+
+bool XNet::Serves(uint32_t server) const {
+  std::lock_guard lock(state_->mutex);
+  return state_->served.contains(server);
 }
 
 uint32_t XNet::Unmap(uint32_t secure) {
