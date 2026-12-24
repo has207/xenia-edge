@@ -1438,11 +1438,15 @@ class XNet::Port final : public XNetPort {
     source = packet.source;
     const size_t size = std::min(buffer.size(), packet.data.size());
     std::copy_n(packet.data.begin(), size, buffer.begin());
-    const bool truncated = size < packet.data.size();
+    const size_t length = packet.data.size();
     if (!peek) {
       inbox_->packets.pop_front();
     }
-    if (truncated) {
+    if (size < length) {
+      if (!peek) {
+        XELOGW("XNet: cut a {}-byte datagram to the {}-byte receive buffer",
+               length, size);
+      }
       error = kWsaMessageSize;
       return -1;
     }
