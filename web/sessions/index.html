@@ -152,14 +152,18 @@
   }
   .relay.open::before { background: var(--accent); }
   .relay.idle::before { background: none; box-shadow: inset 0 0 0 2px var(--accent); }
+  .server { margin: 6px 0 10px; }
+  a { color: var(--accent); }
+  .label a { justify-self: start; font-size: 12px; }
 </style>
 </head>
 <body>
 <main>
   <h1>Live sessions</h1>
-  <p class="lede">Xenia Edge sessions hosted over the internet right now, read
-    from the Nostr relays they're listed on. Select a title to see its
-    sessions, with the version each host runs and the settings it chose.</p>
+  <p class="lede">Xenia Edge sessions hosted over the internet right now, and
+    the players on the title servers it runs for some titles, read from the
+    Nostr relays they're listed on. Select a title to see its sessions, with
+    the version each host runs and the settings it chose.</p>
   <div class="summary">
     <div class="stat"><b id="titles">0</b><span>titles</span></div>
     <div class="stat"><b id="sessions">0</b><span>sessions</span></div>
@@ -171,27 +175,13 @@
     <div class="relays" id="relays"></div>
   </footer>
 </main>
+<script src="../common.js"></script>
 <script>
 "use strict";
 
-// The relays Xenia Edge lists sessions on, its network_nostr_relays default.
-const RELAYS = [
-  "wss://nos.lol", "wss://nostr.mom", "wss://offchain.pub",
-  "wss://nostr.bitcoiner.social", "wss://relay.nostr.net", "wss://yabu.me",
-  "wss://relay.ditto.pub", "wss://relay.snort.social",
-];
-// The title names and cover art Xenia Edge's game library uses. x360db keeps
-// each game's art under its primary title ID.
-const TITLE_NAMES =
-    "https://raw.githubusercontent.com/xenia-manager/x360db/main/games.json";
-const COVER_ART = [
-  "https://xenia-manager.github.io/x360db/titles/{id}/artwork/boxart.jpg",
-  "https://raw.githubusercontent.com/xenia-manager/x360db/main/titles/{id}/artwork/boxart.jpg",
-];
 const LISTING_KIND = 35360;
 // Hosts publish their listings again every minute.
 const FRESH_SECONDS = 90;
-const AHEAD_SECONDS = 60;
 const MAX_SLOTS = 100;
 // How much of a host's version and settings a listing shows.
 const MAX_VERSION = 32;
@@ -200,30 +190,14 @@ const MAX_ATTRIBUTES = 32;
 
 // The newest listing of each session, by its publisher and d tag.
 const listings = new Map();
-const sockets = new Map();
-let names = {};
-// Title ID to the primary one x360db files the game under.
-let primaries = {};
-// Kept across renders so the art isn't fetched again.
-const covers = new Map();
 // The titles whose sessions are shown.
 const expanded = new Set();
 // The date of the newest listing each relay sent of each session, which tells
 // the relays that take them from those that turn them away.
 const delivered = new Map();
-
-const now = () => Date.now() / 1000;
-
-function tag(event, name) {
-  return event.tags.find((t) => Array.isArray(t) && t[0] === name);
-}
-
-// |text| cut to |length| characters.
-function clip(text, length) {
-  const characters = Array.from(text);
-  return characters.length > length
-      ? characters.slice(0, length - 1).join("") + "…" : text;
-}
+// Until when each player was last seen on each title's server, by title and
+// then the key they post with.
+const playing = new Map();
 
 // |relay| sent |event|.
 function received(event, relay) {
@@ -285,82 +259,30 @@ function received(event, relay) {
   scheduleRender();
 }
 
-function connect(url, delay = 1000) {
-  const socket = new WebSocket(url);
-  sockets.set(url, socket);
-  socket.onopen = () => {
-    delay = 1000;
-    socket.send(JSON.stringify(["REQ", "sessions", {
-      kinds: [LISTING_KIND],
-      since: Math.floor(now()) - FRESH_SECONDS,
-    }]));
-    renderRelays();
-  };
-  socket.onmessage = (message) => {
-    let data;
-    try {
-      data = JSON.parse(message.data);
-    } catch {
-      return;
-    }
-    if (Array.isArray(data) && data[0] === "EVENT") {
-      received(data[2], url);
-    }
-  };
-  socket.onclose = () => {
-    delivered.delete(url);
-    renderRelays();
-    setTimeout(() => connect(url, Math.min(delay * 2, 60000)), delay);
-  };
+// |event| shows its author playing a title on its title server, such as a
+// ghost Dark Souls II records as they play.
+function played(event) {
+  const t = tag(event, "t")?.[1];
+  const until = playingUntil(event);
+  if (typeof t !== "string" || !/^[0-9A-F]{8}$/.test(t) ||
+      until === undefined || typeof event.pubkey !== "string" ||
+      event.created_at > now() + AHEAD_SECONDS) {
+    return;
+  }
+  const players = playing.get(t) || new Map();
+  players.set(event.pubkey, Math.max(players.get(event.pubkey) || 0, until));
+  playing.set(t, players);
+  scheduleRender();
 }
 
-let renderPending = false;
-function scheduleRender() {
-  if (!renderPending) {
-    renderPending = true;
-    requestAnimationFrame(() => {
-      renderPending = false;
-      render();
-    });
-  }
-}
+const scheduleRender = scheduler(render);
 
-function cell(row, text, className) {
-  const td = row.insertCell();
-  td.textContent = text;
-  if (className) {
-    td.className = className;
-  }
-  return td;
-}
-
-// A table headed by |columns| of [text, className].
-function table(columns, className) {
-  const element = document.createElement("table");
-  if (className) {
-    element.className = className;
-  }
-  const head = element.createTHead().insertRow();
-  for (const [text, columnClass] of columns) {
-    const th = document.createElement("th");
-    th.textContent = text;
-    if (columnClass) {
-      th.className = columnClass;
-    }
-    head.append(th);
-  }
-  return element;
-}
-
-// How long it's been since |since|, to the minute.
-function duration(since) {
-  const minutes = Math.max(0, Math.floor((now() - since) / 60));
-  const hours = Math.floor(minutes / 60);
-  if (!hours) {
-    return `${minutes} min`;
-  }
-  return hours < 24 ? `${hours} h ${minutes % 60} min`
-                    : `${Math.floor(hours / 24)} d ${hours % 24} h`;
+// A link to the detailed view of title |id|'s title server.
+function detailLink(id) {
+  const link = document.createElement("a");
+  link.href = `../titles/index.html?id=${id}`;
+  link.textContent = "Detailed view";
+  return link;
 }
 
 // The sessions of one title in a box for each console hosting them, newest
@@ -438,33 +360,6 @@ function addSession(body, session) {
   settings.append(chips);
 }
 
-// The title's cover art, falling back through COVER_ART, or a blank box.
-function cover(id) {
-  let img = covers.get(id);
-  if (!img) {
-    img = document.createElement("img");
-    img.className = "cover";
-    img.alt = "";
-    img.loading = "lazy";
-    covers.set(id, img);
-  }
-  const primary = primaries[id];
-  if (primary && !img.dataset.source) {
-    let source = 0;
-    img.dataset.source = String(source);
-    img.onerror = () => {
-      if (++source < COVER_ART.length) {
-        img.src = COVER_ART[source].replace("{id}", primary);
-      } else {
-        img.removeAttribute("src");
-        img.onerror = null;
-      }
-    };
-    img.src = COVER_ART[0].replace("{id}", primary);
-  }
-  return img;
-}
-
 function render() {
   renderRelays();
   const oldest = now() - FRESH_SECONDS;
@@ -492,16 +387,36 @@ function render() {
     entry.open += openPublic;
     titles.set(listing.title, entry);
   }
+  // A title server is one session of everyone playing the title on it.
+  const time = now();
+  for (const [title, players] of playing) {
+    for (const [player, until] of players) {
+      if (until <= time) {
+        players.delete(player);
+      }
+    }
+    if (players.size) {
+      const entry = titles.get(title) || {
+        id: title, sessions: [], hosts: new Map(), open: 0,
+      };
+      entry.server = players.size;
+      titles.set(title, entry);
+    }
+  }
   for (const entry of titles.values()) {
-    entry.players = [...entry.hosts.values()].reduce((sum, n) => sum + n, 0);
+    // Those in a title's sessions play on its server too.
+    entry.players = Math.max(
+        [...entry.hosts.values()].reduce((sum, n) => sum + n, 0),
+        entry.server || 0);
+    entry.count = entry.sessions.length + (entry.server ? 1 : 0);
   }
   const rows = [...titles.values()].sort((a, b) =>
-      b.players - a.players || b.sessions.length - a.sessions.length ||
+      b.players - a.players || b.count - a.count ||
       (names[a.id] || a.id).localeCompare(names[b.id] || b.id));
 
   document.getElementById("titles").textContent = rows.length;
   document.getElementById("sessions").textContent =
-      rows.reduce((sum, row) => sum + row.sessions.length, 0);
+      rows.reduce((sum, row) => sum + row.count, 0);
   document.getElementById("players").textContent =
       rows.reduce((sum, row) => sum + row.players, 0);
 
@@ -522,15 +437,6 @@ function render() {
   const body = titleTable.createTBody();
   for (const row of rows) {
     const tr = body.insertRow();
-    const shown = expanded.has(row.id);
-    tr.className = shown ? "expandable expanded" : "expandable";
-    // The whole row toggles, through its button for keyboards.
-    tr.onclick = () => {
-      if (!expanded.delete(row.id)) {
-        expanded.add(row.id);
-      }
-      render();
-    };
     const title = tr.insertCell();
     const label = document.createElement("span");
     label.className = "label";
@@ -543,6 +449,32 @@ function render() {
     const chevron = document.createElement("span");
     chevron.className = "chevron";
     chevron.setAttribute("aria-hidden", "true");
+    const counts = () => {
+      cell(tr, row.count, "num");
+      cell(tr, row.players, "num");
+      // A title server has no slots.
+      cell(tr, row.sessions.length ? row.open : "–",
+           row.sessions.length ? "num" : "num muted");
+    };
+    if (!row.sessions.length) {
+      // A title server alone has nothing to show but its detailed view.
+      label.append(detailLink(row.id));
+      const element = document.createElement("div");
+      element.className = "title";
+      element.append(chevron, cover(row.id), label);
+      title.append(element);
+      counts();
+      continue;
+    }
+    const shown = expanded.has(row.id);
+    tr.className = shown ? "expandable expanded" : "expandable";
+    // The whole row toggles, through its button for keyboards.
+    tr.onclick = () => {
+      if (!expanded.delete(row.id)) {
+        expanded.add(row.id);
+      }
+      render();
+    };
     chevron.textContent = "›";
     const toggle = document.createElement("button");
     toggle.type = "button";
@@ -557,9 +489,7 @@ function render() {
     };
     toggle.append(chevron, cover(row.id), label);
     title.append(toggle);
-    cell(tr, row.sessions.length, "num");
-    cell(tr, row.players, "num");
-    cell(tr, row.open, "num");
+    counts();
     if (shown) {
       const detail = body.insertRow();
       detail.className = "detail";
@@ -567,6 +497,13 @@ function render() {
       toggle.setAttribute("aria-controls", detail.id);
       const td = detail.insertCell();
       td.colSpan = 4;
+      // Not in the button, which can't hold a link.
+      if (row.server) {
+        const server = document.createElement("p");
+        server.className = "server";
+        server.append(detailLink(row.id));
+        td.append(server);
+      }
       td.append(sessionsTable(row.sessions));
     }
   }
@@ -613,28 +550,34 @@ function renderRelays() {
   document.getElementById("relays").replaceChildren(...relays);
 }
 
-fetch(TITLE_NAMES)
-    .then((response) => (response.ok ? response.json() : []))
-    .then((games) => {
-      for (const game of games) {
-        const title = (game.title || "").trim();
-        if (typeof game.id !== "string" || game.id.length !== 8) {
-          continue;
-        }
-        const primary = game.id.toUpperCase();
-        for (const id of [game.id, ...(game.alternative_id || [])]) {
-          if (typeof id === "string" && id.length === 8) {
-            if (title) {
-              names[id.toUpperCase()] ??= title;
-            }
-            primaries[id.toUpperCase()] ??= primary;
-          }
-        }
+loadTitles(scheduleRender);
+RELAYS.forEach((url) => connect(url, {
+  open(socket) {
+    socket.send(JSON.stringify(["REQ", "sessions", {
+      kinds: [LISTING_KIND],
+      since: Math.floor(now()) - FRESH_SECONDS,
+    }]));
+    socket.send(JSON.stringify(["REQ", "players", {
+      kinds: [POST_KIND],
+      "#l": [PLAYING],
+      since: Math.floor(now()) - LONGEST_PLAYING,
+    }]));
+    renderRelays();
+  },
+  message(data) {
+    if (data[0] === "EVENT" && data[1] === "players") {
+      if (data[2] && Array.isArray(data[2].tags)) {
+        played(data[2]);
       }
-      scheduleRender();
-    })
-    .catch(() => {});
-RELAYS.forEach((url) => connect(url));
+    } else if (data[0] === "EVENT") {
+      received(data[2], url);
+    }
+  },
+  close() {
+    delivered.delete(url);
+    renderRelays();
+  },
+}));
 render();
 // Sessions go stale without a word.
 setInterval(scheduleRender, 5000);

@@ -1,0 +1,709 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xenia Edge title servers</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --text: #1b1f24;
+    --muted: #5b6573;
+    --line: #dfe3e8;
+    --accent: #107c10;
+    --warn: #b7791f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418;
+      --card: #1a1f25;
+      --text: #e6e9ed;
+      --muted: #96a0ad;
+      --line: #2b323b;
+      --accent: #4cc24c;
+      --warn: #e0a84a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 16px; margin: 28px 0 10px; }
+  a { color: var(--accent); }
+  .back { display: inline-block; margin-bottom: 12px; font-size: 14px; }
+  .heading { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+  .heading .cover { width: 48px; height: 67px; }
+  .heading h1 { margin: 0; }
+  .summary { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 8px; }
+  .stat {
+    flex: 1 1 140px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 16px;
+  }
+  .stat b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .scroll { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  th, td { padding: 8px 14px; text-align: left; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: none; }
+  th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .id, .key { color: var(--muted); font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .title { display: flex; align-items: center; gap: 12px; }
+  .label { display: grid; }
+  .cover {
+    flex: none;
+    width: 40px;
+    height: 56px;
+    border-radius: 4px;
+    object-fit: cover;
+    background: var(--line);
+  }
+  .muted { color: var(--muted); }
+  .places {
+    margin: 0;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 14px 16px;
+    line-height: 1.6;
+  }
+  .empty {
+    background: var(--card);
+    border: 1px dashed var(--line);
+    border-radius: 10px;
+    padding: 32px 16px;
+    text-align: center;
+    color: var(--muted);
+  }
+  .relay::before {
+    content: "";
+    display: inline-block;
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    margin-right: 6px;
+    background: var(--warn);
+  }
+  .relay.open::before { background: var(--accent); }
+  .relay.loading::before { background: none; box-shadow: inset 0 0 0 2px var(--accent); }
+  footer { margin-top: 24px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <div id="page"></div>
+  <footer id="status">Connecting to the relays…</footer>
+</main>
+<script src="../common.js"></script>
+<script src="messages.js"></script>
+<script>
+"use strict";
+
+// RelayStore's kDeletionKind, NIP-09 deletion requests.
+const DELETION_KIND = 5;
+// RelayStore's kRecordKind, the records of who rated a post and of what
+// players added to a tally.
+const RECORD_KIND = 33536;
+// How many hex digits a record names each rater by, and each player who added
+// to a tally and their count.
+const RATER = 16;
+// Relays answer a request with at most a page of events, the oldest asked for
+// with the next.
+const PAGE = 500;
+const MAX_PAGES = 40;
+const MAX_WORD = 32;
+const RECENT = 50;
+const TOP = 10;
+const DAY = 24 * 60 * 60;
+const HOUR = 60 * 60;
+// How each title server names what it posts, the only topics shown besides
+// the posts that show who plays.
+const TOPICS = {
+  bloodstain: "Bloodstains",
+  message: "Messages",
+};
+// How each title's server names its tallies, the only ones shown, as
+// Frpg2Server's kDeaths and kAwestones.
+const TALLIES = {
+  "465307E4": {
+    deaths: "player deaths",
+    awestones: "Awestones offered",
+  },
+};
+// What each title calls its areas. Dark Souls II's are from ds3os (MIT).
+const AREAS = {
+  "465307E4": {
+    10020000: "Things Betwixt",
+    10040000: "Majula",
+    10100000: "Forest of Fallen Giants",
+    10140000: "Brightstone Cove Tseldora",
+    10150000: "Aldia's Keep",
+    10160000: "The Lost Bastille, Sinner's Rise",
+    10170000: "Harvest Valley",
+    10180000: "No-man's Wharf",
+    10190000: "Iron Keep",
+    10230000: "Huntsman's Copse",
+    10250000: "The Gutter",
+    10270000: "Dragon Aerie",
+    10290000: "Shaded Woods",
+    10300000: "Path to No-man's Wharf",
+    10310000: "Heide's Tower of Flame",
+    10320000: "Ruined Fork Road",
+    10330000: "Doors of Pharros",
+    10340000: "Grave of Saints",
+    20110000: "Shrine of Amana",
+    20210000: "Drangleic Castle",
+    20240000: "Undead Crypt",
+    50350000: "Shulva, Sanctum City",
+    50360000: "Brume Tower",
+    50370000: "Frozen Eleum Loyce",
+  },
+};
+
+// The title shown. Without one the page leaves for the sessions page, which
+// lists every title server.
+const selected = (() => {
+  const id = new URLSearchParams(location.search).get("id");
+  return id && /^[0-9A-Fa-f]{8}$/.test(id) ? id.toUpperCase() : null;
+})();
+// Every post found, by its event ID.
+const posts = new Map();
+// Who asked to delete each post, by its event ID.
+const deletions = new Map();
+// Who rated each post, by its event ID, of every version of its record.
+const raters = new Map();
+// What each player added to each tally, by title and then the tally's name,
+// the most any version of its record holds.
+const tallies = new Map();
+// What each relay sent: the IDs of posts it holds, what it's still sending
+// pages of and whether it sent all.
+const relays = new Map(RELAYS.map((url) =>
+    [url, { held: new Set(), pages: new Map() }]));
+const scheduleRender = scheduler(render);
+
+const topicName = (topic) => TOPICS[topic];
+// The area's name if the title's are known, as relays send any area.
+const areaName = (title, area) =>
+    Object.hasOwn(AREAS[title] ?? {}, area) ? AREAS[title][area] : undefined;
+// The area's name if the title's are known, its ID otherwise.
+function areaCell(row, title, area) {
+  const name = areaName(title, area);
+  if (!name) {
+    return cell(row, area, "id");
+  }
+  const td = cell(row, name);
+  td.title = area;
+  return td;
+}
+const plural = (count, word) => `${count} ${word}${count === 1 ? "" : "s"}`;
+const ago = (time) => now() - time < 60 ? "just now" : `${duration(time)} ago`;
+
+// |relay| sent |event|.
+function received(event, relay) {
+  if (!event || !Array.isArray(event.tags) || typeof event.id !== "string" ||
+      typeof event.pubkey !== "string" ||
+      typeof event.content !== "string" ||
+      !Number.isInteger(event.created_at) ||
+      event.created_at > now() + AHEAD_SECONDS) {
+    return;
+  }
+  if (event.kind === DELETION_KIND) {
+    deleted(event);
+  } else if (event.kind === POST_KIND) {
+    posted(event, relay);
+  } else if (event.kind === RECORD_KIND) {
+    rated(event);
+    tallied(event);
+  }
+}
+
+// Notes what |event| records players added to a tally.
+function tallied(event) {
+  const d = tag(event, "d")?.[1];
+  const t = tag(event, "t")?.[1];
+  if (t !== selected || !Object.hasOwn(TALLIES[t] || {}, d) ||
+      !new RegExp(`^([0-9a-f]{${2 * RATER}})*$`).test(event.content)) {
+    return;
+  }
+  const title = tallies.get(t) || new Map();
+  const counts = title.get(d) || new Map();
+  for (let at = 0; at < event.content.length; at += 2 * RATER) {
+    const who = event.content.slice(at, at + RATER);
+    const count = parseInt(event.content.slice(at + RATER, at + 2 * RATER), 16);
+    counts.set(who, Math.max(counts.get(who) || 0, count));
+  }
+  title.set(d, counts);
+  tallies.set(t, title);
+  scheduleRender();
+}
+
+// Notes who |event| records as raters of its post.
+function rated(event) {
+  const d = tag(event, "d")?.[1];
+  const t = tag(event, "t")?.[1];
+  if (typeof d !== "string" || !/^[0-9a-f]{64}$/.test(d) ||
+      t !== selected ||
+      !new RegExp(`^([0-9a-f]{${RATER}})*$`).test(event.content)) {
+    return;
+  }
+  const who = raters.get(d) || new Set();
+  for (let at = 0; at < event.content.length; at += RATER) {
+    who.add(event.content.slice(at, at + RATER));
+  }
+  raters.set(d, who);
+  scheduleRender();
+}
+
+// Notes whose posts |event| asks to delete, which only their author can.
+function deleted(event) {
+  for (const t of event.tags) {
+    if (Array.isArray(t) && t[0] === "e" && typeof t[1] === "string") {
+      const by = deletions.get(t[1]) || new Set();
+      by.add(event.pubkey);
+      deletions.set(t[1], by);
+    }
+  }
+  scheduleRender();
+}
+
+function posted(event, relay) {
+  const t = tag(event, "t");
+  const y = tag(event, "y");
+  const z = tag(event, "z");
+  const playing = playingUntil(event) !== undefined;
+  if (!t || t[1] !== selected || typeof y?.[1] !== "string" ||
+      !(playing || Object.hasOwn(TOPICS, y[1])) || typeof z?.[1] !== "string") {
+    return;
+  }
+  relays.get(relay).held.add(event.id);
+  const expiration = tag(event, "expiration")?.[1];
+  const shown = tag(event, "shown")?.[1];
+  if (!posts.has(event.id)) {
+    posts.set(event.id, {
+      id: event.id,
+      created_at: event.created_at,
+      title: t[1],
+      topic: y[1],
+      area: clip(z[1], MAX_WORD),
+      // NIP-40, when relays drop it.
+      expires: /^[0-9]{1,15}$/.test(expiration ?? "") ? Number(expiration)
+                                                       : Infinity,
+      // Whether it shows its author still plays, until it expires.
+      playing,
+      // What anyone can read of it, such as a message's words.
+      shown: typeof shown === "string" && /^([0-9a-f]{2})*$/i.test(shown)
+          ? Uint8Array.from(shown.match(/../g) || [],
+                            (byte) => parseInt(byte, 16))
+          : null,
+      // Each player posts with a key of their own.
+      author: event.pubkey,
+    });
+  }
+  scheduleRender();
+}
+
+// What the page reads, by the subscription that reads its history.
+function filters() {
+  const title = { "#t": [selected] };
+  return {
+    posts: { kinds: [POST_KIND], ...title },
+    deletions: { kinds: [DELETION_KIND], "#k": [String(POST_KIND)], ...title },
+    records: { kinds: [RECORD_KIND], ...title },
+  };
+}
+
+// Asks |socket| for what |name| reads older than |until|, all when undefined.
+function requestPage(socket, state, name, until) {
+  state.pages.set(name, { count: 0, oldest: Infinity,
+                          number: (state.pages.get(name)?.number ?? -1) + 1 });
+  const request = { ...filters()[name], limit: PAGE };
+  if (until !== undefined) {
+    request.until = until;
+  }
+  socket.send(JSON.stringify(["REQ", name, request]));
+}
+
+function opened(url, socket) {
+  const state = relays.get(url);
+  state.loaded = false;
+  state.pages.clear();
+  const since = Math.floor(now());
+  socket.send(JSON.stringify(["REQ", "live", ...Object.values(filters()).map(
+      (filter) => ({ ...filter, since }))]));
+  for (const name of Object.keys(filters())) {
+    requestPage(socket, state, name);
+  }
+  scheduleRender();
+}
+
+// |state|'s relay sent all it holds of what |name| reads.
+function finished(state, name) {
+  state.pages.delete(name);
+  state.loaded = !state.pages.size;
+  scheduleRender();
+}
+
+function relayMessage(url, data) {
+  const state = relays.get(url);
+  const socket = sockets.get(url);
+  const page = state.pages.get(data[1]);
+  if (data[0] === "EVENT") {
+    if (page && data[2]) {
+      ++page.count;
+      if (Number.isInteger(data[2].created_at)) {
+        page.oldest = Math.min(page.oldest, data[2].created_at);
+      }
+    }
+    received(data[2], url);
+  } else if (data[0] === "EOSE" && page) {
+    // A page that held anything may have more behind it.
+    if (page.count && Number.isFinite(page.oldest) &&
+        page.number + 1 < MAX_PAGES) {
+      requestPage(socket, state, data[1], page.oldest - 1);
+    } else {
+      socket.send(JSON.stringify(["CLOSE", data[1]]));
+      finished(state, data[1]);
+    }
+  } else if (data[0] === "CLOSED" && page) {
+    finished(state, data[1]);
+  }
+}
+
+function closed(url) {
+  const state = relays.get(url);
+  state.held.clear();
+  state.loaded = false;
+  state.pages.clear();
+  scheduleRender();
+}
+
+// Whether |author| took back post |id|.
+const takenBack = (id, author) => !!deletions.get(id)?.has(author);
+
+// The posts players still find: not taken back by their author nor expired.
+function current() {
+  const time = now();
+  return [...posts.values()].filter(
+      (post) => !takenBack(post.id, post.author) && post.expires > time);
+}
+
+// Drops the posts that expired, so an open page doesn't keep every ghost.
+function forget() {
+  const time = now();
+  for (const [id, post] of posts) {
+    if (post.expires <= time) {
+      posts.delete(id);
+      for (const state of relays.values()) {
+        state.held.delete(id);
+      }
+    }
+  }
+}
+
+function stat(value, label) {
+  const element = document.createElement("div");
+  element.className = "stat";
+  const b = document.createElement("b");
+  b.textContent = value;
+  const span = document.createElement("span");
+  span.textContent = label;
+  element.append(b, span);
+  return element;
+}
+
+function section(heading, content) {
+  const h2 = document.createElement("h2");
+  h2.textContent = heading;
+  const scroll = document.createElement("div");
+  scroll.className = "scroll";
+  scroll.append(content);
+  return [h2, scroll];
+}
+
+function empty(text) {
+  const element = document.createElement("div");
+  element.className = "empty";
+  element.textContent = text;
+  return element;
+}
+
+// The title's art, name and ID.
+function titleLabel(id) {
+  const element = document.createElement("div");
+  element.className = "title";
+  const label = document.createElement("span");
+  label.className = "label";
+  const name = document.createElement("h1");
+  name.className = "name";
+  name.textContent = names[id] || "Unknown title";
+  const code = document.createElement("span");
+  code.className = "id";
+  code.textContent = id;
+  label.append(name, code);
+  element.append(cover(id), label);
+  return element;
+}
+
+// One title's posts by topic, by area, by relay and the newest ones.
+function renderTitle(page) {
+  const back = document.createElement("a");
+  back.className = "back";
+  back.href = "../sessions/index.html";
+  back.textContent = "‹ Live sessions";
+  const heading = document.createElement("div");
+  heading.className = "heading";
+  heading.append(titleLabel(selected));
+  page.append(back, heading);
+
+  const found = current().sort((a, b) => b.created_at - a.created_at);
+  const all = found.filter((post) => !post.playing);
+  const hour = now() - HOUR;
+  const day = now() - DAY;
+  const authors = (since) =>
+      new Set(all.filter((p) => p.created_at >= since).map((p) => p.author)).size;
+  const summary = document.createElement("div");
+  summary.className = "summary";
+  summary.append(
+      stat(all.length, "posts"),
+      stat(all.filter((p) => p.created_at >= day).length, "posted in 24 h"),
+      stat(authors(hour), "players posting, 1 h"),
+      stat(authors(day), "players posting, 24 h"),
+      stat(all.length ? duration(all[all.length - 1].created_at) : "–",
+           "oldest post"));
+  page.append(summary);
+  renderPlaying(page, found.filter((post) => post.playing));
+  renderWorld(page);
+  if (!all.length) {
+    page.append(empty(loading() ? "Reading the relays…"
+                                : "Nothing posted for this title yet."));
+    renderRelays(page, all);
+    return;
+  }
+
+  const topics = new Map();
+  for (const post of all) {
+    const entry = topics.get(post.topic) || { posts: 0, today: 0, newest: 0 };
+    ++entry.posts;
+    if (post.created_at >= day) {
+      ++entry.today;
+    }
+    entry.newest = Math.max(entry.newest, post.created_at);
+    topics.set(post.topic, entry);
+  }
+  const order = [...topics.keys()].sort((a, b) =>
+      topics.get(b).posts - topics.get(a).posts);
+  const byTopic = table([["Kind"], ["Posts", "num"], ["Last 24 h", "num"],
+                         ["Newest", "num"]]);
+  const topicBody = byTopic.createTBody();
+  for (const topic of order) {
+    const entry = topics.get(topic);
+    const tr = topicBody.insertRow();
+    cell(tr, topicName(topic));
+    cell(tr, entry.posts, "num");
+    cell(tr, entry.today, "num");
+    cell(tr, ago(entry.newest), "num");
+  }
+  page.append(...section("By kind", byTopic));
+
+  const areas = new Map();
+  for (const post of all) {
+    const entry = areas.get(post.area) ||
+        { area: post.area, counts: new Map(), posts: 0, newest: 0 };
+    entry.counts.set(post.topic, (entry.counts.get(post.topic) || 0) + 1);
+    ++entry.posts;
+    entry.newest = Math.max(entry.newest, post.created_at);
+    areas.set(post.area, entry);
+  }
+  const byArea = table([["Area"], ...order.map((t) => [topicName(t), "num"]),
+                        ["Newest", "num"]]);
+  const areaBody = byArea.createTBody();
+  for (const entry of [...areas.values()].sort((a, b) => b.posts - a.posts)) {
+    const tr = areaBody.insertRow();
+    areaCell(tr, selected, entry.area);
+    for (const topic of order) {
+      const count = entry.counts.get(topic) || 0;
+      cell(tr, count || "–", count ? "num" : "num muted");
+    }
+    cell(tr, ago(entry.newest), "num");
+  }
+  page.append(...section(`By area (${areas.size})`, byArea));
+
+  renderRated(page, all);
+  renderRelays(page, all);
+
+  const recent = table([["Posted", "num"], ["Kind"], ["Area"], ["Player"],
+                        ["On relays", "num"]]);
+  const recentBody = recent.createTBody();
+  for (const post of all.slice(0, RECENT)) {
+    const tr = recentBody.insertRow();
+    cell(tr, ago(post.created_at), "num");
+    cell(tr, topicName(post.topic));
+    areaCell(tr, post.title, post.area);
+    cell(tr, post.author.slice(0, 12), "key");
+    const holding = [...relays.values()].filter((r) => r.held.has(post.id));
+    const on = cell(tr, `${holding.length} / ${RELAYS.length}`, "num");
+    on.title = RELAYS.filter((url) => relays.get(url).held.has(post.id))
+                     .map((url) => url.replace("wss://", "")).join("\n");
+  }
+  page.append(...section(`Latest ${Math.min(RECENT, all.length)}`, recent));
+}
+
+// How many players are in each area, by where they posted |playing| last,
+// the busiest areas first.
+function renderPlaying(page, playing) {
+  const seen = new Set();
+  const players = new Map();
+  for (const post of playing) {
+    if (!seen.has(post.author)) {
+      seen.add(post.author);
+      players.set(post.area, (players.get(post.area) || 0) + 1);
+    }
+  }
+  const name = (area) => areaName(selected, area) ?? `area ${area}`;
+  const areas = [...players.keys()].sort((a, b) =>
+      players.get(b) - players.get(a) || name(a).localeCompare(name(b)));
+  // As long as the posts that show them last.
+  const minutes = Math.round(Math.max(
+      0, ...playing.map((post) => post.expires - post.created_at)) / 60);
+  const heading = minutes
+      ? `Players seen in the last ${plural(minutes, "minute")} (${seen.size})`
+      : "Players seen";
+  if (!areas.length) {
+    page.append(...section(heading, empty(
+        loading() ? "Reading the relays…" : "Nobody's playing right now.")));
+    return;
+  }
+  const element = document.createElement("p");
+  element.className = "places";
+  areas.forEach((area, i) => {
+    const place = document.createElement("span");
+    place.textContent = `${name(area)} (${players.get(area)})`;
+    place.title = area;
+    element.append(place, i + 1 < areas.length ? ", " : "");
+  });
+  page.append(...section(heading, element));
+}
+
+// What every player of the title added to each of its tallies, such as
+// deaths.
+function renderWorld(page) {
+  const labels = Object.entries(TALLIES[selected] || {});
+  if (!labels.length) {
+    return;
+  }
+  const element = document.createElement("div");
+  element.className = "summary";
+  for (const [name, label] of labels) {
+    const counts = tallies.get(selected)?.get(name);
+    element.append(stat(counts ? [...counts.values()].reduce((a, b) => a + b, 0)
+                               : loading() ? "–" : 0,
+                        label));
+  }
+  page.append(...section("World state", element));
+}
+
+// The posts of |all| rated by the most players, such as messages.
+function renderRated(page, all) {
+  const ratings = new Map([...raters].map(([id, who]) => [id, who.size]));
+  const rated = all.filter((post) => ratings.get(post.id))
+                   .sort((a, b) => ratings.get(b.id) - ratings.get(a.id) ||
+                                   b.created_at - a.created_at)
+                   .slice(0, TOP);
+  if (!rated.length) {
+    return;
+  }
+  const read = MESSAGES[selected];
+  const element = table([["Ratings", "num"], ["Message"], ["Area"],
+                         ["Posted", "num"]]);
+  const body = element.createTBody();
+  for (const post of rated) {
+    const tr = body.insertRow();
+    cell(tr, ratings.get(post.id), "num");
+    const says = read && post.shown ? read(post.shown) : null;
+    cell(tr, says ?? "–", says ? "" : "muted");
+    areaCell(tr, post.title, post.area);
+    cell(tr, ago(post.created_at), "num");
+  }
+  page.append(...section(`Most rated ${rated.length}`, element));
+}
+
+// How much of |all| each relay holds, and from how far back.
+function renderRelays(page, all) {
+  const element = table([["Relay"], ["Holds", "num"], ["Share", "num"],
+                         ["Oldest held", "num"], ["Newest held", "num"]]);
+  const body = element.createTBody();
+  for (const url of RELAYS) {
+    const state = relays.get(url);
+    const tr = body.insertRow();
+    const name = cell(tr, url.replace("wss://", ""));
+    const connected = sockets.get(url)?.readyState === WebSocket.OPEN;
+    name.className = !connected ? "relay"
+                                : state.loaded ? "relay open" : "relay loading";
+    name.title = !connected ? "Not connected"
+                            : state.loaded ? "Connected" : "Reading";
+    const held = all.filter((p) => state.held.has(p.id));
+    cell(tr, held.length, "num");
+    cell(tr, all.length ? `${Math.round(held.length / all.length * 100)} %`
+                        : "–", "num");
+    cell(tr, held.length ? duration(held[held.length - 1].created_at) : "–",
+         "num");
+    cell(tr, held.length ? ago(held[0].created_at) : "–", "num");
+  }
+  page.append(...section("Relays", element));
+}
+
+function loading() {
+  return [...relays.entries()].some(([url, state]) =>
+      !state.loaded && sockets.get(url)?.readyState !== WebSocket.CLOSED);
+}
+
+function render() {
+  const page = document.getElementById("page");
+  page.replaceChildren();
+  document.title = `${names[selected] || selected} · Xenia Edge title servers`;
+  renderTitle(page);
+  const open = RELAYS.filter(
+      (url) => sockets.get(url)?.readyState === WebSocket.OPEN).length;
+  document.getElementById("status").textContent =
+      `Connected to ${open} of ${RELAYS.length} relays` +
+      (loading() ? ", still reading what they hold." : ".") +
+      " Posts are sealed for the game, so this shows what is posted where, " +
+      "not what it says. Updates as players post.";
+}
+
+if (selected) {
+  loadTitles(scheduleRender);
+  RELAYS.forEach((url) => connect(url, {
+    open: (socket) => opened(url, socket),
+    message: (data) => relayMessage(url, data),
+    close: () => closed(url),
+  }));
+  render();
+  // Keeps the ages current.
+  setInterval(() => {
+    forget();
+    scheduleRender();
+  }, 30000);
+} else {
+  location.replace("../sessions/index.html");
+}
+</script>
+</body>
+</html>
