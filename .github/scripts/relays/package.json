@@ -1,0 +1,9 @@
+{
+  "name": "relays",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@noble/curves": "1.9.7",
+    "ws": "8.18.3"
+  }
+}

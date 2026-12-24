@@ -1,0 +1,105 @@
+name: Relays
+
+# Checks the Nostr relays Xenia Edge uses every day and replaces those that
+# stopped working, on the relays branch.
+on:
+  schedule:
+    - cron: '23 9 * * *'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Only report what would change
+        type: boolean
+        default: true
+
+concurrency:
+  group: relays
+
+jobs:
+  check:
+    name: Check
+    if: github.repository == 'has207/xenia-edge'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: |
+            .github/scripts/relays
+            web
+          persist-credentials: false
+
+      - name: Get the last check's state
+        run: |
+          mkdir state
+          # Exits with 2 only if the branch doesn't exist yet.
+          status=0
+          git ls-remote --exit-code "https://github.com/${GITHUB_REPOSITORY}" refs/heads/relays || status=$?
+          if [ "$status" = 0 ]; then
+            git fetch --depth=1 origin relays
+            git show FETCH_HEAD:state.json > state/state.json
+          elif [ "$status" != 2 ]; then
+            exit "$status"
+          fi
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+
+      - name: Check
+        env:
+          DRY_RUN: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: |
+          npm ci --prefix .github/scripts/relays --ignore-scripts --no-audit --no-fund
+          node --test .github/scripts/relays/policy.test.mjs
+          node .github/scripts/relays/check.mjs state web/relays.json $DRY_RUN
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !inputs.dry_run }}
+        with:
+          name: relays
+          path: state
+          if-no-files-found: error
+
+  # Apart from the check so that what it installs can't write to the repository.
+  publish:
+    name: Publish
+    needs: check
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          sparse-checkout: web
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: relays
+          path: ${{ runner.temp }}/relays
+
+      - name: Commit
+        run: |
+          cd "$RUNNER_TEMP/relays"
+          [ -f state.json ] && [ -f relays.json ]
+          cd "$GITHUB_WORKSPACE"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/index"
+          for file in relays.json state.json; do
+            blob=$(git hash-object -w "$RUNNER_TEMP/relays/$file")
+            git update-index --add --cacheinfo "100644,$blob,$file"
+          done
+          tree=$(git write-tree)
+          parent=
+          if git fetch --depth=1 origin relays; then
+            parent=$(git rev-parse FETCH_HEAD)
+            [ "$(git rev-parse "$parent^{tree}")" != "$tree" ] || exit 0
+          fi
+          export GIT_AUTHOR_NAME='github-actions[bot]' GIT_COMMITTER_NAME='github-actions[bot]'
+          export GIT_AUTHOR_EMAIL='41898282+github-actions[bot]@users.noreply.github.com'
+          export GIT_COMMITTER_EMAIL="$GIT_AUTHOR_EMAIL"
+          commit=$(git commit-tree "$tree" ${parent:+-p "$parent"} -m "Relay check $(date -u +%F)")
+          git push origin "$commit:refs/heads/relays"

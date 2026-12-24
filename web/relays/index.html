@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xenia Edge relays</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --text: #1b1f24;
+    --muted: #5b6573;
+    --line: #dfe3e8;
+    --accent: #107c10;
+    --warn: #b7791f;
+    --bad: #c0392b;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418;
+      --card: #1a1f25;
+      --text: #e6e9ed;
+      --muted: #96a0ad;
+      --line: #2b323b;
+      --accent: #4cc24c;
+      --warn: #e0a84a;
+      --bad: #ee7566;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  h2 { font-size: 17px; margin: 28px 0 2px; }
+  p { margin: 0 0 10px; }
+  .lede { margin-bottom: 24px; }
+  .lede, .muted, .about { color: var(--muted); }
+  .about { font-size: 13px; }
+  .summary { display: flex; gap: 12px; flex-wrap: wrap; }
+  .stat, .notice, .scroll, #log {
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+  }
+  .stat { flex: 1 1 140px; padding: 12px 16px; }
+  .stat b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  .notice { border-color: var(--warn); padding: 10px 16px; margin: 16px 0 0; }
+  .scroll { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { padding: 10px 16px; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: none; }
+  th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+  td:first-child { overflow-wrap: anywhere; min-width: 170px; }
+  .small { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+  .good { color: var(--accent); }
+  .warn { color: var(--warn); }
+  .bad { color: var(--bad); }
+  .history { display: flex; gap: 3px; padding-top: 4px; }
+  .history i { width: 10px; height: 16px; border-radius: 2px; border: 1px solid var(--line); }
+  .history .pass { background: var(--accent); border-color: var(--accent); }
+  /* Shorter as well, to tell them apart without the color. */
+  .history .fail { background: var(--bad); border-color: var(--bad); height: 8px; margin-top: 8px; }
+  details { margin-top: 28px; }
+  summary { cursor: pointer; font-size: 17px; font-weight: bold; margin-bottom: 8px; }
+  #log { padding: 12px 16px; }
+  #log ul { margin: 0 0 10px; padding-left: 20px; overflow-wrap: anywhere; }
+  #log ul:last-child { margin-bottom: 0; }
+  footer { margin-top: 24px; color: var(--muted); font-size: 13px; }
+  a { color: var(--accent); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Relays</h1>
+  <p class="lede">The Nostr relays through which Xenia Edge players find each
+    other. A daily check sends each what a hosted game would, and replaces
+    those that stop working.</p>
+  <div id="content"><p class="muted">Loading the last check…</p></div>
+  <footer>
+    <a href="https://github.com/has207/xenia-edge/actions/workflows/relays.yml">Workflow runs</a> ·
+    <a href="https://github.com/has207/xenia-edge/tree/relays">Data</a>
+  </footer>
+</main>
+<script>
+"use strict";
+
+// What .github/scripts/relays/check.mjs writes.
+const STATE =
+    "https://raw.githubusercontent.com/has207/xenia-edge/relays/state.json";
+// The check runs daily, though GitHub may start it late.
+const LATE_HOURS = 30;
+
+const content = document.getElementById("content");
+
+// An element with |children|, which are elements or text.
+function make(name, className, ...children) {
+  const element = document.createElement(name);
+  if (className) {
+    element.className = className;
+  }
+  element.append(...children);
+  return element;
+}
+
+const host = (url) => url.replace("wss://", "");
+const day = (time) => new Date(time).toLocaleDateString(
+    undefined, { dateStyle: "medium", timeZone: "UTC" });
+
+function ago(time) {
+  const minutes = Math.max(0, Math.floor((Date.now() - Date.parse(time)) / 60000));
+  const hours = Math.floor(minutes / 60);
+  return !hours ? `${minutes} min ago`
+      : hours < 48 ? `${hours} h ago` : `${Math.floor(hours / 24)} days ago`;
+}
+
+function table(columns, rows) {
+  const element = make("table");
+  element.createTHead().append(
+      make("tr", "", ...columns.map((text) => make("th", "", text))));
+  element.createTBody().append(...rows.map((cells) =>
+      make("tr", "", ...cells.map((cell) => make("td", "", cell)))));
+  return make("div", "scroll", element);
+}
+
+// A bar for each of the last |count| checks, oldest first.
+function history(relay, count) {
+  const failures = relay.checks.filter((check) => !check.ok).length;
+  const bars = make("div", "history");
+  bars.setAttribute("role", "img");
+  bars.setAttribute("aria-label",
+      `Passed ${relay.checks.length - failures} of ${relay.checks.length} checks`);
+  for (let i = 0; i < count; ++i) {
+    const check = relay.checks[i];
+    const bar = make("i", check ? (check.ok ? "pass" : "fail") : "");
+    bar.title = check ? `${day(check.date)}: ${check.ok ? "passed" : check.reason}`
+                      : "Not checked yet";
+    bars.append(bar);
+  }
+  return bars;
+}
+
+function lastResult(result) {
+  if (!result) {
+    return make("span", "muted", "Not checked");
+  }
+  return make("div", "",
+      make("div", result.ok ? "good" : "bad", result.ok ? "Passed" : "Failed"),
+      make("div", "small", result.ok ? result.notes.join(", ") : result.reason));
+}
+
+function show(state) {
+  const { policy, run } = state;
+  const relays = Object.entries(state.relays)
+      .map(([url, relay]) => ({ url, ...relay }));
+  const failures = (relay) => relay.checks.filter((check) => !check.ok).length;
+  const listed = relays.filter((relay) => relay.status === "listed");
+  const problems = listed.filter((relay) => relay.problemSince)
+      .sort((a, b) => a.problemSince.localeCompare(b.problemSince));
+  const working = listed.filter((relay) => !relay.problemSince)
+      .sort((a, b) => failures(a) - failures(b));
+  const trials = relays.filter((relay) => relay.status === "trial")
+      .sort((a, b) => b.checks.length - a.checks.length);
+  const dropped = relays.filter((relay) => relay.status === "dropped");
+  const formerly = dropped.filter((relay) => relay.wasListed);
+  const nodes = [];
+  const section = (title, about, ...body) => nodes.push(
+      make("h2", "", title), make("p", "about", about), ...body);
+
+  const stat = (value, label) =>
+      make("div", "stat", make("b", "", String(value)), make("span", "", label));
+  const last = stat(ago(run.time), "last check");
+  last.title = new Date(run.time).toLocaleString();
+  const failed = listed.filter((relay) => run.results[relay.url]?.ok === false);
+  nodes.push(make("div", "summary", last, stat(listed.length, "in use"),
+                  stat(failed.length, "failed last check"),
+                  stat(problems.length, "to be removed"),
+                  stat(trials.length, "on trial")));
+  if (Date.now() - Date.parse(run.time) > LATE_HOURS * 3600000) {
+    nodes.push(make("p", "notice",
+        "The daily check is late, so this may be out of date."));
+  }
+  if (!run.counted) {
+    nodes.push(make("p", "notice",
+        "At least half the relays failed the last check. That points to the " +
+        "check rather than the relays, so it changed nothing and isn't in " +
+        "their history."));
+  }
+
+  const row = (relay, status) =>
+      [host(relay.url), status, history(relay, policy.checks),
+       lastResult(run.results[relay.url])];
+  section("Active",
+      `In use. A relay that fails ${policy.maxFailures} of its last ` +
+      `${policy.checks} checks is to be removed.`,
+      table(["Relay", "Failures", "History", "Last check"],
+            working.map((relay) => row(relay, make("span",
+                failures(relay) ? "warn" : "",
+                `${failures(relay)} of ${relay.checks.length}`)))));
+  if (problems.length) {
+    section("To be removed",
+        `Still in use, and dropped in this order when the list of up to ` +
+        `${policy.maxListed} is full and needs a working relay. Passing ` +
+        `${policy.checks} checks in a row clears a relay.`,
+        table(["Relay", "Failures", "History", "Last check"],
+              problems.map((relay) => row(relay, make("div", "",
+                  make("div", "bad",
+                       `${failures(relay)} of ${relay.checks.length}`),
+                  make("div", "small", `since ${day(relay.problemSince)}`))))));
+  }
+  const trialAbout =
+      `Not in use yet. After ${policy.checks} passes in a row they're ready ` +
+      `to join when fewer than ${policy.target} relays are active. One ` +
+      `failure ends a trial.`;
+  section("On trial", trialAbout, trials.length
+      ? table(["Relay", "Progress", "History", "Last check"],
+              trials.map((relay) => row(relay,
+                  relay.checks.length >= policy.checks
+                      ? make("span", "good", "Ready")
+                      : `${relay.checks.length} of ${policy.checks}`)))
+      : make("p", "", "None right now."));
+  if (formerly.length) {
+    section("Removed", "Once in use. They may be tried again after a while.",
+        table(["Relay", "Tried again from"],
+              formerly.map((relay) => [host(relay.url), day(relay.retry)])));
+  }
+
+  section("Changes", "What the checks changed, newest first.");
+  const log = make("div");
+  log.id = "log";
+  for (const { time, changes } of state.log || []) {
+    log.append(make("b", "", day(time)), make("ul", "",
+        ...changes.map((change) => make("li", "", change.replaceAll("wss://", "")))));
+  }
+  if (!log.childNodes.length) {
+    log.append("None yet.");
+  }
+  nodes.push(log);
+
+  const others = Object.entries(run.results).filter(([url]) =>
+      !["listed", "trial"].includes(state.relays[url]?.status));
+  if (others.length) {
+    nodes.push(make("details", "",
+        make("summary", "", `Other relays in the last check (${others.length})`),
+        make("p", "about", "Candidates that failed, or passed when no trial was free."),
+        table(["Relay", "Last check"], others.map(([url, result]) =>
+            [host(url), lastResult(result)]))));
+  }
+  content.replaceChildren(...nodes);
+}
+
+fetch(STATE)
+    .then((response) => {
+      if (response.status === 404) {
+        content.replaceChildren(make("p", "notice", "No check has run yet."));
+        return;
+      }
+      if (!response.ok) {
+        throw new Error(`GitHub answered ${response.status}`);
+      }
+      return response.json().then(show);
+    })
+    .catch((error) => content.replaceChildren(make("p", "notice",
+        `Can't show the last check: ${error.message}`)));
+</script>
+</body>
+</html>

@@ -1,0 +1,12 @@
+{
+  "relays": [
+    "wss://nos.lol",
+    "wss://nostr.mom",
+    "wss://offchain.pub",
+    "wss://nostr.bitcoiner.social",
+    "wss://relay.nostr.net",
+    "wss://yabu.me",
+    "wss://relay.ditto.pub",
+    "wss://relay.snort.social"
+  ]
+}
