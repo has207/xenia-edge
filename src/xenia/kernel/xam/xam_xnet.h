@@ -57,8 +57,9 @@ struct ListedTitleServer {
   uint32_t address = 0;
   std::string info;
 };
-// The servers listed in network_title_servers.
-std::vector<ListedTitleServer> ListTitleServers();
+// The servers listed in network_title_servers, or else the one Xenia serves the
+// title, if any.
+std::vector<ListedTitleServer> ListTitleServers(KernelState* kernel_state);
 
 // Hands a title with its own network stack, such as the original Xbox
 // emulator, the raw Ethernet frames that arrive on the LAN.

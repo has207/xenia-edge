@@ -3,7 +3,7 @@ xe_platform_sources(xenia-net ${CMAKE_CURRENT_SOURCE_DIR})
 xe_platform_sources(xenia-net ${CMAKE_CURRENT_SOURCE_DIR}/nostr)
 xe_platform_sources(xenia-net ${CMAKE_CURRENT_SOURCE_DIR}/title_servers)
 target_link_libraries(xenia-net PUBLIC mbedtls xenia-base
-  PRIVATE asio juice miniupnpc secp256k1)
+  PRIVATE asio juice miniupnpc secp256k1 zlib-ng)
 if(WIN32)
   target_link_libraries(xenia-net PRIVATE crypt32 iphlpapi)
 endif()

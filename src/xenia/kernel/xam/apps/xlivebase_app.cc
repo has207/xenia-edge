@@ -918,7 +918,7 @@ X_HRESULT XLiveBaseApp::XOnlineQuerySearch(uint32_t task_ptr) {
     return X_E_INVALIDARG;
   }
   std::vector<uint32_t> servers;
-  for (const ListedTitleServer& server : ListTitleServers()) {
+  for (const ListedTitleServer& server : ListTitleServers(kernel_state_)) {
     servers.push_back(server.address);
   }
   if (!net::title_servers::WriteQueryResults(

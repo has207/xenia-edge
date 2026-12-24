@@ -792,7 +792,7 @@ static uint32_t TitleServerToInAddr(uint32_t server, uint32_t service_id,
   if (!in_addr) {
     return 10014;  // WSAEFAULT
   }
-  const auto listed = ListTitleServers();
+  const auto listed = ListTitleServers(kernel_state());
   if (std::none_of(listed.begin(), listed.end(),
                    [server](const ListedTitleServer& listed_server) {
                      return listed_server.address == server;

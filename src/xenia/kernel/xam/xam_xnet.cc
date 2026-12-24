@@ -17,22 +17,28 @@
 #include <charconv>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <fstream>
 #include <iterator>
 #include <mutex>
 #include <optional>
 #include <span>
 #include <string>
+#include <system_error>
 #include <vector>
 
 #include "xenia/base/clock.h"
 #include "xenia/base/cvar.h"
+#include "xenia/base/filesystem.h"
 #include "xenia/base/logging.h"
 #include "xenia/cpu/processor.h"
 #include "xenia/emulator.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/user_module.h"
+#include "xenia/kernel/xam/profile_manager.h"
 #include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_module.h"
+#include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_crypt.h"
 #include "xenia/kernel/xboxkrnl/xecrypt_sha.h"
 #include "xenia/kernel/xenumerator.h"
@@ -43,6 +49,8 @@
 #include "xenia/net/internet_transport.h"
 #include "xenia/net/nostr/relay_pool.h"
 #include "xenia/net/packet_transport.h"
+#include "xenia/net/title_servers/title_servers.h"
+#include "xenia/net/xnet_secure.h"
 
 DEFINE_string(network_transport, "tunnel",
               "How the console's network traffic travels. \"tunnel\" sends "
@@ -130,7 +138,8 @@ UPDATE_from_string(network_stun_servers, 2026, 12, 17, 15,
 DEFINE_string(network_title_servers, "",
               "Servers, as host names or IPv4 addresses separated by commas, "
               "that titles find in place of their publisher's servers on "
-              "Live. Titles reach no others. Set it in the game's config.",
+              "Live and of the server Xenia runs for some titles. Titles reach "
+              "no others. Set it in the game's config.",
               "Network");
 
 namespace xe {
@@ -417,7 +426,7 @@ class TitleServerEnumerator final : public XStaticUntypedEnumerator {
   static constexpr uint32_t kTitleServerCloseMessage = 0x5803A;
 
   void List() {
-    for (const ListedTitleServer& server : ListTitleServers()) {
+    for (const ListedTitleServer& server : ListTitleServers(kernel_state())) {
       auto* item = reinterpret_cast<X_TITLE_SERVER_INFO*>(AppendItem());
       item->server = server.address;
       std::memcpy(item->info, server.info.data(),
@@ -428,6 +437,66 @@ class TitleServerEnumerator final : public XStaticUntypedEnumerator {
   X_TITLE_SERVER_REQUEST* request_ = nullptr;
   bool listed_ = false;
 };
+
+// What the profile titles know by |xuid| signs its relay store posts with,
+// kept in its folder from the first time.
+std::optional<net::nostr::Bytes32> RelayStoreSecret(KernelState* kernel_state,
+                                                    std::string_view xuid) {
+  if (xuid.starts_with("0x") || xuid.starts_with("0X")) {
+    xuid.remove_prefix(2);
+  }
+  uint64_t value = 0;
+  const auto parsed =
+      std::from_chars(xuid.data(), xuid.data() + xuid.size(), value, 16);
+  if (parsed.ec != std::errc() || parsed.ptr != xuid.data() + xuid.size()) {
+    return std::nullopt;
+  }
+  auto* profiles = kernel_state->xam_state()->profile_manager();
+  const UserProfile* profile = profiles->GetProfileLive(value);
+  if (!profile) {
+    profile = profiles->GetProfile(value);
+  }
+  if (!profile) {
+    return std::nullopt;
+  }
+  const auto path =
+      profiles->GetProfilePath(profile->xuid()) / "relay_store.key";
+  net::nostr::Bytes32 secret;
+  std::error_code error;
+  if (std::filesystem::exists(path, error) || error) {
+    // Never replaced, as what the profile posted with it is the key's.
+    std::ifstream in(path, std::ios::binary);
+    if (std::filesystem::file_size(path, error) != secret.size() ||
+        !in.read(reinterpret_cast<char*>(secret.data()), secret.size())) {
+      XELOGE("XNet: can't read the profile's relay store key from {}",
+             xe::strip_pii(xe::path_to_utf8(path)));
+      return std::nullopt;
+    }
+    return secret;
+  }
+  net::Random(secret);
+  // Whole or not at all.
+  auto partial = path;
+  partial += ".partial";
+  {
+    std::ofstream out(partial, std::ios::binary | std::ios::trunc);
+    out.write(reinterpret_cast<const char*>(secret.data()), secret.size());
+    out.flush();
+    if (!out) {
+      error = std::make_error_code(std::errc::io_error);
+    }
+  }
+  if (!error) {
+    std::filesystem::rename(partial, path, error);
+  }
+  if (error) {
+    std::filesystem::remove(partial, error);
+    XELOGW("XNet: the profile's relay store key can't be kept in {}",
+           xe::strip_pii(xe::path_to_utf8(path)));
+    return std::nullopt;
+  }
+  return secret;
+}
 
 }  // namespace
 
@@ -478,13 +547,15 @@ std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state,
 
   net::secure::AssociationConfig association;
   std::unique_ptr<net::secure::PacketTransport> transport;
+  const bool internet = !cross_platform &&
+                        cvars::network_transport == "tunnel" &&
+                        !cvars::network_live_local_only;
   if (cross_platform) {
     association.cross_platform.emplace();
     transport = OpenCrossPlatformTransport(*association.cross_platform, port);
   } else {
     transport = OpenTransport(kernel_state->xconfig()->mac_address());
-    if (transport && cvars::network_transport == "tunnel" &&
-        !cvars::network_live_local_only) {
+    if (transport && internet) {
       transport = AddInternet(kernel_state, std::move(transport),
                               kernel_state->emulator()->game_title_id(), key);
     }
@@ -492,6 +563,9 @@ std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state,
   if (!transport) {
     return nullptr;
   }
+  // What players leave for each other goes over its relays.
+  const net::secure::PacketTransport* internet_transport =
+      internet ? transport.get() : nullptr;
   const auto mac = transport->identity();
 
   association.broadcast = *broadcast;
@@ -517,6 +591,29 @@ std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state,
   auto xnet = std::make_unique<net::XNet>(address, std::move(transport),
                                           std::move(association));
   xnet->SetSystemLinkPort(port);
+  if (cvars::network_title_servers.empty()) {
+    const auto store =
+        [&]() -> std::optional<net::title_servers::RelayStore::Config> {
+      auto relays = internet_transport
+                        ? net::InternetRelays(*internet_transport)
+                        : nullptr;
+      if (!relays) {
+        return std::nullopt;
+      }
+      net::title_servers::RelayStore::Config config;
+      config.relays = std::move(relays);
+      config.title_id = execution->title_id;
+      config.title_secret.assign(key.begin(), key.end());
+      config.author_secret = [kernel_state](std::string_view author) {
+        return RelayStoreSecret(kernel_state, author);
+      };
+      return config;
+    };
+    if (auto server = net::title_servers::Create(execution->title_id, store)) {
+      XELOGI("XNet: in-process title server for {} started", server->name());
+      xnet->ServeTitle(net::title_servers::kAddress, std::move(server));
+    }
+  }
   return xnet;
 }
 
@@ -527,8 +624,15 @@ std::shared_ptr<net::XNet> GetXNet(KernelState* kernel_state) {
   return kernel_state->GetKernelModule<XamModule>("xam.xex")->xnet();
 }
 
-std::vector<ListedTitleServer> ListTitleServers() {
+std::vector<ListedTitleServer> ListTitleServers(KernelState* kernel_state) {
   std::vector<ListedTitleServer> servers;
+  if (cvars::network_title_servers.empty()) {
+    auto xnet = GetXNet(kernel_state);
+    if (xnet && xnet->Serves(net::title_servers::kAddress)) {
+      servers.push_back({net::title_servers::kAddress, ""});
+    }
+    return servers;
+  }
   for (const std::string& host :
        net::nostr::SplitRelayList(cvars::network_title_servers)) {
     const auto server = ResolveIPv4(host);

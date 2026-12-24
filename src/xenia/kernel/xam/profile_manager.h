@@ -125,6 +125,8 @@ class ProfileManager {
   }
   bool IsAnyProfileSignedIn() const { return !logged_profiles_.empty(); }
 
+  // The folder of the profile's own files.
+  std::filesystem::path GetProfilePath(const uint64_t xuid) const;
   std::filesystem::path GetProfileContentPath(
       const uint64_t xuid, const uint32_t title_id = -1,
       const XContentType content_type = XContentType::kInvalid) const;
@@ -146,7 +148,6 @@ class ProfileManager {
   bool WriteAccount(const uint64_t xuid, const X_XAMACCOUNTINFO* account);
   bool SetLiveDefaults(X_XAMACCOUNTINFO* account) const;
 
-  std::filesystem::path GetProfilePath(const uint64_t xuid) const;
   std::filesystem::path GetProfilePath(const std::string xuid) const;
 
   std::vector<uint64_t> FindProfiles() const;

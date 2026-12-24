@@ -23,6 +23,10 @@
 
 namespace xe::net {
 
+namespace nostr {
+class RelayPool;
+}  // namespace nostr
+
 struct InternetConfig {
   // Nostr relay URLs.
   std::vector<std::string> relays;
@@ -47,6 +51,11 @@ struct InternetConfig {
 // destination was last heard from. Sessions are listed on the relays.
 std::unique_ptr<secure::PacketTransport> OpenInternetTransport(
     std::unique_ptr<secure::PacketTransport> lan, InternetConfig config);
+
+// The relays an internet transport reaches, made on first use and kept for
+// whatever still holds them once it's gone. Null for any other transport.
+std::shared_ptr<nostr::RelayPool> InternetRelays(
+    const secure::PacketTransport& transport);
 
 // Has every internet transport leave its rooms and close its listings, as
 // destroying it would, for an exit that skips destructors. Waits at most

@@ -158,6 +158,12 @@ class InternetTransport final : public secure::PacketTransport {
     relays_.reset();
   }
 
+  std::shared_ptr<nostr::RelayPool> SharedRelays() {
+    std::lock_guard lock(mutex_);
+    Relays();
+    return relays_;
+  }
+
   secure::Mac identity() const override { return lan_->identity(); }
   uint32_t mtu() const override { return lan_->mtu(); }
   bool healthy() const override { return lan_->healthy(); }
@@ -299,7 +305,7 @@ class InternetTransport final : public secure::PacketTransport {
   // Under the lock.
   nostr::RelayPool& Relays() {
     if (!relays_) {
-      relays_ = std::make_unique<nostr::RelayPool>(config_.relays);
+      relays_ = std::make_shared<nostr::RelayPool>(config_.relays);
     }
     return *relays_;
   }
@@ -501,7 +507,7 @@ class InternetTransport final : public secure::PacketTransport {
   std::map<Mac, PeerId> peers_;
   std::map<Mac, Clock::time_point> lan_heard_;
   // Made on first use. These are only changed under the lock.
-  std::unique_ptr<nostr::RelayPool> relays_;
+  std::shared_ptr<nostr::RelayPool> relays_;
   std::map<KeyId, std::shared_ptr<LiveRoom>> rooms_;
   std::shared_ptr<SessionListings> listings_;
   // Made with the first room when UPnP is on.
@@ -525,6 +531,17 @@ class InternetTransport final : public secure::PacketTransport {
 std::unique_ptr<secure::PacketTransport> OpenInternetTransport(
     std::unique_ptr<secure::PacketTransport> lan, InternetConfig config) {
   return std::make_unique<InternetTransport>(std::move(lan), std::move(config));
+}
+
+std::shared_ptr<nostr::RelayPool> InternetRelays(
+    const secure::PacketTransport& transport) {
+  std::lock_guard lock(registry().mutex);
+  for (InternetTransport* internet : registry().transports) {
+    if (internet == &transport) {
+      return internet->SharedRelays();
+    }
+  }
+  return nullptr;
 }
 
 void LeaveInternet(std::chrono::milliseconds timeout) {
