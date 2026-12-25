@@ -30,6 +30,48 @@
 
 namespace xe::net::title_servers {
 
+// Outside the server class, as clang can't use the default member initializers
+// of its nested types within it, where std::optional needs them.
+namespace frpg2 {
+
+// What the game tells of where the player is and whether they can be
+// invaded.
+struct Status {
+  uint64_t area = 0;
+  // Where online play goes on, 0 where none does.
+  uint64_t activity_area = 0;
+  // At a bonfire.
+  bool resting = false;
+  // Burning an effigy keeps invaders out for a while.
+  bool warded = false;
+  uint64_t soul_memory = 0;
+  // What blue eye orbs find.
+  uint64_t sin = 0;
+  uint64_t covenant = 0;
+  // Seals that let covenants pull the player into others' worlds.
+  bool guardian_seal = false;
+  bool bell_keeper_seal = false;
+
+  bool Invadable() const {
+    return area && activity_area && !resting && !warded;
+  }
+  // The type of the visits hosts may have the player make, from a pool of
+  // their covenant: blue sentinels' or bell keepers'.
+  std::optional<uint64_t> Pool() const;
+};
+// What a player is posted as while it holds, and when it was posted.
+struct Posted {
+  std::optional<RelayStore::Post> post;
+  uint64_t posted_ms = 0;
+};
+// An arena match a player hosts, what registered it and its post.
+struct Hosting {
+  std::vector<uint8_t> request;
+  Posted posted;
+};
+
+}  // namespace frpg2
+
 // FromSoftware's online service for titles on its Frpg2 protocol. A client
 // signs in on one port, which hands it a token and the port of the game
 // server, the next one, where it then plays. What players leave in the world
@@ -49,36 +91,10 @@ class Frpg2Server final : public TitleServer {
                std::span<const uint8_t> datagram) override;
 
  private:
-  // What the game tells of where the player is and whether they can be
-  // invaded.
-  struct Status {
-    uint64_t area = 0;
-    // Where online play goes on, 0 where none does.
-    uint64_t activity_area = 0;
-    // At a bonfire.
-    bool resting = false;
-    // Burning an effigy keeps invaders out for a while.
-    bool warded = false;
-    uint64_t soul_memory = 0;
-    // What blue eye orbs find.
-    uint64_t sin = 0;
-    uint64_t covenant = 0;
-    // Seals that let covenants pull the player into others' worlds.
-    bool guardian_seal = false;
-    bool bell_keeper_seal = false;
+  using Status = frpg2::Status;
+  using Posted = frpg2::Posted;
+  using Hosting = frpg2::Hosting;
 
-    bool Invadable() const {
-      return area && activity_area && !resting && !warded;
-    }
-    // The type of the visits hosts may have the player make, from a pool of
-    // their covenant: blue sentinels' or bell keepers'.
-    std::optional<uint64_t> Pool() const;
-  };
-  // What a player is posted as while it holds, and when it was posted.
-  struct Posted {
-    std::optional<RelayStore::Post> post;
-    uint64_t posted_ms = 0;
-  };
   // A summon sign the player placed, posted again as the game keeps it up.
   struct Sign {
     // What placed it.
@@ -93,11 +109,6 @@ class Frpg2Server final : public TitleServer {
     std::optional<nostr::PublicKey> summoner;
     // One the Looking Glass Knight summons with, from any area.
     bool mirror = false;
-  };
-  // An arena match a player hosts, what registered it and its post.
-  struct Hosting {
-    std::vector<uint8_t> request;
-    Posted posted;
   };
   struct Player {
     std::string xuid;

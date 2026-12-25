@@ -2250,7 +2250,7 @@ void Frpg2Server::ReadStatus(std::span<const uint8_t> body, Status& status) {
   }
 }
 
-std::optional<uint64_t> Frpg2Server::Status::Pool() const {
+std::optional<uint64_t> frpg2::Status::Pool() const {
   if (!activity_area) {
     return std::nullopt;
   }
