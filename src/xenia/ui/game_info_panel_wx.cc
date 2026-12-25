@@ -24,6 +24,7 @@
 #include <wx/filedlg.h>
 #include <wx/font.h>
 #include <wx/image.h>
+#include <wx/modalhook.h>
 #include <wx/msgdlg.h>
 #include <wx/notebook.h>
 #include <wx/panel.h>
@@ -259,7 +260,14 @@ GameInfoPanel::GameInfoPanel(wxWindow* parent, EmulatorWindow* emulator_window)
   SetSizer(sizer);
 
   refresh_timer_.SetOwner(this);
-  Bind(wxEVT_TIMER, [this](wxTimerEvent&) { Rebuild(); });
+  Bind(wxEVT_TIMER, [this](wxTimerEvent&) {
+    // A rebuild would destroy the controls an open dialog was started from.
+    if (wxModalDialogHook::GetOpenCount()) {
+      refresh_timer_.StartOnce(kRefreshDelayMs);
+      return;
+    }
+    Rebuild();
+  });
 
   Rebuild();
 }
