@@ -2040,3 +2040,13 @@ msgstr ""
 "Όπως κάθε διακομιστής στον οποίο συνδέεστε, οι αναμεταδότες μπορούν να δουν τη διεύθυνση IP σας. Το ίδιο και οι παίκτες με τους οποίους δημιουργείτε μια διαδικτυακή συνεδρία, καθώς οι συνδέσεις Live είναι P2P. Ο απλός έλεγχος του πλήθους των συνδεδεμένων παικτών δεν σας συνδέει με άλλους παίκτες.\n"
 "\n"
 "Για να παίζετε μόνο στο τοπικό σας δίκτυο και να μη συνδέεστε στους δημόσιους διακομιστές, ενεργοποιήστε το network_live_local_only. Για να απενεργοποιήσετε εντελώς τη δικτύωση, ορίστε network_transport = \"off\"."
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Το Xenia Edge δεν περιλαμβάνει ενημερώσεις τίτλων ούτε συνδέσμους προς αυτές. Μπορεί να ελέγξει αν το XboxUnity (xboxunity.net), ένας ιστότοπος της κοινότητας, διαθέτει ενημέρωση για αυτό το παιχνίδι. Αν βρεθεί, μπορείτε να επιλέξετε τη λήψη της, η οποία γίνεται απευθείας από το XboxUnity.\n"
+"\n"
+"Αυτή η λειτουργία προσφέρεται για διευκόλυνση, συνιστάται να χρησιμοποιείτε πάντα ενημερώσεις τίτλων που έχετε αποκτήσει από τη δική σας κονσόλα. Αν έχετε ήδη την ενημέρωση τίτλου, μπορείτε να την εγκαταστήσετε από αρχείο."

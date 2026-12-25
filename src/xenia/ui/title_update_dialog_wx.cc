@@ -174,6 +174,18 @@ TitleUpdateDialog::TitleUpdateDialog(
                 name_));
   known_text->Wrap(wrap);
   sizer->Add(known_text, 0, wxLEFT | wxRIGHT | wxTOP, gap * 2);
+  auto* source_text = new wxStaticText(
+      this, wxID_ANY,
+      _("Xenia Edge does not include any title updates or links to them. It "
+        "can check whether XboxUnity (xboxunity.net), a community website, has "
+        "one for this game. If one is found, you can choose to download it, "
+        "and it comes directly from XboxUnity.\n\n"
+        "This functionality is offered as a convenience, it is recommended "
+        "that you always use title updates you obtained from your own console. "
+        "If you already have the title update, you can install it from a "
+        "file."));
+  source_text->Wrap(wrap);
+  sizer->Add(source_text, 0, wxLEFT | wxRIGHT | wxTOP, gap * 2);
   unity_text_ = new wxStaticText(this, wxID_ANY, wxString());
   sizer->Add(unity_text_, 0, wxLEFT | wxRIGHT | wxTOP, gap * 2);
   unity_text_->Hide();

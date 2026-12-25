@@ -2037,3 +2037,13 @@ msgstr ""
 "Precis som alla servrar du ansluter till kan reläerna se din IP-adress. Det kan även de spelare som du upprättar en onlinesession med, eftersom Live-anslutningar är P2P. Att bara kontrollera hur många spelare som är online ansluter inte till andra spelare.\n"
 "\n"
 "Om du bara vill spela på ditt lokala nätverk och inte ansluta till de offentliga servrarna aktiverar du network_live_local_only. Om du vill stänga av nätverksfunktionerna helt anger du network_transport = \"off\"."
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge innehåller inga titeluppdateringar eller länkar till dem. Det kan kontrollera om XboxUnity (xboxunity.net), en communitywebbplats, har en för det här spelet. Om en hittas kan du välja att ladda ned den, och den kommer direkt från XboxUnity.\n"
+"\n"
+"Den här funktionen erbjuds för enkelhetens skull, och du rekommenderas att alltid använda titeluppdateringar som du har hämtat från din egen konsol. Om du redan har titeluppdateringen kan du installera den från en fil."

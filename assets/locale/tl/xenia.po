@@ -2040,3 +2040,13 @@ msgstr ""
 "Tulad ng anumang server na kinokonektahan mo, nakikita ng mga relay ang iyong IP address. Nakikita rin ito ng mga manlalarong kasama mo sa isang online session, dahil P2P ang mga koneksyon sa Live. Ang simpleng pagtingin kung ilang manlalaro ang online ay hindi kumokonekta sa ibang manlalaro.\n"
 "\n"
 "Upang maglaro lang sa iyong lokal na network at hindi kumonekta sa mga pampublikong server, i-on ang network_live_local_only. Upang ganap na i-off ang networking, itakda ang network_transport = \"off\"."
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Walang kasamang anumang title update o link sa mga ito ang Xenia Edge. Maaari nitong tingnan kung ang XboxUnity (xboxunity.net), isang website ng komunidad, ay may title update para sa larong ito. Kung may mahanap, maaari mong piliing i-download ito, at direkta itong magmumula sa XboxUnity.\n"
+"\n"
+"Iniaalok ang functionality na ito para sa kaginhawahan, inirerekomendang palaging gumamit ng mga title update na nakuha mo mula sa sarili mong console. Kung mayroon ka nang title update, maaari mo itong i-install mula sa file."

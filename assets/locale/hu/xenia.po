@@ -2039,3 +2039,13 @@ msgstr ""
 "Mint minden kiszolgáló, amelyhez csatlakozik, a relék is láthatják az Ön IP-címét. Ugyanígy azok a játékosok is, akikkel online munkamenetet létesít, mivel a Live-kapcsolatok P2P-kapcsolatok. Az online játékosok számának puszta lekérdezése nem hoz létre kapcsolatot más játékosokkal.\n"
 "\n"
 "Ha csak a helyi hálózaton szeretne játszani, és nem szeretne a nyilvános kiszolgálókhoz csatlakozni, kapcsolja be a network_live_local_only beállítást. A hálózat teljes kikapcsolásához adja meg a következőt: network_transport = \"off\"."
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"A Xenia Edge nem tartalmaz címfrissítéseket, sem rájuk mutató hivatkozásokat. Ellenőrizni tudja, hogy az XboxUnity (xboxunity.net) közösségi webhelyen van-e frissítés ehhez a játékhoz. Ha talál ilyet, dönthet a letöltése mellett, és az közvetlenül az XboxUnity webhelyről érkezik.\n"
+"\n"
+"Ez a funkció kényelmi célt szolgál, javasoljuk, hogy mindig a saját konzoljáról származó címfrissítéseket használja. Ha már megvan a címfrissítés, telepítheti fájlból."

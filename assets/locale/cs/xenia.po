@@ -2033,3 +2033,13 @@ msgstr ""
 "Stejně jako každý server, ke kterému se připojíte, mohou i relay servery vidět vaši IP adresu. Vidí ji také hráči, se kterými navážete online relaci, protože připojení Live jsou typu P2P. Pouhé zjištění počtu hráčů online vás k ostatním hráčům nepřipojí.\n"
 "\n"
 "Chcete-li hrát pouze v místní síti a nepřipojovat se k veřejným serverům, zapněte network_live_local_only. Chcete-li síťové funkce úplně vypnout, nastavte network_transport = \"off\"."
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge neobsahuje žádné aktualizace titulů ani odkazy na ně. Může ověřit, zda komunitní web XboxUnity (xboxunity.net) má aktualizaci pro tuto hru. Pokud se nějaká najde, můžete se rozhodnout ji stáhnout, a to přímo z XboxUnity.\n"
+"\n"
+"Tato funkce je nabízena pro usnadnění, doporučujeme vždy používat aktualizace titulů, které jste získali z vlastní konzole. Pokud už aktualizaci titulu máte, můžete ji nainstalovat ze souboru."

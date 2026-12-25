@@ -2035,3 +2035,13 @@ msgstr ""
 "مانند هر سروری که به آن متصل می‌شوید، رله‌ها می‌توانند نشانی IP شما را ببینند. بازیکنانی که با آن‌ها جلسهٔ آنلاین برقرار می‌کنید نیز می‌توانند آن را ببینند، زیرا اتصال‌های Live به‌صورت P2P هستند. صرفاً بررسی تعداد بازیکنان آنلاین شما را به بازیکنان دیگر متصل نمی‌کند.\n"
 "\n"
 "برای بازی فقط در شبکهٔ محلی خود و متصل نشدن به سرورهای عمومی، network_live_local_only را روشن کنید. برای خاموش کردن کامل شبکه، network_transport = \"off\" را تنظیم کنید."
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge هیچ به‌روزرسانی بازی یا پیوندی به آن‌ها در خود ندارد. این برنامه می‌تواند بررسی کند که آیا XboxUnity (xboxunity.net)، یک وب‌سایت متعلق به جامعهٔ کاربران، برای این بازی به‌روزرسانی دارد یا نه. اگر پیدا شود، می‌توانید آن را بارگیری کنید و فایل مستقیماً از XboxUnity دریافت می‌شود.\n"
+"\n"
+"این قابلیت برای راحتی شما ارائه شده است، توصیه می‌شود همیشه از به‌روزرسانی‌هایی استفاده کنید که از کنسول خودتان به دست آورده‌اید. اگر به‌روزرسانی بازی را از قبل دارید، می‌توانید آن را از فایل نصب کنید."

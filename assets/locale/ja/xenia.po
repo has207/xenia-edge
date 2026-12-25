@@ -2039,3 +2039,13 @@ msgstr ""
 "接続先のどのサーバーとも同じように、リレーにはあなたの IP アドレスが見えます。Live の接続は P2P のため、オンライン セッションを確立した相手のプレイヤーにも見えます。オンラインのプレイヤー数を確認するだけでは、他のプレイヤーに接続することはありません。\n"
 "\n"
 "ローカル ネットワークのみでプレイし、公開サーバーに接続しないようにするには、network_live_local_only をオンにしてください。ネットワーク機能を完全にオフにするには、network_transport = \"off\" に設定してください。"
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge には、タイトルアップデートもそのリンクも含まれていません。コミュニティの Web サイトである XboxUnity (xboxunity.net) に、このゲームのタイトルアップデートがあるかどうかを確認できます。見つかった場合はダウンロードを選択でき、ファイルは XboxUnity から直接ダウンロードされます。\n"
+"\n"
+"この機能は利便性のために提供されています。常にご自身の本体から取得したタイトルアップデートを使用することをお勧めします。タイトルアップデートを既にお持ちの場合は、ファイルからインストールできます。"

@@ -2037,3 +2037,13 @@ msgstr ""
 "நீங்கள் இணைக்கும் எந்தச் சேவையகத்தையும் போலவே, ரிலேக்களும் உங்கள் IP முகவரியைப் பார்க்க முடியும். Live இணைப்புகள் P2P என்பதால், நீங்கள் ஆன்லைன் அமர்வை ஏற்படுத்தும் வீரர்களும் அதைப் பார்க்க முடியும். எத்தனை வீரர்கள் ஆன்லைனில் உள்ளனர் என்பதைப் பார்ப்பது மட்டும் உங்களைப் பிற வீரர்களுடன் இணைக்காது.\n"
 "\n"
 "உங்கள் உள்ளூர் நெட்வொர்க்கில் மட்டும் விளையாடவும் பொது சேவையகங்களுடன் இணையாமல் இருக்கவும், network_live_local_only ஐ இயக்கவும். நெட்வொர்க்கிங்கை முழுவதுமாக முடக்க, network_transport = \"off\" என அமைக்கவும்."
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge இல் எந்தத் தலைப்பு புதுப்பிப்புகளோ அவற்றுக்கான இணைப்புகளோ இல்லை. சமூக இணையதளமான XboxUnity (xboxunity.net) இல் இந்த விளையாட்டுக்கான புதுப்பிப்பு உள்ளதா என்பதை இது சரிபார்க்க முடியும். ஒன்று கிடைத்தால், அதைப் பதிவிறக்க நீங்கள் தேர்வுசெய்யலாம்; அது நேரடியாக XboxUnity இலிருந்து வரும்.\n"
+"\n"
+"இந்த வசதி உங்கள் சௌகரியத்திற்காக வழங்கப்படுகிறது, எப்போதும் உங்கள் சொந்த கன்சோலிலிருந்து பெற்ற தலைப்பு புதுப்பிப்புகளையே பயன்படுத்துவது பரிந்துரைக்கப்படுகிறது. தலைப்பு புதுப்பிப்பு ஏற்கனவே உங்களிடம் இருந்தால், அதைக் கோப்பிலிருந்து நிறுவலாம்."

@@ -2036,3 +2036,13 @@ msgstr ""
 "Kao i svaki poslužitelj s kojim se povežete, releji mogu vidjeti vašu IP adresu. Mogu je vidjeti i igrači s kojima uspostavite mrežnu sesiju jer su Live veze P2P. Sama provjera broja igrača na mreži ne povezuje vas s drugim igračima.\n"
 "\n"
 "Da biste igrali samo na lokalnoj mreži i ne povezivali se s javnim poslužiteljima, uključite network_live_local_only. Da biste potpuno isključili umrežavanje, postavite network_transport = \"off\"."
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge ne sadrži ažuriranja naslova ni poveznice na njih. Može provjeriti ima li XboxUnity (xboxunity.net), web-mjesto zajednice, ažuriranje za ovu igru. Ako se pronađe, možete ga odlučiti preuzeti, a dolazi izravno s XboxUnityja.\n"
+"\n"
+"Ova se funkcija nudi radi praktičnosti, preporučuje se da uvijek koristite ažuriranja naslova koja ste dobili s vlastite konzole. Ako već imate ažuriranje naslova, možete ga instalirati iz datoteke."

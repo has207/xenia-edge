@@ -2030,3 +2030,13 @@ msgstr ""
 "與您連線的任何伺服器一樣，中繼可以看到您的 IP 位址。由於 Live 連線採用 P2P 方式，與您建立線上遊戲階段的玩家也可以看到。僅查看線上玩家人數不會連線到其他玩家。\n"
 "\n"
 "若要僅在區域網路上遊玩而不連線到公用伺服器，請開啟 network_live_local_only。若要完全關閉網路功能，請設定 network_transport = \"off\"。"
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge 不包含任何遊戲更新，也不包含指向它們的連結。它可以檢查社群網站 XboxUnity (xboxunity.net) 是否有此遊戲的更新。如果找到，您可以選擇下載，檔案直接來自 XboxUnity。\n"
+"\n"
+"此功能僅為方便使用而提供，建議您一律使用從自己的主機取得的遊戲更新。如果您已有遊戲更新，可以從檔案安裝。"

@@ -2035,3 +2035,13 @@ msgstr ""
 "연결하는 모든 서버와 마찬가지로 릴레이는 사용자의 IP 주소를 볼 수 있습니다. Live 연결은 P2P 방식이므로 온라인 세션을 맺은 플레이어도 IP 주소를 볼 수 있습니다. 온라인 플레이어 수를 확인하는 것만으로는 다른 플레이어에게 연결되지 않습니다.\n"
 "\n"
 "로컬 네트워크에서만 플레이하고 공개 서버에 연결하지 않으려면 network_live_local_only를 켜세요. 네트워크 기능을 완전히 끄려면 network_transport = \"off\"로 설정하세요."
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge에는 게임 업데이트나 해당 링크가 포함되어 있지 않습니다. 커뮤니티 웹사이트인 XboxUnity(xboxunity.net)에 이 게임의 업데이트가 있는지 확인할 수 있습니다. 업데이트가 있으면 다운로드하도록 선택할 수 있으며, 파일은 XboxUnity에서 직접 제공됩니다.\n"
+"\n"
+"이 기능은 편의를 위해 제공되며, 항상 본인의 콘솔에서 가져온 게임 업데이트를 사용하는 것이 좋습니다. 게임 업데이트가 이미 있으면 파일에서 설치할 수 있습니다."

@@ -2031,3 +2031,13 @@ msgstr ""
 "आप जिस भी सर्वर से कनेक्ट होते हैं उसकी तरह, रिले आपका IP पता देख सकते हैं। जिन खिलाड़ियों के साथ आप ऑनलाइन सत्र स्थापित करते हैं वे भी इसे देख सकते हैं, क्योंकि Live कनेक्शन P2P होते हैं। केवल यह देखने से कि कितने खिलाड़ी ऑनलाइन हैं, अन्य खिलाड़ियों से कनेक्शन नहीं होता।\n"
 "\n"
 "केवल अपने स्थानीय नेटवर्क पर खेलने और सार्वजनिक सर्वरों से कनेक्ट न होने के लिए network_live_local_only चालू करें। नेटवर्किंग पूरी तरह बंद करने के लिए network_transport = \"off\" सेट करें।"
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge में कोई टाइटल अपडेट या उनके लिंक शामिल नहीं हैं। यह जाँच सकता है कि एक सामुदायिक वेबसाइट XboxUnity (xboxunity.net) के पास इस गेम के लिए कोई अपडेट है या नहीं। मिलने पर आप उसे डाउनलोड करना चुन सकते हैं, और वह सीधे XboxUnity से आता है।\n"
+"\n"
+"यह सुविधा केवल आपकी सहूलियत के लिए दी गई है, सलाह दी जाती है कि आप हमेशा अपने कंसोल से प्राप्त टाइटल अपडेट का ही उपयोग करें। अगर आपके पास टाइटल अपडेट पहले से है, तो आप उसे फ़ाइल से इंस्टॉल कर सकते हैं।"

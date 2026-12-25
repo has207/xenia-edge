@@ -2034,3 +2034,13 @@ msgstr ""
 "আপনি যেকোনো সার্ভারে সংযোগ করলে যেমন হয়, রিলেগুলি আপনার IP ঠিকানা দেখতে পারে। যেসব খেলোয়াড়ের সাথে আপনি অনলাইন সেশন স্থাপন করেন তারাও এটি দেখতে পারেন, কারণ Live সংযোগগুলি P2P। শুধু কতজন খেলোয়াড় অনলাইনে আছেন তা দেখলে অন্য খেলোয়াড়দের সাথে সংযোগ হয় না।\n"
 "\n"
 "শুধু আপনার স্থানীয় নেটওয়ার্কে খেলতে এবং পাবলিক সার্ভারগুলিতে সংযোগ না করতে network_live_local_only চালু করুন। নেটওয়ার্কিং সম্পূর্ণ বন্ধ করতে network_transport = \"off\" সেট করুন।"
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge-এ কোনো টাইটেল আপডেট বা সেগুলির লিঙ্ক অন্তর্ভুক্ত নেই। এটি একটি কমিউনিটি ওয়েবসাইট XboxUnity (xboxunity.net)-এ এই গেমের জন্য কোনো আপডেট আছে কিনা তা পরীক্ষা করতে পারে। পাওয়া গেলে আপনি সেটি ডাউনলোড করতে পারেন, এবং সেটি সরাসরি XboxUnity থেকে আসে।\n"
+"\n"
+"এই সুবিধাটি শুধু আপনার সুবিধার জন্য দেওয়া হয়েছে, সর্বদা আপনার নিজের কনসোল থেকে নেওয়া টাইটেল আপডেট ব্যবহার করার পরামর্শ দেওয়া হয়। টাইটেল আপডেটটি আপনার কাছে আগে থেকেই থাকলে আপনি ফাইল থেকে এটি ইনস্টল করতে পারেন।"

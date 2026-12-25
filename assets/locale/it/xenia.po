@@ -2040,3 +2040,13 @@ msgstr ""
 "Come qualsiasi server a cui ti connetti, i relay possono vedere il tuo indirizzo IP. Possono vederlo anche i giocatori con cui stabilisci una sessione online, poiché le connessioni Live sono P2P. Controllare semplicemente quanti giocatori sono online non ti connette ad altri giocatori.\n"
 "\n"
 "Per giocare solo sulla rete locale e non connetterti ai server pubblici, attiva network_live_local_only. Per disattivare completamente la rete, imposta network_transport = \"off\"."
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge non include aggiornamenti dei titoli né link per scaricarli. Può verificare se XboxUnity (xboxunity.net), un sito web della community, ne ha uno per questo gioco. Se ne viene trovato uno, puoi scegliere di scaricarlo, e proviene direttamente da XboxUnity.\n"
+"\n"
+"Questa funzionalità è offerta per comodità; si consiglia di usare sempre aggiornamenti del titolo ottenuti dalla tua console. Se hai già l'aggiornamento del titolo, puoi installarlo da un file."

@@ -2039,3 +2039,13 @@ msgstr ""
 "Seperti server mana pun yang Anda hubungi, relai dapat melihat alamat IP Anda. Begitu pula pemain yang membuat sesi online dengan Anda, karena koneksi Live bersifat P2P. Sekadar memeriksa jumlah pemain yang online tidak menghubungkan Anda ke pemain lain.\n"
 "\n"
 "Untuk bermain hanya di jaringan lokal dan tidak terhubung ke server publik, aktifkan network_live_local_only. Untuk mematikan jaringan sepenuhnya, atur network_transport = \"off\"."
+
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+"Xenia Edge tidak menyertakan pembaruan title apa pun atau tautan ke pembaruan tersebut. Aplikasi ini dapat memeriksa apakah XboxUnity (xboxunity.net), sebuah situs web komunitas, memiliki pembaruan untuk gim ini. Jika ditemukan, Anda dapat memilih untuk mengunduhnya, dan berkasnya berasal langsung dari XboxUnity.\n"
+"\n"
+"Fungsi ini disediakan demi kemudahan, sebaiknya selalu gunakan pembaruan title yang Anda peroleh dari konsol Anda sendiri. Jika Anda sudah memiliki pembaruan title tersebut, Anda dapat memasangnya dari file."

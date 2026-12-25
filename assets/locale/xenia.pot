@@ -4,7 +4,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: xenia-edge\n"
-"POT-Creation-Date: 2026-12-25 06:39+0000\n"
+"POT-Creation-Date: 2026-12-25 07:03+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -26,12 +26,12 @@ msgid "%s (not connected)"
 msgstr ""
 
 #: src/xenia/ui/game_info_panel_wx.cc:944
-#: src/xenia/ui/title_update_dialog_wx.cc:353
+#: src/xenia/ui/title_update_dialog_wx.cc:365
 msgid "%s belongs to title %08X."
 msgstr ""
 
 #: src/xenia/ui/game_info_panel_wx.cc:983
-#: src/xenia/ui/title_update_dialog_wx.cc:371
+#: src/xenia/ui/title_update_dialog_wx.cc:383
 msgid "%s could not be copied: %s"
 msgstr ""
 
@@ -59,7 +59,7 @@ msgstr ""
 msgid "%s is not a content package."
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:348
+#: src/xenia/ui/title_update_dialog_wx.cc:360
 msgid "%s is not a title update package."
 msgstr ""
 
@@ -79,7 +79,7 @@ msgstr ""
 msgid "&Audio"
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:204
+#: src/xenia/ui/title_update_dialog_wx.cc:216
 msgid "&Close"
 msgstr ""
 
@@ -112,7 +112,7 @@ msgid "&Main"
 msgstr ""
 
 #: src/xenia/ui/app_update_wx.cc:394
-#: src/xenia/ui/title_update_dialog_wx.cc:204
+#: src/xenia/ui/title_update_dialog_wx.cc:216
 msgid "&Not Now"
 msgstr ""
 
@@ -196,7 +196,7 @@ msgstr ""
 
 #: src/xenia/ui/file_picker_wx.cc:59
 #: src/xenia/ui/game_info_panel_wx.cc:919
-#: src/xenia/ui/title_update_dialog_wx.cc:337
+#: src/xenia/ui/title_update_dialog_wx.cc:349
 msgid "All Files"
 msgstr ""
 
@@ -325,7 +325,7 @@ msgstr ""
 
 #: src/xenia/app/emulator_window.cc:3053
 #: src/xenia/app/emulator_window.cc:3061
-#: src/xenia/ui/title_update_dialog_wx.cc:182
+#: src/xenia/ui/title_update_dialog_wx.cc:194
 msgid "Check for Updates"
 msgstr ""
 
@@ -333,12 +333,12 @@ msgstr ""
 msgid "Check for Updates..."
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:306
-#: src/xenia/ui/title_update_dialog_wx.cc:433
+#: src/xenia/ui/title_update_dialog_wx.cc:318
+#: src/xenia/ui/title_update_dialog_wx.cc:445
 msgid "Checking the title update..."
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:216
+#: src/xenia/ui/title_update_dialog_wx.cc:228
 msgid "Checking xboxunity.net..."
 msgstr ""
 
@@ -405,7 +405,7 @@ msgstr ""
 msgid "Content Type: %s"
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:362
+#: src/xenia/ui/title_update_dialog_wx.cc:374
 msgid "Copying the title update..."
 msgstr ""
 
@@ -502,7 +502,7 @@ msgstr ""
 msgid "Dominican Republic"
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:199
+#: src/xenia/ui/title_update_dialog_wx.cc:211
 msgid "Don't ask again for this game"
 msgstr ""
 
@@ -510,7 +510,7 @@ msgstr ""
 msgid "Don't show this again"
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:253
+#: src/xenia/ui/title_update_dialog_wx.cc:265
 msgid "Download"
 msgstr ""
 
@@ -547,7 +547,7 @@ msgstr ""
 msgid "Downloading the system update..."
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:274
+#: src/xenia/ui/title_update_dialog_wx.cc:286
 msgid "Downloading the title update..."
 msgstr ""
 
@@ -867,7 +867,7 @@ msgstr ""
 msgid "Install System Files"
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:191
+#: src/xenia/ui/title_update_dialog_wx.cc:203
 msgid "Install from File..."
 msgstr ""
 
@@ -1550,7 +1550,7 @@ msgstr ""
 msgid "Select a game for details."
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:336
+#: src/xenia/ui/title_update_dialog_wx.cc:348
 msgid "Select a title update package"
 msgstr ""
 
@@ -1707,11 +1707,11 @@ msgstr ""
 msgid "The downloaded file failed integrity verification and was discarded."
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:309
+#: src/xenia/ui/title_update_dialog_wx.cc:321
 msgid "The downloaded title update is damaged."
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:302
+#: src/xenia/ui/title_update_dialog_wx.cc:314
 msgid "The downloaded title update isn't the one this game needs."
 msgstr ""
 
@@ -1731,12 +1731,12 @@ msgid ""
 "%s"
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:318
+#: src/xenia/ui/title_update_dialog_wx.cc:330
 msgid "The title update couldn't be downloaded."
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:321
-#: src/xenia/ui/title_update_dialog_wx.cc:401
+#: src/xenia/ui/title_update_dialog_wx.cc:333
+#: src/xenia/ui/title_update_dialog_wx.cc:413
 msgid "The title update couldn't be saved."
 msgstr ""
 
@@ -1785,9 +1785,9 @@ msgstr ""
 
 #: src/xenia/ui/title_update_dialog_wx.cc:92
 #: src/xenia/ui/title_update_dialog_wx.cc:153
-#: src/xenia/ui/title_update_dialog_wx.cc:216
-#: src/xenia/ui/title_update_dialog_wx.cc:273
-#: src/xenia/ui/title_update_dialog_wx.cc:408
+#: src/xenia/ui/title_update_dialog_wx.cc:228
+#: src/xenia/ui/title_update_dialog_wx.cc:285
+#: src/xenia/ui/title_update_dialog_wx.cc:420
 msgid "Title Update"
 msgstr ""
 
@@ -1945,6 +1945,13 @@ msgstr ""
 msgid "XeFu not found"
 msgstr ""
 
+#: src/xenia/ui/title_update_dialog_wx.cc:179
+msgid ""
+"Xenia Edge does not include any title updates or links to them. It can check whether XboxUnity (xboxunity.net), a community website, has one for this game. If one is found, you can choose to download it, and it comes directly from XboxUnity.\n"
+"\n"
+"This functionality is offered as a convenience, it is recommended that you always use title updates you obtained from your own console. If you already have the title update, you can install it from a file."
+msgstr ""
+
 #: src/xenia/app/emulator_window.cc:564
 msgid "Xenia is distributed under the %s"
 msgstr ""
@@ -2004,15 +2011,15 @@ msgstr ""
 msgid "vulkan-1.dll not found, required for the Vulkan graphics backend. Download now (~20 MB)?"
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:244
+#: src/xenia/ui/title_update_dialog_wx.cc:256
 msgid "xboxunity.net couldn't be reached."
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:238
+#: src/xenia/ui/title_update_dialog_wx.cc:250
 msgid "xboxunity.net's answer couldn't be read."
 msgstr ""
 
-#: src/xenia/ui/title_update_dialog_wx.cc:241
+#: src/xenia/ui/title_update_dialog_wx.cc:253
 msgid "xboxunity.net's answer couldn't be saved."
 msgstr ""
 
