@@ -44,8 +44,6 @@
 #pragma comment(lib, "crypt32.lib")
 #pragma comment(lib, "wintrust.lib")
 
-#endif  // XE_PLATFORM_WIN32
-
 DEFINE_bool(
     update_vc_runtime, true,
     "When the Microsoft Visual C++ runtime is missing or outdated, offer to "
@@ -59,6 +57,8 @@ DEFINE_bool(
     "When the Vulkan loader (vulkan-1.dll) is missing, offer to download it "
     "from LunarG. Disable to manage it manually.",
     "Vulkan");
+
+#endif  // XE_PLATFORM_WIN32
 
 namespace xe {
 namespace ui {
