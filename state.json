@@ -6,6 +6,10 @@
         {
           "date": "2026-12-24",
           "ok": true
+        },
+        {
+          "date": "2026-12-25",
+          "ok": true
         }
       ],
       "operator": "c5fadeb5d90d68baffc631455a07ca340ccf1e31110955e16d45eb5f87147cd9",
@@ -16,6 +20,10 @@
       "checks": [
         {
           "date": "2026-12-24",
+          "ok": true
+        },
+        {
+          "date": "2026-12-25",
           "ok": true
         }
       ],
@@ -28,6 +36,10 @@
         {
           "date": "2026-12-24",
           "ok": true
+        },
+        {
+          "date": "2026-12-25",
+          "ok": true
         }
       ],
       "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
@@ -39,6 +51,10 @@
         {
           "date": "2026-12-24",
           "ok": true
+        },
+        {
+          "date": "2026-12-25",
+          "ok": true
         }
       ],
       "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
@@ -49,6 +65,10 @@
       "checks": [
         {
           "date": "2026-12-24",
+          "ok": true
+        },
+        {
+          "date": "2026-12-25",
           "ok": true
         }
       ],
@@ -62,6 +82,11 @@
           "date": "2026-12-24",
           "ok": false,
           "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings"
+        },
+        {
+          "date": "2026-12-25",
+          "ok": false,
+          "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings"
         }
       ],
       "operator": "b707d6be7fd9cc9e1aee83e81c3994156cfcf74ded5b09111930fdeeeb5a0c20",
@@ -72,6 +97,10 @@
       "checks": [
         {
           "date": "2026-12-24",
+          "ok": true
+        },
+        {
+          "date": "2026-12-25",
           "ok": true
         }
       ],
@@ -84,6 +113,10 @@
         {
           "date": "2026-12-24",
           "ok": true
+        },
+        {
+          "date": "2026-12-25",
+          "ok": true
         }
       ],
       "wasListed": true
@@ -92,6 +125,10 @@
       "checks": [
         {
           "date": "2026-12-24",
+          "ok": true
+        },
+        {
+          "date": "2026-12-25",
           "ok": true
         }
       ],
@@ -110,6 +147,10 @@
         {
           "date": "2026-12-24",
           "ok": true
+        },
+        {
+          "date": "2026-12-25",
+          "ok": true
         }
       ],
       "operator": "8b0548c57067522b615b19aa1e0f2693571d5f68724eb7eab009af03d0e2ccab",
@@ -126,6 +167,10 @@
         {
           "date": "2026-12-24",
           "ok": true
+        },
+        {
+          "date": "2026-12-25",
+          "ok": true
         }
       ],
       "operator": "16bce6ed5b498e1f794a6d2f1b494e08f6f188a41733d4915eec6c2520b39ac7",
@@ -135,6 +180,10 @@
       "checks": [
         {
           "date": "2026-12-24",
+          "ok": true
+        },
+        {
+          "date": "2026-12-25",
           "ok": true
         }
       ],
@@ -242,103 +291,103 @@
     "maxFailures": 5
   },
   "run": {
-    "time": "2026-12-24T16:40:04.425Z",
+    "time": "2026-12-25T16:43:50.501Z",
     "counted": true,
     "results": {
       "wss://nos.lol": {
         "ok": true,
         "reason": "",
         "notes": [
-          "872 notes/h, 54 authors",
-          "178 ms"
+          "686 notes/h, 84 authors",
+          "239 ms"
         ]
       },
       "wss://nostr.mom": {
         "ok": true,
         "reason": "",
         "notes": [
-          "644 notes/h, 36 authors",
-          "175 ms"
+          "260 notes/h, 73 authors",
+          "238 ms"
         ]
       },
       "wss://offchain.pub": {
         "ok": true,
         "reason": "",
         "notes": [
-          "1053 notes/h, 12 authors",
-          "125 ms"
+          "297 notes/h, 58 authors",
+          "168 ms"
         ]
       },
       "wss://nostr.bitcoiner.social": {
         "ok": true,
         "reason": "",
         "notes": [
-          "519 notes/h, 75 authors",
-          "161 ms"
+          "436 notes/h, 93 authors",
+          "153 ms"
         ]
       },
       "wss://relay.nostr.net": {
         "ok": true,
         "reason": "",
         "notes": [
-          "863 notes/h, 75 authors",
-          "1617 ms"
+          "713 notes/h, 50 authors",
+          "279 ms"
         ]
       },
       "wss://yabu.me": {
         "ok": false,
         "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings",
         "notes": [
-          "155 notes/h, 46 authors",
-          "236 ms"
+          "178 notes/h, 40 authors",
+          "153 ms"
         ]
       },
       "wss://relay.ditto.pub": {
         "ok": true,
         "reason": "",
         "notes": [
-          "2647 notes/h, 75 authors",
-          "71 ms"
+          "2353 notes/h, 69 authors",
+          "81 ms"
         ]
       },
       "wss://relay.snort.social": {
         "ok": true,
         "reason": "",
         "notes": [
-          "2590 notes/h, 61 authors",
-          "94 ms"
+          "1079 notes/h, 62 authors",
+          "121 ms"
         ]
       },
       "wss://relay.primal.net": {
         "ok": true,
         "reason": "",
         "notes": [
-          "4320 notes/h, 32 authors",
-          "184 ms"
+          "1100 notes/h, 22 authors",
+          "212 ms"
         ]
       },
       "wss://nostr.wecsats.io": {
         "ok": true,
         "reason": "",
         "notes": [
-          "243 notes/h, 93 authors",
-          "173 ms"
+          "209 notes/h, 95 authors",
+          "247 ms"
         ]
       },
       "wss://strfry.jeannesbryan.my.id": {
         "ok": true,
         "reason": "",
         "notes": [
-          "65 notes/h, 41 authors",
-          "399 ms"
+          "42 notes/h, 33 authors",
+          "355 ms"
         ]
       },
       "wss://bridge.tagomago.me": {
         "ok": true,
         "reason": "",
         "notes": [
-          "65 notes/h, 49 authors",
-          "230 ms"
+          "47 notes/h, 37 authors",
+          "264 ms"
         ]
       }
     }
