@@ -2012,3 +2012,25 @@ msgstr "Xenia-edge %s সর্বশেষ সংস্করণ।"
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Xenia-edge আপডেট"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "এটি আর দেখাবেন না"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "নেটওয়ার্ক ব্যবহার"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"অনলাইন মাল্টিপ্লেয়ার বৈশিষ্ট্যগুলি সমর্থন করতে Xenia Edge ইন্টারনেটে থাকা কয়েকটি পাবলিক সার্ভারের সাথে সংযোগ করে। এগুলিকে Nostr রিলে বলা হয় এবং প্রতিটি গেমে অনলাইনে থাকা অন্য খেলোয়াড়দের খুঁজে পেতে ম্যাচমেকিংয়ের জন্য এগুলি ব্যবহৃত হয়। কোন গেমগুলিতে বর্তমানে খেলোয়াড়রা অনলাইনে আছেন তা জানতেও অ্যাপটি এগুলি ব্যবহার করে।\n"
+"\n"
+"আপনি যেকোনো সার্ভারে সংযোগ করলে যেমন হয়, রিলেগুলি আপনার IP ঠিকানা দেখতে পারে। যেসব খেলোয়াড়ের সাথে আপনি অনলাইন সেশন স্থাপন করেন তারাও এটি দেখতে পারেন, কারণ Live সংযোগগুলি P2P। শুধু কতজন খেলোয়াড় অনলাইনে আছেন তা দেখলে অন্য খেলোয়াড়দের সাথে সংযোগ হয় না।\n"
+"\n"
+"শুধু আপনার স্থানীয় নেটওয়ার্কে খেলতে এবং পাবলিক সার্ভারগুলিতে সংযোগ না করতে network_live_local_only চালু করুন। নেটওয়ার্কিং সম্পূর্ণ বন্ধ করতে network_transport = \"off\" সেট করুন।"

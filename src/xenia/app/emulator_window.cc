@@ -180,6 +180,7 @@
 #include <wx/mstream.h>
 #include <wx/panel.h>
 #include <wx/progdlg.h>
+#include <wx/richmsgdlg.h>
 #include <wx/settings.h>
 #include <wx/slider.h>
 #include <wx/statbmp.h>
@@ -221,6 +222,11 @@ DEFINE_bool(check_for_updates, true,
             "Check for a newer release of Xenia-edge at startup, at most once "
             "a day.",
             "General");
+
+DEFINE_bool(show_network_notice, true,
+            "Explain the connections to Nostr relays at startup, before the "
+            "game list makes them.",
+            "UI");
 
 DEFINE_bool(boot_to_dashboard, false,
             "Start the installed dashboard after the boot animation instead of "
@@ -1075,6 +1081,9 @@ void EmulatorWindow::OnEmulatorInitialized() {
   if (game_list_panel_ && !emulator_->is_title_open()) {
     game_list_panel_->Reload();
   }
+  if (game_list_panel_) {
+    UpdateSessionCounts(game_list_panel_->IsShown());
+  }
   // Skip when the game list is up — fullscreen is for the render surface.
   // Entering it activates the window.
   if (cvars::fullscreen && MayTakeFocus() &&
@@ -1668,6 +1677,11 @@ bool EmulatorWindow::Initialize() {
       wx_window->SetContentVisibilityCallback(
           [this]() { ApplyContentVisibility(); });
       target_pending_launch_ = !cvars::target.empty();
+      // Processes a running xenia starts belong to a session already told.
+      if (cvars::show_network_notice && !cvars::log_append &&
+          !xe::IsUnattended()) {
+        network_notice_ = NetworkNotice::kPending;
+      }
       default_logical_width_ = window_->GetDesiredLogicalWidth();
       default_logical_height_ = window_->GetDesiredLogicalHeight();
       ApplyContentVisibility();
@@ -2514,6 +2528,14 @@ void EmulatorWindow::UpdateSessionCounts(bool library_shown) {
   if (wanted == static_cast<bool>(session_counts_)) {
     return;
   }
+  if (wanted && network_notice_ != NetworkNotice::kDone) {
+    if (network_notice_ == NetworkNotice::kPending && emulator_initialized_) {
+      network_notice_ = NetworkNotice::kShowing;
+      // Deferred, since the caller is still laying out the window.
+      app_context_.CallInUIThreadDeferred([this]() { ShowNetworkNotice(); });
+    }
+    return;
+  }
   ++session_counts_generation_;
   if (!wanted) {
     session_counts_.reset();
@@ -2541,6 +2563,38 @@ void EmulatorWindow::UpdateSessionCounts(bool library_shown) {
         });
       });
   game_list_panel_->SetOnline(std::map<uint32_t, OnlineCount>());
+}
+
+void EmulatorWindow::ShowNetworkNotice() {
+  // A title may have launched since.
+  if (!game_list_panel_->IsShown()) {
+    network_notice_ = NetworkNotice::kPending;
+    return;
+  }
+  auto* wx_window = dynamic_cast<ui::WxWindow*>(window_.get());
+  wxRichMessageDialog notice(
+      wx_window ? wx_window->frame() : nullptr,
+      _("In order to support online multiplayer features, Xenia Edge connects "
+        "to several public servers on the internet. These are called Nostr "
+        "relays and are used to facilitate matchmaking to find other players "
+        "online in each game. The app also uses these to identify games with "
+        "players who are currently online.\n\n"
+        "Like any server you connect to, the relays can see your IP address. "
+        "As can the players with whom you establish an online session, as Live "
+        "connections are P2P. Simply checking how many players are online does "
+        "not connect to other players.\n\n"
+        "To play only on your local network and not connect to the public "
+        "servers, turn on network_live_local_only. To turn off networking "
+        "entirely set network_transport = \"off\"."),
+      _("Network Usage"), wxOK | wxICON_INFORMATION);
+  notice.ShowCheckBox(_("Don't show this again"));
+  notice.ShowModal();
+  network_notice_ = NetworkNotice::kDone;
+  if (notice.IsCheckBoxChecked()) {
+    OVERRIDE_PERSIST_bool(show_network_notice, false);
+    config::SaveConfig();
+  }
+  UpdateSessionCounts(game_list_panel_->IsShown());
 }
 
 void EmulatorWindow::ApplyContentVisibility() {

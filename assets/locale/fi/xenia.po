@@ -2015,3 +2015,25 @@ msgstr "Xenia-edge %s on uusin versio."
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Xenia-edge-päivitys"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "Älä näytä tätä uudelleen"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "Verkon käyttö"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"Verkkomoninpelin ominaisuuksia varten Xenia Edge muodostaa yhteyden useisiin julkisiin palvelimiin internetissä. Niitä kutsutaan Nostr-välityspalvelimiksi, ja niiden avulla löydetään muita pelaajia, jotka ovat verkossa kussakin pelissä. Sovellus selvittää niiden avulla myös, missä peleissä on parhaillaan pelaajia verkossa.\n"
+"\n"
+"Kuten mikä tahansa palvelin, johon muodostat yhteyden, välityspalvelimet näkevät IP-osoitteesi. Sen näkevät myös pelaajat, joiden kanssa muodostat verkkoistunnon, koska Live-yhteydet ovat P2P-yhteyksiä. Pelkkä verkossa olevien pelaajien määrän tarkistaminen ei muodosta yhteyttä muihin pelaajiin.\n"
+"\n"
+"Jos haluat pelata vain lähiverkossa etkä muodostaa yhteyttä julkisiin palvelimiin, ota network_live_local_only käyttöön. Jos haluat poistaa verkkotoiminnot kokonaan käytöstä, aseta network_transport = \"off\"."

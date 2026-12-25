@@ -2008,3 +2008,25 @@ msgstr "Xenia-edge %s 是最新版本。"
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Xenia-edge 更新"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "不再顯示此訊息"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "網路使用"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"為支援線上多人遊戲功能，Xenia Edge 會連線到網際網路上的多個公用伺服器。這些伺服器稱為 Nostr 中繼，用於協助配對，以便在每個遊戲中找到其他線上玩家。應用程式也會透過它們識別目前有玩家在線上的遊戲。\n"
+"\n"
+"與您連線的任何伺服器一樣，中繼可以看到您的 IP 位址。由於 Live 連線採用 P2P 方式，與您建立線上遊戲階段的玩家也可以看到。僅查看線上玩家人數不會連線到其他玩家。\n"
+"\n"
+"若要僅在區域網路上遊玩而不連線到公用伺服器，請開啟 network_live_local_only。若要完全關閉網路功能，請設定 network_transport = \"off\"。"

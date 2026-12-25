@@ -346,6 +346,9 @@ class EmulatorWindow {
   // Tells the counts the library got apart from those of a counter since
   // replaced.
   uint64_t session_counts_generation_ = 0;
+  // The library connects to no relays until the user has seen the notice.
+  enum class NetworkNotice { kDone, kPending, kShowing };
+  NetworkNotice network_notice_ = NetworkNotice::kDone;
   std::unique_ptr<WxToolbarState> wx_toolbar_state_;
   // Lists the recording devices and refreshes the toolbar's microphone icon
   // when one connects or disconnects.
@@ -410,6 +413,8 @@ class EmulatorWindow {
   // Counts each title's sessions over the internet while the library is on
   // screen, if the network settings let titles play there.
   void UpdateSessionCounts(bool library_shown);
+  // Explains the connections to the relays, then lets the library make them.
+  void ShowNetworkNotice();
   // Whether xenia may activate its window or move the focus into it on its
   // own: never while hidden (disable_ui) and unattended only while it already
   // has the focus, as nobody asked for it.

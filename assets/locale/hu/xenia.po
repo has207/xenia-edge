@@ -2017,3 +2017,25 @@ msgstr "A Xenia-edge %s a legújabb verzió."
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Xenia-edge-frissítés"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "Ne jelenjen meg többé"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "Hálózathasználat"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"Az online többjátékos funkciók támogatásához a Xenia Edge több nyilvános internetes kiszolgálóhoz csatlakozik. Ezeket Nostr-reléknek hívják, és a játékoskeresést segítik, hogy minden játékban megtalálhassa a többi online játékost. Az alkalmazás azt is ezek segítségével állapítja meg, hogy mely játékokban vannak éppen online játékosok.\n"
+"\n"
+"Mint minden kiszolgáló, amelyhez csatlakozik, a relék is láthatják az Ön IP-címét. Ugyanígy azok a játékosok is, akikkel online munkamenetet létesít, mivel a Live-kapcsolatok P2P-kapcsolatok. Az online játékosok számának puszta lekérdezése nem hoz létre kapcsolatot más játékosokkal.\n"
+"\n"
+"Ha csak a helyi hálózaton szeretne játszani, és nem szeretne a nyilvános kiszolgálókhoz csatlakozni, kapcsolja be a network_live_local_only beállítást. A hálózat teljes kikapcsolásához adja meg a következőt: network_transport = \"off\"."

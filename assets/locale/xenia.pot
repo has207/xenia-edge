@@ -4,7 +4,7 @@
 msgid ""
 msgstr ""
 "Project-Id-Version: xenia-edge\n"
-"POT-Creation-Date: 2026-12-21 15:30+0000\n"
+"POT-Creation-Date: 2026-12-25 06:39+0000\n"
 "MIME-Version: 1.0\n"
 "Content-Type: text/plain; charset=UTF-8\n"
 "Content-Transfer-Encoding: 8bit\n"
@@ -17,11 +17,11 @@ msgstr ""
 msgid " - %s (%08X)"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3202
+#: src/xenia/app/emulator_window.cc:3256
 msgid "%s (Slot %d)"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3943
+#: src/xenia/app/emulator_window.cc:3997
 msgid "%s (not connected)"
 msgstr ""
 
@@ -67,15 +67,15 @@ msgstr ""
 msgid "%zu directories scanned   %zu files probed   %zu games found"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1390
+#: src/xenia/app/emulator_window.cc:1399
 msgid "&About..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1263
+#: src/xenia/app/emulator_window.cc:1272
 msgid "&Add Games..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1333
+#: src/xenia/app/emulator_window.cc:1342
 msgid "&Audio"
 msgstr ""
 
@@ -83,7 +83,7 @@ msgstr ""
 msgid "&Close"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1293
+#: src/xenia/app/emulator_window.cc:1302
 msgid "&Configuration"
 msgstr ""
 
@@ -91,23 +91,23 @@ msgstr ""
 msgid "&Download"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1250
+#: src/xenia/app/emulator_window.cc:1259
 msgid "&File"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1376
+#: src/xenia/app/emulator_window.cc:1385
 msgid "&Help"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1352
+#: src/xenia/app/emulator_window.cc:1361
 msgid "&Install Content..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1386
+#: src/xenia/app/emulator_window.cc:1395
 msgid "&Live sessions..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1295
+#: src/xenia/app/emulator_window.cc:1304
 msgid "&Main"
 msgstr ""
 
@@ -116,27 +116,27 @@ msgstr ""
 msgid "&Not Now"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1253
+#: src/xenia/app/emulator_window.cc:1262
 msgid "&Open..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1285
+#: src/xenia/app/emulator_window.cc:1294
 msgid "&Profile"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1268
+#: src/xenia/app/emulator_window.cc:1277
 msgid "&Stop Game"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1349
+#: src/xenia/app/emulator_window.cc:1358
 msgid "&Tools"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1322
+#: src/xenia/app/emulator_window.cc:1331
 msgid "&View"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1336
+#: src/xenia/app/emulator_window.cc:1345
 msgid "&Volume"
 msgstr ""
 
@@ -160,7 +160,7 @@ msgstr ""
 msgid "Achievements"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3741
+#: src/xenia/app/emulator_window.cc:3795
 msgid "Add Games"
 msgstr ""
 
@@ -169,7 +169,7 @@ msgstr ""
 msgid "Add Override"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3742
+#: src/xenia/app/emulator_window.cc:3796
 msgid "Add games"
 msgstr ""
 
@@ -204,15 +204,15 @@ msgstr ""
 msgid "All cvars are already overridden."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:492
+#: src/xenia/app/emulator_window.cc:498
 msgid "Alternate Guitar"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:498
+#: src/xenia/app/emulator_window.cc:504
 msgid "Arcade Pad"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:484
+#: src/xenia/app/emulator_window.cc:490
 msgid "Arcade Stick"
 msgstr ""
 
@@ -232,7 +232,7 @@ msgstr ""
 msgid "Austria"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3522
+#: src/xenia/app/emulator_window.cc:3576
 msgid "Auto (%s)"
 msgstr ""
 
@@ -240,7 +240,7 @@ msgstr ""
 msgid "Azerbaijan"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:559
+#: src/xenia/app/emulator_window.cc:565
 msgid "BSD 3-Clause License"
 msgstr ""
 
@@ -248,7 +248,7 @@ msgstr ""
 msgid "Bahrain"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:494
+#: src/xenia/app/emulator_window.cc:500
 msgid "Bass Guitar"
 msgstr ""
 
@@ -268,7 +268,7 @@ msgstr ""
 msgid "Bolivia"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:554
+#: src/xenia/app/emulator_window.cc:560
 msgid ""
 "Branch: %s\n"
 "Commit: %s\n"
@@ -292,7 +292,7 @@ msgstr ""
 msgid "Bulgaria"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1344
+#: src/xenia/app/emulator_window.cc:1353
 msgid "C&ontrollers"
 msgstr ""
 
@@ -323,13 +323,13 @@ msgstr ""
 msgid "Change Icon..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2999
-#: src/xenia/app/emulator_window.cc:3007
+#: src/xenia/app/emulator_window.cc:3053
+#: src/xenia/app/emulator_window.cc:3061
 #: src/xenia/ui/title_update_dialog_wx.cc:182
 msgid "Check for Updates"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1368
+#: src/xenia/app/emulator_window.cc:1377
 msgid "Check for Updates..."
 msgstr ""
 
@@ -417,7 +417,7 @@ msgstr ""
 msgid "Could not decode the selected image."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3000
+#: src/xenia/app/emulator_window.cc:3054
 msgid "Couldn't check for updates. Check your internet connection and try again."
 msgstr ""
 
@@ -425,27 +425,27 @@ msgstr ""
 msgid "Country:"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2806
+#: src/xenia/app/emulator_window.cc:2860
 msgid "Covers downloaded: %d"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2815
+#: src/xenia/app/emulator_window.cc:2869
 msgid "Covers that couldn't be saved: %d"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3287
+#: src/xenia/app/emulator_window.cc:3341
 msgid "Create new..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3291
-#: src/xenia/app/emulator_window.cc:3303
-#: src/xenia/app/emulator_window.cc:3689
-#: src/xenia/app/emulator_window.cc:3696
-#: src/xenia/app/emulator_window.cc:3708
+#: src/xenia/app/emulator_window.cc:3345
+#: src/xenia/app/emulator_window.cc:3357
+#: src/xenia/app/emulator_window.cc:3743
+#: src/xenia/app/emulator_window.cc:3750
+#: src/xenia/app/emulator_window.cc:3762
 msgid "Create profile"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3688
+#: src/xenia/app/emulator_window.cc:3742
 msgid "Create profile && migrate data"
 msgstr ""
 
@@ -457,11 +457,11 @@ msgstr ""
 msgid "Czech Republic"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:488
+#: src/xenia/app/emulator_window.cc:494
 msgid "Dance Pad"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3724
+#: src/xenia/app/emulator_window.cc:3778
 msgid "Data migration"
 msgstr ""
 
@@ -486,7 +486,7 @@ msgstr ""
 msgid "Discard all unsaved changes?"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3492
+#: src/xenia/app/emulator_window.cc:3546
 msgid "Disconnect"
 msgstr ""
 
@@ -506,25 +506,29 @@ msgstr ""
 msgid "Don't ask again for this game"
 msgstr ""
 
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr ""
+
 #: src/xenia/ui/title_update_dialog_wx.cc:253
 msgid "Download"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1357
+#: src/xenia/app/emulator_window.cc:1366
 msgid "Download && Install..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2781
-#: src/xenia/app/emulator_window.cc:2790
-#: src/xenia/app/emulator_window.cc:2818
+#: src/xenia/app/emulator_window.cc:2835
+#: src/xenia/app/emulator_window.cc:2844
+#: src/xenia/app/emulator_window.cc:2872
 msgid "Download Cover Art"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1364
+#: src/xenia/app/emulator_window.cc:1373
 msgid "Download Cover Art..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2862
+#: src/xenia/app/emulator_window.cc:2916
 #: src/xenia/ui/app_update_wx.cc:325
 #: src/xenia/ui/redist_installer_wx.cc:416
 #: src/xenia/ui/redist_installer_wx.cc:518
@@ -535,11 +539,11 @@ msgstr ""
 msgid "Downloading Xenia-edge %s..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2791
+#: src/xenia/app/emulator_window.cc:2845
 msgid "Downloading cover art..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2843
+#: src/xenia/app/emulator_window.cc:2897
 msgid "Downloading the system update..."
 msgstr ""
 
@@ -547,11 +551,11 @@ msgstr ""
 msgid "Downloading the title update..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:496
+#: src/xenia/app/emulator_window.cc:502
 msgid "Drum Kit"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1278
+#: src/xenia/app/emulator_window.cc:1287
 msgid "E&xit"
 msgstr ""
 
@@ -559,7 +563,7 @@ msgstr ""
 msgid "Ecuador"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3267
+#: src/xenia/app/emulator_window.cc:3321
 msgid "Edit..."
 msgstr ""
 
@@ -583,8 +587,8 @@ msgstr ""
 msgid "Enter a name for this version:"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3290
-#: src/xenia/app/emulator_window.cc:3695
+#: src/xenia/app/emulator_window.cc:3344
+#: src/xenia/app/emulator_window.cc:3749
 msgid "Enter gamertag for new profile:"
 msgstr ""
 
@@ -592,11 +596,11 @@ msgstr ""
 msgid "Estonia"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:4043
+#: src/xenia/app/emulator_window.cc:4097
 msgid "Experimental fork of Xenia Canary."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1379
+#: src/xenia/app/emulator_window.cc:1388
 msgid "FA&Q..."
 msgstr ""
 
@@ -608,14 +612,14 @@ msgstr ""
 msgid "Failed to install the downloaded files."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2460
+#: src/xenia/app/emulator_window.cc:2474
 msgid ""
 "Failed to launch title.\n"
 "\n"
 "Check xenia.log for technical details."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2937
+#: src/xenia/app/emulator_window.cc:2991
 msgid "Failed to read the system update."
 msgstr ""
 
@@ -627,8 +631,8 @@ msgstr ""
 msgid "Failed to save."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2873
-#: src/xenia/app/emulator_window.cc:2941
+#: src/xenia/app/emulator_window.cc:2927
+#: src/xenia/app/emulator_window.cc:2995
 msgid "Failed to write the system files."
 msgstr ""
 
@@ -645,7 +649,7 @@ msgstr ""
 msgid "File Corrupted"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:4643
+#: src/xenia/app/emulator_window.cc:4697
 msgid ""
 "File not found:\n"
 "%s"
@@ -667,7 +671,7 @@ msgstr ""
 msgid "Finland"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:486
+#: src/xenia/app/emulator_window.cc:492
 msgid "Flight Stick"
 msgstr ""
 
@@ -687,7 +691,7 @@ msgstr ""
 msgid "Full Screen:"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1383
+#: src/xenia/app/emulator_window.cc:1392
 msgid "Game &compatibility..."
 msgstr ""
 
@@ -695,8 +699,8 @@ msgstr ""
 msgid "GameMode not in PATH; install to enable."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:480
-#: src/xenia/app/emulator_window.cc:500
+#: src/xenia/app/emulator_window.cc:486
+#: src/xenia/app/emulator_window.cc:506
 msgid "Gamepad"
 msgstr ""
 
@@ -732,7 +736,7 @@ msgstr ""
 msgid "Gamertag:"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2810
+#: src/xenia/app/emulator_window.cc:2864
 msgid "Games whose cover couldn't be downloaded: %d"
 msgstr ""
 
@@ -780,11 +784,11 @@ msgstr ""
 msgid "Guatemala"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2616
+#: src/xenia/app/emulator_window.cc:2670
 msgid "Guide"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:490
+#: src/xenia/app/emulator_window.cc:496
 msgid "Guitar"
 msgstr ""
 
@@ -808,11 +812,11 @@ msgstr ""
 msgid "Icon change is disabled while a title is running."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:573
+#: src/xenia/app/emulator_window.cc:579
 msgid "Icons by %s"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:573
+#: src/xenia/app/emulator_window.cc:579
 msgid "Icons8"
 msgstr ""
 
@@ -824,8 +828,17 @@ msgstr ""
 msgid "Import %zu New Items"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2322
+#: src/xenia/app/emulator_window.cc:2336
 msgid "Import failed"
+msgstr ""
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
 msgstr ""
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:110
@@ -840,17 +853,17 @@ msgstr ""
 msgid "Info"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1355
-#: src/xenia/app/emulator_window.cc:2830
-#: src/xenia/app/emulator_window.cc:2842
-#: src/xenia/app/emulator_window.cc:2861
-#: src/xenia/app/emulator_window.cc:2866
-#: src/xenia/app/emulator_window.cc:2872
-#: src/xenia/app/emulator_window.cc:2907
-#: src/xenia/app/emulator_window.cc:2931
-#: src/xenia/app/emulator_window.cc:2936
-#: src/xenia/app/emulator_window.cc:2940
-#: src/xenia/app/emulator_window.cc:2945
+#: src/xenia/app/emulator_window.cc:1364
+#: src/xenia/app/emulator_window.cc:2884
+#: src/xenia/app/emulator_window.cc:2896
+#: src/xenia/app/emulator_window.cc:2915
+#: src/xenia/app/emulator_window.cc:2920
+#: src/xenia/app/emulator_window.cc:2926
+#: src/xenia/app/emulator_window.cc:2961
+#: src/xenia/app/emulator_window.cc:2985
+#: src/xenia/app/emulator_window.cc:2990
+#: src/xenia/app/emulator_window.cc:2994
+#: src/xenia/app/emulator_window.cc:2999
 msgid "Install System Files"
 msgstr ""
 
@@ -875,11 +888,11 @@ msgstr ""
 msgid "Installed the Microsoft Visual C++ runtime, but couldn't restart automatically. Please restart Xenia."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2908
+#: src/xenia/app/emulator_window.cc:2962
 msgid "Installing the system files..."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:563
+#: src/xenia/app/emulator_window.cc:569
 msgid "Inter by Rasmus Andersson"
 msgstr ""
 
@@ -892,8 +905,8 @@ msgstr ""
 msgid "Invalid gamertag"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3303
-#: src/xenia/app/emulator_window.cc:3708
+#: src/xenia/app/emulator_window.cc:3357
+#: src/xenia/app/emulator_window.cc:3762
 msgid "Invalid gamertag."
 msgstr ""
 
@@ -991,7 +1004,7 @@ msgstr ""
 msgid "Letterbox:"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:829
+#: src/xenia/app/emulator_window.cc:835
 msgid "Library updated"
 msgstr ""
 
@@ -1028,11 +1041,11 @@ msgstr ""
 msgid "Loads"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3225
+#: src/xenia/app/emulator_window.cc:3279
 msgid "Login"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3249
+#: src/xenia/app/emulator_window.cc:3303
 msgid "Logout"
 msgstr ""
 
@@ -1040,7 +1053,7 @@ msgstr ""
 msgid "Luxembourg"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:565
+#: src/xenia/app/emulator_window.cc:571
 msgid "M PLUS 1p by Coji Morishita"
 msgstr ""
 
@@ -1076,20 +1089,20 @@ msgstr ""
 msgid "Mexico"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1511
-#: src/xenia/app/emulator_window.cc:1513
+#: src/xenia/app/emulator_window.cc:1520
+#: src/xenia/app/emulator_window.cc:1522
 msgid "Microphone"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:536
+#: src/xenia/app/emulator_window.cc:542
 msgid "Microphone: %s"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:537
+#: src/xenia/app/emulator_window.cc:543
 msgid "Microphone: %s (not connected)"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:532
+#: src/xenia/app/emulator_window.cc:538
 msgid "Microphone: None"
 msgstr ""
 
@@ -1109,8 +1122,8 @@ msgstr ""
 msgid "Morocco"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1483
-#: src/xenia/app/emulator_window.cc:3855
+#: src/xenia/app/emulator_window.cc:1492
+#: src/xenia/app/emulator_window.cc:3909
 msgid "Mute"
 msgstr ""
 
@@ -1134,6 +1147,10 @@ msgstr ""
 msgid "Network Mode:"
 msgstr ""
 
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr ""
+
 #: src/xenia/ui/game_info_panel_wx.cc:158
 msgid "Never"
 msgstr ""
@@ -1146,7 +1163,7 @@ msgstr ""
 msgid "Nicaragua"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3686
+#: src/xenia/app/emulator_window.cc:3740
 msgid "No Profiles Found"
 msgstr ""
 
@@ -1158,7 +1175,7 @@ msgstr ""
 msgid "No compatibility report is linked."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:4641
+#: src/xenia/app/emulator_window.cc:4695
 msgid "No file path is set for this title."
 msgstr ""
 
@@ -1189,7 +1206,7 @@ msgstr ""
 msgid "No profile is signed in."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3935
+#: src/xenia/app/emulator_window.cc:3989
 #: src/xenia/ui/profile_editor_dialog_wx.cc:177
 #: src/xenia/ui/profile_editor_dialog_wx.cc:183
 #: src/xenia/ui/quick_settings_dialog_wx.cc:300
@@ -1206,13 +1223,13 @@ msgid ""
 "played"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1561
-#: src/xenia/app/emulator_window.cc:3659
+#: src/xenia/app/emulator_window.cc:1570
+#: src/xenia/app/emulator_window.cc:3713
 msgid "Not logged in"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3690
-#: src/xenia/app/emulator_window.cc:3742
+#: src/xenia/app/emulator_window.cc:3744
+#: src/xenia/app/emulator_window.cc:3796
 msgid "Not now"
 msgstr ""
 
@@ -1220,7 +1237,7 @@ msgstr ""
 msgid "Nothing installed."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:571
+#: src/xenia/app/emulator_window.cc:577
 msgid "Noto Sans TC by Adobe"
 msgstr ""
 
@@ -1248,12 +1265,12 @@ msgstr ""
 msgid "Online XUID:"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1445
+#: src/xenia/app/emulator_window.cc:1454
 msgid "Open"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1446
-#: src/xenia/app/emulator_window.cc:2610
+#: src/xenia/app/emulator_window.cc:1455
+#: src/xenia/app/emulator_window.cc:2664
 msgid "Open a title"
 msgstr ""
 
@@ -1265,7 +1282,7 @@ msgstr ""
 msgid "Open using Rosetta"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2468
+#: src/xenia/app/emulator_window.cc:2482
 msgid ""
 "Original Xbox games run through XeFu, the Xbox 360's backward compatibility emulator, and %s is missing from its folder:\n"
 "\n"
@@ -1348,7 +1365,7 @@ msgstr ""
 msgid "Portuguese"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:568
+#: src/xenia/app/emulator_window.cc:574
 msgid "Pretendard by Kil Hyung-jin"
 msgstr ""
 
@@ -1356,8 +1373,8 @@ msgstr ""
 msgid "Pro"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1564
-#: src/xenia/app/emulator_window.cc:1565
+#: src/xenia/app/emulator_window.cc:1573
+#: src/xenia/app/emulator_window.cc:1574
 msgid "Profile"
 msgstr ""
 
@@ -1517,7 +1534,7 @@ msgstr ""
 msgid "Select Content Package"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1360
+#: src/xenia/app/emulator_window.cc:1369
 msgid "Select File..."
 msgstr ""
 
@@ -1525,7 +1542,7 @@ msgstr ""
 msgid "Select PNG image"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2891
+#: src/xenia/app/emulator_window.cc:2945
 msgid "Select a USB System Update"
 msgstr ""
 
@@ -1550,17 +1567,17 @@ msgstr ""
 msgid "Selected file is not a valid PNG image."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1450
-#: src/xenia/app/emulator_window.cc:1451
-#: src/xenia/app/emulator_window.cc:2616
+#: src/xenia/app/emulator_window.cc:1459
+#: src/xenia/app/emulator_window.cc:1460
+#: src/xenia/app/emulator_window.cc:2670
 msgid "Settings"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1325
+#: src/xenia/app/emulator_window.cc:1334
 msgid "Show &Toolbar"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1274
+#: src/xenia/app/emulator_window.cc:1283
 msgid "Show content directory..."
 msgstr ""
 
@@ -1580,9 +1597,9 @@ msgstr ""
 msgid "Singapore"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3229
-#: src/xenia/app/emulator_window.cc:3445
-#: src/xenia/app/emulator_window.cc:3558
+#: src/xenia/app/emulator_window.cc:3283
+#: src/xenia/app/emulator_window.cc:3499
+#: src/xenia/app/emulator_window.cc:3612
 msgid "Slot %d"
 msgstr ""
 
@@ -1594,7 +1611,7 @@ msgstr ""
 msgid "Slovenia"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3726
+#: src/xenia/app/emulator_window.cc:3780
 msgid ""
 "Some of your existing data couldn't be migrated to the new profile. Items that failed: %u\n"
 "\n"
@@ -1617,7 +1634,7 @@ msgstr ""
 msgid "Spanish"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1258
+#: src/xenia/app/emulator_window.cc:1267
 msgid "Start Dashboard"
 msgstr ""
 
@@ -1630,7 +1647,7 @@ msgstr ""
 msgid "Status: %s"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2607
+#: src/xenia/app/emulator_window.cc:2661
 msgid "Stop the running title and return to the list"
 msgstr ""
 
@@ -1658,16 +1675,16 @@ msgstr ""
 msgid "Syria"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2829
+#: src/xenia/app/emulator_window.cc:2883
 msgid "System files are already installed. Do you want to replace them?"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2922
+#: src/xenia/app/emulator_window.cc:2976
 msgid "System files installed"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:567
-#: src/xenia/app/emulator_window.cc:570
+#: src/xenia/app/emulator_window.cc:573
+#: src/xenia/app/emulator_window.cc:576
 msgid "System font: %s (SIL Open Font License 1.1)"
 msgstr ""
 
@@ -1683,7 +1700,7 @@ msgstr ""
 msgid "The Microsoft Visual C++ runtime (%u.%u or newer) isn't installed. Download it from Microsoft now (~25 MB) and install?"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2867
+#: src/xenia/app/emulator_window.cc:2921
 #: src/xenia/ui/app_update_wx.cc:337
 #: src/xenia/ui/redist_installer_wx.cc:422
 #: src/xenia/ui/redist_installer_wx.cc:539
@@ -1702,13 +1719,13 @@ msgstr ""
 msgid "The installed Microsoft Visual C++ runtime %u.%u.%u is older than the %u.%u this build of Xenia requires. Download the latest from Microsoft now (~25 MB) and install?"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2947
+#: src/xenia/app/emulator_window.cc:3001
 msgid ""
 "The previous system files couldn't be put back in place. Move their folders back or delete them to install again. They are in:\n"
 "%s"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2923
+#: src/xenia/app/emulator_window.cc:2977
 msgid ""
 "The system files are installed in:\n"
 "%s"
@@ -1728,29 +1745,29 @@ msgstr ""
 msgid "The update couldn't be installed."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3048
+#: src/xenia/app/emulator_window.cc:3102
 msgid "The update is installed. Start Xenia-edge again to use it."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3684
+#: src/xenia/app/emulator_window.cc:3738
 msgid ""
 "There is no profile available. You will not be able to save without one.\n"
 "\n"
 "Would you like to create one now?"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2782
+#: src/xenia/app/emulator_window.cc:2836
 msgid "There's no cover art to download."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:822
+#: src/xenia/app/emulator_window.cc:828
 msgid ""
 "These games were found in more than one version, and each version now has its own entry in the list. Saves and updates belong to a single version, so they are kept apart.\n"
 "\n"
 "%s"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2932
+#: src/xenia/app/emulator_window.cc:2986
 msgid "This file isn't a USB system update."
 msgstr ""
 
@@ -1762,7 +1779,7 @@ msgstr ""
 msgid "Title"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2459
+#: src/xenia/app/emulator_window.cc:2473
 msgid "Title Launch Failed!"
 msgstr ""
 
@@ -1779,7 +1796,7 @@ msgstr ""
 msgid "Title Updates (%zu)"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:4639
+#: src/xenia/app/emulator_window.cc:4693
 #: src/xenia/ui/game_list_panel_wx.cc:517
 msgid "Title not found"
 msgstr ""
@@ -1808,13 +1825,13 @@ msgstr ""
 msgid "Turkey"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3514
+#: src/xenia/app/emulator_window.cc:3568
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:88
 msgid "Type: %s"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:562
-#: src/xenia/app/emulator_window.cc:564
+#: src/xenia/app/emulator_window.cc:568
+#: src/xenia/app/emulator_window.cc:570
 msgid "UI font: %s (SIL Open Font License 1.1)"
 msgstr ""
 
@@ -1843,7 +1860,7 @@ msgstr ""
 msgid "Unknown title"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3854
+#: src/xenia/app/emulator_window.cc:3908
 msgid "Unmute"
 msgstr ""
 
@@ -1897,42 +1914,42 @@ msgstr ""
 msgid "Viet Nam"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:1493
+#: src/xenia/app/emulator_window.cc:1502
 msgid "Volume"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:482
+#: src/xenia/app/emulator_window.cc:488
 msgid "Wheel"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3739
+#: src/xenia/app/emulator_window.cc:3793
 msgid ""
 "Would you like to add games now?\n"
 "\n"
 "You can also do this later from File -> Add games."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3213
+#: src/xenia/app/emulator_window.cc:3267
 msgid "Xbox Live: Connected"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3215
+#: src/xenia/app/emulator_window.cc:3269
 msgid "Xbox Live: Not connected"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3211
+#: src/xenia/app/emulator_window.cc:3265
 msgid "Xbox Live: Not enabled"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2474
+#: src/xenia/app/emulator_window.cc:2488
 msgid "XeFu not found"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:558
+#: src/xenia/app/emulator_window.cc:564
 msgid "Xenia is distributed under the %s"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:2320
+#: src/xenia/app/emulator_window.cc:2334
 msgid "Xenia is not fully initialized yet. Try again after the app finishes starting up."
 msgstr ""
 
@@ -1940,11 +1957,11 @@ msgstr ""
 msgid "Xenia-edge %s is available. You have %s."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3008
+#: src/xenia/app/emulator_window.cc:3062
 msgid "Xenia-edge %s is the newest version."
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3047
+#: src/xenia/app/emulator_window.cc:3101
 #: src/xenia/ui/app_update_wx.cc:297
 #: src/xenia/ui/app_update_wx.cc:306
 #: src/xenia/ui/app_update_wx.cc:373
@@ -1963,7 +1980,7 @@ msgstr ""
 msgid "You have unsaved changes. Save them before opening advanced settings?"
 msgstr ""
 
-#: src/xenia/app/emulator_window.cc:3730
+#: src/xenia/app/emulator_window.cc:3784
 msgid "Your existing data was migrated to the new profile."
 msgstr ""
 

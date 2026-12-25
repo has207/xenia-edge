@@ -2013,3 +2013,25 @@ msgstr "Xenia-edge %s이(가) 최신 버전입니다."
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Xenia-edge 업데이트"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "다시 표시하지 않음"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "네트워크 사용"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"온라인 멀티플레이어 기능을 지원하기 위해 Xenia Edge는 인터넷의 여러 공개 서버에 연결합니다. 이 서버들은 Nostr 릴레이라고 하며, 각 게임에서 온라인 상태인 다른 플레이어를 찾는 매치메이킹에 사용됩니다. 또한 앱은 현재 온라인 플레이어가 있는 게임을 확인하는 데에도 이 서버들을 사용합니다.\n"
+"\n"
+"연결하는 모든 서버와 마찬가지로 릴레이는 사용자의 IP 주소를 볼 수 있습니다. Live 연결은 P2P 방식이므로 온라인 세션을 맺은 플레이어도 IP 주소를 볼 수 있습니다. 온라인 플레이어 수를 확인하는 것만으로는 다른 플레이어에게 연결되지 않습니다.\n"
+"\n"
+"로컬 네트워크에서만 플레이하고 공개 서버에 연결하지 않으려면 network_live_local_only를 켜세요. 네트워크 기능을 완전히 끄려면 network_transport = \"off\"로 설정하세요."

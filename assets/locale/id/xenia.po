@@ -2017,3 +2017,25 @@ msgstr "Xenia-edge %s adalah versi terbaru."
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Pembaruan Xenia-edge"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "Jangan tampilkan ini lagi"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "Penggunaan Jaringan"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"Untuk mendukung fitur multipemain online, Xenia Edge terhubung ke beberapa server publik di internet. Server ini disebut relai Nostr dan digunakan untuk membantu matchmaking guna menemukan pemain lain yang sedang online di setiap gim. Aplikasi ini juga menggunakannya untuk mengetahui gim mana yang pemainnya sedang online.\n"
+"\n"
+"Seperti server mana pun yang Anda hubungi, relai dapat melihat alamat IP Anda. Begitu pula pemain yang membuat sesi online dengan Anda, karena koneksi Live bersifat P2P. Sekadar memeriksa jumlah pemain yang online tidak menghubungkan Anda ke pemain lain.\n"
+"\n"
+"Untuk bermain hanya di jaringan lokal dan tidak terhubung ke server publik, aktifkan network_live_local_only. Untuk mematikan jaringan sepenuhnya, atur network_transport = \"off\"."

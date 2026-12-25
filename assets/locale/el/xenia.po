@@ -2018,3 +2018,25 @@ msgstr "Το Xenia-edge %s είναι η νεότερη έκδοση."
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Ενημέρωση Xenia-edge"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "Να μην εμφανιστεί ξανά"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "Χρήση δικτύου"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"Για την υποστήριξη των διαδικτυακών λειτουργιών για πολλούς παίκτες, το Xenia Edge συνδέεται σε αρκετούς δημόσιους διακομιστές στο διαδίκτυο. Ονομάζονται αναμεταδότες Nostr και χρησιμοποιούνται για την αντιστοίχιση παικτών, ώστε να βρίσκετε άλλους παίκτες που είναι συνδεδεμένοι σε κάθε παιχνίδι. Η εφαρμογή τους χρησιμοποιεί επίσης για να εντοπίζει τα παιχνίδια με παίκτες που είναι συνδεδεμένοι αυτήν τη στιγμή.\n"
+"\n"
+"Όπως κάθε διακομιστής στον οποίο συνδέεστε, οι αναμεταδότες μπορούν να δουν τη διεύθυνση IP σας. Το ίδιο και οι παίκτες με τους οποίους δημιουργείτε μια διαδικτυακή συνεδρία, καθώς οι συνδέσεις Live είναι P2P. Ο απλός έλεγχος του πλήθους των συνδεδεμένων παικτών δεν σας συνδέει με άλλους παίκτες.\n"
+"\n"
+"Για να παίζετε μόνο στο τοπικό σας δίκτυο και να μη συνδέεστε στους δημόσιους διακομιστές, ενεργοποιήστε το network_live_local_only. Για να απενεργοποιήσετε εντελώς τη δικτύωση, ορίστε network_transport = \"off\"."

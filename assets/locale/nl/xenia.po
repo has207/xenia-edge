@@ -2016,3 +2016,25 @@ msgstr "Xenia-edge %s is de nieuwste versie."
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Xenia-edge-update"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "Dit niet meer weergeven"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "Netwerkgebruik"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"Om online multiplayerfuncties te ondersteunen, maakt Xenia Edge verbinding met verschillende openbare servers op internet. Deze heten Nostr-relays en worden gebruikt voor matchmaking, om andere spelers te vinden die in elk spel online zijn. De app gebruikt ze ook om te bepalen in welke spellen er op dit moment spelers online zijn.\n"
+"\n"
+"Net als elke server waarmee u verbinding maakt, kunnen de relays uw IP-adres zien. Dat geldt ook voor de spelers met wie u een onlinesessie opzet, omdat Live-verbindingen P2P zijn. Alleen controleren hoeveel spelers online zijn, maakt geen verbinding met andere spelers.\n"
+"\n"
+"Als u alleen op uw lokale netwerk wilt spelen en geen verbinding wilt maken met de openbare servers, schakelt u network_live_local_only in. Als u de netwerkfuncties volledig wilt uitschakelen, stelt u network_transport = \"off\" in."

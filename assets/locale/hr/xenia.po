@@ -2014,3 +2014,25 @@ msgstr "Xenia-edge %s najnovija je verzija."
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Ažuriranje programa Xenia-edge"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "Ne prikazuj ovo više"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "Korištenje mreže"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"Kako bi podržala mrežne značajke za više igrača, Xenia Edge povezuje se s nekoliko javnih poslužitelja na internetu. Oni se nazivaju Nostr releji i služe za uparivanje igrača, odnosno pronalaženje drugih igrača koji su na mreži u pojedinoj igri. Aplikacija ih koristi i kako bi utvrdila u kojim su igrama igrači trenutačno na mreži.\n"
+"\n"
+"Kao i svaki poslužitelj s kojim se povežete, releji mogu vidjeti vašu IP adresu. Mogu je vidjeti i igrači s kojima uspostavite mrežnu sesiju jer su Live veze P2P. Sama provjera broja igrača na mreži ne povezuje vas s drugim igračima.\n"
+"\n"
+"Da biste igrali samo na lokalnoj mreži i ne povezivali se s javnim poslužiteljima, uključite network_live_local_only. Da biste potpuno isključili umrežavanje, postavite network_transport = \"off\"."

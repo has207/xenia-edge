@@ -2015,3 +2015,25 @@ msgstr "Xenia-edge %s சமீபத்திய பதிப்பாகும
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Xenia-edge புதுப்பிப்பு"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "இதை மீண்டும் காட்ட வேண்டாம்"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "நெட்வொர்க் பயன்பாடு"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"ஆன்லைன் மல்டிபிளேயர் அம்சங்களை ஆதரிக்க, Xenia Edge இணையத்தில் உள்ள பல பொது சேவையகங்களுடன் இணைகிறது. இவை Nostr ரிலேக்கள் எனப்படும்; ஒவ்வொரு விளையாட்டிலும் ஆன்லைனில் உள்ள பிற வீரர்களைக் கண்டறியும் மேட்ச்மேக்கிங்கிற்கு இவை பயன்படுகின்றன. தற்போது எந்த விளையாட்டுகளில் வீரர்கள் ஆன்லைனில் உள்ளனர் என்பதை அறியவும் பயன்பாடு இவற்றைப் பயன்படுத்துகிறது.\n"
+"\n"
+"நீங்கள் இணைக்கும் எந்தச் சேவையகத்தையும் போலவே, ரிலேக்களும் உங்கள் IP முகவரியைப் பார்க்க முடியும். Live இணைப்புகள் P2P என்பதால், நீங்கள் ஆன்லைன் அமர்வை ஏற்படுத்தும் வீரர்களும் அதைப் பார்க்க முடியும். எத்தனை வீரர்கள் ஆன்லைனில் உள்ளனர் என்பதைப் பார்ப்பது மட்டும் உங்களைப் பிற வீரர்களுடன் இணைக்காது.\n"
+"\n"
+"உங்கள் உள்ளூர் நெட்வொர்க்கில் மட்டும் விளையாடவும் பொது சேவையகங்களுடன் இணையாமல் இருக்கவும், network_live_local_only ஐ இயக்கவும். நெட்வொர்க்கிங்கை முழுவதுமாக முடக்க, network_transport = \"off\" என அமைக்கவும்."

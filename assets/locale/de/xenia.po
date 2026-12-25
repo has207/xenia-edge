@@ -2016,3 +2016,25 @@ msgstr "Xenia-edge %s ist die neueste Version."
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Xenia-edge-Update"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "Diese Meldung nicht mehr anzeigen"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "Netzwerknutzung"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"Um Online-Multiplayer-Funktionen zu unterstützen, stellt Xenia Edge Verbindungen zu mehreren öffentlichen Servern im Internet her. Diese werden Nostr-Relays genannt und dienen dem Matchmaking, um in jedem Spiel andere Spieler zu finden, die online sind. Die App ermittelt damit auch, in welchen Spielen gerade Spieler online sind.\n"
+"\n"
+"Wie jeder Server, mit dem Sie sich verbinden, können die Relays Ihre IP-Adresse sehen. Das gilt auch für die Spieler, mit denen Sie eine Online-Sitzung aufbauen, da Live-Verbindungen P2P sind. Wenn nur abgefragt wird, wie viele Spieler online sind, wird keine Verbindung zu anderen Spielern hergestellt.\n"
+"\n"
+"Um nur im lokalen Netzwerk zu spielen und keine Verbindung zu den öffentlichen Servern herzustellen, aktivieren Sie network_live_local_only. Um die Netzwerkfunktionen ganz auszuschalten, setzen Sie network_transport = \"off\"."

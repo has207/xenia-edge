@@ -2020,3 +2020,25 @@ msgstr "Xenia-edge %s est la version la plus récente."
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Mise à jour de Xenia-edge"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "Ne plus afficher ce message"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "Utilisation du réseau"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"Pour prendre en charge les fonctionnalités multijoueurs en ligne, Xenia Edge se connecte à plusieurs serveurs publics sur Internet. Appelés relais Nostr, ils servent à faciliter le matchmaking pour trouver d'autres joueurs en ligne dans chaque jeu. L'application les utilise aussi pour identifier les jeux dont des joueurs sont actuellement en ligne.\n"
+"\n"
+"Comme tout serveur auquel vous vous connectez, les relais peuvent voir votre adresse IP. C'est aussi le cas des joueurs avec lesquels vous établissez une session en ligne, car les connexions Live sont en P2P. La simple consultation du nombre de joueurs en ligne ne vous connecte pas à d'autres joueurs.\n"
+"\n"
+"Pour jouer uniquement sur votre réseau local sans vous connecter aux serveurs publics, activez network_live_local_only. Pour désactiver entièrement le réseau, définissez network_transport = \"off\"."

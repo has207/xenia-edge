@@ -2011,3 +2011,25 @@ msgstr "Xenia-edge %s je najnovšia verzia."
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Aktualizácia Xenia-edge"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "Nabudúce už nezobrazovať"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "Využitie siete"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"Na podporu online funkcií pre viacerých hráčov sa Xenia Edge pripája k niekoľkým verejným serverom na internete. Nazývajú sa relay servery Nostr a slúžia na sprostredkovanie vyhľadávania ďalších hráčov, ktorí sú v jednotlivých hrách online. Aplikácia ich používa aj na zistenie, v ktorých hrách sú práve hráči online.\n"
+"\n"
+"Rovnako ako každý server, ku ktorému sa pripojíte, môžu aj relay servery vidieť vašu IP adresu. Vidia ju aj hráči, s ktorými nadviažete online reláciu, pretože pripojenia Live sú typu P2P. Samotné zistenie počtu hráčov online vás k iným hráčom nepripojí.\n"
+"\n"
+"Ak chcete hrať iba v lokálnej sieti a nepripájať sa k verejným serverom, zapnite network_live_local_only. Ak chcete sieťové funkcie úplne vypnúť, nastavte network_transport = \"off\"."

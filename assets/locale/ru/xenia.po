@@ -2017,3 +2017,25 @@ msgstr "Xenia-edge %s — последняя версия."
 #: src/xenia/ui/app_update_wx.cc:373
 msgid "Xenia-edge Update"
 msgstr "Обновление Xenia-edge"
+
+#: src/xenia/app/emulator_window.cc:2590
+msgid "Don't show this again"
+msgstr "Больше не показывать"
+
+#: src/xenia/app/emulator_window.cc:2589
+msgid "Network Usage"
+msgstr "Использование сети"
+
+#: src/xenia/app/emulator_window.cc:2577
+msgid ""
+"In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
+"\n"
+"Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
+msgstr ""
+"Для работы сетевых многопользовательских функций Xenia Edge подключается к нескольким общедоступным серверам в Интернете. Они называются ретрансляторами Nostr и служат для подбора игроков, то есть поиска других игроков, которые находятся в сети в каждой игре. С их помощью приложение также определяет, в каких играх сейчас есть игроки в сети.\n"
+"\n"
+"Как и любой сервер, к которому вы подключаетесь, ретрансляторы видят ваш IP-адрес. Его видят и игроки, с которыми вы устанавливаете сетевой сеанс, поскольку подключения Live работают по схеме P2P. Простая проверка числа игроков в сети не подключает вас к другим игрокам.\n"
+"\n"
+"Чтобы играть только в локальной сети и не подключаться к общедоступным серверам, включите network_live_local_only. Чтобы полностью отключить работу с сетью, задайте network_transport = \"off\"."
