@@ -2557,6 +2557,65 @@ static void EmitNegatedFma_V128(X64Emitter& e, const ARGS& i) {
   e.L(done);
 }
 
+// Packed single multiply-add into xmm3 for hosts without FMA, clobbering
+// xmm0-2. The product of two singles is exact as a double, but the sum may not
+// be, and rounding it again to single would then be wrong for some ties.
+// Setting the last bit of an inexact sum truncated toward zero prevents that.
+static void EmitFmaWithoutHostFma_V128(X64Emitter& e, const Xmm& src1,
+                                       const Xmm& src2, const Xmm& src3,
+                                       bool subtract) {
+  // The host propagates the NaN of the first operand. Replacing the multiplier
+  // where the addend is a NaN ranks them A, B, C.
+  e.vcmpunordps(e.xmm3, src3, src3);
+  e.vblendvps(e.xmm3, src2, src3, e.xmm3);
+  e.StashXmm(0, src1);
+  e.StashXmm(1, e.xmm3);
+  e.StashXmm(2, src3);
+  auto stash = [&e](int index, int half) {
+    return e.ptr[e.rsp + X64Emitter::kStashOffset + index * 16 + half * 8];
+  };
+  for (int half = 0; half < 2; ++half) {
+    e.vcvtps2pd(e.xmm0, stash(0, half));
+    e.vcvtps2pd(e.xmm1, stash(1, half));
+    e.vmulpd(e.xmm0, e.xmm0, e.xmm1);
+    e.vcvtps2pd(e.xmm1, stash(2, half));
+    // xmm3 = sum, xmm0 = its rounding error (TwoSum)
+    if (subtract) {
+      e.vsubpd(e.xmm3, e.xmm0, e.xmm1);
+      e.vsubpd(e.xmm2, e.xmm3, e.xmm0);
+      e.vaddpd(e.xmm1, e.xmm1, e.xmm2);
+    } else {
+      e.vaddpd(e.xmm3, e.xmm0, e.xmm1);
+      e.vsubpd(e.xmm2, e.xmm3, e.xmm0);
+      e.vsubpd(e.xmm1, e.xmm1, e.xmm2);
+    }
+    e.vsubpd(e.xmm2, e.xmm3, e.xmm2);
+    e.vsubpd(e.xmm0, e.xmm0, e.xmm2);
+    if (subtract) {
+      e.vsubpd(e.xmm0, e.xmm0, e.xmm1);
+    } else {
+      e.vaddpd(e.xmm0, e.xmm0, e.xmm1);
+    }
+    // Ordered, as the error of an infinite sum is a NaN.
+    e.vxorps(e.xmm2, e.xmm2, e.xmm2);
+    e.vcmpneq_oqpd(e.xmm1, e.xmm0, e.xmm2);
+    // Rounded away from zero if the signs differ, so step back.
+    e.vxorpd(e.xmm0, e.xmm0, e.xmm3);
+    e.vpcmpgtq(e.xmm0, e.xmm2, e.xmm0);
+    e.vpand(e.xmm0, e.xmm0, e.xmm1);
+    e.vpaddq(e.xmm3, e.xmm3, e.xmm0);
+    e.vpsrlq(e.xmm1, e.xmm1, 63);
+    e.vpor(e.xmm3, e.xmm3, e.xmm1);
+    e.vcvtpd2ps(e.xmm3, e.xmm3);
+    if (!half) {
+      // The second half only reads the upper part of the slot.
+      e.vmovq(stash(0, 0), e.xmm3);
+    }
+  }
+  e.vmovq(e.xmm0, stash(0, 0));
+  e.vpunpcklqdq(e.xmm3, e.xmm0, e.xmm3);
+}
+
 struct MUL_ADD_F32
     : Sequence<MUL_ADD_F32, I<OPCODE_MUL_ADD, F32Op, F32Op, F32Op, F32Op>> {
   static void Emit(X64Emitter& e, const EmitArgType& i) {
@@ -2622,12 +2681,9 @@ struct MUL_ADD_V128
         e.vmovaps(i.dest, e.xmm3);
       }
     } else {
-      // todo: might need to use x87 in this case...
-      e.vmulps(e.xmm3, src1, src2);
-      if (negate) {
-        e.vaddps(e.xmm3, e.xmm3, src3);
-      } else {
-        e.vaddps(i.dest, e.xmm3, src3);
+      EmitFmaWithoutHostFma_V128(e, src1, src2, src3, false);
+      if (!negate) {
+        e.vmovaps(i.dest, e.xmm3);
       }
     }
     if (negate) {
@@ -2694,12 +2750,9 @@ struct MUL_SUB_V128
         e.vmovaps(i.dest, e.xmm3);
       }
     } else {
-      // todo: might need to use x87 in this case...
-      e.vmulps(e.xmm3, src1, src2);
-      if (negate) {
-        e.vsubps(e.xmm3, e.xmm3, src3);
-      } else {
-        e.vsubps(i.dest, e.xmm3, src3);
+      EmitFmaWithoutHostFma_V128(e, src1, src2, src3, true);
+      if (!negate) {
+        e.vmovaps(i.dest, e.xmm3);
       }
     }
     if (negate) {
