@@ -1225,8 +1225,6 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
       // Truncation gives the float24 value at or below the depth so
       // kGreaterEqual and kLess against float24 depth pass for the same
       // samples without the conversion. The draw keeps the early depth test.
-      // Depth written by such a draw has the host precision, which kEqual and
-      // kNotEqual tests of converted depth don't match.
       bool depth_test_precision_independent =
           !cvars::depth_float24_round &&
           (normalized_depth_control.zfunc ==
@@ -1240,8 +1238,14 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
         for (Transfer& transfer : last_update_transfers_[0]) {
           transfer.host_depth_source = nullptr;
         }
-      } else {
-        // The transfers restore the host depth where it matches.
+      }
+      if (!depth_float24_guest_precision ||
+          (!last_update_depth_float24_converted_ &&
+           normalized_depth_control.z_enable &&
+           normalized_depth_control.z_write_enable)) {
+        // The transfers restore the host depth where it matches or the draw
+        // writes depth of the host precision. Later kEqual tests must compare
+        // unconverted depth to match it.
         SetFloat24GuestPrecision(depth_key, rt_starts_tiles[i],
                                  rt_lengths_tiles[i], false);
       }
