@@ -6878,6 +6878,9 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
   if (pa_cl_vte_cntl.vtx_w0_fmt) {
     flags |= SpirvShaderTranslator::kSysFlag_WNotReciprocal;
   }
+  if (!pa_cl_vte_cntl.vport_x_scale_ena && !pa_cl_vte_cntl.vport_y_scale_ena) {
+    flags |= SpirvShaderTranslator::kSysFlag_PixelSpaceVertices;
+  }
   // Whether the primitive is polygonal, and gl_FrontFacing matters.
   if (primitive_polygonal) {
     flags |= SpirvShaderTranslator::kSysFlag_PrimitivePolygonal;

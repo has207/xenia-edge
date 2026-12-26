@@ -4802,6 +4802,9 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
   if (pa_cl_vte_cntl.vtx_w0_fmt) {
     flags |= SpirvShaderTranslator::kSysFlag_WNotReciprocal;
   }
+  if (!pa_cl_vte_cntl.vport_x_scale_ena && !pa_cl_vte_cntl.vport_y_scale_ena) {
+    flags |= SpirvShaderTranslator::kSysFlag_PixelSpaceVertices;
+  }
 
   // Primitive type.
   if (primitive_polygonal) {

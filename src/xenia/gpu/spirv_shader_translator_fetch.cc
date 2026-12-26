@@ -2632,8 +2632,13 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
           // The host pixels added by snapping a primitive to whole guest pixels
           // are outside of it, and so are their coordinates, such as in the
           // neighbor tile of an atlas in 58410971. The guest pixel center is
-          // inside.
+          // inside. In 2D drawing with vertices in guest pixels, the
+          // coordinates may also reach the neighbor tile between the last guest
+          // pixel center and the edge, as in 584107F4, where 16 pixels span
+          // 16.03 texels. But if the texture is minified, as the text in
+          // 494F07D4 is, the host pixels show texels the guest pixels skip.
           spv::Id use_guest_center = spv::NoResult;
+          spv::Id pixel_space_vertices = spv::NoResult;
           if (!cvars::texture_point_snap && coordinates_interpolated) {
             id_vector_temp_.clear();
             id_vector_temp_.push_back(builder_->makeIntConstant(
@@ -2647,13 +2652,43 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                                                 id_vector_temp_),
                     spv::NoPrecision),
                 const_float_0_);
+            pixel_space_vertices = builder_->createBinOp(
+                spv::OpINotEqual, type_bool_,
+                builder_->createBinOp(
+                    spv::OpBitwiseAnd, type_uint_, main_system_constant_flags_,
+                    builder_->makeUintConstant(kSysFlag_PixelSpaceVertices)),
+                const_uint_0_);
           }
           spv::Id coordinates_snapped[2];
           for (uint32_t i = 0; i < 2; ++i) {
             spv::Id snapped = get_texel(coordinates[i], size[i]);
             if (use_guest_center != spv::NoResult) {
+              // Texels per guest pixel.
+              auto get_step = [&](spv::Op derivative_op, uint32_t scale) {
+                return builder_->createNoContractionBinOp(
+                    spv::OpFMul, type_float_,
+                    builder_->createUnaryBuiltinCall(
+                        type_float_, ext_inst_glsl_std_450_, GLSLstd450FAbs,
+                        builder_->createUnaryOp(derivative_op, type_float_,
+                                                coordinates[i])),
+                    builder_->createNoContractionBinOp(
+                        spv::OpFMul, type_float_, size[i],
+                        builder_->makeFloatConstant(float(scale))));
+              };
+              spv::Id not_minified = builder_->createBinOp(
+                  spv::OpFOrdLessThan, type_bool_,
+                  builder_->createNoContractionBinOp(
+                      spv::OpFAdd, type_float_,
+                      get_step(spv::OpDPdx, GetCurrentDrawResolutionScaleX()),
+                      get_step(spv::OpDPdy, GetCurrentDrawResolutionScaleY())),
+                  builder_->makeFloatConstant(1.125f));
               snapped = builder_->createTriOp(
-                  spv::OpSelect, type_float_, use_guest_center,
+                  spv::OpSelect, type_float_,
+                  builder_->createBinOp(
+                      spv::OpLogicalOr, type_bool_, use_guest_center,
+                      builder_->createBinOp(spv::OpLogicalAnd, type_bool_,
+                                            pixel_space_vertices,
+                                            not_minified)),
                   get_texel(builder_->createNoContractionBinOp(
                                 spv::OpFAdd, type_float_, coordinates[i],
                                 guest_center_deltas[i]),

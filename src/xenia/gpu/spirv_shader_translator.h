@@ -206,14 +206,18 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSysFlag_ConvertColor2ToGamma_Shift,
     kSysFlag_ConvertColor3ToGamma_Shift,
 
-    // Unused, 7 bits.
+    // Whether the vertex positions are in guest pixels, with no viewport scale,
+    // as in 2D drawing.
+    kSysFlag_PixelSpaceVertices_Shift,
+
+    // Unused, 6 bits.
     kSysFlag_Unused_Shift,
 
     // Whether color target N is k_2_10_10_10_FLOAT or
     // k_2_10_10_10_FLOAT_AS_16_16_16_16, which convert the color to 7e3 before
     // blending. Its host float16 render target would blend whatever it's
     // given.
-    kSysFlag_ConvertColor0To7e3_Shift = kSysFlag_Unused_Shift + 7,
+    kSysFlag_ConvertColor0To7e3_Shift = kSysFlag_Unused_Shift + 6,
     kSysFlag_ConvertColor1To7e3_Shift,
     kSysFlag_ConvertColor2To7e3_Shift,
     kSysFlag_ConvertColor3To7e3_Shift,
@@ -254,6 +258,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSysFlag_ConvertColor1ToGamma = 1u << kSysFlag_ConvertColor1ToGamma_Shift,
     kSysFlag_ConvertColor2ToGamma = 1u << kSysFlag_ConvertColor2ToGamma_Shift,
     kSysFlag_ConvertColor3ToGamma = 1u << kSysFlag_ConvertColor3ToGamma_Shift,
+    kSysFlag_PixelSpaceVertices = 1u << kSysFlag_PixelSpaceVertices_Shift,
     kSysFlag_ConvertColor0To7e3 = 1u << kSysFlag_ConvertColor0To7e3_Shift,
     kSysFlag_ScaledTextureOffsets = 1u << kSysFlag_ScaledTextureOffsets_Shift,
     kSysFlag_NativeDistortionLod = 1u << kSysFlag_NativeDistortionLod_Shift,
@@ -1214,7 +1219,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // Whether point sampled fetches at an interpolated coordinate may need to
   // pick the guest texel sampled at the guest pixel center, rather than at the
   // host pixel. Without texture_point_snap, only textures that aren't
-  // resolution-scaled do, in draws that may be snapped to whole guest pixels.
+  // resolution-scaled do, in draws that may be snapped to whole guest pixels or
+  // have their vertices in guest pixels and don't minify the texture.
   bool IsGuestPixelCenterFetchNeeded() const;
   // Whether interpolants that may reach a vertex fetch address are taken at the
   // guest pixel center, rather than at the host pixel.
