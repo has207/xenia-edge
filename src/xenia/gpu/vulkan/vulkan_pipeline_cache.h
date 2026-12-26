@@ -243,8 +243,13 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
   SpirvShaderTranslator::Modification GetCurrentPixelShaderModification(
       const Shader& shader, uint32_t interpolator_mask, uint32_t param_gen_pos,
       reg::RB_DEPTHCONTROL normalized_depth_control,
-      uint32_t normalized_color_mask,
-      bool apply_polygon_offset_in_shader) const;
+      uint32_t normalized_color_mask, bool apply_polygon_offset_in_shader,
+      const PrimitiveProcessor::ProcessingResult& primitive_processing_result)
+      const;
+  PipelineGeometryShader GetCurrentGeometryShader(
+      const PrimitiveProcessor::ProcessingResult& primitive_processing_result,
+      reg::RB_DEPTHCONTROL normalized_depth_control,
+      uint32_t normalized_color_mask) const;
 
   // GuestSpirvShaderCache::Host, also for the viewport.
   bool raw_clipping_supported() const override;

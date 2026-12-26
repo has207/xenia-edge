@@ -225,6 +225,9 @@ SpirvShaderTranslator::Features::Features(
     max_geometry_shader_interpolators =
         locations > 2 ? std::min((locations - 2) / 2, xenos::kMaxInterpolators)
                       : 0;
+    max_bounds_interpolators =
+        locations > 4 ? std::min((locations - 4) / 2, xenos::kMaxInterpolators)
+                      : 0;
   }
   {
     // Each interpolator is passed twice, beside the point parameters, by the
@@ -362,6 +365,7 @@ void SpirvShaderTranslator::Reset() {
   std::ranges::fill(input_interpolators_per_vertex_, spv::NoResult);
   std::ranges::fill(input_interpolators_first_vertex_, spv::NoResult);
   input_interpolators_equal_ = spv::NoResult;
+  input_interpolator_bounds_.fill(spv::NoResult);
   std::ranges::fill(spec_constants_texture_state_, spv::NoResult);
   std::ranges::fill(input_output_interpolators_, spv::NoResult);
   std::ranges::fill(var_main_rect_list_guest_interpolators_, spv::NoResult);
@@ -3620,6 +3624,22 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
     builder_->addDecoration(input_interpolators_equal_, spv::DecorationFlat);
     main_interface_.push_back(input_interpolators_equal_);
     ++input_location;
+  }
+
+  // The bounds of an interpolator in the primitive.
+  if (!is_depth_only_fragment_shader_ &&
+      GetBoundsInterpolator(shader_modification) != UINT32_MAX) {
+    for (uint32_t i = 0; i < 2; ++i) {
+      spv::Id interpolator_bound = builder_->createVariable(
+          spv::NoPrecision, spv::StorageClassInput, type_float4_,
+          i ? "xe_in_interpolator_max" : "xe_in_interpolator_min");
+      input_interpolator_bounds_[i] = interpolator_bound;
+      builder_->addDecoration(interpolator_bound, spv::DecorationLocation,
+                              int(input_location));
+      builder_->addDecoration(interpolator_bound, spv::DecorationFlat);
+      main_interface_.push_back(interpolator_bound);
+      ++input_location;
+    }
   }
 
   // Fragment coordinates.

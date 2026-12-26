@@ -122,8 +122,8 @@ class GuestSpirvShaderCache {
   uint64_t GetPixelShaderModification(
       const Shader& shader, uint32_t interpolator_mask, uint32_t param_gen_pos,
       reg::RB_DEPTHCONTROL normalized_depth_control,
-      uint32_t normalized_color_mask,
-      bool apply_polygon_offset_in_shader) const;
+      uint32_t normalized_color_mask, bool apply_polygon_offset_in_shader,
+      PipelineGeometryShader geometry_shader) const;
 
   // Built-in geometry shader key, for primitive expansion and precise
   // interpolation. Derived from SPIR-V modifications. Each backend builds the
@@ -144,6 +144,8 @@ class GuestSpirvShaderCache {
       uint32_t discard_band_cull_distances : 1;
       uint32_t precise_interpolation : 1;
       uint32_t flat_interpolator_copies : 1;
+      // 1 + the location of the interpolator with bounds, or 0.
+      uint32_t bounds_interpolator : 4;
     };
     GeometryShaderKey() : key(0) { static_assert_size(*this, sizeof(key)); }
     struct Hasher {

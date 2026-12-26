@@ -191,7 +191,8 @@ uint32_t GuestSpirvShaderCache::GetAlpha7e3ShaderBlendedTargets(
 uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
     const Shader& shader, uint32_t interpolator_mask, uint32_t param_gen_pos,
     reg::RB_DEPTHCONTROL normalized_depth_control,
-    uint32_t normalized_color_mask, bool apply_polygon_offset_in_shader) const {
+    uint32_t normalized_color_mask, bool apply_polygon_offset_in_shader,
+    PipelineGeometryShader geometry_shader) const {
   assert_true(shader.type() == xenos::ShaderType::kPixel);
   assert_true(shader.is_ucode_analyzed());
   const auto& regs = register_file_;
@@ -219,6 +220,22 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
     modification.pixel.param_gen_enable = 0;
     modification.pixel.param_gen_interpolator = 0;
     modification.pixel.param_gen_point = 0;
+    // Filtered fetches of resolution-scaled 2D draws need the bounds of their
+    // coordinates.
+    uint32_t bounds_interpolator;
+    if ((geometry_shader == PipelineGeometryShader::kRectangleList ||
+         geometry_shader == PipelineGeometryShader::kQuadList ||
+         geometry_shader == PipelineGeometryShader::kSnappedTriangles) &&
+        (render_target_cache_.GetDrawScaleX() > 1 ||
+         render_target_cache_.GetDrawScaleY() > 1) &&
+        uint32_t(xe::bit_count(interpolator_mask)) <=
+            translator_->features().max_bounds_interpolators &&
+        xe::bit_scan_forward(
+            shader.point_fetch_coordinate_registers() & interpolator_mask,
+            &bounds_interpolator) &&
+        bounds_interpolator < 15) {
+      modification.pixel.param_gen_interpolator = 1 + bounds_interpolator;
+    }
   }
 
   // Whether this draw is native res due to a scale threshold.
@@ -396,6 +413,13 @@ bool GuestSpirvShaderCache::GetGeometryShaderKey(
   key.precise_interpolation = uint32_t(precise_interpolation);
   key.flat_interpolator_copies =
       uint32_t(translator_->UsesFlatInterpolatorCopies(pixel_mod));
+  uint32_t bounds_interpolator =
+      SpirvShaderTranslator::GetBoundsInterpolator(pixel_mod);
+  if (bounds_interpolator != UINT32_MAX) {
+    key.bounds_interpolator =
+        1 + xe::bit_count(pixel_mod.pixel.interpolator_mask &
+                          ((UINT32_C(1) << bounds_interpolator) - 1));
+  }
   key_out = key;
   return true;
 }

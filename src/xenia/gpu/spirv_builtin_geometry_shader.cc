@@ -31,8 +31,8 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     bool z_clip_distances, bool guard_band_clip_distances,
     bool discard_band_cull_distances, bool has_vertex_kill_and,
     bool has_point_size, bool has_point_coordinates, bool precise_interpolation,
-    bool flat_interpolator_copies, unsigned int spirv_version,
-    bool denorm_flush_to_zero_float32,
+    bool flat_interpolator_copies, uint32_t bounds_interpolator_location,
+    unsigned int spirv_version, bool denorm_flush_to_zero_float32,
     bool signed_zero_inf_nan_preserve_float32, bool rounding_mode_rte_float32) {
   std::vector<spv::Id> id_vector_temp;
   std::vector<unsigned int> uint_vector_temp;
@@ -380,6 +380,25 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     ++output_location;
   }
 
+  // The lowest and the highest values of an interpolator in the input
+  // primitive.
+  std::array<spv::Id, 2> out_interpolator_bounds = {};
+  if (bounds_interpolator_location != UINT32_MAX) {
+    assert_true(type == BuiltinGeometryShaderType::kRectangleList ||
+                type == BuiltinGeometryShaderType::kQuadList ||
+                type == BuiltinGeometryShaderType::kSnappedTriangles);
+    assert_true(bounds_interpolator_location < interpolator_count);
+    for (uint32_t i = 0; i < 2; ++i) {
+      out_interpolator_bounds[i] = builder.createVariable(
+          spv::NoPrecision, spv::StorageClassOutput, type_float4,
+          i ? "xe_out_interpolator_max" : "xe_out_interpolator_min");
+      builder.addDecoration(out_interpolator_bounds[i], spv::DecorationLocation,
+                            int(output_location));
+      main_interface.push_back(out_interpolator_bounds[i]);
+      ++output_location;
+    }
+  }
+
   uint32_t input_location = 0;
 
   // Interpolator inputs.
@@ -578,6 +597,8 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     }
   };
 
+  std::array<spv::Id, 2> interpolator_bounds = {};
+
   // The clip distances are an array value, or spv::NoResult without them.
   auto emit_vertex = [&](const VertexInterpolators& interpolators,
                          spv::Id position, spv::Id clip_distances,
@@ -587,6 +608,11 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     }
     if (precise) {
       store_precise_interpolation(*precise);
+    }
+    if (bounds_interpolator_location != UINT32_MAX) {
+      for (uint32_t i = 0; i < 2; ++i) {
+        builder.createStore(interpolator_bounds[i], out_interpolator_bounds[i]);
+      }
     }
     // Initialize the point coordinates output for safety if a shader type
     // that doesn't generate them is used with has_point_coordinates.
@@ -1011,6 +1037,27 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
           positions[i]);
     }
   };
+
+  // Before snapping, which moves the vertices out of the image. The fourth
+  // vertex of a screen-aligned rectangle is within the bounds of the others.
+  if (bounds_interpolator_location != UINT32_MAX) {
+    for (uint32_t i = 0; i < input_primitive_vertex_count; ++i) {
+      spv::Id vertex_interpolator =
+          builder.createLoad(builder.createAccessChain(
+                                 spv::StorageClassInput,
+                                 in_interpolators[bounds_interpolator_location],
+                                 {builder.makeIntConstant(int32_t(i))}),
+                             spv::NoPrecision);
+      for (uint32_t j = 0; j < 2; ++j) {
+        interpolator_bounds[j] =
+            i ? builder.createBinBuiltinCall(
+                    type_float4, ext_inst_glsl_std_450,
+                    j ? GLSLstd450FMax : GLSLstd450FMin, interpolator_bounds[j],
+                    vertex_interpolator)
+              : vertex_interpolator;
+      }
+    }
+  }
 
   switch (type) {
     case BuiltinGeometryShaderType::kPointList: {

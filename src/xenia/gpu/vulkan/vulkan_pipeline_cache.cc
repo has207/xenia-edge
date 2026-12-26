@@ -522,11 +522,64 @@ SpirvShaderTranslator::Modification
 VulkanPipelineCache::GetCurrentPixelShaderModification(
     const Shader& shader, uint32_t interpolator_mask, uint32_t param_gen_pos,
     reg::RB_DEPTHCONTROL normalized_depth_control,
-    uint32_t normalized_color_mask, bool apply_polygon_offset_in_shader) const {
+    uint32_t normalized_color_mask, bool apply_polygon_offset_in_shader,
+    const PrimitiveProcessor::ProcessingResult& primitive_processing_result)
+    const {
   return SpirvShaderTranslator::Modification(
       guest_shader_cache_.GetPixelShaderModification(
           shader, interpolator_mask, param_gen_pos, normalized_depth_control,
-          normalized_color_mask, apply_polygon_offset_in_shader));
+          normalized_color_mask, apply_polygon_offset_in_shader,
+          GetCurrentGeometryShader(primitive_processing_result,
+                                   normalized_depth_control,
+                                   normalized_color_mask)));
+}
+
+PipelineGeometryShader VulkanPipelineCache::GetCurrentGeometryShader(
+    const PrimitiveProcessor::ProcessingResult& primitive_processing_result,
+    reg::RB_DEPTHCONTROL normalized_depth_control,
+    uint32_t normalized_color_mask) const {
+  if (primitive_processing_result.IsTessellated()) {
+    return PipelineGeometryShader::kNone;
+  }
+  bool scaled_with_geometry_shaders =
+      command_processor_.GetVulkanDevice()->properties().geometryShader &&
+      (render_target_cache_.GetDrawScaleX() > 1 ||
+       render_target_cache_.GetDrawScaleY() > 1);
+  switch (primitive_processing_result.host_primitive_type) {
+    case xenos::PrimitiveType::kPointList:
+      return PipelineGeometryShader::kPointList;
+    case xenos::PrimitiveType::kLineList:
+    case xenos::PrimitiveType::kLineStrip:
+      // Host lines are 1 host pixel wide, expand them to 1 guest pixel when
+      // the draw is resolution-scaled. Without geometry shaders, lines stay
+      // thin rather than being dropped.
+      return scaled_with_geometry_shaders ? PipelineGeometryShader::kLineList
+                                          : PipelineGeometryShader::kNone;
+    case xenos::PrimitiveType::kTriangleList:
+    case xenos::PrimitiveType::kTriangleFan:
+    case xenos::PrimitiveType::kTriangleStrip:
+      // Full-screen passes cover whole guest pixels with resolution scaling,
+      // like rectangle lists.
+      return scaled_with_geometry_shaders &&
+                     primitive_processing_result.MayBeScreenPass(
+                         draw_util::IsOpaqueColorOnlyDraw(
+                             register_file_, normalized_depth_control,
+                             normalized_color_mask))
+                 ? PipelineGeometryShader::kSnappedTriangles
+                 : PipelineGeometryShader::kNone;
+    case xenos::PrimitiveType::kRectangleList:
+      // Only use geometry shader if not using the fallback AsTriangleStrip
+      // vertex shader type (which is used when geometry shaders aren't
+      // supported).
+      return primitive_processing_result.host_vertex_shader_type !=
+                     Shader::HostVertexShaderType::kRectangleListAsTriangleStrip
+                 ? PipelineGeometryShader::kRectangleList
+                 : PipelineGeometryShader::kNone;
+    case xenos::PrimitiveType::kQuadList:
+      return PipelineGeometryShader::kQuadList;
+    default:
+      return PipelineGeometryShader::kNone;
+  }
 }
 
 bool VulkanPipelineCache::EnsureShadersTranslated(
@@ -1383,7 +1436,9 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
 
   // TODO(Triang3l): Implement primitive types currently using geometry shaders
   // without them.
-  PipelineGeometryShader geometry_shader = PipelineGeometryShader::kNone;
+  PipelineGeometryShader geometry_shader =
+      GetCurrentGeometryShader(primitive_processing_result,
+                               normalized_depth_control, normalized_color_mask);
   PipelinePrimitiveTopology primitive_topology;
 
   // Handle tessellated and non-tessellated draws separately.
@@ -1431,19 +1486,10 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
     // Non-tessellated draw.
     switch (primitive_processing_result.host_primitive_type) {
       case xenos::PrimitiveType::kPointList:
-        geometry_shader = PipelineGeometryShader::kPointList;
         primitive_topology = PipelinePrimitiveTopology::kPointList;
         break;
       case xenos::PrimitiveType::kLineList:
       case xenos::PrimitiveType::kLineStrip:
-        // Host lines are 1 host pixel wide, expand them to 1 guest pixel when
-        // the draw is resolution-scaled. Without geometry shaders, lines stay
-        // thin rather than being dropped.
-        if (device_properties.geometryShader &&
-            (render_target_cache_.GetDrawScaleX() > 1 ||
-             render_target_cache_.GetDrawScaleY() > 1)) {
-          geometry_shader = PipelineGeometryShader::kLineList;
-        }
         primitive_topology = primitive_processing_result.host_primitive_type ==
                                      xenos::PrimitiveType::kLineList
                                  ? PipelinePrimitiveTopology::kLineList
@@ -1465,29 +1511,11 @@ bool VulkanPipelineCache::GetCurrentStateDescription(
             primitive_topology = PipelinePrimitiveTopology::kTriangleStrip;
             break;
         }
-        // Full-screen passes cover whole guest pixels with resolution
-        // scaling, like rectangle lists.
-        if (device_properties.geometryShader &&
-            (render_target_cache_.GetDrawScaleX() > 1 ||
-             render_target_cache_.GetDrawScaleY() > 1) &&
-            primitive_processing_result.MayBeScreenPass(
-                draw_util::IsOpaqueColorOnlyDraw(regs, normalized_depth_control,
-                                                 normalized_color_mask))) {
-          geometry_shader = PipelineGeometryShader::kSnappedTriangles;
-        }
         break;
       case xenos::PrimitiveType::kRectangleList:
-        // Only use geometry shader if not using the fallback AsTriangleStrip
-        // vertex shader type (which is used when geometry shaders aren't
-        // supported).
-        if (primitive_processing_result.host_vertex_shader_type !=
-            Shader::HostVertexShaderType::kRectangleListAsTriangleStrip) {
-          geometry_shader = PipelineGeometryShader::kRectangleList;
-        }
         primitive_topology = PipelinePrimitiveTopology::kTriangleList;
         break;
       case xenos::PrimitiveType::kQuadList:
-        geometry_shader = PipelineGeometryShader::kQuadList;
         primitive_topology = PipelinePrimitiveTopology::kLineListWithAdjacency;
         break;
       default:
@@ -1805,6 +1833,7 @@ VkShaderModule VulkanPipelineCache::GetGeometryShader(GeometryShaderKey key) {
           bool(key.discard_band_cull_distances), bool(key.has_vertex_kill_and),
           bool(key.has_point_size), bool(key.has_point_coordinates),
           bool(key.precise_interpolation), bool(key.flat_interpolator_copies),
+          key.bounds_interpolator ? key.bounds_interpolator - 1 : UINT32_MAX,
           spirv_version_, denorm_flush_to_zero_float32_,
           signed_zero_inf_nan_preserve_float32_, rounding_mode_rte_float32_);
 

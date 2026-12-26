@@ -3834,7 +3834,7 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
         pipeline_cache_->GetCurrentPixelShaderModification(
             *pixel_shader, interpolator_mask, ps_param_gen_pos,
             normalized_depth_control, normalized_color_mask,
-            apply_host_depth_polygon_offset);
+            apply_host_depth_polygon_offset, primitive_processing_result);
     if (zpd_hybrid) {
       modification.pixel.zpd_total = 1;
       // The counter buffer write disables early depth/stencil anyway.

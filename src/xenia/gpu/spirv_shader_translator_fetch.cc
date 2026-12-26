@@ -1474,6 +1474,9 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
     // StartFragmentShaderInMain), for picking the guest texel in point sampled
     // fetches.
     spv::Id guest_center_deltas[2] = {};
+    // The coordinates at the host pixel, without the offsets, if their bounds
+    // in the primitive are available.
+    spv::Id coordinates_bounded[2] = {};
     const InstructionOperand& coordinates_operand_info = instr.operands[0];
     bool coordinates_interpolated =
         point_snap && !is_page_table_fetch &&
@@ -1511,6 +1514,11 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
           guest_center_deltas[i] = builder_->createUnaryOp(
               spv::OpFNegate, type_float_, guest_center_deltas[i]);
         }
+      }
+      if (coordinates_operand_info.storage_index ==
+          GetBoundsInterpolator(GetSpirvShaderModification())) {
+        coordinates_bounded[0] = coordinates[0];
+        coordinates_bounded[1] = coordinates[1];
       }
     }
 
@@ -2615,6 +2623,22 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                 builder_->createUnaryOp(spv::OpLogicalNot, type_bool_,
                                         is_texture_resolve_scaled));
           }
+          // How many texels the coordinate moves by per guest pixel along the
+          // axis of the screen.
+          auto get_step = [&](uint32_t coordinate_index, uint32_t screen_axis) {
+            return builder_->createNoContractionBinOp(
+                spv::OpFMul, type_float_,
+                builder_->createUnaryBuiltinCall(
+                    type_float_, ext_inst_glsl_std_450_, GLSLstd450FAbs,
+                    builder_->createUnaryOp(
+                        screen_axis ? spv::OpDPdy : spv::OpDPdx, type_float_,
+                        coordinates[coordinate_index])),
+                builder_->createNoContractionBinOp(
+                    spv::OpFMul, type_float_, size[coordinate_index],
+                    builder_->makeFloatConstant(float(
+                        screen_axis ? GetCurrentDrawResolutionScaleY()
+                                    : GetCurrentDrawResolutionScaleX()))));
+          };
           SpirvBuilder::IfBuilder if_snap(
               snap, spv::SelectionControlDontFlattenMask, *builder_);
           auto get_texel = [&](spv::Id coordinate, spv::Id size_component) {
@@ -2663,24 +2687,10 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
           for (uint32_t i = 0; i < 2; ++i) {
             spv::Id snapped = get_texel(coordinates[i], size[i]);
             if (use_guest_center != spv::NoResult) {
-              // Texels per guest pixel.
-              auto get_step = [&](spv::Op derivative_op, uint32_t scale) {
-                return builder_->createNoContractionBinOp(
-                    spv::OpFMul, type_float_,
-                    builder_->createUnaryBuiltinCall(
-                        type_float_, ext_inst_glsl_std_450_, GLSLstd450FAbs,
-                        builder_->createUnaryOp(derivative_op, type_float_,
-                                                coordinates[i])),
-                    builder_->createNoContractionBinOp(
-                        spv::OpFMul, type_float_, size[i],
-                        builder_->makeFloatConstant(float(scale))));
-              };
               spv::Id not_minified = builder_->createBinOp(
                   spv::OpFOrdLessThan, type_bool_,
                   builder_->createNoContractionBinOp(
-                      spv::OpFAdd, type_float_,
-                      get_step(spv::OpDPdx, GetCurrentDrawResolutionScaleX()),
-                      get_step(spv::OpDPdy, GetCurrentDrawResolutionScaleY())),
+                      spv::OpFAdd, type_float_, get_step(i, 0), get_step(i, 1)),
                   builder_->makeFloatConstant(1.125f));
               snapped = builder_->createTriOp(
                   spv::OpSelect, type_float_,
@@ -2763,10 +2773,136 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                 size[i]);
           }
           if_snap.makeBeginElse();
+          spv::Id coordinates_filtered[2] = {coordinates[0], coordinates[1]};
+          if (coordinates_bounded[0] != spv::NoResult) {
+            // Where a texture is drawn one to one, the guest reads single
+            // texels at their centers. The host pixels closer to the edges of
+            // the image would blend in the texels outside of it, such as the
+            // rest of the atlas in 4E4D083A, so keep them between the outermost
+            // texel centers in the image, which may be rotated by 90 degrees.
+            // Branching as most full-screen passes and effects read
+            // resolution-scaled textures or aren't one to one.
+            auto is_near = [&](spv::Id value, float target, float tolerance) {
+              return builder_->createBinOp(
+                  spv::OpFOrdLessThan, type_bool_,
+                  builder_->createUnaryBuiltinCall(
+                      type_float_, ext_inst_glsl_std_450_, GLSLstd450FAbs,
+                      builder_->createNoContractionBinOp(
+                          spv::OpFSub, type_float_, value,
+                          builder_->makeFloatConstant(target))),
+                  builder_->makeFloatConstant(tolerance));
+            };
+            assert_true(is_texture_resolve_scaled != spv::NoResult);
+            SpirvBuilder::IfBuilder if_not_resolve_scaled(
+                builder_->createUnaryOp(spv::OpLogicalNot, type_bool_,
+                                        is_texture_resolve_scaled),
+                spv::SelectionControlDontFlattenMask, *builder_);
+            // The derivatives must be outside the inner, non-uniform branch.
+            spv::Id one_to_one_scale = spv::NoResult;
+            for (uint32_t i = 0; i < 2; ++i) {
+              spv::Id steps[] = {get_step(i, 0), get_step(i, 1)};
+              for (uint32_t j = 0; j < 2; ++j) {
+                spv::Id condition =
+                    is_near(builder_->createBinBuiltinCall(
+                                type_float_, ext_inst_glsl_std_450_,
+                                j ? GLSLstd450FMin : GLSLstd450FMax, steps[0],
+                                steps[1]),
+                            j ? 0.0f : 1.0f, 1.0f / 128.0f);
+                one_to_one_scale =
+                    one_to_one_scale != spv::NoResult
+                        ? builder_->createBinOp(spv::OpLogicalAnd, type_bool_,
+                                                one_to_one_scale, condition)
+                        : condition;
+              }
+            }
+            SpirvBuilder::IfBuilder if_one_to_one_scale(
+                one_to_one_scale, spv::SelectionControlDontFlattenMask,
+                *builder_);
+            spv::Id at_texel_centers[2];
+            for (uint32_t i = 0; i < 2; ++i) {
+              at_texel_centers[i] = is_near(
+                  builder_->createUnaryBuiltinCall(
+                      type_float_, ext_inst_glsl_std_450_, GLSLstd450Fract,
+                      builder_->createNoContractionBinOp(
+                          spv::OpFMul, type_float_,
+                          builder_->createNoContractionBinOp(
+                              spv::OpFAdd, type_float_, coordinates[i],
+                              guest_center_deltas[i]),
+                          size[i])),
+                  0.5f, 1.0f / 64.0f);
+            }
+            spv::Id one_to_one =
+                builder_->createBinOp(spv::OpLogicalAnd, type_bool_,
+                                      at_texel_centers[0], at_texel_centers[1]);
+            for (uint32_t i = 0; i < 2; ++i) {
+              // The lowest and the highest texel centers in the image, with
+              // some tolerance as its edge may be at one.
+              SwizzleSource component =
+                  coordinates_operand_info.GetComponent(i);
+              spv::Id coordinate_inside = coordinates[i];
+              for (uint32_t j = 0; j < 2; ++j) {
+                spv::Id bounds_delta = const_float_0_;
+                if (component < SwizzleSource::k0) {
+                  id_vector_temp_.clear();
+                  id_vector_temp_.push_back(
+                      builder_->makeIntConstant(int(uint32_t(component))));
+                  // Negation swaps the lowest and the highest.
+                  spv::Id bound = builder_->createLoad(
+                      builder_->createAccessChain(
+                          spv::StorageClassInput,
+                          input_interpolator_bounds_
+                              [j ^
+                               uint32_t(coordinates_operand_info.is_negated)],
+                          id_vector_temp_),
+                      spv::NoPrecision);
+                  if (coordinates_operand_info.is_negated) {
+                    bound = builder_->createUnaryOp(spv::OpFNegate, type_float_,
+                                                    bound);
+                  }
+                  bounds_delta = builder_->createNoContractionBinOp(
+                      spv::OpFSub, type_float_, bound, coordinates_bounded[i]);
+                }
+                spv::Id bound_texels = builder_->createNoContractionBinOp(
+                    spv::OpFMul, type_float_,
+                    builder_->createNoContractionBinOp(
+                        spv::OpFAdd, type_float_, coordinates[i], bounds_delta),
+                    size[i]);
+                spv::Id bound_texel = builder_->createUnaryBuiltinCall(
+                    type_float_, ext_inst_glsl_std_450_,
+                    j ? GLSLstd450Floor : GLSLstd450Ceil,
+                    builder_->createNoContractionBinOp(
+                        spv::OpFAdd, type_float_, bound_texels,
+                        builder_->makeFloatConstant(j ? -0.5f + 1.0f / 64.0f
+                                                      : -0.5f - 1.0f / 64.0f)));
+                coordinate_inside = builder_->createBinBuiltinCall(
+                    type_float_, ext_inst_glsl_std_450_,
+                    j ? GLSLstd450FMin : GLSLstd450FMax, coordinate_inside,
+                    builder_->createNoContractionBinOp(
+                        spv::OpFDiv, type_float_,
+                        builder_->createNoContractionBinOp(
+                            spv::OpFAdd, type_float_, bound_texel,
+                            builder_->makeFloatConstant(0.5f)),
+                        size[i]));
+              }
+              coordinates_filtered[i] =
+                  builder_->createTriOp(spv::OpSelect, type_float_, one_to_one,
+                                        coordinate_inside, coordinates[i]);
+            }
+            if_one_to_one_scale.makeEndIf();
+            for (uint32_t i = 0; i < 2; ++i) {
+              coordinates_filtered[i] = if_one_to_one_scale.createMergePhi(
+                  coordinates_filtered[i], coordinates[i]);
+            }
+            if_not_resolve_scaled.makeEndIf();
+            for (uint32_t i = 0; i < 2; ++i) {
+              coordinates_filtered[i] = if_not_resolve_scaled.createMergePhi(
+                  coordinates_filtered[i], coordinates[i]);
+            }
+          }
           spv::Id coordinates_epsilon[2];
           for (uint32_t i = 0; i < 2; ++i) {
             coordinates_epsilon[i] = builder_->createNoContractionBinOp(
-                spv::OpFAdd, type_float_, coordinates[i],
+                spv::OpFAdd, type_float_, coordinates_filtered[i],
                 builder_->createNoContractionBinOp(
                     spv::OpFDiv, type_float_,
                     builder_->makeFloatConstant(kTextureCoordEpsilon),
@@ -2780,7 +2916,7 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
           if (float16_byte_filter_possible) {
             for (uint32_t i = 0; i < 2; ++i) {
               coordinates_float16_byte_filter[i] = if_snap.createMergePhi(
-                  coordinates_snapped[i], coordinates_float16_byte_filter[i]);
+                  coordinates_snapped[i], coordinates_filtered[i]);
             }
           }
         }
