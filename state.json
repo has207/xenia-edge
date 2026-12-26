@@ -10,6 +10,10 @@
         {
           "date": "2026-12-25",
           "ok": true
+        },
+        {
+          "date": "2026-12-26",
+          "ok": true
         }
       ],
       "operator": "c5fadeb5d90d68baffc631455a07ca340ccf1e31110955e16d45eb5f87147cd9",
@@ -24,6 +28,10 @@
         },
         {
           "date": "2026-12-25",
+          "ok": true
+        },
+        {
+          "date": "2026-12-26",
           "ok": true
         }
       ],
@@ -40,6 +48,11 @@
         {
           "date": "2026-12-25",
           "ok": true
+        },
+        {
+          "date": "2026-12-26",
+          "ok": false,
+          "reason": "lost 5 of 5 listings; lost 4 of 4 signals; lost the close; still offers the closed listing"
         }
       ],
       "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
@@ -55,6 +68,10 @@
         {
           "date": "2026-12-25",
           "ok": true
+        },
+        {
+          "date": "2026-12-26",
+          "ok": true
         }
       ],
       "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
@@ -69,6 +86,10 @@
         },
         {
           "date": "2026-12-25",
+          "ok": true
+        },
+        {
+          "date": "2026-12-26",
           "ok": true
         }
       ],
@@ -87,6 +108,11 @@
           "date": "2026-12-25",
           "ok": false,
           "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings"
+        },
+        {
+          "date": "2026-12-26",
+          "ok": false,
+          "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings"
         }
       ],
       "operator": "b707d6be7fd9cc9e1aee83e81c3994156cfcf74ded5b09111930fdeeeb5a0c20",
@@ -101,6 +127,10 @@
         },
         {
           "date": "2026-12-25",
+          "ok": true
+        },
+        {
+          "date": "2026-12-26",
           "ok": true
         }
       ],
@@ -117,6 +147,11 @@
         {
           "date": "2026-12-25",
           "ok": true
+        },
+        {
+          "date": "2026-12-26",
+          "ok": false,
+          "reason": "lost 1 of 5 listings"
         }
       ],
       "wasListed": true
@@ -129,6 +164,10 @@
         },
         {
           "date": "2026-12-25",
+          "ok": true
+        },
+        {
+          "date": "2026-12-26",
           "ok": true
         }
       ],
@@ -151,6 +190,10 @@
         {
           "date": "2026-12-25",
           "ok": true
+        },
+        {
+          "date": "2026-12-26",
+          "ok": true
         }
       ],
       "operator": "8b0548c57067522b615b19aa1e0f2693571d5f68724eb7eab009af03d0e2ccab",
@@ -171,6 +214,10 @@
         {
           "date": "2026-12-25",
           "ok": true
+        },
+        {
+          "date": "2026-12-26",
+          "ok": true
         }
       ],
       "operator": "16bce6ed5b498e1f794a6d2f1b494e08f6f188a41733d4915eec6c2520b39ac7",
@@ -184,6 +231,10 @@
         },
         {
           "date": "2026-12-25",
+          "ok": true
+        },
+        {
+          "date": "2026-12-26",
           "ok": true
         }
       ],
@@ -291,103 +342,103 @@
     "maxFailures": 5
   },
   "run": {
-    "time": "2026-12-25T16:43:50.501Z",
+    "time": "2026-12-26T15:48:17.239Z",
     "counted": true,
     "results": {
       "wss://nos.lol": {
         "ok": true,
         "reason": "",
         "notes": [
-          "686 notes/h, 84 authors",
-          "239 ms"
+          "603 notes/h, 60 authors",
+          "321 ms"
         ]
       },
       "wss://nostr.mom": {
         "ok": true,
         "reason": "",
         "notes": [
-          "260 notes/h, 73 authors",
-          "238 ms"
+          "236 notes/h, 65 authors",
+          "244 ms"
         ]
       },
       "wss://offchain.pub": {
-        "ok": true,
-        "reason": "",
+        "ok": false,
+        "reason": "lost 5 of 5 listings; lost 4 of 4 signals; lost the close; still offers the closed listing",
         "notes": [
-          "297 notes/h, 58 authors",
-          "168 ms"
+          "527 notes/h, 77 authors",
+          "12903 ms"
         ]
       },
       "wss://nostr.bitcoiner.social": {
         "ok": true,
         "reason": "",
         "notes": [
-          "436 notes/h, 93 authors",
-          "153 ms"
+          "469 notes/h, 75 authors",
+          "155 ms"
         ]
       },
       "wss://relay.nostr.net": {
         "ok": true,
         "reason": "",
         "notes": [
-          "713 notes/h, 50 authors",
-          "279 ms"
+          "553 notes/h, 54 authors",
+          "226 ms"
         ]
       },
       "wss://yabu.me": {
         "ok": false,
         "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings",
         "notes": [
-          "178 notes/h, 40 authors",
-          "153 ms"
+          "220 notes/h, 44 authors",
+          "201 ms"
         ]
       },
       "wss://relay.ditto.pub": {
         "ok": true,
         "reason": "",
         "notes": [
-          "2353 notes/h, 69 authors",
-          "81 ms"
+          "3103 notes/h, 66 authors",
+          "60 ms"
         ]
       },
       "wss://relay.snort.social": {
-        "ok": true,
-        "reason": "",
+        "ok": false,
+        "reason": "lost 1 of 5 listings",
         "notes": [
-          "1079 notes/h, 62 authors",
-          "121 ms"
+          "2707 notes/h, 42 authors",
+          "86 ms"
         ]
       },
       "wss://relay.primal.net": {
         "ok": true,
         "reason": "",
         "notes": [
-          "1100 notes/h, 22 authors",
-          "212 ms"
+          "4434 notes/h, 35 authors",
+          "167 ms"
         ]
       },
       "wss://nostr.wecsats.io": {
         "ok": true,
         "reason": "",
         "notes": [
-          "209 notes/h, 95 authors",
-          "247 ms"
+          "236 notes/h, 83 authors",
+          "165 ms"
         ]
       },
       "wss://strfry.jeannesbryan.my.id": {
         "ok": true,
         "reason": "",
         "notes": [
-          "42 notes/h, 33 authors",
-          "355 ms"
+          "34 notes/h, 36 authors",
+          "420 ms"
         ]
       },
       "wss://bridge.tagomago.me": {
         "ok": true,
         "reason": "",
         "notes": [
-          "47 notes/h, 37 authors",
-          "264 ms"
+          "53 notes/h, 41 authors",
+          "206 ms"
         ]
       }
     }
