@@ -70,6 +70,11 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
   // Drops every queued notification.
   void ClearNotifications();
   void EnableNotifications(bool enable) { are_notifications_enabled_ = enable; }
+  // The top of the last host notification drawn in this frame, which the next
+  // one goes above.
+  std::optional<float>& host_notification_top() {
+    return host_notification_top_;
+  }
 
   std::unique_ptr<ImmediateTexture> LoadImGuiIcon(
       std::span<const uint8_t> data);
@@ -147,9 +152,10 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
   // All currently-attached dialogs that get drawn.
   std::vector<ImGuiDialog*> dialogs_;
 
-  // All queued notifications. Notification at index 0 is currently presented
-  // one.
+  // All queued notifications, oldest first. Guest ones are presented one at a
+  // time, host ones all at once.
   std::vector<ImGuiNotification*> notifications_;
+  std::optional<float> host_notification_top_;
   // Using an index, not an iterator, because after the erasure, the adjustment
   // must be done for the vector element indices that would be in the iterator
   // range that would be invalidated.

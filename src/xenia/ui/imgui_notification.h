@@ -63,8 +63,6 @@ class ImGuiNotification {
     return notification_type_;
   }
 
-  void SetDeletionPending() { marked_for_deletion_ = true; }
-
   // Returns true if the notification is animating and needs continuous
   // repaints. Default returns true for safety; subclasses can override to
   // optimize.
@@ -86,7 +84,6 @@ class ImGuiNotification {
     creation_time_ = new_creation_time;
   }
 
-  const bool IsMarkedForDeletion() const { return marked_for_deletion_; }
   std::string_view GetTitle() const { return title_; }
   std::string_view GetDescription() const { return description_; }
   std::string_view GetNotificationText() const { return notification_text_; }
@@ -121,8 +118,6 @@ class ImGuiNotification {
   std::string title_;
   std::string description_;
   std::string notification_text_;
-
-  bool marked_for_deletion_ = false;
 
   ImGuiDrawer* imgui_drawer_ = nullptr;
 };

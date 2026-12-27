@@ -731,20 +731,16 @@ void ImGuiDrawer::Draw(UIDrawContext& ui_draw_context) {
           return notification->GetNotificationType() == NotificationType::Guest;
         });
 
-    auto host_notifications =
-        notifications_ | std::views::filter([](auto* notification) {
-          return notification->GetNotificationType() == NotificationType::Host;
-        });
-
     if (!guest_notifications.empty()) {
       guest_notifications.front()->Draw();
     }
 
-    if (!host_notifications.empty()) {
-      host_notifications.front()->Draw();
-
-      if (std::ranges::distance(host_notifications) > 1) {
-        host_notifications.front()->SetDeletionPending();
+    // Host notifications stack up from the newest. Going backwards, as an
+    // expired one removes itself.
+    host_notification_top_.reset();
+    for (size_t i = notifications_.size(); i-- > 0;) {
+      if (notifications_[i]->GetNotificationType() == NotificationType::Host) {
+        notifications_[i]->Draw();
       }
     }
   }
