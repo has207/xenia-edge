@@ -87,9 +87,9 @@ std::shared_ptr<net::XNet> XamModule::xnet() {
       if (xnet_) {
         online = xnet_->SetOnline(LiveProfileSignedIn(kernel_state_));
         net::LivePresence::Handlers handlers;
-        handlers.presence = [this](const net::presence::User& user,
-                                   bool online) {
-          UpdateFriend(kernel_state_, live_users_, user, online);
+        handlers.presence = [this](const net::presence::User& user, bool online,
+                                   bool on_lan) {
+          UpdateFriend(kernel_state_, live_users_, user, online, on_lan);
         };
         handlers.invite = [this](const net::presence::Invite& invite) {
           ReceiveFriendInvite(kernel_state_, invite);

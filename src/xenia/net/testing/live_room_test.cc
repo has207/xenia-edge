@@ -384,6 +384,7 @@ TEST_CASE("Room members join the LAN", "[live_room]") {
       },
       15s));
   CHECK(a.lan->sent_count() > 0);
+  CHECK(b.transport->OnLan(kMacA));
 
   // B heard A through the room so its answer goes there and not to its LAN.
   const size_t b_lan_sent = b.lan->sent_count();
@@ -397,8 +398,10 @@ TEST_CASE("Room members join the LAN", "[live_room]") {
   CHECK_FALSE(b.Next("lan", 300));
 
   // The LAN's own frames still arrive.
+  CHECK_FALSE(a.transport->OnLan(stranger));
   a.lan->Deliver(Frame(kMacA, stranger, "local"));
   CHECK(a.Next("local", 1000) == "local");
+  CHECK(a.transport->OnLan(stranger));
 
   // Wake ends a Receive early.
   std::thread waker([&] {
@@ -446,6 +449,8 @@ TEST_CASE("Machines in the same Live session reach each other", "[live_room]") {
   b.transport->JoinSession(SessionId(1), kSessionKey);
   REQUIRE(a.Reaches(b, "hello"));
   REQUIRE(b.Reaches(a, "back"));
+  CHECK_FALSE(a.transport->OnLan(kMacB));
+  CHECK_FALSE(b.transport->OnLan(kMacA));
 
   // Once B leaves, A's frames no longer reach it.
   b.transport->LeaveSession(SessionId(1));
@@ -457,6 +462,12 @@ TEST_CASE("Machines in the same Live session reach each other", "[live_room]") {
   // And it can come back.
   b.transport->JoinSession(SessionId(1), kSessionKey);
   CHECK(a.Reaches(b, "again"));
+
+  // A counts as on the LAN once it's heard there.
+  CHECK_FALSE(b.transport->OnLan(kMacA));
+  b.lan->Deliver(Frame(kMacB, kMacA, "lan"));
+  REQUIRE(b.Next("lan", 1000));
+  CHECK(b.transport->OnLan(kMacA));
 }
 
 TEST_CASE("Different Live sessions stay apart", "[live_room]") {

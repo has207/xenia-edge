@@ -213,6 +213,91 @@ TEST_CASE("Live friends are everyone seen on the LAN", "[live_friends]") {
   }
 }
 
+TEST_CASE("Live friends leave out players met over the internet",
+          "[live_friends]") {
+  LiveFriends friends;
+  auto alice = Online(1, "Alice");
+  auto change = friends.Update(alice, true, 100, {}, false);
+  CHECK_FALSE(change.added);
+  CHECK_FALSE(change.changed);
+  CHECK_FALSE(change.came_online);
+  CHECK_FALSE(friends.Contains(1));
+  CHECK(friends.OnlineCount() == 0);
+  CHECK(friends.List(kTitle).empty());
+  // They can still be looked up.
+  CHECK(friends.Find(1)->state == xam::kFriendOnline);
+  CHECK(Gamertags(friends.Everyone(kTitle)) ==
+        std::vector<std::string>{"Alice"});
+
+  // The Friends page has them while their invite stands.
+  alice.session = {0x80, 1};
+  friends.Update(alice, true, 200, {}, false);
+  CHECK_FALSE(friends.Find(1)->listed());
+  xe::net::presence::Invite invite;
+  invite.inviter = 1;
+  invite.session = alice.session;
+  friends.ReceiveInvite(invite, 300);
+  CHECK(friends.Find(1)->listed());
+  CHECK(friends.OnlineCount() == 1);
+  CHECK_FALSE(friends.Contains(1));
+  CHECK(friends.List(kTitle).empty());
+  REQUIRE(friends.AnswerInvite(1, false));
+  CHECK_FALSE(friends.Find(1)->listed());
+
+  // Turning up on the LAN makes a friend of someone already online, also when
+  // this console stopped hearing them in between.
+  SECTION("while heard") {}
+  SECTION("after a title change") { friends.SetAllOffline(400); }
+  change = friends.Update(alice, true, 500, {}, true);
+  CHECK(change.added);
+  CHECK(change.changed);
+  CHECK(change.came_online);
+  CHECK(friends.Contains(1));
+  CHECK(friends.List(kTitle).size() == 1);
+
+  // For good, however they're heard later.
+  friends.Update(alice, false, 600, {}, false);
+  change = friends.Update(alice, true, 700, {}, false);
+  CHECK_FALSE(change.added);
+  CHECK(change.came_online);
+  CHECK(friends.Contains(1));
+}
+
+TEST_CASE("Live friends list a stranger's invite while they're heard",
+          "[live_friends]") {
+  LiveFriends friends;
+  auto alice = Online(1, "Alice"), bob = Online(2, "Bob");
+  alice.session = bob.session = {0x80, 1};
+  friends.Update(alice, true, 100, {}, false);
+  friends.Update(bob, true, 100);
+  xe::net::presence::Invite invite;
+  invite.session = alice.session;
+  for (uint64_t inviter : {1, 2}) {
+    invite.inviter = inviter;
+    friends.ReceiveInvite(invite, 200);
+    CHECK(friends.Find(inviter)->listed());
+  }
+
+  friends.SetAllOffline(300);
+  CHECK_FALSE(friends.Find(1)->listed());
+  CHECK(friends.Find(2)->listed());
+  // Back in the same session.
+  friends.Update(alice, true, 400, {}, false);
+  CHECK(friends.Find(1)->listed());
+}
+
+TEST_CASE("Live friends keep their places among many strangers",
+          "[live_friends]") {
+  LiveFriends friends;
+  for (uint64_t xuid = 1; xuid <= 2 * xam::kFriendsLimit; ++xuid) {
+    friends.Update(Online(xuid, "A" + std::to_string(xuid)), true, 1, {},
+                   false);
+  }
+  friends.Update(Online(1000, "Zoe"), true, 1);
+  CHECK(Gamertags(friends.List(kTitle)) == std::vector<std::string>{"Zoe"});
+  CHECK(friends.Everyone(kTitle).size() == 2 * xam::kFriendsLimit + 1);
+}
+
 TEST_CASE("Live friends come in xam's order", "[live_friends]") {
   LiveFriends friends;
   friends.Update(Online(1, "Carol"), false, 1);

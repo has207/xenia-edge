@@ -27,8 +27,9 @@ class LiveFriends;
 namespace ui {
 
 // The guide's friends list: everyone seen on the LAN, with what they're doing,
-// their invites and the sessions user |user_index| may join. Any user signed
-// in to Live acts for XUSER_INDEX_ANY.
+// their invites and the sessions user |user_index| may join. Others are there
+// while an invite from them stands. Any user signed in to Live acts for
+// XUSER_INDEX_ANY.
 class FriendsUI final : public XamGamepadDialog {
  public:
   FriendsUI(xe::ui::ImGuiDrawer* imgui_drawer,
@@ -47,8 +48,8 @@ class FriendsUI final : public XamGamepadDialog {
   std::map<uint32_t, std::string> title_names_;
 };
 
-// Picks the friends user |user_index| invites to the session they're in,
-// starting with |recipients|.
+// Picks who user |user_index| invites to the session they're in from their
+// friends and |recipients|, starting with the latter.
 class GameInviteUI final : public XamGamepadDialog {
  public:
   GameInviteUI(xe::ui::ImGuiDrawer* imgui_drawer,
@@ -62,6 +63,7 @@ class GameInviteUI final : public XamGamepadDialog {
   const LiveFriends* friends_;
   const uint32_t user_index_;
   const uint64_t window_id_;
+  const std::set<uint64_t> recipients_;
   std::set<uint64_t> chosen_;
   const std::u16string text_;
 };

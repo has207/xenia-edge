@@ -89,7 +89,15 @@ struct LiveFriend {
   std::u16string invite_text;
   // Offline only because this console stopped hearing the LAN.
   bool unheard = false;
+  // Heard on the LAN this run. Anyone else was only met in an internet session.
+  bool is_friend = false;
   bool operator==(const LiveFriend&) const = default;
+
+  // Whether the Friends page has them, which is where the invite of anyone
+  // still heard is answered.
+  bool listed() const {
+    return is_friend || (state & kFriendReceivedInvite && !unheard);
+  }
 };
 
 // An invite a local user accepted, or a friend's session they chose to join,
@@ -136,11 +144,13 @@ struct LiveParty {
   bool operator==(const LiveParty&) const = default;
 };
 
-// Everyone seen on the LAN this run, whom every local user counts as a
-// friend. Thread safe.
+// The users of other consoles heard this run. Every local user counts those
+// heard on the LAN as friends. Thread safe.
 class LiveFriends {
  public:
+  // What an update means to local users, nothing unless it's of a friend.
   struct Change {
+    // Became a friend.
     bool added = false;
     bool changed = false;
     // Online after being offline, or added, but not after this console only
@@ -151,17 +161,23 @@ class LiveFriends {
   // A user of another console appeared, changed or went offline at |now|, a
   // FILETIME. Offline friends stay listed. Invites between them and local
   // users end once they're in one of |own_sessions|, those local users are
-  // in.
+  // in. Being heard |on_lan| once makes a friend for the rest of the run.
   Change Update(const net::presence::User& user, bool online, uint64_t now,
-                std::span<const net::KeyId> own_sessions = {});
-  // Every friend went offline at |now|. Whether any was online.
+                std::span<const net::KeyId> own_sessions = {},
+                bool on_lan = true);
+  // Everyone went offline at |now|. Whether anyone was online.
   bool SetAllOffline(uint64_t now);
+  // Whether |xuid| is a friend.
   bool Contains(uint64_t xuid) const;
+  // How many the Friends page has online.
   size_t OnlineCount() const;
+  // A friend or anyone else heard.
   std::optional<LiveFriend> Find(uint64_t xuid) const;
-  // At most kFriendsLimit, in the order titles get them while |title_id|
-  // runs.
+  // At most kFriendsLimit friends, in the order titles get them while
+  // |title_id| runs.
   std::vector<LiveFriend> List(uint32_t title_id) const;
+  // Everyone heard, in the same order.
+  std::vector<LiveFriend> Everyone(uint32_t title_id) const;
 
   // A friend's invite arrived at |now|.
   void ReceiveInvite(const net::presence::Invite& invite, uint64_t now);

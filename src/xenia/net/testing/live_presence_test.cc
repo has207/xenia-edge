@@ -27,12 +27,11 @@ using presence::Answer;
 using presence::Invite;
 using presence::User;
 
-// What XNet calls a service with while online, here without QoS listeners and
-// with a transport that goes nowhere.
+// What XNet calls a service with while online, here without QoS listeners.
 XNetService::Context At(const Mac& machine, uint64_t now,
-                        std::vector<Frame>& outbound) {
+                        std::vector<Frame>& outbound,
+                        TestTransport& transport) {
   static const std::map<KeyId, QosListening> qos_listens;
-  static TestTransport transport(std::make_shared<Wire>(), 0);
   return {machine, true, now, outbound, qos_listens, transport};
 }
 
@@ -48,13 +47,16 @@ User MakeUser(uint64_t xuid, std::string gamertag) {
 struct Heard {
   std::mutex mutex;
   std::vector<std::pair<User, bool>> presence;
+  // Whether the last presence was of a user on the LAN.
+  bool on_lan = false;
   std::vector<Invite> invites;
   std::vector<Answer> answers;
 
   LivePresence::Handlers Handlers() {
-    return {[this](const User& user, bool online) {
+    return {[this](const User& user, bool online, bool user_on_lan) {
               std::lock_guard lock(mutex);
               presence.emplace_back(user, online);
+              on_lan = user_on_lan;
             },
             [this](const Invite& invite) {
               std::lock_guard lock(mutex);
@@ -86,6 +88,8 @@ struct Desk {
   };
 
   uint64_t now = 1000;
+  // Every console's, which goes nowhere.
+  TestTransport transport{std::make_shared<Wire>(), 0};
   std::vector<std::unique_ptr<Console>> consoles;
   // Hands consoles their own broadcasts too.
   bool loopback = false;
@@ -102,7 +106,7 @@ struct Desk {
       now += 25;
       for (auto& console : consoles) {
         std::vector<Frame> outbound;
-        console->service->Tick(At(console->machine, now, outbound));
+        console->service->Tick(At(console->machine, now, outbound, transport));
         Deliver(*console, std::move(outbound));
       }
     }
@@ -122,7 +126,8 @@ struct Desk {
           continue;
         }
         std::vector<Frame> outbound;
-        CHECK(to->service->Receive(At(to->machine, now, outbound), frame));
+        CHECK(to->service->Receive(At(to->machine, now, outbound, transport),
+                                   frame));
         Deliver(*to, std::move(outbound));
       }
     }
@@ -276,7 +281,8 @@ TEST_CASE("Live presence reaches the other consoles", "[net][live][presence]") {
   late.broadcast = true;
   late.payload = *presence::EncodeBeacon({}, std::vector{MakeUser(5, "Eve")});
   std::vector<Frame> outbound;
-  CHECK(a.service->Receive(At(a.machine, desk.now, outbound), late));
+  CHECK(a.service->Receive(At(a.machine, desk.now, outbound, desk.transport),
+                           late));
   CHECK(a.heard.presence.empty());
 
   // A change goes out at once, and only changes are reported.
@@ -335,6 +341,26 @@ TEST_CASE("Live presence reports users that leave", "[net][live][presence]") {
   const int sent = a.sent;
   desk.Run(5000);
   CHECK(a.sent == sent);
+}
+
+TEST_CASE("Live presence tells whether users are on the LAN",
+          "[net][live][presence]") {
+  Desk desk;
+  auto& a = desk.Add();
+  auto& b = desk.Add();
+  const User alice = MakeUser(1, "Alice");
+  desk.transport.SetOnLan(false);
+  REQUIRE(a.service->Publish({alice}));
+  desk.Run(50);
+  REQUIRE(b.heard.presence.size() == 1);
+  CHECK_FALSE(b.heard.on_lan);
+
+  // Turning up on the LAN is reported although the user is the same.
+  desk.transport.SetOnLan(true);
+  desk.Run(5000);
+  CHECK(b.heard.presence.size() == 2);
+  CHECK(b.heard.presence.back() == std::pair(alice, true));
+  CHECK(b.heard.on_lan);
 }
 
 TEST_CASE("Live presence times out consoles that fall silent",
@@ -420,7 +446,7 @@ TEST_CASE("Live presence lets handlers call it", "[net][live][presence]") {
   auto& a = desk.Add();
   auto& b = desk.Add();
   LivePresence::Handlers handlers;
-  handlers.presence = [&](const User& user, bool online) {
+  handlers.presence = [&](const User& user, bool online, bool on_lan) {
     b.heard.presence.emplace_back(user, online);
     b.service->Publish({MakeUser(2, "Bob")});
     b.service->SendInvite({2, user.xuid});

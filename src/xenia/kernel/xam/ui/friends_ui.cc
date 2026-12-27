@@ -142,7 +142,9 @@ void FriendsUI::OnDraw(ImGuiIO& io) {
   auto* state = kernel_state();
   const uint32_t title_id = state ? state->title_id() : 0;
   const uint32_t game_title_id = state ? state->emulator()->game_title_id() : 0;
-  const auto friends = friends_->List(title_id);
+  auto friends = friends_->Everyone(title_id);
+  std::erase_if(friends,
+                [](const LiveFriend& entry) { return !entry.listed(); });
   const uint32_t user = GuideUser(user_index_);
   const auto inviting =
       user != XUserIndexNone ? InvitingSession(state, user) : std::nullopt;
@@ -257,7 +259,8 @@ GameInviteUI::GameInviteUI(xe::ui::ImGuiDrawer* imgui_drawer,
       friends_(friends),
       user_index_(user_index),
       window_id_(GetWindowId()),
-      chosen_(recipients.begin(), recipients.end()),
+      recipients_(recipients.begin(), recipients.end()),
+      chosen_(recipients_),
       text_(std::move(text)) {}
 
 void GameInviteUI::OnDraw(ImGuiIO& io) {
@@ -266,9 +269,10 @@ void GameInviteUI::OnDraw(ImGuiIO& io) {
     return;
   }
   auto* state = kernel_state();
-  auto friends = friends_->List(state ? state->title_id() : 0);
-  std::erase_if(friends, [](const LiveFriend& entry) {
-    return !(entry.state & kFriendOnline);
+  auto friends = friends_->Everyone(state ? state->title_id() : 0);
+  std::erase_if(friends, [this](const LiveFriend& entry) {
+    return !(entry.state & kFriendOnline) ||
+           !(entry.is_friend || recipients_.contains(entry.xuid));
   });
 
   PlaceGuidePage();

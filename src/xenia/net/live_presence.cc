@@ -451,7 +451,8 @@ bool LivePresence::Receive(const Context& context, const secure::Frame& frame) {
     switch (header->kind) {
       case presence::Kind::kBeacon:
         if (auto users = presence::DecodeBeacon(frame.payload)) {
-          Heard(frame.source, std::move(*users), context.now_ms, events);
+          Heard(frame.source, context.transport.OnLan(frame.source),
+                std::move(*users), context.now_ms, events);
         }
         break;
       case presence::Kind::kInvite: {
@@ -479,7 +480,7 @@ bool LivePresence::Receive(const Context& context, const secure::Frame& frame) {
   return true;
 }
 
-void LivePresence::Heard(const secure::Mac& machine,
+void LivePresence::Heard(const secure::Mac& machine, bool on_lan,
                          std::vector<presence::User> users, uint64_t now_ms,
                          std::vector<Event>& events) {
   // Users the console no longer publishes left.
@@ -488,7 +489,7 @@ void LivePresence::Heard(const secure::Mac& machine,
         std::ranges::none_of(users, [&](const presence::User& user) {
           return user.xuid == remote->first;
         })) {
-      Gone(remote->second.user, events);
+      Report(remote->second, false, events);
       remote = remotes_.erase(remote);
     } else {
       ++remote;
@@ -501,21 +502,22 @@ void LivePresence::Heard(const secure::Mac& machine,
     auto [remote, added] = remotes_.try_emplace(user.xuid);
     remote->second.machine = machine;
     remote->second.heard_ms = now_ms;
-    if (added || remote->second.user != user) {
+    if (added || remote->second.user != user ||
+        remote->second.on_lan != on_lan) {
       remote->second.user = std::move(user);
-      if (handlers_.presence) {
-        events.push_back([this, user = remote->second.user] {
-          handlers_.presence(user, true);
-        });
-      }
+      remote->second.on_lan = on_lan;
+      Report(remote->second, true, events);
     }
   }
 }
 
-void LivePresence::Gone(const presence::User& user,
-                        std::vector<Event>& events) {
+void LivePresence::Report(const Remote& remote, bool online,
+                          std::vector<Event>& events) {
   if (handlers_.presence) {
-    events.push_back([this, user] { handlers_.presence(user, false); });
+    events.push_back(
+        [this, user = remote.user, online, on_lan = remote.on_lan] {
+          handlers_.presence(user, online, on_lan);
+        });
   }
 }
 
@@ -557,7 +559,7 @@ void LivePresence::Tick(const Context& context) {
     }
     for (auto remote = remotes_.begin(); remote != remotes_.end();) {
       if (now - remote->second.heard_ms > kTimeoutMs) {
-        Gone(remote->second.user, events);
+        Report(remote->second, false, events);
         remote = remotes_.erase(remote);
       } else {
         ++remote;
@@ -578,7 +580,7 @@ void LivePresence::Stop() {
     std::lock_guard lock(mutex_);
     stopped_ = true;
     for (const auto& [xuid, remote] : remotes_) {
-      Gone(remote.user, events);
+      Report(remote, false, events);
     }
     remotes_.clear();
     sending_.clear();

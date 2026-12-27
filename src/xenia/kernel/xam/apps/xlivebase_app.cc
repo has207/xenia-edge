@@ -160,7 +160,7 @@ static void ResolveUsers(std::vector<FindUser>& users,
   }
 }
 
-// The users of this console signed in to Live and everyone seen on the LAN.
+// The users of this console signed in to Live and everyone heard from others.
 static std::vector<LiveUser> LocalUsers(KernelState* kernel_state) {
   std::vector<LiveUser> users;
   auto* xam = kernel_state->xam_state();
@@ -169,7 +169,7 @@ static std::vector<LiveUser> LocalUsers(KernelState* kernel_state) {
       users.emplace_back(xuid, xam->GetUserProfile(i)->name());
     }
   }
-  for (const auto& entry : kernel_state->emulator()->live_friends()->List(
+  for (const auto& entry : kernel_state->emulator()->live_friends()->Everyone(
            kernel_state->title_id())) {
     users.emplace_back(entry.xuid, entry.gamertag);
   }
@@ -972,7 +972,8 @@ X_HRESULT XLiveBaseApp::XInviteSend(uint32_t task_ptr) {
 }
 
 // Live finds users among everyone it knows, which here is this console's
-// users, the LAN's and the hosts of the Live sessions a search finds.
+// users, everyone heard from others and the hosts of the Live sessions a
+// search finds.
 X_HRESULT XLiveBaseApp::XUserFindUsers(uint32_t task_ptr,
                                        uint32_t overlapped_ptr) {
   auto task = memory_->TranslateVirtual(task_ptr);
@@ -1225,7 +1226,7 @@ X_HRESULT XLiveBaseApp::XPresenceCreateEnumerator(uint32_t args_ptr) {
   if (XFAILED(result)) {
     return result;
   }
-  // Everyone on the LAN is a friend, so their presence is known.
+  // Known for friends and whoever shares an internet session.
   const auto* friends = kernel_state_->emulator()->live_friends();
   for (uint32_t i = starting_index; i < count; ++i) {
     LiveFriend entry;

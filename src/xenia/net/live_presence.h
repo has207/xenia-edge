@@ -118,17 +118,19 @@ class PresenceBackend {
   virtual bool SendAnswer(const presence::Answer& answer) = 0;
 };
 
-// Presence and invites between the consoles on the LAN. Methods are thread safe
-// and never wait on XNet so they may run under locks that XNet's callbacks
-// take.
+// Presence and invites between the consoles on the LAN and those XNet's
+// transport reaches beyond it. Methods are thread safe and never wait on XNet
+// so they may run under locks that XNet's callbacks take.
 class LivePresence final : public XNetService, public PresenceBackend {
  public:
   // Run with XNet locked on its worker, or the thread stopping it, and must
   // not call back into XNet. They may call this.
   struct Handlers {
     // A user of another console appeared or changed, or went away when
-    // |online| is false.
-    std::function<void(const presence::User& user, bool online)> presence;
+    // |online| is false. |on_lan| is whether the console was heard on the LAN,
+    // which may change too.
+    std::function<void(const presence::User& user, bool online, bool on_lan)>
+        presence;
     std::function<void(const presence::Invite& invite)> invite;
     std::function<void(const presence::Answer& answer)> answer;
   };
@@ -149,6 +151,7 @@ class LivePresence final : public XNetService, public PresenceBackend {
   struct Remote {
     secure::Mac machine{};
     presence::User user;
+    bool on_lan = false;
     uint64_t heard_ms = 0;
   };
   struct Sending {
@@ -168,9 +171,11 @@ class LivePresence final : public XNetService, public PresenceBackend {
   // Whether a record with |nonce| arrived before.
   bool Seen(const secure::Block& nonce, uint64_t now_ms);
   // A beacon of |machine| listed |users|.
-  void Heard(const secure::Mac& machine, std::vector<presence::User> users,
-             uint64_t now_ms, std::vector<Event>& events);
-  void Gone(const presence::User& user, std::vector<Event>& events);
+  void Heard(const secure::Mac& machine, bool on_lan,
+             std::vector<presence::User> users, uint64_t now_ms,
+             std::vector<Event>& events);
+  // Hands |remote| to the presence handler.
+  void Report(const Remote& remote, bool online, std::vector<Event>& events);
   void Run(std::vector<Event> events);
 
   const Handlers handlers_;

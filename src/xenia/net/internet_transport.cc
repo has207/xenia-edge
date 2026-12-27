@@ -47,7 +47,9 @@ constexpr auto kFlushTimeout = std::chrono::milliseconds(1000);
 // Instances heard on the LAN this recently are reached there, not through the
 // rooms as well.
 constexpr auto kLanPreference = std::chrono::seconds(10);
-// Never a session's, whose keys have the online type bits.
+// Never a session's, whose keys have the online type bits. It sorts before
+// those so frames to a peer that shares a session too go through this room,
+// which OnLan relies on.
 constexpr KeyId kTestRoom = {};
 
 class InternetTransport;
@@ -226,6 +228,11 @@ class InternetTransport final : public secure::PacketTransport {
     cv_.notify_all();
   }
 
+  bool OnLan(const Mac& machine) const override {
+    std::lock_guard lock(mutex_);
+    return lan_heard_.contains(machine) || test_room_heard_.contains(machine);
+  }
+
   bool SetPort(uint16_t port) override { return lan_->SetPort(port); }
 
   void JoinSession(const KeyId& id, const Key& key) override {
@@ -328,18 +335,19 @@ class InternetTransport final : public secure::PacketTransport {
     }
     auto room = std::make_shared<LiveRoom>(
         Relays(), secret, config_.room,
-        LiveRoom::Handlers{[this](PeerId peer, std::span<const uint8_t> frame) {
-                             Arrived(frame, peer);
-                           },
-                           {},
-                           [this](PeerId peer) { Forget(peer); },
-                           [this, id](uint16_t from, uint16_t to) {
-                             std::lock_guard lock(mutex_);
-                             if (mapper_) {
-                               mapper_->Unmap(from);
-                               Forward(id, to);
-                             }
-                           }});
+        LiveRoom::Handlers{
+            [this, id](PeerId peer, std::span<const uint8_t> frame) {
+              Arrived(frame, peer, id == kTestRoom);
+            },
+            {},
+            [this](PeerId peer) { Forget(peer); },
+            [this, id](uint16_t from, uint16_t to) {
+              std::lock_guard lock(mutex_);
+              if (mapper_) {
+                mapper_->Unmap(from);
+                Forward(id, to);
+              }
+            }});
     if (config_.upnp && !mapper_) {
       mapper_ = std::make_unique<PortMapper>();
     }
@@ -455,7 +463,8 @@ class InternetTransport final : public secure::PacketTransport {
   }
 
   // From the LAN when |peer| is empty.
-  void Arrived(std::span<const uint8_t> frame, std::optional<PeerId> peer) {
+  void Arrived(std::span<const uint8_t> frame, std::optional<PeerId> peer,
+               bool test_room = false) {
     if (frame.size() < kHeaderSize) {
       return;
     }
@@ -469,6 +478,9 @@ class InternetTransport final : public secure::PacketTransport {
           return;
         }
         peers_[source] = *peer;
+        if (test_room) {
+          test_room_heard_.insert(source);
+        }
       } else {
         lan_heard_[source] = now;
         peers_.erase(source);
@@ -499,13 +511,16 @@ class InternetTransport final : public secure::PacketTransport {
   std::unique_ptr<PacketTransport> lan_;
   InternetConfig config_;
 
-  std::mutex mutex_;
+  mutable std::mutex mutex_;
   std::condition_variable cv_;
   std::deque<std::vector<uint8_t>> frames_;
   bool woken_ = false;
   // Where each MAC heard from a room was last heard.
   std::map<Mac, PeerId> peers_;
+  // When each MAC heard on the LAN last was.
   std::map<Mac, Clock::time_point> lan_heard_;
+  // The MACs heard in the test room, whose members are as if on the LAN.
+  std::set<Mac> test_room_heard_;
   // Made on first use. These are only changed under the lock.
   std::shared_ptr<nostr::RelayPool> relays_;
   std::map<KeyId, std::shared_ptr<LiveRoom>> rooms_;

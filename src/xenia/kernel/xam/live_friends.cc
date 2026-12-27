@@ -151,9 +151,9 @@ uint32_t SessionInviteError(const PresenceSession& session) {
 
 LiveFriends::Change LiveFriends::Update(
     const net::presence::User& user, bool online, uint64_t now,
-    std::span<const net::KeyId> own_sessions) {
+    std::span<const net::KeyId> own_sessions, bool on_lan) {
   std::lock_guard lock(mutex_);
-  auto [found, added] = friends_.try_emplace(user.xuid);
+  auto [found, first] = friends_.try_emplace(user.xuid);
   LiveFriend& entry = found->second;
   LiveFriend updated = entry;
   updated.xuid = user.xuid;
@@ -187,16 +187,22 @@ LiveFriends::Change LiveFriends::Update(
     updated.state &= ~(kFriendSentInvite | kFriendReceivedInvite |
                        kFriendInviteAccepted | kFriendInviteRejected);
   }
-  if (added || std::tie(updated.state, updated.session, updated.title_id) !=
+  if (first || std::tie(updated.state, updated.session, updated.title_id) !=
                    std::tie(entry.state, entry.session, entry.title_id)) {
     updated.user_time = now;
   }
   updated.unheard = false;
-  const bool changed = added || updated != entry;
-  const bool came_online =
-      online && !(entry.state & kFriendOnline) && !entry.unheard;
+  updated.is_friend |= on_lan;
+  Change change;
+  if (updated.is_friend) {
+    change.added = !entry.is_friend;
+    change.changed = updated != entry;
+    change.came_online =
+        online &&
+        (change.added || (!(entry.state & kFriendOnline) && !entry.unheard));
+  }
   entry = std::move(updated);
-  return {added, changed, came_online};
+  return change;
 }
 
 bool LiveFriends::SetAllOffline(uint64_t now) {
@@ -220,13 +226,14 @@ bool LiveFriends::SetAllOffline(uint64_t now) {
 
 bool LiveFriends::Contains(uint64_t xuid) const {
   std::lock_guard lock(mutex_);
-  return friends_.contains(xuid);
+  auto found = friends_.find(xuid);
+  return found != friends_.end() && found->second.is_friend;
 }
 
 size_t LiveFriends::OnlineCount() const {
   std::lock_guard lock(mutex_);
   return std::ranges::count_if(friends_, [](const auto& entry) {
-    return entry.second.state & kFriendOnline;
+    return entry.second.listed() && entry.second.state & kFriendOnline;
   });
 }
 
@@ -237,6 +244,15 @@ std::optional<LiveFriend> LiveFriends::Find(uint64_t xuid) const {
 }
 
 std::vector<LiveFriend> LiveFriends::List(uint32_t title_id) const {
+  auto list = Everyone(title_id);
+  std::erase_if(list, [](const LiveFriend& entry) { return !entry.is_friend; });
+  if (list.size() > kFriendsLimit) {
+    list.resize(kFriendsLimit);
+  }
+  return list;
+}
+
+std::vector<LiveFriend> LiveFriends::Everyone(uint32_t title_id) const {
   std::vector<LiveFriend> list;
   {
     std::lock_guard lock(mutex_);
@@ -263,9 +279,6 @@ std::vector<LiveFriend> LiveFriends::List(uint32_t title_id) const {
                      }
                      return LessGamertag(a.gamertag, b.gamertag);
                    });
-  if (list.size() > kFriendsLimit) {
-    list.resize(kFriendsLimit);
-  }
   return list;
 }
 

@@ -117,11 +117,12 @@ void SetPresenceMode(KernelState* kernel_state, uint32_t user_index,
 // may show.
 void UpdateRichPresence(KernelState* kernel_state, uint32_t user_index,
                         uint32_t id);
-// A user of another console appeared, changed or went offline. Bit i of
-// |live_users| is set while local user i is signed in to Live, as they are
-// told of the change. Runs on XNet's worker.
+// A user of another console appeared, changed or went offline. They are a
+// friend once heard |on_lan|. Bit i of |live_users| is set while local user i
+// is signed in to Live, as they are told of a friend's change. Runs on XNet's
+// worker.
 void UpdateFriend(KernelState* kernel_state, uint32_t live_users,
-                  const net::presence::User& user, bool online);
+                  const net::presence::User& user, bool online, bool on_lan);
 
 // A friend's invite or answer arrived. Run on XNet's worker.
 void ReceiveFriendInvite(KernelState* kernel_state,

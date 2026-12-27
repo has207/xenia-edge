@@ -102,6 +102,10 @@ class TestTransport : public PacketTransport {
     return static_cast<int>(bytes.size());
   }
 
+  // Whether other machines count as heard on the LAN from now on.
+  void SetOnLan(bool on_lan) { on_lan_ = on_lan; }
+  bool OnLan(const Mac& machine) const override { return on_lan_; }
+
   // Every frame this side sent.
   std::vector<std::vector<uint8_t>> Sent() const {
     std::lock_guard lock(wire_->mutex);
@@ -223,6 +227,7 @@ class TestTransport : public PacketTransport {
   std::atomic<int> stalled_{0};
   std::atomic<int> held_{0};
   std::atomic<int> dropping_{0};
+  std::atomic<bool> on_lan_{true};
   // Guarded by the wire's mutex.
   bool woken_ = false;
   bool hold_ = false;

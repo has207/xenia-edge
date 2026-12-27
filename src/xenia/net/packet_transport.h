@@ -55,6 +55,9 @@ class PacketTransport {
   // Ends the Receive waiting on another thread, or the next one if none is.
   // Thread safe.
   virtual void Wake() = 0;
+  // Whether |machine| was heard on the LAN, or what stands in for one, rather
+  // than only in a Live session over the internet.
+  virtual bool OnLan(const Mac& machine) const { return true; }
   // Moves a transport on the host network to another UDP port.
   virtual bool SetPort(uint16_t port) { return false; }
   // A Live session this console takes part in, by its key, whose other
