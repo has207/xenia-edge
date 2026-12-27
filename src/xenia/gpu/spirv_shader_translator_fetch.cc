@@ -644,6 +644,66 @@ void SpirvShaderTranslator::ProcessVertexFetchInstruction(
   BisectSnapshotAfterInstruction();
 }
 
+spv::Id SpirvShaderTranslator::ClampStackedLayer(spv::Id layer,
+                                                 spv::Id layer_count,
+                                                 spv::Id clamp_mode) {
+  auto is_mode = [&](xenos::ClampMode mode) {
+    return builder_->createBinOp(spv::OpIEqual, type_bool_, clamp_mode,
+                                 builder_->makeUintConstant(uint32_t(mode)));
+  };
+  spv::Id is_repeat = is_mode(xenos::ClampMode::kRepeat);
+  spv::Id is_mirrored_repeat = is_mode(xenos::ClampMode::kMirroredRepeat);
+  spv::Id last_layer = builder_->createNoContractionBinOp(
+      spv::OpFSub, type_float_, layer_count, const_float_1_);
+  // -1 mirrors to 0.
+  spv::Id mirrored_once = builder_->createBinBuiltinCall(
+      type_float_, ext_inst_glsl_std_450_, GLSLstd450FMax, layer,
+      builder_->createNoContractionBinOp(
+          spv::OpFSub, type_float_, builder_->makeFloatConstant(-1.0f), layer));
+  // One modulo for both repeating modes. The mirroring doesn't change layers
+  // below the count, which is all that a period of the count gives.
+  spv::Id count_double = builder_->createNoContractionBinOp(
+      spv::OpFAdd, type_float_, layer_count, layer_count);
+  spv::Id period =
+      builder_->createTriOp(spv::OpSelect, type_float_, is_mirrored_repeat,
+                            count_double, layer_count);
+  // The 0.5 keeps the rounding of the division from changing the floor.
+  spv::Id period_index = builder_->createUnaryBuiltinCall(
+      type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
+      builder_->createNoContractionBinOp(
+          spv::OpFDiv, type_float_,
+          builder_->createNoContractionBinOp(spv::OpFAdd, type_float_, layer,
+                                             builder_->makeFloatConstant(0.5f)),
+          period));
+  spv::Id phase = builder_->createNoContractionBinOp(
+      spv::OpFSub, type_float_, layer,
+      builder_->createNoContractionBinOp(spv::OpFMul, type_float_, period,
+                                         period_index));
+  spv::Id repeated = builder_->createBinBuiltinCall(
+      type_float_, ext_inst_glsl_std_450_, GLSLstd450FMin, phase,
+      builder_->createNoContractionBinOp(
+          spv::OpFSub, type_float_,
+          builder_->createNoContractionBinOp(spv::OpFSub, type_float_,
+                                             count_double, const_float_1_),
+          phase));
+  spv::Id result = builder_->createTriOp(
+      spv::OpSelect, type_float_,
+      builder_->createBinOp(
+          spv::OpINotEqual, type_bool_,
+          builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, clamp_mode,
+                                builder_->makeUintConstant(1)),
+          const_uint_0_),
+      mirrored_once, layer);
+  result = builder_->createTriOp(
+      spv::OpSelect, type_float_,
+      builder_->createBinOp(spv::OpLogicalOr, type_bool_, is_repeat,
+                            is_mirrored_repeat),
+      repeated, result);
+  return builder_->createTriBuiltinCall(type_float_, ext_inst_glsl_std_450_,
+                                        GLSLstd450NClamp, result,
+                                        const_float_0_, last_layer);
+}
+
 void SpirvShaderTranslator::ProcessTextureFetchInstruction(
     const ParsedTextureFetchInstruction& guest_instr) {
   if (BisectSkipsInstruction()) {
@@ -1946,13 +2006,46 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
         coordinates[1] =
             if_wide_1d.createMergePhi(coord_y_wide, coordinates[1]);
       }
+      spv::Id clamp_z = spv::NoResult;
       if (instr.dimension == xenos::FetchOpDimension::k3DOrStacked) {
+        // Bits 16:18 of the fetch constant word 0.
+        id_vector_temp_.clear();
+        id_vector_temp_.push_back(const_int_0_);
+        id_vector_temp_.push_back(
+            builder_->makeIntConstant(int(fetch_constant_word_0_index >> 2)));
+        id_vector_temp_.push_back(
+            builder_->makeIntConstant(int(fetch_constant_word_0_index & 3)));
+        clamp_z = builder_->createTriOp(
+            spv::OpBitFieldUExtract, type_uint_,
+            builder_->createLoad(builder_->createAccessChain(
+                                     spv::StorageClassUniform,
+                                     uniform_fetch_constants_, id_vector_temp_),
+                                 spv::NoPrecision),
+            builder_->makeUintConstant(16), builder_->makeUintConstant(3));
         spv::Id& z_coordinate_ref = coordinates[2];
         spv::Id z_offset = offset_values[2]
                                ? builder_->makeFloatConstant(offset_values[2])
                                : spv::NoResult;
         spv::Id z_size = size[2];
         if (instr.attributes.unnormalized_coordinates) {
+          // The repeat and the mirror clamp modes take unnormalized coordinates
+          // as normalized.
+          assert_true(z_size != spv::NoResult);
+          spv::Id z_is_normalized = builder_->createBinOp(
+              spv::OpLogicalOr, type_bool_,
+              builder_->createBinOp(spv::OpIEqual, type_bool_, clamp_z,
+                                    builder_->makeUintConstant(
+                                        uint32_t(xenos::ClampMode::kRepeat))),
+              builder_->createBinOp(
+                  spv::OpINotEqual, type_bool_,
+                  builder_->createBinOp(spv::OpBitwiseAnd, type_uint_, clamp_z,
+                                        builder_->makeUintConstant(1)),
+                  const_uint_0_));
+          z_coordinate_ref = builder_->createTriOp(
+              spv::OpSelect, type_float_, z_is_normalized,
+              builder_->createNoContractionBinOp(spv::OpFMul, type_float_,
+                                                 z_coordinate_ref, z_size),
+              z_coordinate_ref);
           // Apply the offset, and normalize the Z coordinate for a 3D texture.
           if (z_offset != spv::NoResult) {
             z_coordinate_ref = builder_->createNoContractionBinOp(
@@ -1963,7 +2056,6 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
               data_is_3d, spv::SelectionControlDontFlattenMask, *builder_);
           spv::Id z_3d;
           {
-            assert_true(z_size != spv::NoResult);
             z_3d = builder_->createNoContractionBinOp(spv::OpFDiv, type_float_,
                                                       z_coordinate_ref, z_size);
           }
@@ -2008,12 +2100,6 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
             z_stacked = builder_->createNoContractionBinOp(
                 spv::OpFAdd, type_float_, z_stacked, z_offset);
           }
-          // Clamp so an Inf or NaN coordinate does not select an undefined
-          // array layer, up to the layer count since linear filtering
-          // subtracts 0.5 later.
-          z_stacked = builder_->createTriBuiltinCall(
-              type_float_, ext_inst_glsl_std_450_, GLSLstd450NClamp, z_stacked,
-              const_float_0_, z_size);
           builder_->createBranch(&block_dimension_merge);
           // Select one of the two.
           builder_->setBuildPoint(&block_dimension_merge);
@@ -3027,6 +3113,126 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
           // component, 2 gradient components, two fetches if the Z axis is
           // linear-filtered).
 
+          // The layers to sample are chosen before the branch so that the host
+          // compiler can share this between fetches with the same Z.
+          // Check if linear filtering is needed.
+          bool vol_mag_filter_is_fetch_const =
+              instr.attributes.vol_mag_filter ==
+              xenos::TextureFilter::kUseFetchConst;
+          bool vol_min_filter_is_fetch_const =
+              instr.attributes.vol_min_filter ==
+              xenos::TextureFilter::kUseFetchConst;
+          bool vol_mag_filter_is_linear =
+              instr.attributes.vol_mag_filter == xenos::TextureFilter::kLinear;
+          bool vol_min_filter_is_linear =
+              instr.attributes.vol_min_filter == xenos::TextureFilter::kLinear;
+          spv::Id vol_filter_is_linear = spv::NoResult;
+          if (use_computed_lod && !use_lod_bias &&
+              (vol_mag_filter_is_fetch_const || vol_min_filter_is_fetch_const ||
+               vol_mag_filter_is_linear != vol_min_filter_is_linear)) {
+            // Check if minifying along layers (derivative > 1 along any
+            // axis).
+            spv::Id layer_max_gradient = builder_->createBinBuiltinCall(
+                type_float_, ext_inst_glsl_std_450_, GLSLstd450NMax,
+                builder_->createCompositeExtract(gradients_h, type_float_, 2),
+                builder_->createCompositeExtract(gradients_v, type_float_, 2));
+            if (!instr.attributes.unnormalized_coordinates) {
+              // Denormalize the gradient if provided as normalized.
+              assert_true(size[2] != spv::NoResult);
+              layer_max_gradient = builder_->createNoContractionBinOp(
+                  spv::OpFMul, type_float_, layer_max_gradient, size[2]);
+            }
+            // For NaN, considering that magnification is being done.
+            spv::Id is_minifying_z = builder_->createBinOp(
+                spv::OpFOrdLessThan, type_bool_, layer_max_gradient,
+                builder_->makeFloatConstant(1.0f));
+            // Choose what filter is actually used, the minification or the
+            // magnification one.
+            spv::Id vol_mag_filter_is_linear_loaded =
+                vol_mag_filter_is_fetch_const
+                    ? builder_->createBinOp(
+                          spv::OpINotEqual, type_bool_,
+                          builder_->createBinOp(
+                              spv::OpBitwiseAnd, type_uint_,
+                              fetch_constant_word_4,
+                              builder_->makeUintConstant(UINT32_C(1) << 0)),
+                          const_uint_0_)
+                    : builder_->makeBoolConstant(vol_mag_filter_is_linear);
+            spv::Id vol_min_filter_is_linear_loaded =
+                vol_min_filter_is_fetch_const
+                    ? builder_->createBinOp(
+                          spv::OpINotEqual, type_bool_,
+                          builder_->createBinOp(
+                              spv::OpBitwiseAnd, type_uint_,
+                              fetch_constant_word_4,
+                              builder_->makeUintConstant(UINT32_C(1) << 1)),
+                          const_uint_0_)
+                    : builder_->makeBoolConstant(vol_min_filter_is_linear);
+            vol_filter_is_linear =
+                builder_->createTriOp(spv::OpSelect, type_bool_, is_minifying_z,
+                                      vol_min_filter_is_linear_loaded,
+                                      vol_mag_filter_is_linear_loaded);
+          } else {
+            // No gradients, or using the same filter overrides for magnifying
+            // and minifying. Assume always magnifying if no gradients (LOD 0,
+            // always <= 0). LOD is within 2D layers, not between them (unlike
+            // in 3D textures, which have mips with depth reduced), so it
+            // shouldn't have effect on filtering between layers.
+            if (vol_mag_filter_is_fetch_const) {
+              vol_filter_is_linear = builder_->createBinOp(
+                  spv::OpINotEqual, type_bool_,
+                  builder_->createBinOp(
+                      spv::OpBitwiseAnd, type_uint_, fetch_constant_word_4,
+                      builder_->makeUintConstant(UINT32_C(1) << 0)),
+                  const_uint_0_);
+            }
+          }
+          // Limited so an Inf or NaN coordinate still selects a layer, and a
+          // huge one is exact in the layer math.
+          spv::Id layer_coordinate = builder_->createTriBuiltinCall(
+              type_float_, ext_inst_glsl_std_450_, GLSLstd450NClamp,
+              coordinates[2], builder_->makeFloatConstant(-65536.0f),
+              builder_->makeFloatConstant(65536.0f));
+          // Linear filtering may be needed either based on a dynamic
+          // condition (the filtering mode is taken from the fetch constant,
+          // or it's different for magnification and minification), or on a
+          // static one (with gradients - specified in the instruction for
+          // both magnification and minification as linear, without
+          // gradients - specified for magnification as linear).
+          // If the filter is linear, subtract 0.5 from the Z coordinate of
+          // the first layer in filtering because 0.5 is in the middle of it.
+          if (vol_filter_is_linear != spv::NoResult) {
+            layer_coordinate = builder_->createTriOp(
+                spv::OpSelect, type_float_, vol_filter_is_linear,
+                builder_->createNoContractionBinOp(
+                    spv::OpFSub, type_float_, layer_coordinate,
+                    builder_->makeFloatConstant(0.5f)),
+                layer_coordinate);
+          } else if (vol_mag_filter_is_linear) {
+            layer_coordinate = builder_->createNoContractionBinOp(
+                spv::OpFSub, type_float_, layer_coordinate,
+                builder_->makeFloatConstant(0.5f));
+          }
+          // Floor the array layer (Vulkan does rounding to nearest or + 0.5
+          // and floor even for the layer index, but on the Xenos, addressing
+          // is similar to that of 3D textures). This is needed for both point
+          // and linear filtering (with linear, 0.5 was subtracted
+          // previously).
+          spv::Id layer_0_coordinate = builder_->createUnaryBuiltinCall(
+              type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
+              layer_coordinate);
+          spv::Id layer_0_clamped =
+              ClampStackedLayer(layer_0_coordinate, size[2], clamp_z);
+          spv::Id layer_1_clamped = spv::NoResult;
+          if (vol_filter_is_linear != spv::NoResult ||
+              vol_mag_filter_is_linear) {
+            layer_1_clamped = ClampStackedLayer(
+                builder_->createBinOp(spv::OpFAdd, type_float_,
+                                      layer_0_coordinate,
+                                      builder_->makeFloatConstant(1.0f)),
+                size[2], clamp_z);
+          }
+
           assert_true(data_is_3d != spv::NoResult);
           SpirvBuilder::IfBuilder if_data_is_3d(
               data_is_3d, spv::SelectionControlDontFlattenMask, *builder_);
@@ -3064,115 +3270,12 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                   builder_->createRvalueSwizzle(spv::NoPrecision, type_float2_,
                                                 gradients_v, uint_vector_temp_);
             }
-            // Check if linear filtering is needed.
-            bool vol_mag_filter_is_fetch_const =
-                instr.attributes.vol_mag_filter ==
-                xenos::TextureFilter::kUseFetchConst;
-            bool vol_min_filter_is_fetch_const =
-                instr.attributes.vol_min_filter ==
-                xenos::TextureFilter::kUseFetchConst;
-            bool vol_mag_filter_is_linear = instr.attributes.vol_mag_filter ==
-                                            xenos::TextureFilter::kLinear;
-            bool vol_min_filter_is_linear = instr.attributes.vol_min_filter ==
-                                            xenos::TextureFilter::kLinear;
-            spv::Id vol_filter_is_linear = spv::NoResult;
-            if (use_computed_lod && !use_lod_bias &&
-                (vol_mag_filter_is_fetch_const ||
-                 vol_min_filter_is_fetch_const ||
-                 vol_mag_filter_is_linear != vol_min_filter_is_linear)) {
-              // Check if minifying along layers (derivative > 1 along any
-              // axis).
-              spv::Id layer_max_gradient = builder_->createBinBuiltinCall(
-                  type_float_, ext_inst_glsl_std_450_, GLSLstd450NMax,
-                  builder_->createCompositeExtract(gradients_h, type_float_, 2),
-                  builder_->createCompositeExtract(gradients_v, type_float_,
-                                                   2));
-              if (!instr.attributes.unnormalized_coordinates) {
-                // Denormalize the gradient if provided as normalized.
-                assert_true(size[2] != spv::NoResult);
-                layer_max_gradient = builder_->createNoContractionBinOp(
-                    spv::OpFMul, type_float_, layer_max_gradient, size[2]);
-              }
-              // For NaN, considering that magnification is being done.
-              spv::Id is_minifying_z = builder_->createBinOp(
-                  spv::OpFOrdLessThan, type_bool_, layer_max_gradient,
-                  builder_->makeFloatConstant(1.0f));
-              // Choose what filter is actually used, the minification or the
-              // magnification one.
-              spv::Id vol_mag_filter_is_linear_loaded =
-                  vol_mag_filter_is_fetch_const
-                      ? builder_->createBinOp(
-                            spv::OpINotEqual, type_bool_,
-                            builder_->createBinOp(
-                                spv::OpBitwiseAnd, type_uint_,
-                                fetch_constant_word_4,
-                                builder_->makeUintConstant(UINT32_C(1) << 0)),
-                            const_uint_0_)
-                      : builder_->makeBoolConstant(vol_mag_filter_is_linear);
-              spv::Id vol_min_filter_is_linear_loaded =
-                  vol_min_filter_is_fetch_const
-                      ? builder_->createBinOp(
-                            spv::OpINotEqual, type_bool_,
-                            builder_->createBinOp(
-                                spv::OpBitwiseAnd, type_uint_,
-                                fetch_constant_word_4,
-                                builder_->makeUintConstant(UINT32_C(1) << 1)),
-                            const_uint_0_)
-                      : builder_->makeBoolConstant(vol_min_filter_is_linear);
-              vol_filter_is_linear = builder_->createTriOp(
-                  spv::OpSelect, type_bool_, is_minifying_z,
-                  vol_min_filter_is_linear_loaded,
-                  vol_mag_filter_is_linear_loaded);
-            } else {
-              // No gradients, or using the same filter overrides for magnifying
-              // and minifying. Assume always magnifying if no gradients (LOD 0,
-              // always <= 0). LOD is within 2D layers, not between them (unlike
-              // in 3D textures, which have mips with depth reduced), so it
-              // shouldn't have effect on filtering between layers.
-              if (vol_mag_filter_is_fetch_const) {
-                vol_filter_is_linear = builder_->createBinOp(
-                    spv::OpINotEqual, type_bool_,
-                    builder_->createBinOp(
-                        spv::OpBitwiseAnd, type_uint_, fetch_constant_word_4,
-                        builder_->makeUintConstant(UINT32_C(1) << 0)),
-                    const_uint_0_);
-              }
-            }
-            spv::Id layer_coordinate = coordinates[2];
-            // Linear filtering may be needed either based on a dynamic
-            // condition (the filtering mode is taken from the fetch constant,
-            // or it's different for magnification and minification), or on a
-            // static one (with gradients - specified in the instruction for
-            // both magnification and minification as linear, without
-            // gradients - specified for magnification as linear).
-            // If the filter is linear, subtract 0.5 from the Z coordinate of
-            // the first layer in filtering because 0.5 is in the middle of it.
-            if (vol_filter_is_linear != spv::NoResult) {
-              layer_coordinate = builder_->createTriOp(
-                  spv::OpSelect, type_float_, vol_filter_is_linear,
-                  builder_->createNoContractionBinOp(
-                      spv::OpFSub, type_float_, layer_coordinate,
-                      builder_->makeFloatConstant(0.5f)),
-                  layer_coordinate);
-            } else if (vol_mag_filter_is_linear) {
-              layer_coordinate = builder_->createNoContractionBinOp(
-                  spv::OpFSub, type_float_, layer_coordinate,
-                  builder_->makeFloatConstant(0.5f));
-            }
             // Sample the first layer, needed regardless of whether filtering is
             // needed.
-            // Floor the array layer (Vulkan does rounding to nearest or + 0.5
-            // and floor even for the layer index, but on the Xenos, addressing
-            // is similar to that of 3D textures). This is needed for both point
-            // and linear filtering (with linear, 0.5 was subtracted
-            // previously).
-            spv::Id layer_0_coordinate = builder_->createUnaryBuiltinCall(
-                type_float_, ext_inst_glsl_std_450_, GLSLstd450Floor,
-                layer_coordinate);
             id_vector_temp_.clear();
             id_vector_temp_.push_back(coordinates[0]);
             id_vector_temp_.push_back(coordinates[1]);
-            id_vector_temp_.push_back(layer_0_coordinate);
+            id_vector_temp_.push_back(layer_0_clamped);
             texture_parameters.coords = builder_->createCompositeConstruct(
                 type_float3_, id_vector_temp_);
             SampleTexture(
@@ -3201,13 +3304,10 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                     vol_filter_is_linear, &block_z_linear, &block_z_merge);
                 builder_->setBuildPoint(&block_z_linear);
               }
-              spv::Id layer_1_coordinate = builder_->createBinOp(
-                  spv::OpFAdd, type_float_, layer_0_coordinate,
-                  builder_->makeFloatConstant(1.0f));
               id_vector_temp_.clear();
               id_vector_temp_.push_back(coordinates[0]);
               id_vector_temp_.push_back(coordinates[1]);
-              id_vector_temp_.push_back(layer_1_coordinate);
+              id_vector_temp_.push_back(layer_1_clamped);
               texture_parameters.coords = builder_->createCompositeConstruct(
                   type_float3_, id_vector_temp_);
               // 8-bit like hardware filter weights, so the rounding epsilon in

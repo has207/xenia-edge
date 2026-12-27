@@ -84,6 +84,8 @@ Suites:
 - `volume2d`: a 3D and a stacked texture read by 2D and 3D fetches, with z
   from the third source component, the 3D one also through a second swizzle
   and after a Resolve rewrites part of it.
+- `tclampz`: the clamp modes of the third texture coordinate, normalized and
+  unnormalized, on stacked and 3D textures.
 - `blend_products`: blending on the fixed point formats one product at a time,
   each operand swept or held.
 - `clip`: near and far Z clipping across viewport Z ranges, both clip spaces,

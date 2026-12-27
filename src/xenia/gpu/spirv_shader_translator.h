@@ -1189,6 +1189,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
   spv::Id TextureFetchLod(const ParsedTextureFetchInstruction& instr,
                           spv::Id fetch_constant_word_4_signed,
                           bool ignore_register_lod);
+  // The floored `layer` of a stacked texture of `layer_count` layers (floats)
+  // within it by the ClampMode `clamp_mode`, the border modes as the edge ones.
+  spv::Id ClampStackedLayer(spv::Id layer, spv::Id layer_count,
+                            spv::Id clamp_mode);
   // getBCF's lane 0 and lanes 1 to 3.
   void TextureBorderColorFrac(const ParsedTextureFetchInstruction& instr,
                               spv::Id& lane_0_out, spv::Id& lanes_1_3_out);
