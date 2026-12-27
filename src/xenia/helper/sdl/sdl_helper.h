@@ -12,6 +12,9 @@
 
 #include <SDL3/SDL.h>
 
+#include <string>
+#include <vector>
+
 namespace xe {
 namespace helper {
 namespace sdl {
@@ -23,6 +26,19 @@ class SDLHelper {
   // SDL_InitSubSystem() is called.
   static bool Prepare();
   static bool IsPrepared() { return is_prepared_; }
+
+  // Prepares SDL and starts its audio subsystem. Each success needs a
+  // QuitAudio call. SDL's subsystem reference counts aren't thread-safe, so
+  // these take a lock.
+  static bool InitAudio();
+  static void QuitAudio();
+
+  // Names of the recording or playback devices connected now, in UTF-8. These
+  // need the audio subsystem started.
+  static std::vector<std::string> GetAudioDeviceNames(bool recording);
+  // Zero if it isn't connected. A device gets a new ID each time it connects.
+  static SDL_AudioDeviceID FindAudioDevice(bool recording,
+                                           const std::string& device_name);
 
  private:
   static bool SetHints();

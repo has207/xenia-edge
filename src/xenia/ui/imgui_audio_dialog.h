@@ -42,6 +42,7 @@ class ImGuiAudioDialog : public ImGuiGamepadDialog {
   std::function<void()> on_close_callback_;
   std::function<void()> on_change_callback_;
   int volume_percent_ = 100;  // 0-100 for slider display
+  int headset_volume_percent_ = 100;
 };
 
 }  // namespace ui

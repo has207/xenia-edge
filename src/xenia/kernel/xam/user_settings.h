@@ -547,8 +547,10 @@ class UserSetting : public UserData {
   }
 };
 
-const static std::array<UserSetting, 3> default_setting_values = {
+const static std::array<UserSetting, 4> default_setting_values = {
     UserSetting(UserSettingId::XPROFILE_OPTION_CONTROLLER_VIBRATION, 3),
+    // Titles clip voice on the headset when this is higher.
+    UserSetting(UserSettingId::XPROFILE_OPTION_VOICE_VOLUME, 25),
     UserSetting(
         UserSettingId::XPROFILE_GAMER_TIER,
         X_XAMACCOUNTINFO::AccountSubscriptionTier::kSubscriptionTierGold),

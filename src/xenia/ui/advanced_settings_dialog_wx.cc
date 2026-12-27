@@ -29,6 +29,7 @@
 #include <wx/tooltip.h>
 
 #include "third_party/tomlplusplus/toml.hpp"
+#include "xenia/app/emulator_window.h"
 #include "xenia/base/filesystem.h"
 #include "xenia/base/logging.h"
 #include "xenia/config.h"
@@ -79,15 +80,9 @@ std::string TrimWhitespace(std::string s) {
 }
 
 std::string GetCurrentValue(cvar::IConfigVar* var) {
-  if (auto* s = dynamic_cast<cvar::ConfigVar<std::string>*>(var)) {
-    return ui::CvarValueToDisplayName(var->name(), s->GetTypedConfigValue());
-  }
-  if (auto* p = dynamic_cast<cvar::ConfigVar<std::filesystem::path>*>(var)) {
-    return xe::path_to_utf8(p->GetTypedConfigValue());
-  }
   // Integer cvars shown as string dropdowns (e.g. user_language) display their
   // option name rather than the raw id.
-  return ui::CvarValueToDisplayName(var->name(), var->config_value());
+  return ui::CvarValueToDisplayName(var->name(), ui::GetConfigValueText(var));
 }
 
 }  // namespace
@@ -253,8 +248,6 @@ void AdvancedSettingsDialog::BuildCategoryPage(
 wxWindow* AdvancedSettingsDialog::CreateEditor(wxWindow* parent,
                                                VarInfo* info) {
   std::string trimmed = TrimWhitespace(info->current_value);
-  const auto& enums = ui::GetKnownEnumOptions();
-  auto enum_it = enums.find(info->name);
 
   if (trimmed == "true" || trimmed == "false") {
     auto* check = new wxCheckBox(parent, wxID_ANY, "");
@@ -273,9 +266,9 @@ wxWindow* AdvancedSettingsDialog::CreateEditor(wxWindow* parent,
     return check;
   }
 
-  if (enum_it != enums.end()) {
-    const auto choices =
-        ui::GetEnumChoices(info->name, enum_it->second, info->pending_value);
+  const auto choices =
+      emulator_window_->GetSettingChoices(info->name, info->pending_value);
+  if (!choices.empty()) {
     auto* combo = new wxChoice(parent, wxID_ANY);
     for (const auto& choice : choices) {
       combo->Append(wxString::FromUTF8(choice));
@@ -413,7 +406,10 @@ void AdvancedSettingsDialog::Save() {
       continue;
     }
     auto* var = info.var;
-    std::string trimmed = TrimWhitespace(info.pending_value);
+    // Device names can start or end with spaces.
+    std::string trimmed = dynamic_cast<wxChoice*>(info.editor)
+                              ? info.pending_value
+                              : TrimWhitespace(info.pending_value);
     toml::table tbl;
     if (!ui::InsertEditedValue(tbl, var, trimmed)) {
       XELOGE("AdvancedSettingsDialog: failed to parse {}: {}", info.name,

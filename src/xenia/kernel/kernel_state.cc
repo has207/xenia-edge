@@ -22,6 +22,7 @@
 #include "xenia/kernel/usb_microphone.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/util/shim_utils.h"
+#include "xenia/kernel/voice_headset.h"
 #include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_state.h"
@@ -89,6 +90,7 @@ KernelState::KernelState(Emulator* emulator)
   xenia_assert(fixed_alloc_worked);
 
   usb_microphone_ = std::make_unique<UsbMicrophone>(this);
+  voice_headset_ = std::make_unique<VoiceHeadset>(this);
 }
 
 KernelState::~KernelState() {
@@ -104,8 +106,9 @@ KernelState::~KernelState() {
   guest_scheduler_->Shutdown();
   // Guest code may have re-armed one since.
   XTimer::CancelAll();
-  // Its recording thread queues DPCs.
+  // Their recording and playback threads queue DPCs.
   usb_microphone_.reset();
+  voice_headset_.reset();
   for (auto& dpcs : processor_dpcs_) {
     dpcs.thread.reset();
     dpcs.event.reset();

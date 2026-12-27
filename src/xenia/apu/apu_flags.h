@@ -11,6 +11,7 @@
 #define XENIA_APU_APU_FLAGS_H_
 
 #include "xenia/base/cvar.h"
+DECLARE_uint32(headset_volume);
 DECLARE_uint32(volume)
 
     namespace xe {
@@ -22,6 +23,9 @@ DECLARE_uint32(volume)
 
   // Applies volume for the session only (no config write); used for mute.
   void SetVolume(uint32_t percent);
+
+  // Like SetVolumePersistent, for the voice chat headset.
+  void SetHeadsetVolumePersistent(uint32_t percent);
 
   }  // namespace apu
 }  // namespace xe

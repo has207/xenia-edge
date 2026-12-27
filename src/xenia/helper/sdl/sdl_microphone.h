@@ -17,7 +17,6 @@
 #include <functional>
 #include <memory>
 #include <string>
-#include <vector>
 
 namespace xe {
 namespace helper {
@@ -26,15 +25,10 @@ namespace sdl {
 // A host recording device, read as mono little-endian 16-bit samples.
 class SDLMicrophone {
  public:
-  // Null if SDL's audio subsystem doesn't start. |on_devices_changed| runs on
-  // the thread that pumps SDL events after a recording device connects or
-  // disconnects.
-  static std::unique_ptr<SDLMicrophone> Create(
-      std::function<void()> on_devices_changed = nullptr);
+  // Null if SDL's audio subsystem doesn't start.
+  static std::unique_ptr<SDLMicrophone> Create();
   ~SDLMicrophone();
 
-  // Names of the recording devices connected now, in UTF-8.
-  std::vector<std::string> GetDeviceNames();
   // Zero if it isn't connected. A device gets a new ID each time it connects.
   SDL_AudioDeviceID FindDevice(const std::string& device_name);
 
@@ -49,13 +43,11 @@ class SDLMicrophone {
   bool Read(int16_t* samples, size_t count);
 
  private:
-  explicit SDLMicrophone(std::function<void()> on_devices_changed);
+  SDLMicrophone() = default;
 
-  static bool SDLEventWatch(void* userdata, SDL_Event* event);
   static void SDLCallback(void* userdata, SDL_AudioStream* stream,
                           int additional_amount, int total_amount);
 
-  const std::function<void()> on_devices_changed_;
   SDL_AudioStream* stream_ = nullptr;
   std::function<void()> on_samples_;
   int max_buffered_bytes_ = 0;

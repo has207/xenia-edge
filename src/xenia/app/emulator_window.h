@@ -20,6 +20,7 @@
 #include "xenia/app/game_library.h"
 #include "xenia/emulator.h"
 #include "xenia/gpu/command_processor.h"
+#include "xenia/kernel/voice_devices.h"
 #include "xenia/kernel/xam/indie_game.h"
 #include "xenia/ui/imgui_audio_dialog.h"
 #include "xenia/ui/imgui_confirm_dialog.h"
@@ -42,11 +43,6 @@
 class wxTimer;
 
 namespace xe {
-namespace helper {
-namespace sdl {
-class SDLMicrophone;
-}  // namespace sdl
-}  // namespace helper
 namespace kernel {
 namespace xam {
 class DashMouse;
@@ -103,6 +99,11 @@ class EmulatorWindow {
   ui::WindowedAppContext& app_context() const { return app_context_; }
   ui::Window* window() const { return window_.get(); }
   ui::ImGuiDrawer* imgui_drawer() const { return imgui_drawer_.get(); }
+
+  // The choices a settings dropdown offers for a cvar while it shows |value|,
+  // empty if the cvar isn't edited with one.
+  std::vector<std::string> GetSettingChoices(const std::string& name,
+                                             const std::string& value);
 
   ui::Presenter* GetGraphicsSystemPresenter() const;
   void SetupGraphicsSystemPresenterPainting();
@@ -288,6 +289,8 @@ class EmulatorWindow {
   void TogglePerformanceTuningDialog();
   void ToggleDebugSettingsDialog();
   void ToggleContextMenu(bool use_cursor_position = true);
+  // A Guide menu, which ToggleContextMenu closes while it's open.
+  ui::ImGuiContextMenu* CreateGuideMenu();
   void ShowCompatibility();
   void ShowLiveSessions();
   void ShowFAQ();
@@ -350,9 +353,6 @@ class EmulatorWindow {
   enum class NetworkNotice { kDone, kPending, kShowing };
   NetworkNotice network_notice_ = NetworkNotice::kDone;
   std::unique_ptr<WxToolbarState> wx_toolbar_state_;
-  // Lists the recording devices and refreshes the toolbar's microphone icon
-  // when one connects or disconnects.
-  std::unique_ptr<helper::sdl::SDLMicrophone> microphone_;
   // True when the app was started with --target and the title hasn't been
   // explicitly stopped yet — keeps the render pane visible during the gap
   // between the window appearing and on_launch firing.
@@ -366,6 +366,7 @@ class EmulatorWindow {
   ui::MenuItem* file_stop_menu_item_ = nullptr;
   ui::MenuItem* profile_menu_ = nullptr;
   ui::MenuItem* controllers_menu_ = nullptr;
+  ui::MenuItem* voice_menu_ = nullptr;
   ui::MenuItem* config_menu_ = nullptr;
   ui::MenuItem* tools_menu_ = nullptr;
   ui::MenuItem* audio_menu_ = nullptr;
@@ -387,20 +388,21 @@ class EmulatorWindow {
   // Sync the toolbar's audio icon (bucket) and slider value from cvars::volume.
   void RefreshAudioIcon();
   void ToggleMute();
-  // Creates it on first use, once the input system has initialized SDL on its
-  // own thread. Null if that fails.
-  helper::sdl::SDLMicrophone* GetMicrophone();
-  // Whether the device in cvars::microphone is connected.
-  bool IsMicrophoneConnected();
-  // Syncs the toolbar's microphone icon and tooltip from cvars::microphone and
-  // whether that device is connected.
+  // Syncs the toolbar's microphone icon and tooltip with the USB microphone
+  // selected and whether it's connected.
   void RefreshMicrophoneIcon();
-  // Lists the recording devices connected now, to pick the one titles see as a
-  // USB microphone, or none.
-  void PopulateMicrophoneMenu(ui::MenuItem* parent);
   void ShowMicrophonePopupMenu();
+  // Rebuilds the Voice menu and syncs the toolbar's microphone icon.
+  void RefreshVoiceMenu();
+  // Lists the host devices to select for |device|.
+  void PopulateVoiceDeviceMenu(ui::MenuItem* parent,
+                               kernel::VoiceDevice device);
+  // The Guide menu's voice chat menu, and the list of host devices it opens.
+  void ShowVoiceChatMenu();
+  void ShowVoiceChatDeviceMenu(kernel::VoiceDevice device);
   // An empty name selects none.
-  void SelectMicrophone(const std::string& device_name);
+  void SelectVoiceDevice(kernel::VoiceDevice device, const std::string& name);
+  void SelectHeadsetVolume(uint32_t percent);
   void ShowProfilePopupMenu();
   // Show or hide the icon toolbar pane and persist the preference.
   void SetToolbarVisible(bool visible);

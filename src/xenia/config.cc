@@ -643,7 +643,9 @@ void SaveConfig() {
       }
       last_category = config_var->category();
       last_multiline_description = false;
-      sb.AppendFormat("[{}]\n", last_category);
+      // TOML needs quotes around names with spaces.
+      const bool quoted = last_category.find(' ') != std::string::npos;
+      sb.AppendFormat(quoted ? "[\"{}\"]\n" : "[{}]\n", last_category);
     } else if (last_multiline_description) {
       last_multiline_description = false;
       sb.Append('\n');

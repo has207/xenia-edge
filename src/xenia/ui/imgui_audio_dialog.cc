@@ -9,6 +9,8 @@
 
 #include "xenia/ui/imgui_audio_dialog.h"
 
+#include <algorithm>
+
 #include "third_party/imgui/imgui.h"
 #include "xenia/apu/apu_flags.h"
 #include "xenia/config.h"
@@ -20,6 +22,8 @@ ImGuiAudioDialog::ImGuiAudioDialog(ImGuiDrawer* drawer,
                                    hid::InputSystem* input_system)
     : ImGuiGamepadDialog(drawer, input_system) {
   volume_percent_ = cvars::volume > 100 ? 100 : static_cast<int>(cvars::volume);
+  headset_volume_percent_ =
+      static_cast<int>(std::min(cvars::headset_volume, 100u));
 }
 
 void ImGuiAudioDialog::OnClose() {
@@ -92,6 +96,22 @@ void ImGuiAudioDialog::OnDraw(ImGuiIO& io) {
 
     if (changed && on_change_callback_) {
       on_change_callback_();
+    }
+
+    // Other players in voice chat, on the headset output.
+    ImGui::Text("Voice Chat");
+    ImGui::SetNextItemWidth(-1);
+    if (ImGui::SliderInt("##headset_volume", &headset_volume_percent_, 0, 100,
+                         "%d%%", ImGuiSliderFlags_None)) {
+      apu::SetHeadsetVolumePersistent(
+          static_cast<uint32_t>(headset_volume_percent_));
+    }
+    if (ImGui::IsItemDeactivatedAfterEdit()) {
+      config::SaveConfig();
+    }
+    if (!ImGui::IsItemActive()) {
+      headset_volume_percent_ =
+          static_cast<int>(std::min(cvars::headset_volume, 100u));
     }
 
     ImGui::End();

@@ -69,7 +69,8 @@ constexpr int kStatusClearMs = 1500;
 constexpr int kCommitTimerId = wxID_HIGHEST + 1;
 constexpr int kStatusTimerId = wxID_HIGHEST + 2;
 
-EditorBuild BuildEditor(wxWindow* parent, cvar::IConfigVar* var,
+EditorBuild BuildEditor(wxWindow* parent, EmulatorWindow* emulator_window,
+                        cvar::IConfigVar* var,
                         const std::string& current_value) {
   // Bool dropdown when value reads as a literal bool, regardless of type.
   if (current_value == "true" || current_value == "false") {
@@ -82,11 +83,9 @@ EditorBuild BuildEditor(wxWindow* parent, cvar::IConfigVar* var,
   }
 
   if (var) {
-    const auto& enums = xe::ui::GetKnownEnumOptions();
-    auto it = enums.find(var->name());
-    if (it != enums.end()) {
-      const auto choices =
-          xe::ui::GetEnumChoices(var->name(), it->second, current_value);
+    const auto choices =
+        emulator_window->GetSettingChoices(var->name(), current_value);
+    if (!choices.empty()) {
       auto* choice = new wxChoice(parent, wxID_ANY);
       int sel = -1;
       for (size_t i = 0; i < choices.size(); ++i) {
@@ -287,13 +286,6 @@ std::string PickCvarWithFilter(wxWindow* parent,
   return names[visible[sel]];
 }
 
-std::string StripTomlQuotes(std::string value) {
-  if (value.size() >= 2 && value.front() == '"' && value.back() == '"') {
-    value = value.substr(1, value.size() - 2);
-  }
-  return value;
-}
-
 }  // namespace
 
 GameConfigPanel::GameConfigPanel(wxWindow* parent,
@@ -363,8 +355,8 @@ void GameConfigPanel::AddRow(const std::string& name,
   label->SetToolTip(CvarTooltip(name));
   auto* var = cvar::ConfigVars ? (*cvar::ConfigVars)[name] : nullptr;
   // Dropdown cvars display their option name rather than the stored value.
-  EditorBuild built =
-      BuildEditor(this, var, xe::ui::CvarValueToDisplayName(name, value));
+  EditorBuild built = BuildEditor(this, emulator_window_, var,
+                                  xe::ui::CvarValueToDisplayName(name, value));
   row->editor = built.editor;
   row->get_value = std::move(built.get_value);
   // Editors size themselves to their content, which for a long enum option is
@@ -394,8 +386,11 @@ void GameConfigPanel::AddRow(const std::string& name,
   del_btn->Bind(wxEVT_BUTTON, [this, row](wxCommandEvent&) { RemoveRow(row); });
 
   // Names are long and values are mostly short, so the row splits 80/20
-  // between them. Both can shrink; the button keeps its size.
-  row->sizer->Add(label, wxSizerFlags(4).CenterVertical().Border(wxALL, 4));
+  // between them. Device names are long too, so those rows split evenly. Both
+  // can shrink; the button keeps its size.
+  const int label_proportion = xe::kernel::FindVoiceDevice(name) ? 1 : 4;
+  row->sizer->Add(
+      label, wxSizerFlags(label_proportion).CenterVertical().Border(wxALL, 4));
   row->sizer->Add(row->editor,
                   wxSizerFlags(1).CenterVertical().Border(wxALL, 4));
   row->sizer->Add(del_btn, wxSizerFlags().CenterVertical().Border(wxALL, 4));
@@ -451,21 +446,18 @@ void GameConfigPanel::LoadOverrides() {
     }
     void* saved = config_var->SaveConfigValueState();
     config_var->LoadConfigValue(node.node());
-    std::string value = StripTomlQuotes(config_var->config_value());
+    std::string value = xe::ui::GetConfigValueText(config_var);
     config_var->RestoreConfigValueState(saved);
     // Evict an override whose value is no longer a valid option for an enum
     // cvar (e.g. one we renamed): drop the row so it is not saved back, letting
     // the setting fall back to its default instead of pinning a bogus override.
-    const auto& enums = xe::ui::GetKnownEnumOptions();
-    auto enum_it = enums.find(config_var->name());
-    if (enum_it != enums.end()) {
-      const std::string display =
-          xe::ui::CvarValueToDisplayName(config_var->name(), value);
-      const auto choices =
-          xe::ui::GetEnumChoices(config_var->name(), enum_it->second, display);
-      if (std::find(choices.begin(), choices.end(), display) == choices.end()) {
-        continue;
-      }
+    const std::string display =
+        xe::ui::CvarValueToDisplayName(config_var->name(), value);
+    const auto choices =
+        emulator_window_->GetSettingChoices(config_var->name(), display);
+    if (!choices.empty() &&
+        std::find(choices.begin(), choices.end(), display) == choices.end()) {
+      continue;
     }
     rows.emplace(config_var->name(), value);
   }
@@ -573,7 +565,7 @@ void GameConfigPanel::OnAdd() {
     return;
   }
   auto* var = (*cvar::ConfigVars)[name];
-  std::string default_value = StripTomlQuotes(var->config_value());
+  std::string default_value = xe::ui::GetConfigValueText(var);
   AddRow(name, default_value);
   Commit();
 }

@@ -44,6 +44,7 @@
 #include "xenia/kernel/smc.h"
 #include "xenia/kernel/title_id_utils.h"
 #include "xenia/kernel/user_module.h"
+#include "xenia/kernel/voice_devices.h"
 #include "xenia/kernel/xam/achievement_manager.h"
 #include "xenia/kernel/xam/content_manager.h"
 #include "xenia/kernel/xam/indie_game.h"
@@ -213,6 +214,7 @@ Emulator::Emulator(const std::filesystem::path& command_line,
       audio_media_player_(),
       graphics_system_(),
       input_system_(),
+      voice_devices_(std::make_unique<kernel::VoiceDevices>(this)),
       export_resolver_(),
       file_system_(),
       kernel_state_(),
@@ -280,6 +282,7 @@ void Emulator::Shutdown() {
   // Keep input_system_ alive across relaunch — it's bound to the persistent
   // window and SDL requires init/quit on the same thread.
   if (!relaunching_) {
+    voice_devices_.reset();
     input_system_.reset();
   }
   graphics_system_.reset();

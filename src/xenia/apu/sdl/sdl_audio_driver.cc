@@ -51,10 +51,7 @@ SDLAudioDriver::~SDLAudioDriver() {
 };
 
 bool SDLAudioDriver::Initialize() {
-  if (!xe::helper::sdl::SDLHelper::Prepare()) {
-    return false;
-  }
-  if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+  if (!xe::helper::sdl::SDLHelper::InitAudio()) {
     return false;
   }
   sdl_initialized_ = true;
@@ -131,7 +128,7 @@ void SDLAudioDriver::Shutdown() {
     sdl_stream_ = nullptr;
   }
   if (sdl_initialized_) {
-    SDL_QuitSubSystem(SDL_INIT_AUDIO);
+    xe::helper::sdl::SDLHelper::QuitAudio();
     sdl_initialized_ = false;
   }
   std::unique_lock<std::mutex> guard(frames_mutex_);

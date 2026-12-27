@@ -10,7 +10,6 @@
 #include "xenia/helper/sdl/sdl_microphone.h"
 
 #include <algorithm>
-#include <mutex>
 #include <utility>
 
 #include "xenia/base/logging.h"
@@ -25,62 +24,20 @@ namespace sdl {
 // while doesn't fall behind.
 constexpr uint32_t kMaxBufferedMs = 100;
 
-// SDL's subsystem reference counts aren't thread-safe.
-static std::mutex subsystem_mutex;
-
-std::unique_ptr<SDLMicrophone> SDLMicrophone::Create(
-    std::function<void()> on_devices_changed) {
-  std::lock_guard lock(subsystem_mutex);
-  if (!SDLHelper::Prepare() || !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-    XELOGE("SDLMicrophone: no SDL audio: {}", SDL_GetError());
+std::unique_ptr<SDLMicrophone> SDLMicrophone::Create() {
+  if (!SDLHelper::InitAudio()) {
     return nullptr;
   }
-  return std::unique_ptr<SDLMicrophone>(
-      new SDLMicrophone(std::move(on_devices_changed)));
-}
-
-SDLMicrophone::SDLMicrophone(std::function<void()> on_devices_changed)
-    : on_devices_changed_(std::move(on_devices_changed)) {
-  if (on_devices_changed_) {
-    SDL_AddEventWatch(SDLEventWatch, this);
-  }
+  return std::unique_ptr<SDLMicrophone>(new SDLMicrophone());
 }
 
 SDLMicrophone::~SDLMicrophone() {
-  if (on_devices_changed_) {
-    // Waits for a running callback.
-    SDL_RemoveEventWatch(SDLEventWatch, this);
-  }
   Close();
-  std::lock_guard lock(subsystem_mutex);
-  SDL_QuitSubSystem(SDL_INIT_AUDIO);
+  SDLHelper::QuitAudio();
 }
 
 SDL_AudioDeviceID SDLMicrophone::FindDevice(const std::string& device_name) {
-  SDL_AudioDeviceID found = 0;
-  int count = 0;
-  SDL_AudioDeviceID* devices = SDL_GetAudioRecordingDevices(&count);
-  for (int i = 0; i < count && !found; ++i) {
-    const char* name = SDL_GetAudioDeviceName(devices[i]);
-    if (name && device_name == name) {
-      found = devices[i];
-    }
-  }
-  SDL_free(devices);
-  return found;
-}
-
-std::vector<std::string> SDLMicrophone::GetDeviceNames() {
-  std::vector<std::string> names;
-  int count = 0;
-  SDL_AudioDeviceID* devices = SDL_GetAudioRecordingDevices(&count);
-  for (int i = 0; i < count; ++i) {
-    if (const char* name = SDL_GetAudioDeviceName(devices[i])) {
-      names.emplace_back(name);
-    }
-  }
-  SDL_free(devices);
-  return names;
+  return SDLHelper::FindAudioDevice(true, device_name);
 }
 
 bool SDLMicrophone::Open(SDL_AudioDeviceID device, uint32_t sample_rate,
@@ -119,15 +76,6 @@ bool SDLMicrophone::Read(int16_t* samples, size_t count) {
   const int bytes = static_cast<int>(count * sizeof(int16_t));
   return SDL_GetAudioStreamAvailable(stream_) >= bytes &&
          SDL_GetAudioStreamData(stream_, samples, bytes) == bytes;
-}
-
-bool SDLMicrophone::SDLEventWatch(void* userdata, SDL_Event* event) {
-  if ((event->type == SDL_EVENT_AUDIO_DEVICE_ADDED ||
-       event->type == SDL_EVENT_AUDIO_DEVICE_REMOVED) &&
-      event->adevice.recording) {
-    static_cast<SDLMicrophone*>(userdata)->on_devices_changed_();
-  }
-  return true;
 }
 
 void SDLMicrophone::SDLCallback(void* userdata, SDL_AudioStream* stream,

@@ -19,7 +19,9 @@
 #include <vector>
 
 #include "xenia/base/cvar.h"
+#include "xenia/base/filesystem.h"
 #include "xenia/base/platform.h"
+#include "xenia/kernel/voice_devices.h"
 #include "xenia/net/host_interfaces.h"
 
 #include "xenia/xbox.h"
@@ -272,6 +274,20 @@ inline const std::string& AutoInterfaceDisplayName() {
   return display_name;
 }
 
+// What cvars that select a host audio device show for none.
+inline constexpr char kNoDeviceDisplayName[] = "None";
+
+// The value in the config file as plain text, without TOML quoting.
+inline std::string GetConfigValueText(cvar::IConfigVar* var) {
+  if (auto* s = dynamic_cast<cvar::ConfigVar<std::string>*>(var)) {
+    return s->GetTypedConfigValue();
+  }
+  if (auto* p = dynamic_cast<cvar::ConfigVar<std::filesystem::path>*>(var)) {
+    return xe::path_to_utf8(p->GetTypedConfigValue());
+  }
+  return var->config_value();
+}
+
 // Maps a stored cvar value (as a string) to its UI dropdown display name.
 // Returns |value| unchanged for cvars without display names or on no match.
 inline std::string CvarValueToDisplayName(const std::string& name,
@@ -279,6 +295,9 @@ inline std::string CvarValueToDisplayName(const std::string& name,
   if (name == "systemlink_cross_platform_interface") {
     return value.empty() || value == "auto" ? AutoInterfaceDisplayName()
                                             : value;
+  }
+  if (xe::kernel::FindVoiceDevice(name)) {
+    return value.empty() ? kNoDeviceDisplayName : value;
   }
   const auto* options = FindIntCvarEnumOptions(name);
   if (!options) {
@@ -303,6 +322,9 @@ inline std::string DisplayNameToCvarValue(const std::string& name,
                                           const std::string& display_name) {
   if (name == "systemlink_cross_platform_interface") {
     return display_name == AutoInterfaceDisplayName() ? "auto" : display_name;
+  }
+  if (xe::kernel::FindVoiceDevice(name)) {
+    return display_name == kNoDeviceDisplayName ? "" : display_name;
   }
   const auto* options = FindIntCvarEnumOptions(name);
   if (!options) {
@@ -425,19 +447,6 @@ GetKnownEnumOptions() {
 // option, otherwise the cvar default (so a value invalidated by a config
 // change shows the default instead of blank), otherwise the first option.
 // Returns -1 only when there are no options.
-// The choices an enum cvar's dropdown offers while it holds |value|. A network
-// interface that is down stays one so saving other settings keeps it.
-inline std::vector<std::string> GetEnumChoices(
-    const std::string& name, const std::vector<std::string>& options,
-    const std::string& value) {
-  auto choices = options;
-  if (name == "systemlink_cross_platform_interface" && !value.empty() &&
-      std::find(choices.begin(), choices.end(), value) == choices.end()) {
-    choices.push_back(value);
-  }
-  return choices;
-}
-
 inline int GetEnumSelectionIndex(const std::vector<std::string>& options,
                                  const std::string& current_value,
                                  const std::string& default_value) {

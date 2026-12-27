@@ -9,6 +9,8 @@
 
 #include "xenia/helper/sdl/sdl_helper.h"
 
+#include <mutex>
+
 #include "xenia/base/assert.h"
 #include "xenia/base/logging.h"
 
@@ -16,6 +18,8 @@ namespace xe {
 namespace helper {
 namespace sdl {
 bool SDLHelper::is_prepared_ = false;
+
+static std::mutex audio_subsystem_mutex;
 
 bool SDLHelper::Prepare() {
   if (is_prepared_) {
@@ -31,6 +35,50 @@ bool SDLHelper::Prepare() {
          SDL_VERSIONNUM_MINOR(ver), SDL_VERSIONNUM_MICRO(ver));
 
   return is_prepared_;
+}
+
+bool SDLHelper::InitAudio() {
+  std::lock_guard lock(audio_subsystem_mutex);
+  if (!Prepare() || !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
+    XELOGE("SDLHelper: no SDL audio: {}", SDL_GetError());
+    return false;
+  }
+  return true;
+}
+
+void SDLHelper::QuitAudio() {
+  std::lock_guard lock(audio_subsystem_mutex);
+  SDL_QuitSubSystem(SDL_INIT_AUDIO);
+}
+
+std::vector<std::string> SDLHelper::GetAudioDeviceNames(bool recording) {
+  std::vector<std::string> names;
+  int count = 0;
+  SDL_AudioDeviceID* devices = recording ? SDL_GetAudioRecordingDevices(&count)
+                                         : SDL_GetAudioPlaybackDevices(&count);
+  for (int i = 0; i < count; ++i) {
+    if (const char* name = SDL_GetAudioDeviceName(devices[i])) {
+      names.emplace_back(name);
+    }
+  }
+  SDL_free(devices);
+  return names;
+}
+
+SDL_AudioDeviceID SDLHelper::FindAudioDevice(bool recording,
+                                             const std::string& device_name) {
+  SDL_AudioDeviceID found = 0;
+  int count = 0;
+  SDL_AudioDeviceID* devices = recording ? SDL_GetAudioRecordingDevices(&count)
+                                         : SDL_GetAudioPlaybackDevices(&count);
+  for (int i = 0; i < count && !found; ++i) {
+    const char* name = SDL_GetAudioDeviceName(devices[i]);
+    if (name && device_name == name) {
+      found = devices[i];
+    }
+  }
+  SDL_free(devices);
+  return found;
 }
 
 bool SDLHelper::SetHints() {
