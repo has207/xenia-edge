@@ -11,11 +11,14 @@
 #define XENIA_UI_CONFIG_HELPERS_H_
 
 #include <algorithm>
+#include <locale>
 #include <map>
+#include <sstream>
 #include <string>
 #include <utility>
 #include <vector>
 
+#include "xenia/base/cvar.h"
 #include "xenia/base/platform.h"
 #include "xenia/net/host_interfaces.h"
 
@@ -311,6 +314,57 @@ inline std::string DisplayNameToCvarValue(const std::string& name,
     }
   }
   return display_name;
+}
+
+inline bool IsIntCvar(cvar::IConfigVar* var) {
+  return dynamic_cast<cvar::ConfigVar<int32_t>*>(var) ||
+         dynamic_cast<cvar::ConfigVar<uint32_t>*>(var) ||
+         dynamic_cast<cvar::ConfigVar<int64_t>*>(var) ||
+         dynamic_cast<cvar::ConfigVar<uint64_t>*>(var);
+}
+
+// Parses all of |text| as a number, the same way in every system language.
+template <typename T>
+bool ParseNumber(const std::string& text, bool hex, T& number) {
+  std::istringstream stream(text);
+  stream.imbue(std::locale::classic());
+  if (hex) {
+    stream >> std::hex;
+  }
+  return (stream >> number) && (stream >> std::ws).eof();
+}
+
+// Adds a setting to |table| from the text its editor shows, as the type the
+// setting has. Returns false if the text isn't valid for that type.
+inline bool InsertEditedValue(toml::table& table, cvar::IConfigVar* var,
+                              const std::string& text) {
+  const std::string value = DisplayNameToCvarValue(var->name(), text);
+  if (dynamic_cast<cvar::ConfigVar<bool>*>(var)) {
+    if (value != "true" && value != "false") {
+      return false;
+    }
+    table.insert_or_assign(var->name(), value == "true");
+    return true;
+  }
+  if (IsIntCvar(var)) {
+    const bool hex = value.starts_with("0x") || value.starts_with("0X");
+    int64_t number;
+    if (!ParseNumber(value, hex, number)) {
+      return false;
+    }
+    table.insert_or_assign(var->name(), number);
+    return true;
+  }
+  if (dynamic_cast<cvar::ConfigVar<double>*>(var)) {
+    double number;
+    if (!ParseNumber(value, false, number)) {
+      return false;
+    }
+    table.insert_or_assign(var->name(), number);
+    return true;
+  }
+  table.insert_or_assign(var->name(), value);
+  return true;
 }
 
 // Known enum-like cvars with their valid options, the network interfaces as

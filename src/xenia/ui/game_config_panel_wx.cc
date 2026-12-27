@@ -10,7 +10,6 @@
 #include "xenia/ui/game_config_panel_wx.h"
 
 #include <algorithm>
-#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <limits>
@@ -295,27 +294,6 @@ std::string StripTomlQuotes(std::string value) {
   return value;
 }
 
-void InsertTypedValue(toml::table& dest, const std::string& key,
-                      const std::string& value_str) {
-  if (value_str == "true" || value_str == "false") {
-    dest.insert_or_assign(key, value_str == "true");
-    return;
-  }
-  char* end = nullptr;
-  long long iv = std::strtoll(value_str.c_str(), &end, 10);
-  if (end != value_str.c_str() && *end == '\0') {
-    dest.insert_or_assign(key, iv);
-    return;
-  }
-  end = nullptr;
-  double dv = std::strtod(value_str.c_str(), &end);
-  if (end != value_str.c_str() && *end == '\0') {
-    dest.insert_or_assign(key, dv);
-    return;
-  }
-  dest.insert_or_assign(key, value_str);
-}
-
 }  // namespace
 
 GameConfigPanel::GameConfigPanel(wxWindow* parent,
@@ -532,7 +510,6 @@ void GameConfigPanel::Commit() {
 
 bool GameConfigPanel::SaveOverrides() {
   toml::table out;
-  std::map<std::string, toml::table> by_category;
   for (auto* row : rows_) {
     std::string value = row->get_value ? row->get_value() : std::string();
     if (row->name.empty()) {
@@ -542,14 +519,10 @@ bool GameConfigPanel::SaveOverrides() {
     if (!var || var->is_transient()) {
       continue;
     }
-    InsertTypedValue(by_category[var->category()], row->name,
-                     xe::ui::DisplayNameToCvarValue(row->name, value));
-  }
-  for (auto& [cat, tbl] : by_category) {
-    if (auto* dest = config::ResolveSectionTable(out, cat)) {
-      for (auto&& [key, value] : tbl) {
-        dest->insert_or_assign(key, value);
-      }
+    auto* section = config::ResolveSectionTable(out, var->category());
+    if (!section || !xe::ui::InsertEditedValue(*section, var, value)) {
+      XELOGE("GameConfigPanel: failed to parse {}: {}", row->name, value);
+      return false;
     }
   }
   try {

@@ -78,13 +78,6 @@ std::string TrimWhitespace(std::string s) {
   return s.substr(a, b - a + 1);
 }
 
-bool IsIntCvar(cvar::IConfigVar* var) {
-  return dynamic_cast<cvar::ConfigVar<int32_t>*>(var) ||
-         dynamic_cast<cvar::ConfigVar<uint32_t>*>(var) ||
-         dynamic_cast<cvar::ConfigVar<int64_t>*>(var) ||
-         dynamic_cast<cvar::ConfigVar<uint64_t>*>(var);
-}
-
 std::string GetCurrentValue(cvar::IConfigVar* var) {
   if (auto* s = dynamic_cast<cvar::ConfigVar<std::string>*>(var)) {
     return ui::CvarValueToDisplayName(var->name(), s->GetTypedConfigValue());
@@ -337,7 +330,7 @@ wxWindow* AdvancedSettingsDialog::CreateEditor(wxWindow* parent,
     return container;
   }
 
-  if (IsIntCvar(info->var)) {
+  if (ui::IsIntCvar(info->var)) {
     auto* spin = new wxSpinCtrl(
         parent, wxID_ANY, "", wxDefaultPosition, wxDefaultSize, wxSP_ARROW_KEYS,
         std::numeric_limits<int>::min(), std::numeric_limits<int>::max());
@@ -422,35 +415,9 @@ void AdvancedSettingsDialog::Save() {
     auto* var = info.var;
     std::string trimmed = TrimWhitespace(info.pending_value);
     toml::table tbl;
-    bool inserted = true;
-    try {
-      if (dynamic_cast<cvar::ConfigVar<bool>*>(var)) {
-        tbl.insert(var->name(), trimmed == "true");
-      } else if (dynamic_cast<cvar::ConfigVar<std::string>*>(var)) {
-        tbl.insert(var->name(),
-                   ui::DisplayNameToCvarValue(var->name(), trimmed));
-      } else if (dynamic_cast<cvar::ConfigVar<std::filesystem::path>*>(var)) {
-        tbl.insert(var->name(), trimmed);
-      } else if (IsIntCvar(var)) {
-        // Dropdown int cvars hold an option name; convert back to its id.
-        trimmed = ui::DisplayNameToCvarValue(var->name(), trimmed);
-        int64_t val = (trimmed.size() > 2 && trimmed[0] == '0' &&
-                       (trimmed[1] == 'x' || trimmed[1] == 'X'))
-                          ? std::stoll(trimmed, nullptr, 16)
-                          : std::stoll(trimmed);
-        tbl.insert(var->name(), val);
-      } else if (dynamic_cast<cvar::ConfigVar<float>*>(var) ||
-                 dynamic_cast<cvar::ConfigVar<double>*>(var)) {
-        tbl.insert(var->name(), std::stod(trimmed));
-      } else {
-        tbl.insert(var->name(), trimmed);
-      }
-    } catch (...) {
+    if (!ui::InsertEditedValue(tbl, var, trimmed)) {
       XELOGE("AdvancedSettingsDialog: failed to parse {}: {}", info.name,
              info.pending_value);
-      inserted = false;
-    }
-    if (!inserted) {
       continue;
     }
     if (auto* node = tbl.get(var->name())) {

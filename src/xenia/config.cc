@@ -443,7 +443,11 @@ void SaveGameConfig(uint32_t title_id, const toml::table& config_table) {
 
     file << "# Game-specific config overrides\n";
     file << "# Title ID: " << fmt::format("{:08X}", title_id) << "\n\n";
-    file << config_table << "\n";
+    // Double quotes, like the main config.
+    file << toml::toml_formatter(config_table,
+                                 toml::toml_formatter::default_flags &
+                                     ~toml::format_flags::allow_literal_strings)
+         << "\n";
     file.close();
 
     XELOGI("Saved game config for title {:08X}", title_id);

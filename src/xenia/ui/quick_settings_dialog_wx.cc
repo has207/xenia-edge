@@ -22,6 +22,7 @@
 
 #include "xenia/app/emulator_window.h"
 #include "xenia/base/cvar.h"
+#include "xenia/base/logging.h"
 #include "xenia/base/platform.h"
 #include "xenia/base/system.h"
 #include "xenia/config.h"
@@ -558,26 +559,13 @@ void QuickSettingsDialog::Save() {
     if (!var) {
       continue;
     }
-    if (name == "license_mask") {
-      try {
-        apply(var, toml::value(std::stoi(opt.pending_value)));
-      } catch (...) {
-      }
-    } else if (name == "fullscreen" || name == "present_letterbox" ||
-               name == "discord" || name == "offer_title_updates" ||
-               name == "use_mangohud" || name == "use_gamemode" ||
-               name == "use_metal_hud" || name == "use_rosetta") {
-      apply(var, toml::value(opt.pending_value == "true"));
-    } else if (ui::FindIntCvarEnumOptions(name)) {
-      // Dropdown int cvar: convert the selected option name to its id.
-      try {
-        apply(var, toml::value(static_cast<int64_t>(std::stoll(
-                       ui::DisplayNameToCvarValue(name, opt.pending_value)))));
-      } catch (...) {
-      }
-    } else {
-      apply(var, toml::value(opt.pending_value));
+    toml::table table;
+    if (!ui::InsertEditedValue(table, var, opt.pending_value)) {
+      XELOGE("QuickSettingsDialog: failed to parse {}: {}", name,
+             opt.pending_value);
+      continue;
     }
+    apply(var, *table.get(name));
   }
   config::SaveConfig();
   has_unsaved_changes_ = false;
