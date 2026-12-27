@@ -2048,3 +2048,27 @@ msgstr ""
 "Xenia Edge не містить оновлень ігор і посилань на них. Застосунок може перевірити, чи є оновлення для цієї гри на XboxUnity (xboxunity.net), сайті спільноти. Якщо його буде знайдено, ви зможете його завантажити, причому файл надходить безпосередньо з XboxUnity.\n"
 "\n"
 "Ця функція пропонується для зручності, рекомендується завжди використовувати оновлення ігор, отримані з вашої власної консолі. Якщо оновлення гри у вас уже є, його можна встановити з файлу."
+
+#: src/xenia/app/emulator_window.cc:4040
+msgid "Headset"
+msgstr "Гарнітура"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s"
+msgstr "Вихід: %s"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s (not connected)"
+msgstr "Вихід: %s (не підключено)"
+
+#: src/xenia/app/emulator_window.cc:539
+msgid "Output: None"
+msgstr "Вихід: Немає"
+
+#: src/xenia/app/emulator_window.cc:1383
+msgid "Voic&e"
+msgstr "&Голос"
+
+#: src/xenia/app/emulator_window.cc:4054
+msgid "Volume: %u%%"
+msgstr "Гучність: %u%%"

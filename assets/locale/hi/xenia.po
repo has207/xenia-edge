@@ -2041,3 +2041,27 @@ msgstr ""
 "Xenia Edge में कोई टाइटल अपडेट या उनके लिंक शामिल नहीं हैं। यह जाँच सकता है कि एक सामुदायिक वेबसाइट XboxUnity (xboxunity.net) के पास इस गेम के लिए कोई अपडेट है या नहीं। मिलने पर आप उसे डाउनलोड करना चुन सकते हैं, और वह सीधे XboxUnity से आता है।\n"
 "\n"
 "यह सुविधा केवल आपकी सहूलियत के लिए दी गई है, सलाह दी जाती है कि आप हमेशा अपने कंसोल से प्राप्त टाइटल अपडेट का ही उपयोग करें। अगर आपके पास टाइटल अपडेट पहले से है, तो आप उसे फ़ाइल से इंस्टॉल कर सकते हैं।"
+
+#: src/xenia/app/emulator_window.cc:4040
+msgid "Headset"
+msgstr "हेडसेट"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s"
+msgstr "आउटपुट: %s"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s (not connected)"
+msgstr "आउटपुट: %s (कनेक्ट नहीं है)"
+
+#: src/xenia/app/emulator_window.cc:539
+msgid "Output: None"
+msgstr "आउटपुट: कोई नहीं"
+
+#: src/xenia/app/emulator_window.cc:1383
+msgid "Voic&e"
+msgstr "वॉइस(&E)"
+
+#: src/xenia/app/emulator_window.cc:4054
+msgid "Volume: %u%%"
+msgstr "वॉल्यूम: %u%%"

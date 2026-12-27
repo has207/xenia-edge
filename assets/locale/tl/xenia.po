@@ -2050,3 +2050,27 @@ msgstr ""
 "Walang kasamang anumang title update o link sa mga ito ang Xenia Edge. Maaari nitong tingnan kung ang XboxUnity (xboxunity.net), isang website ng komunidad, ay may title update para sa larong ito. Kung may mahanap, maaari mong piliing i-download ito, at direkta itong magmumula sa XboxUnity.\n"
 "\n"
 "Iniaalok ang functionality na ito para sa kaginhawahan, inirerekomendang palaging gumamit ng mga title update na nakuha mo mula sa sarili mong console. Kung mayroon ka nang title update, maaari mo itong i-install mula sa file."
+
+#: src/xenia/app/emulator_window.cc:4040
+msgid "Headset"
+msgstr "Headset"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s"
+msgstr "Output: %s"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s (not connected)"
+msgstr "Output: %s (hindi nakakonekta)"
+
+#: src/xenia/app/emulator_window.cc:539
+msgid "Output: None"
+msgstr "Output: Wala"
+
+#: src/xenia/app/emulator_window.cc:1383
+msgid "Voic&e"
+msgstr "&Boses"
+
+#: src/xenia/app/emulator_window.cc:4054
+msgid "Volume: %u%%"
+msgstr "Volume: %u%%"

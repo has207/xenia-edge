@@ -2049,3 +2049,27 @@ msgstr ""
 "A Xenia Edge nem tartalmaz címfrissítéseket, sem rájuk mutató hivatkozásokat. Ellenőrizni tudja, hogy az XboxUnity (xboxunity.net) közösségi webhelyen van-e frissítés ehhez a játékhoz. Ha talál ilyet, dönthet a letöltése mellett, és az közvetlenül az XboxUnity webhelyről érkezik.\n"
 "\n"
 "Ez a funkció kényelmi célt szolgál, javasoljuk, hogy mindig a saját konzoljáról származó címfrissítéseket használja. Ha már megvan a címfrissítés, telepítheti fájlból."
+
+#: src/xenia/app/emulator_window.cc:4040
+msgid "Headset"
+msgstr "Mikrofonos fejhallgató"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s"
+msgstr "Kimenet: %s"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s (not connected)"
+msgstr "Kimenet: %s (nincs csatlakoztatva)"
+
+#: src/xenia/app/emulator_window.cc:539
+msgid "Output: None"
+msgstr "Kimenet: Nincs"
+
+#: src/xenia/app/emulator_window.cc:1383
+msgid "Voic&e"
+msgstr "&Mikrofonok"
+
+#: src/xenia/app/emulator_window.cc:4054
+msgid "Volume: %u%%"
+msgstr "Hangerő: %u%%"

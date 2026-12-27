@@ -2050,3 +2050,27 @@ msgstr ""
 "Το Xenia Edge δεν περιλαμβάνει ενημερώσεις τίτλων ούτε συνδέσμους προς αυτές. Μπορεί να ελέγξει αν το XboxUnity (xboxunity.net), ένας ιστότοπος της κοινότητας, διαθέτει ενημέρωση για αυτό το παιχνίδι. Αν βρεθεί, μπορείτε να επιλέξετε τη λήψη της, η οποία γίνεται απευθείας από το XboxUnity.\n"
 "\n"
 "Αυτή η λειτουργία προσφέρεται για διευκόλυνση, συνιστάται να χρησιμοποιείτε πάντα ενημερώσεις τίτλων που έχετε αποκτήσει από τη δική σας κονσόλα. Αν έχετε ήδη την ενημέρωση τίτλου, μπορείτε να την εγκαταστήσετε από αρχείο."
+
+#: src/xenia/app/emulator_window.cc:4040
+msgid "Headset"
+msgstr "Ακουστικά με μικρόφωνο"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s"
+msgstr "Έξοδος: %s"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s (not connected)"
+msgstr "Έξοδος: %s (μη συνδεδεμένη)"
+
+#: src/xenia/app/emulator_window.cc:539
+msgid "Output: None"
+msgstr "Έξοδος: Καμία"
+
+#: src/xenia/app/emulator_window.cc:1383
+msgid "Voic&e"
+msgstr "Φωνή(&E)"
+
+#: src/xenia/app/emulator_window.cc:4054
+msgid "Volume: %u%%"
+msgstr "Ένταση: %u%%"

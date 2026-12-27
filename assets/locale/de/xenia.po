@@ -2048,3 +2048,27 @@ msgstr ""
 "Xenia Edge enthält keine Titel-Updates und keine Links dazu. Es kann prüfen, ob XboxUnity (xboxunity.net), eine Community-Website, eines für dieses Spiel hat. Wird eines gefunden, können Sie es herunterladen, und zwar direkt von XboxUnity.\n"
 "\n"
 "Diese Funktion wird nur der Einfachheit halber angeboten. Es wird empfohlen, immer Titel-Updates zu verwenden, die Sie von Ihrer eigenen Konsole haben. Wenn Sie das Titel-Update bereits haben, können Sie es aus einer Datei installieren."
+
+#: src/xenia/app/emulator_window.cc:4040
+msgid "Headset"
+msgstr "Headset"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s"
+msgstr "Ausgabe: %s"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s (not connected)"
+msgstr "Ausgabe: %s (nicht verbunden)"
+
+#: src/xenia/app/emulator_window.cc:539
+msgid "Output: None"
+msgstr "Ausgabe: Keine"
+
+#: src/xenia/app/emulator_window.cc:1383
+msgid "Voic&e"
+msgstr "&Mikrofone"
+
+#: src/xenia/app/emulator_window.cc:4054
+msgid "Volume: %u%%"
+msgstr "Lautstärke: %u%%"

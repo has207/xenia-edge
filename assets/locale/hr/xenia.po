@@ -2046,3 +2046,27 @@ msgstr ""
 "Xenia Edge ne sadrži ažuriranja naslova ni poveznice na njih. Može provjeriti ima li XboxUnity (xboxunity.net), web-mjesto zajednice, ažuriranje za ovu igru. Ako se pronađe, možete ga odlučiti preuzeti, a dolazi izravno s XboxUnityja.\n"
 "\n"
 "Ova se funkcija nudi radi praktičnosti, preporučuje se da uvijek koristite ažuriranja naslova koja ste dobili s vlastite konzole. Ako već imate ažuriranje naslova, možete ga instalirati iz datoteke."
+
+#: src/xenia/app/emulator_window.cc:4040
+msgid "Headset"
+msgstr "Slušalice s mikrofonom"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s"
+msgstr "Izlaz: %s"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s (not connected)"
+msgstr "Izlaz: %s (nije povezan)"
+
+#: src/xenia/app/emulator_window.cc:539
+msgid "Output: None"
+msgstr "Izlaz: Nijedan"
+
+#: src/xenia/app/emulator_window.cc:1383
+msgid "Voic&e"
+msgstr "&Glas"
+
+#: src/xenia/app/emulator_window.cc:4054
+msgid "Volume: %u%%"
+msgstr "Glasnoća: %u%%"

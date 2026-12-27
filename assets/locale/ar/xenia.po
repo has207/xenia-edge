@@ -2043,3 +2043,27 @@ msgstr ""
 "لا يتضمن Xenia Edge أي تحديثات للألعاب ولا روابط إليها. ويمكنه التحقق مما إذا كان لدى XboxUnity (xboxunity.net)، وهو موقع ويب مجتمعي، تحديث لهذه اللعبة. وإذا عُثر على تحديث، يمكنك اختيار تنزيله، ويأتي مباشرة من XboxUnity.\n"
 "\n"
 "تُقدَّم هذه الميزة للتسهيل فقط، ويوصى دائمًا باستخدام تحديثات الألعاب التي حصلت عليها من وحدة التحكم الخاصة بك. إذا كان تحديث اللعبة لديك بالفعل، يمكنك تثبيته من ملف."
+
+#: src/xenia/app/emulator_window.cc:4040
+msgid "Headset"
+msgstr "سماعة الرأس"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s"
+msgstr "الإخراج: %s"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s (not connected)"
+msgstr "الإخراج: %s (غير متصل)"
+
+#: src/xenia/app/emulator_window.cc:539
+msgid "Output: None"
+msgstr "الإخراج: لا يوجد"
+
+#: src/xenia/app/emulator_window.cc:1383
+msgid "Voic&e"
+msgstr "الميكروفونات(&E)"
+
+#: src/xenia/app/emulator_window.cc:4054
+msgid "Volume: %u%%"
+msgstr "مستوى الصوت: %u%%"

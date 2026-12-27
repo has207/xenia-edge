@@ -2045,3 +2045,27 @@ msgstr ""
 "Xenia Edge에는 게임 업데이트나 해당 링크가 포함되어 있지 않습니다. 커뮤니티 웹사이트인 XboxUnity(xboxunity.net)에 이 게임의 업데이트가 있는지 확인할 수 있습니다. 업데이트가 있으면 다운로드하도록 선택할 수 있으며, 파일은 XboxUnity에서 직접 제공됩니다.\n"
 "\n"
 "이 기능은 편의를 위해 제공되며, 항상 본인의 콘솔에서 가져온 게임 업데이트를 사용하는 것이 좋습니다. 게임 업데이트가 이미 있으면 파일에서 설치할 수 있습니다."
+
+#: src/xenia/app/emulator_window.cc:4040
+msgid "Headset"
+msgstr "헤드셋"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s"
+msgstr "출력: %s"
+
+#: src/xenia/app/emulator_window.cc:542
+msgid "Output: %s (not connected)"
+msgstr "출력: %s (연결 안 됨)"
+
+#: src/xenia/app/emulator_window.cc:539
+msgid "Output: None"
+msgstr "출력: 없음"
+
+#: src/xenia/app/emulator_window.cc:1383
+msgid "Voic&e"
+msgstr "음성(&E)"
+
+#: src/xenia/app/emulator_window.cc:4054
+msgid "Volume: %u%%"
+msgstr "음량: %u%%"
