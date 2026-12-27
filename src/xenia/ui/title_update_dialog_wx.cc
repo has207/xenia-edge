@@ -35,6 +35,7 @@
 #include "xenia/base/string.h"
 #include "xenia/config.h"
 #include "xenia/ui/http_download.h"
+#include "xenia/ui/wx_locale.h"
 #include "xenia/vfs/devices/xcontent_container_device.h"
 
 namespace xe {
@@ -164,18 +165,18 @@ TitleUpdateDialog::TitleUpdateDialog(
   const bool maybe_available =
       at_launch || FindNewerTitleUpdate(GetKnownTitleUpdates(release.title_id),
                                         release, installed);
-  auto* known_text = new wxStaticText(
-      this, wxID_ANY,
+  const wxString known =
       maybe_available
           ? wxString::Format(_("A title update may be available for %s."),
                              name_)
           : wxString::Format(
                 _("No newer title update is known for this release of %s."),
-                name_));
+                name_);
+  auto* known_text =
+      new wxStaticText(this, wxID_ANY, ui::WithLineBreaks(known));
   known_text->Wrap(wrap);
   sizer->Add(known_text, 0, wxLEFT | wxRIGHT | wxTOP, gap * 2);
-  auto* source_text = new wxStaticText(
-      this, wxID_ANY,
+  const wxString source =
       _("Xenia Edge does not include any title updates or links to them. It "
         "can check whether XboxUnity (xboxunity.net), a community website, has "
         "one for this game. If one is found, you can choose to download it, "
@@ -183,7 +184,9 @@ TitleUpdateDialog::TitleUpdateDialog(
         "This functionality is offered as a convenience, it is recommended "
         "that you always use title updates you obtained from your own console. "
         "If you already have the title update, you can install it from a "
-        "file."));
+        "file.");
+  auto* source_text =
+      new wxStaticText(this, wxID_ANY, ui::WithLineBreaks(source));
   source_text->Wrap(wrap);
   sizer->Add(source_text, 0, wxLEFT | wxRIGHT | wxTOP, gap * 2);
   unity_text_ = new wxStaticText(this, wxID_ANY, wxString());
@@ -268,7 +271,7 @@ void TitleUpdateDialog::CheckXboxUnity() {
       unity_button_->Disable();
     }
   }
-  unity_text_->SetLabel(text);
+  unity_text_->SetLabel(ui::WithLineBreaks(text));
   unity_text_->Wrap(FromDIP(440));
   unity_text_->Show();
   GetSizer()->SetSizeHints(this);

@@ -12,6 +12,8 @@
 
 #include <string>
 
+class wxString;
+
 namespace xe {
 namespace ui {
 
@@ -21,6 +23,10 @@ void InitializeWxLocale();
 // Canonical name of the currently-active wxLocale (e.g. "en_US", "ja_JP").
 // Empty if InitializeWxLocale has not been called.
 std::string GetActiveLocaleCanonicalName();
+
+// |text| with a zero width space wherever a Chinese or Japanese line may break,
+// as wxWidgets only wraps at spaces, which those hardly have.
+wxString WithLineBreaks(const wxString& text);
 
 }  // namespace ui
 }  // namespace xe

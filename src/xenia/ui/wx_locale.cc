@@ -10,8 +10,10 @@
 
 #include "xenia/ui/wx_locale.h"
 
+#include <cstdint>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 
 #include <wx/arrstr.h>
@@ -149,6 +151,50 @@ std::string GetActiveLocaleCanonicalName() {
     return {};
   }
   return g_locale->GetCanonicalName().ToStdString(wxConvUTF8);
+}
+
+namespace {
+
+// What a Chinese or Japanese line doesn't start with and doesn't end with.
+constexpr std::u16string_view kNeverFirst =
+    u"、。，．・：；！？％）］｝」』】〕〉》〗〙〟｠ー～々〻ゝゞヽヾ"
+    u"ぁぃぅぇぉっゃゅょゎゕゖァィゥェォッャュョヮヵヶ";
+constexpr std::u16string_view kNeverLast = u"（［｛「『【〔〈《〖〘〝｟＄";
+
+// Whether |c| is Chinese or Japanese. Korean has spaces.
+bool IsCjk(uint32_t c) {
+  return (c >= 0x2E80 && c <= 0x9FFF) || (c >= 0xF900 && c <= 0xFAFF) ||
+         (c >= 0xFF01 && c <= 0xFF60);
+}
+
+bool IsAsciiAlphanumeric(uint32_t c) {
+  return (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') ||
+         (c >= 'a' && c <= 'z');
+}
+
+bool MayBreakBetween(uint32_t before, uint32_t after) {
+  if (!(IsCjk(before) && IsCjk(after)) &&
+      !(IsCjk(before) && IsAsciiAlphanumeric(after)) &&
+      !(IsAsciiAlphanumeric(before) && IsCjk(after))) {
+    return false;
+  }
+  return kNeverLast.find(char16_t(before)) == std::u16string_view::npos &&
+         kNeverFirst.find(char16_t(after)) == std::u16string_view::npos;
+}
+
+}  // namespace
+
+wxString WithLineBreaks(const wxString& text) {
+  wxString broken;
+  uint32_t previous = 0;
+  for (const wxUniChar c : text) {
+    if (MayBreakBetween(previous, c.GetValue())) {
+      broken += wxUniChar(0x200B);
+    }
+    broken += c;
+    previous = c.GetValue();
+  }
+  return broken;
 }
 
 }  // namespace ui
