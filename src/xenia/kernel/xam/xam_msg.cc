@@ -95,15 +95,15 @@ DECLARE_XAM_EXPORT1(XMsgStartIORequest, kNone, kImplemented);
 
 dword_result_t XMsgCancelIORequest_entry(
     pointer_t<XAM_OVERLAPPED> overlapped_ptr, dword_t wait) {
-  X_HANDLE event_handle = XOverlappedGetEvent(overlapped_ptr);
-  if (event_handle && wait) {
-    auto ev =
-        kernel_state()->object_table()->LookupObject<XEvent>(event_handle);
-    if (ev) {
-      ev->Wait(0, 0, true, nullptr);
+  kernel_state()->CancelOverlapped(overlapped_ptr.guest_address());
+  // One that can't be canceled still completes. The event doesn't tell, as it
+  // stays unset with a completion routine.
+  if (wait) {
+    constexpr int64_t k10Ms = -10 * 10000;
+    while (overlapped_ptr->result == X_ERROR_IO_PENDING) {
+      XThread::GetCurrentThread()->Delay(0, 0, uint64_t(k10Ms));
     }
   }
-
   return 0;
 }
 DECLARE_XAM_EXPORT1(XMsgCancelIORequest, kNone, kImplemented);

@@ -457,15 +457,18 @@ X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
     return X_HRESULT(WriteSearchResults(found, results, search->results_ptr));
   };
   if (overlapped_ptr) {
-    kernel_state_->PendOverlapped(overlapped_ptr);
-    const X_HANDLE thread = XThread::GetCurrentThreadHandle();
-    directory->Search([this, write, overlapped_ptr,
-                       thread](std::vector<std::vector<uint8_t>> descriptions) {
-      const auto completion = CompleteRequest(write(std::move(descriptions)));
-      kernel_state_->CompleteOverlappedEx(overlapped_ptr, completion.result,
-                                          completion.extended_error,
-                                          completion.length, thread);
-    });
+    directory->Search(
+        [this, write,
+         complete = kernel_state_->PendCancelableOverlapped(overlapped_ptr)](
+            std::vector<std::vector<uint8_t>> descriptions) {
+          complete([&](uint32_t& extended_error, uint32_t& length) {
+            const auto completion =
+                CompleteRequest(write(std::move(descriptions)));
+            extended_error = completion.extended_error;
+            length = completion.length;
+            return completion.result;
+          });
+        });
     return X_ERROR_IO_PENDING;
   }
   auto done = std::make_shared<std::promise<X_HRESULT>>();

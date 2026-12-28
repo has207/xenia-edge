@@ -28,6 +28,7 @@
 #include "xenia/kernel/util/kernel_fwd.h"
 #include "xenia/kernel/util/native_list.h"
 #include "xenia/kernel/util/object_table.h"
+#include "xenia/kernel/util/pending_requests.h"
 #include "xenia/kernel/util/thread_id_table.h"
 #include "xenia/kernel/xam/xdbf/spa_info.h"
 #include "xenia/kernel/xconfig.h"
@@ -342,6 +343,15 @@ class KernelState {
 
   // Leaves a request pending with its event reset until it completes.
   void PendOverlapped(uint32_t overlapped_ptr);
+  // Leaves a request pending until what this returns is run, on any thread,
+  // which completes it with what it's given. That doesn't run when the title
+  // canceled the request, whose memory it may use for something else by then.
+  std::function<
+      void(std::function<X_RESULT(uint32_t&, uint32_t&)> completion_callback)>
+  PendCancelableOverlapped(uint32_t overlapped_ptr);
+  // Completes a request of PendCancelableOverlapped as canceled, unless it's
+  // completing already.
+  void CancelOverlapped(uint32_t overlapped_ptr);
   void CompleteOverlappedImmediate(uint32_t overlapped_ptr, X_RESULT result);
   void CompleteOverlappedImmediateEx(uint32_t overlapped_ptr, X_RESULT result,
                                      uint32_t extended_error, uint32_t length);
@@ -502,6 +512,7 @@ class KernelState {
   std::list<std::function<void()>> dispatch_queue_;
   // KDPCs queued on the dispatch thread that haven't started.
   std::vector<uint32_t> dispatch_dpcs_;
+  util::PendingRequests cancelable_overlapped_;
 
   struct QueuedDpc {
     uint32_t dpc_ptr;

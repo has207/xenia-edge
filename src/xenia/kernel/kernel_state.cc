@@ -1445,6 +1445,32 @@ void KernelState::PendOverlapped(uint32_t overlapped_ptr) {
   }
 }
 
+std::function<void(std::function<X_RESULT(uint32_t&, uint32_t&)>)>
+KernelState::PendCancelableOverlapped(uint32_t overlapped_ptr) {
+  PendOverlapped(overlapped_ptr);
+  const X_HANDLE thread_handle = XThread::GetCurrentThreadHandle();
+  const auto id = cancelable_overlapped_.Add(overlapped_ptr, thread_handle);
+  return [this, overlapped_ptr, thread_handle,
+          id](std::function<X_RESULT(uint32_t&, uint32_t&)> callback) {
+    if (!cancelable_overlapped_.Claim(overlapped_ptr, id)) {
+      return;
+    }
+    uint32_t extended_error, length;
+    const X_RESULT result = callback(extended_error, length);
+    CompleteOverlappedEx(overlapped_ptr, result, extended_error, length,
+                         thread_handle);
+  };
+}
+
+void KernelState::CancelOverlapped(uint32_t overlapped_ptr) {
+  if (const auto thread_handle =
+          cancelable_overlapped_.Cancel(overlapped_ptr)) {
+    CompleteOverlappedEx(overlapped_ptr, X_ERROR_CANCELLED,
+                         X_HRESULT_FROM_WIN32(X_ERROR_CANCELLED), 0,
+                         *thread_handle);
+  }
+}
+
 void KernelState::CompleteOverlappedImmediate(uint32_t overlapped_ptr,
                                               X_RESULT result) {
   // TODO(gibbed): there are games that check 'length' of overlapped as
