@@ -1988,6 +1988,10 @@ bool XNet::SetOnline(bool online) {
   return true;
 }
 
+const secure::PacketTransport& XNet::transport() const {
+  return *state_->transport;
+}
+
 bool XNet::online() const {
   std::lock_guard lock(state_->mutex);
   return state_->online;

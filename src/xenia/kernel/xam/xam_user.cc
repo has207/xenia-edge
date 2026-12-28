@@ -13,6 +13,7 @@
 #include <cstring>
 #include <iterator>
 #include <mutex>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -22,6 +23,7 @@
 #include "xenia/emulator.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/shim_utils.h"
+#include "xenia/kernel/xam/leaderboards.h"
 #include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/user_profile.h"
 #include "xenia/kernel/xam/user_settings.h"
@@ -1450,8 +1452,7 @@ DECLARE_XAM_EXPORT1(XamUserIsGuest, kUserProfiles, kStub);
 
 dword_result_t XamUserCreateStatsEnumerator_entry(
     dword_t title_id, dword_t type, qword_t pivot, dword_t num_rows,
-    dword_t num_specs,
-    pointer_t<XUserStatsEnumerator::XUSER_STATS_SPEC> specs_ptr,
+    dword_t num_specs, pointer_t<XUSER_STATS_SPEC> specs_ptr,
     lpdword_t buffer_size_ptr, lpdword_t handle_ptr) {
   if (!num_specs || !specs_ptr || !num_rows || num_rows > 100 ||
       !buffer_size_ptr || !handle_ptr) {
@@ -1460,17 +1461,19 @@ dword_result_t XamUserCreateStatsEnumerator_entry(
 
   // The buffer has room for every requested row: 0x30 bytes per row and 0x1C
   // per column.
-  const XUserStatsEnumerator::XUSER_STATS_SPEC* specs = specs_ptr;
-  std::vector<uint32_t> view_ids;
+  const XUSER_STATS_SPEC* first_spec = specs_ptr;
+  const std::span specs(first_spec, num_specs);
   uint32_t buffer_size = sizeof(XUserStatsEnumerator::XUSER_STATS_READ_RESULTS);
-  for (uint32_t i = 0; i < num_specs; ++i) {
-    view_ids.push_back(specs[i].ViewId);
+  for (const XUSER_STATS_SPEC& spec : specs) {
     buffer_size += sizeof(XUserStatsEnumerator::XUSER_STATS_VIEW) +
-                   num_rows * (0x30 + specs[i].NumColumnIds * 0x1C);
+                   num_rows * (0x30 + spec.column_count * 0x1C);
   }
 
   auto e = object_ref<XUserStatsEnumerator>(new XUserStatsEnumerator(
-      kernel_state(), num_rows, std::move(view_ids), buffer_size));
+      kernel_state(), title_id, num_rows,
+      StatsListing(static_cast<StatsListing::Pivot>(uint32_t(type)), pivot,
+                   num_rows, ReadStatsSpecs(specs)),
+      buffer_size));
   const X_STATUS result =
       e->Initialize(XUserIndexNone, 0xFB, 0xB0023, 0xB0024, 0);
   if (XFAILED(result)) {

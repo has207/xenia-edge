@@ -10,6 +10,9 @@
 #ifndef XENIA_KERNEL_XAM_APPS_XGI_APP_H_
 #define XENIA_KERNEL_XAM_APPS_XGI_APP_H_
 
+#include <functional>
+#include <optional>
+
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/xam/app_manager.h"
 
@@ -32,6 +35,15 @@ class XgiApp : public App {
   // XSessionSearch, XSessionSearchEx and XSessionSearchByID.
   X_HRESULT SearchSessions(uint32_t message, uint32_t buffer_ptr,
                            uint32_t overlapped_ptr);
+  // XUserReadStats from the title's leaderboards, none without them.
+  std::optional<X_HRESULT> ReadStats(uint32_t buffer_ptr,
+                                     uint32_t overlapped_ptr);
+  // Runs |start|, which gets what to call once with the request's result.
+  // Completes |overlapped_ptr| with that, or without one waits for it.
+  // Takes what writes the results for the title.
+  using Finish = std::function<void(std::function<X_HRESULT()> write)>;
+  X_HRESULT RunRequest(uint32_t overlapped_ptr,
+                       std::function<void(Finish finish)> start);
   X_HRESULT ReadUserPreference(uint32_t user_index, uint32_t preference,
                                uint32_t& value);
   X_HRESULT WriteUserPreference(uint32_t user_index, uint32_t preference,

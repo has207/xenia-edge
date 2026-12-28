@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cstring>
 #include <span>
+#include <string>
 #include <tuple>
 
 #include "xenia/base/logging.h"
@@ -24,6 +25,7 @@
 #include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xam_xnet.h"
+#include "xenia/kernel/xam/xdbf/spa_info.h"
 #include "xenia/net/live_directory.h"
 #include "xenia/net/xnet.h"
 
@@ -70,6 +72,13 @@ struct XSESSION_MEMBER {
   xe::be<uint32_t> flags;
 };
 static_assert_size(XSESSION_MEMBER, 0x10);
+
+struct XSESSION_VIEW_PROPERTIES {
+  xe::be<uint32_t> view_id;
+  xe::be<uint32_t> property_count;
+  xe::be<uint32_t> properties_ptr;
+};
+static_assert_size(XSESSION_VIEW_PROPERTIES, 0xC);
 
 }  // namespace
 
@@ -343,12 +352,18 @@ void XSession::Start() {
 }
 
 void XSession::End() {
-  std::lock_guard lock(mutex_);
-  if (state_ == kInGame) {
+  ViewStats stats;
+  {
+    std::lock_guard lock(mutex_);
+    if (state_ != kInGame) {
+      return;
+    }
+    stats.swap(stats_);
     state_ = kLobby;
     UpdateListing();
     UpdatePresence();
   }
+  PublishStats(stats);
 }
 
 X_RESULT XSession::MigrateHost(uint32_t user_index, uint32_t info_ptr) {
@@ -421,7 +436,8 @@ X_RESULT XSession::MigrateHost(uint32_t user_index, uint32_t info_ptr) {
   return X_ERROR_SUCCESS;
 }
 
-X_RESULT XSession::WriteStats(uint64_t xuid) {
+X_RESULT XSession::WriteStats(uint64_t xuid, uint32_t view_count,
+                              uint32_t views_ptr) {
   std::lock_guard lock(mutex_);
   if (!(flags_ & SessionFlags::STATS)) {
     return 0x80155204;  // X_ONLINE_E_SESSION_INVALID_FLAGS
@@ -429,25 +445,111 @@ X_RESULT XSession::WriteStats(uint64_t xuid) {
   if (state_ != kInGame) {
     return 0x80155206;  // X_ONLINE_E_SESSION_WRONG_STATE
   }
+  if (!xuid) {
+    return X_ERROR_SUCCESS;
+  }
   // A member by either of their XUIDs.
-  auto* xam = kernel_state_->xam_state();
-  if (xuid && std::ranges::none_of(members_, [&](const Member& member) {
-        const auto* profile = member.user_index < XUserMaxUserCount
-                                  ? xam->GetUserProfile(member.user_index)
-                                  : nullptr;
+  const xam::UserProfile* profile = nullptr;
+  if (std::ranges::none_of(members_, [&](const Member& member) {
+        profile =
+            member.user_index < XUserMaxUserCount
+                ? kernel_state_->xam_state()->GetUserProfile(member.user_index)
+                : nullptr;
         return member.xuid == xuid || (profile && profile->xuid() == xuid);
       })) {
     return 0x80159003;
   }
-  return X_ERROR_SUCCESS;
+  // Each console sends the stats of its own users.
+  if (!profile || !profile->IsLiveEnabled()) {
+    return X_ERROR_SUCCESS;
+  }
+
+  const auto* database = kernel_state_->emulator()->game_info_database();
+  const auto* views =
+      memory()->TranslateVirtual<const XSESSION_VIEW_PROPERTIES*>(views_ptr);
+  // The first view's that fails, as the others are still written.
+  X_RESULT result = X_ERROR_SUCCESS;
+  const auto fail = [&](X_RESULT error) {
+    if (result == X_ERROR_SUCCESS) {
+      result = error;
+    }
+  };
+  for (uint32_t i = 0; i < view_count; ++i) {
+    const uint32_t view_id = views[i].view_id;
+    // TODO(has207): Skill views, which take rating players against each other.
+    if (xam::IsLeaderboardIdSkill(view_id)) {
+      continue;
+    }
+    const auto view = database ? database->GetStatsView(view_id) : std::nullopt;
+    if (!view) {
+      fail(0x80159002);
+      continue;
+    }
+    if (view->view.arbitrated) {
+      // TODO(has207): Arbitrated views, which take every member's report.
+      if (!(flags_ & SessionFlags::ARBITRATION)) {
+        fail(0x80155205);
+      }
+      continue;
+    }
+    xam::AddWrittenStats(
+        {memory()->TranslateVirtual<const xam::XUSER_PROPERTY*>(
+             views[i].properties_ptr),
+         views[i].property_count},
+        stats_[profile->GetOnlineXUID()][view_id]);
+  }
+  return result;
 }
 
 X_RESULT XSession::FlushStats() {
-  std::lock_guard lock(mutex_);
-  if (state_ != kInGame) {
-    return 0x80155206;  // X_ONLINE_E_SESSION_WRONG_STATE
+  ViewStats stats;
+  {
+    std::lock_guard lock(mutex_);
+    if (state_ != kInGame) {
+      return 0x80155206;  // X_ONLINE_E_SESSION_WRONG_STATE
+    }
+    stats.swap(stats_);
   }
+  PublishStats(stats);
   return X_ERROR_SUCCESS;
+}
+
+void XSession::PublishStats(const ViewStats& stats) {
+  const auto* database = kernel_state_->emulator()->game_info_database();
+  const auto store = stats.empty() || !database
+                         ? nullptr
+                         : xam::GetLeaderboards(kernel_state_);
+  if (!store) {
+    return;
+  }
+  for (const auto& [xuid, views] : stats) {
+    const auto* profile = kernel_state_->xam_state()->GetUserProfileLive(xuid);
+    if (!profile) {
+      continue;
+    }
+    const xam::StatsUser user{xuid, profile->name()};
+    for (const auto& [view_id, written] : views) {
+      // The same names whichever language the player has.
+      const auto view = database->GetEnglishStatsView(view_id);
+      if (!view) {
+        continue;
+      }
+      store->Write(
+          xam::LeaderboardPlayer(*profile), view_id,
+          [view = *view, user, written](const net::Standing* current) {
+            auto standing = xam::MergeStats(view, user, written, current);
+            if (standing) {
+              XELOGI(
+                  "Leaderboards: view {:08X} \"{}\" has rating {} with "
+                  "{} columns",
+                  view.view.id, view.view.name,
+                  standing->rating ? std::to_string(*standing->rating) : "none",
+                  standing->columns.size());
+            }
+            return standing;
+          });
+    }
+  }
 }
 
 X_RESULT XSession::Modify(uint32_t flags, uint32_t max_public_slots,

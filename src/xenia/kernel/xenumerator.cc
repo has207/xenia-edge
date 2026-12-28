@@ -10,7 +10,8 @@
 #include "xenia/kernel/xenumerator.h"
 
 #include "xenia/kernel/kernel_state.h"
-#include "xenia/kernel/xam/live_sessions.h"
+#include "xenia/kernel/util/wait_for_result.h"
+#include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/vfs/devices/stfs_xbox.h"
 
 namespace xe {
@@ -189,27 +190,61 @@ uint32_t XTitleEnumerator::WriteItems(uint8_t* buffer_data,
 uint32_t XUserStatsEnumerator::WriteItems(uint8_t* buffer_data,
                                           uint32_t buffer_size,
                                           uint32_t* written_count) {
-  if (written_) {
-    return X_ERROR_NO_MORE_FILES;
+  if (NeedsLoading() &&
+      !util::WaitForResult<bool>(
+          kernel_state(), [this](std::function<void(bool)> finish) {
+            Load([finish = std::move(finish)] { finish(true); });
+          })) {
+    return X_ERROR_FUNCTION_FAILED;
   }
-
-  // There is no stats server so every view reads back with no rows.
-  std::vector<xam::StatsSpec> specs;
-  for (const uint32_t view_id : view_ids_) {
-    specs.push_back({view_id, {}});
+  if (buffer_size < buffer_size_) {
+    return X_ERROR_INSUFFICIENT_BUFFER;
   }
-  if (buffer_size < buffer_size_ ||
-      !xam::WriteStatsResults(specs, {}, {buffer_data, buffer_size},
+  std::lock_guard lock(mutex_);
+  // Past the last row pages go on without any, which is how titles tell.
+  if (!xam::WriteStatsResults(listing_.Next(), {buffer_data, buffer_size},
                               memory()->HostToGuestVirtual(buffer_data))) {
     return X_ERROR_INSUFFICIENT_BUFFER;
   }
-  written_ = true;
-
   if (written_count) {
     *written_count = 1;
   }
-
   return X_ERROR_SUCCESS;
+}
+
+std::shared_ptr<net::LeaderboardStore>
+XUserStatsEnumerator::UnreadLeaderboards() {
+  {
+    std::lock_guard lock(mutex_);
+    if (listing_.loaded()) {
+      return nullptr;
+    }
+  }
+  return xam::GetReadableLeaderboards(kernel_state(), title_id_);
+}
+
+void XUserStatsEnumerator::Load(std::function<void()> loaded) {
+  const auto store = UnreadLeaderboards();
+  if (!store) {
+    loaded();
+    return;
+  }
+  std::vector<uint32_t> view_ids;
+  for (const xam::StatsSpec& spec : listing_.specs()) {
+    view_ids.push_back(spec.view_id);
+  }
+  xam::ReadLeaderboards(
+      kernel_state(), *store, view_ids,
+      [self = retain_object(this),
+       loaded = std::move(loaded)](std::vector<xam::StatsBoard> boards) {
+        {
+          std::lock_guard lock(self->mutex_);
+          if (!self->listing_.loaded()) {
+            self->listing_.Load(std::move(boards));
+          }
+        }
+        loaded();
+      });
 }
 
 uint32_t XMPCreateUserPlaylistEnumerator::WriteItems(uint8_t* buffer_data,

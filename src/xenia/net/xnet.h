@@ -259,6 +259,7 @@ class XNet {
   // The XNADDR with the online fields filled in, which names this console
   // while it is online.
   const secure::Address& online_identity() const { return online_identity_; }
+  const secure::PacketTransport& transport() const;
   static uint64_t MachineId(const secure::Address& address);
 
   // Online peer keys only map and connect while this console is online, and

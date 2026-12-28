@@ -10,7 +10,7 @@
 #include "xenia/kernel/xam/apps/xgi_app.h"
 
 #include <cstring>
-#include <future>
+#include <functional>
 #include <memory>
 #include <span>
 #include <vector>
@@ -18,16 +18,20 @@
 #include "xenia/emulator.h"
 #include "xenia/kernel/title_id_utils.h"
 #include "xenia/kernel/util/game_info_database.h"
+#include "xenia/kernel/util/wait_for_result.h"
+#include "xenia/kernel/xam/leaderboards.h"
 #include "xenia/kernel/xam/live_sessions.h"
 #include "xenia/kernel/xam/user_property.h"
 #include "xenia/kernel/xam/user_settings.h"
 #include "xenia/kernel/xam/xam_live.h"
 #include "xenia/kernel/xam/xam_state.h"
+#include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/kernel/xam/xdbf/spa_info.h"
 #include "xenia/kernel/xconfig.h"
 #include "xenia/kernel/xenumerator.h"
 #include "xenia/kernel/xsession.h"
 #include "xenia/kernel/xthread.h"
+#include "xenia/net/leaderboard_store.h"
 #include "xenia/net/live_directory.h"
 
 #include "xenia/base/logging.h"
@@ -266,6 +270,8 @@ std::optional<X_HRESULT> XgiApp::StartRequest(uint32_t message,
     case 0x000B001B:
     case 0x000B001C:
       return SearchSessions(message, buffer_ptr, overlapped_ptr);
+    case 0x000B0021:
+      return ReadStats(buffer_ptr, overlapped_ptr);
   }
   return std::nullopt;
 }
@@ -456,36 +462,121 @@ X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
         size_t(search->results_size) + 8);
     return X_HRESULT(WriteSearchResults(found, results, search->results_ptr));
   };
-  if (overlapped_ptr) {
-    directory->Search(
-        [this, write,
-         complete = kernel_state_->PendCancelableOverlapped(overlapped_ptr)](
-            std::vector<std::vector<uint8_t>> descriptions) {
-          complete([&](uint32_t& extended_error, uint32_t& length) {
-            const auto completion =
-                CompleteRequest(write(std::move(descriptions)));
-            extended_error = completion.extended_error;
-            length = completion.length;
-            return completion.result;
+  return RunRequest(
+      overlapped_ptr, [directory = std::move(directory), write](Finish finish) {
+        directory->Search([write, finish = std::move(finish)](
+                              std::vector<std::vector<uint8_t>> descriptions) {
+          finish([write, descriptions = std::move(descriptions)] {
+            return write(descriptions);
           });
         });
+      });
+}
+
+namespace {
+
+struct StatsRead {
+  std::vector<StatsUser> users;
+  // Without rows until they are read.
+  std::vector<StatsViewRows> views;
+  uint32_t results_size = 0;
+  uint32_t results_ptr = 0;
+};
+
+StatsRead ParseStatsRead(KernelState* kernel_state, const uint8_t* buffer) {
+  Memory* memory = kernel_state->memory();
+  const uint32_t user_count = xe::load_and_swap<uint32_t>(buffer + 0x4);
+  const uint32_t spec_count = xe::load_and_swap<uint32_t>(buffer + 0xC);
+  StatsRead read;
+  read.results_size = xe::load_and_swap<uint32_t>(buffer + 0x14);
+  read.results_ptr = xe::load_and_swap<uint32_t>(buffer + 0x18);
+  const auto* xuids = memory->TranslateVirtual<const xe::be<uint64_t>*>(
+      xe::load_and_swap<uint32_t>(buffer + 0x8));
+  for (uint32_t i = 0; i < user_count; ++i) {
+    StatsUser user{xuids[i]};
+    if (const auto* profile =
+            kernel_state->xam_state()->GetUserProfileLive(user.xuid)) {
+      user.gamertag = profile->name();
+    }
+    read.users.push_back(std::move(user));
+  }
+  const std::span specs(memory->TranslateVirtual<const XUSER_STATS_SPEC*>(
+                            xe::load_and_swap<uint32_t>(buffer + 0x10)),
+                        spec_count);
+  for (StatsSpec& spec : ReadStatsSpecs(specs)) {
+    read.views.push_back({std::move(spec)});
+  }
+  return read;
+}
+
+X_HRESULT WriteStatsRead(Memory* memory, const StatsRead& read) {
+  return WriteStatsResults(
+             read.views,
+             {memory->TranslateVirtual<uint8_t*>(read.results_ptr),
+              read.results_size},
+             read.results_ptr)
+             ? X_E_SUCCESS
+             : X_E_INSUFFICIENT_BUFFER;
+}
+
+}  // namespace
+
+std::optional<X_HRESULT> XgiApp::ReadStats(uint32_t buffer_ptr,
+                                           uint32_t overlapped_ptr) {
+  const uint8_t* buffer = memory_->TranslateVirtual(buffer_ptr);
+  auto store = GetReadableLeaderboards(kernel_state_,
+                                       xe::load_and_swap<uint32_t>(buffer));
+  if (!store) {
+    return std::nullopt;
+  }
+  auto read =
+      std::make_shared<StatsRead>(ParseStatsRead(kernel_state_, buffer));
+  if (read->views.empty()) {
+    return std::nullopt;
+  }
+  XELOGD("XUserReadStats: {} users on {} views", read->users.size(),
+         read->views.size());
+  return RunRequest(overlapped_ptr, [this, read,
+                                     store = std::move(store)](Finish finish) {
+    std::vector<uint32_t> view_ids;
+    for (const StatsViewRows& rows : read->views) {
+      view_ids.push_back(rows.spec.view_id);
+    }
+    ReadLeaderboards(
+        kernel_state_, *store, view_ids,
+        [memory = memory_, read, finish](std::vector<StatsBoard> boards) {
+          for (size_t i = 0; i < boards.size(); ++i) {
+            StatsViewRows& rows = read->views[i];
+            rows = StatsRowsFor(read->users, rows.spec, std::move(boards[i]));
+          }
+          finish([memory, read] { return WriteStatsRead(memory, *read); });
+        });
+  });
+}
+
+X_HRESULT XgiApp::RunRequest(uint32_t overlapped_ptr,
+                             std::function<void(Finish finish)> start) {
+  if (overlapped_ptr) {
+    start([this, complete = kernel_state_->PendCancelableOverlapped(
+                     overlapped_ptr)](std::function<X_HRESULT()> write) {
+      complete([this, &write](uint32_t& extended_error, uint32_t& length) {
+        const auto completion = CompleteRequest(write());
+        extended_error = completion.extended_error;
+        length = completion.length;
+        return completion.result;
+      });
+    });
     return X_ERROR_IO_PENDING;
   }
-  auto done = std::make_shared<std::promise<X_HRESULT>>();
-  auto result = done->get_future();
-  directory->Search(
-      [write, done](std::vector<std::vector<uint8_t>> descriptions) {
-        done->set_value(write(std::move(descriptions)));
-      });
-  // A directory going away while this waits drops the search.
-  directory.reset();
-  kernel_state_->RunBlockingIo([&result] { result.wait(); },
-                               GuestScheduler::BlockingCallClass::kConcurrent);
-  try {
-    return result.get();
-  } catch (const std::future_error&) {
-    return X_E_FAIL;
-  }
+  return util::WaitForResult<X_HRESULT>(
+             kernel_state_,
+             [start = std::move(start)](std::function<void(X_HRESULT)> finish) {
+               start([finish =
+                          std::move(finish)](std::function<X_HRESULT()> write) {
+                 finish(write());
+               });
+             })
+      .value_or(X_E_FAIL);
 }
 
 // http://mb.mirage.org/bugzilla/xliveless/main.c
@@ -754,7 +845,9 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
       if (!session) {
         return X_E_INVALIDARG;
       }
-      return session->WriteStats(xuid);
+      return session->WriteStats(xuid,
+                                 xe::load_and_swap<uint32_t>(buffer + 0x10),
+                                 xe::load_and_swap<uint32_t>(buffer + 0x14));
     }
     case 0x000B0026: {
       const uint32_t session_ptr = xe::load_and_swap<uint32_t>(buffer + 0x0);
@@ -782,12 +875,12 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
       const uint32_t user_index = xe::load_and_swap<uint32_t>(buffer + 0x0);
       const uint32_t view_id = xe::load_and_swap<uint32_t>(buffer + 0x4);
       XELOGD("XUserResetStatsView({:08X}, {:08X})", user_index, view_id);
+      const auto* profile =
+          user_index < XUserMaxUserCount
+              ? kernel_state_->xam_state()->GetUserProfile(user_index)
+              : nullptr;
       // XUserResetStatsViewAllUsers names no user.
       if (user_index != 0xFFFFFFFF) {
-        const auto* profile =
-            user_index < XUserMaxUserCount
-                ? kernel_state_->xam_state()->GetUserProfile(user_index)
-                : nullptr;
         if (!profile ||
             profile->signin_state() !=
                 static_cast<uint32_t>(SignInState::SignedInToLive)) {
@@ -798,53 +891,29 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
         // Live isn't connected.
         return 0x80150005;
       }
-      // No leaderboard keeps the view so there is nothing to reset.
+      // Only players can replace their records, so one for all users does
+      // nothing.
+      const auto store = profile ? GetLeaderboards(kernel_state_) : nullptr;
+      if (store && store->Reset(LeaderboardPlayer(*profile), view_id)) {
+        XELOGI("Leaderboards: view {:08X} reset for {}", view_id,
+               profile->name());
+      }
       return X_E_SUCCESS;
     }
     case 0x000B0021: {
       assert_true(!buffer_length || buffer_length == 0x1C);
-      const uint32_t title_id = xe::load_and_swap<uint32_t>(buffer + 0x0);
-      const uint32_t xuid_count = xe::load_and_swap<uint32_t>(buffer + 0x4);
-      const uint32_t xuids_ptr = xe::load_and_swap<uint32_t>(buffer + 0x8);
-      const uint32_t spec_count = xe::load_and_swap<uint32_t>(buffer + 0xC);
-      const uint32_t specs_ptr = xe::load_and_swap<uint32_t>(buffer + 0x10);
-      const uint32_t results_size = xe::load_and_swap<uint32_t>(buffer + 0x14);
-      const uint32_t results_ptr = xe::load_and_swap<uint32_t>(buffer + 0x18);
-      XELOGD("XUserReadStats({:08X}, {}, {:08X}, {:08X})", title_id, spec_count,
-             results_size, results_ptr);
       if (!LiveConnected(kernel_state_)) {
         // Live isn't connected.
         return 0x80150005;
       }
-      // No leaderboard keeps stats so each user reads back unranked.
-      const auto* specs =
-          memory_
-              ->TranslateVirtual<const XUserStatsEnumerator::XUSER_STATS_SPEC*>(
-                  specs_ptr);
-      std::vector<StatsSpec> stats_specs(spec_count);
-      for (uint32_t i = 0; i < spec_count; ++i) {
-        stats_specs[i].view_id = specs[i].ViewId;
-        const xe::be<uint16_t>* column_ids = specs[i].rgwColumnIds;
-        stats_specs[i].column_ids.assign(column_ids,
-                                         column_ids + specs[i].NumColumnIds);
+      // Without leaderboards each user reads back unranked.
+      StatsRead read = ParseStatsRead(kernel_state_, buffer);
+      XELOGD("XUserReadStats: no leaderboards for {} users on {} views",
+             read.users.size(), read.views.size());
+      for (StatsViewRows& rows : read.views) {
+        rows = StatsRowsFor(read.users, rows.spec, {});
       }
-      const auto* xuids =
-          memory_->TranslateVirtual<const xe::be<uint64_t>*>(xuids_ptr);
-      std::vector<StatsUser> users(xuid_count);
-      for (uint32_t i = 0; i < xuid_count; ++i) {
-        users[i].xuid = xuids[i];
-        if (const auto* profile =
-                kernel_state_->xam_state()->GetUserProfileLive(users[i].xuid)) {
-          users[i].gamertag = profile->name();
-        }
-      }
-      if (!WriteStatsResults(
-              stats_specs, users,
-              {memory_->TranslateVirtual<uint8_t*>(results_ptr), results_size},
-              results_ptr)) {
-        return X_E_INSUFFICIENT_BUFFER;
-      }
-      return X_E_SUCCESS;
+      return WriteStatsRead(memory_, read);
     }
     case 0x000B0036: {
       // Called after opening xbox live arcade and clicking on xbox live v5759

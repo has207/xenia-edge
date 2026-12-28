@@ -438,23 +438,31 @@ class TitleServerEnumerator final : public XStaticUntypedEnumerator {
   bool listed_ = false;
 };
 
+std::optional<uint64_t> ParseXuid(std::string_view text) {
+  if (text.starts_with("0x") || text.starts_with("0X")) {
+    text.remove_prefix(2);
+  }
+  uint64_t xuid = 0;
+  const auto parsed =
+      std::from_chars(text.data(), text.data() + text.size(), xuid, 16);
+  if (parsed.ec != std::errc() || parsed.ptr != text.data() + text.size()) {
+    return std::nullopt;
+  }
+  return xuid;
+}
+
 // What the profile titles know by |xuid| signs its relay store posts with,
 // kept in its folder from the first time.
 std::optional<net::nostr::Bytes32> RelayStoreSecret(KernelState* kernel_state,
                                                     std::string_view xuid) {
-  if (xuid.starts_with("0x") || xuid.starts_with("0X")) {
-    xuid.remove_prefix(2);
-  }
-  uint64_t value = 0;
-  const auto parsed =
-      std::from_chars(xuid.data(), xuid.data() + xuid.size(), value, 16);
-  if (parsed.ec != std::errc() || parsed.ptr != xuid.data() + xuid.size()) {
+  const auto value = ParseXuid(xuid);
+  if (!value) {
     return std::nullopt;
   }
   auto* profiles = kernel_state->xam_state()->profile_manager();
-  const UserProfile* profile = profiles->GetProfileLive(value);
+  const UserProfile* profile = profiles->GetProfileLive(*value);
   if (!profile) {
-    profile = profiles->GetProfile(value);
+    profile = profiles->GetProfile(*value);
   }
   if (!profile) {
     return std::nullopt;
@@ -498,6 +506,19 @@ std::optional<net::nostr::Bytes32> RelayStoreSecret(KernelState* kernel_state,
   return secret;
 }
 
+std::optional<net::Key> TitleLanKey(KernelState* kernel_state) {
+  auto module = kernel_state->GetExecutableModule();
+  xex2_opt_lan_key* lan_key = nullptr;
+  if (!module ||
+      !module->xex_module()->GetOptHeader(XEX_HEADER_LAN_KEY, &lan_key) ||
+      !lan_key) {
+    return std::nullopt;
+  }
+  net::Key key;
+  std::copy_n(lan_key->key, key.size(), key.begin());
+  return key;
+}
+
 }  // namespace
 
 bool XNetEnabled() { return cvars::network_transport != "off"; }
@@ -522,17 +543,14 @@ std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state,
     return nullptr;
   }
   auto module = kernel_state->GetExecutableModule();
-  xex2_opt_lan_key* lan_key = nullptr;
   const xex2_opt_execution_info* execution =
       module ? module->xex_module()->opt_execution_info() : nullptr;
-  if (!execution ||
-      !module->xex_module()->GetOptHeader(XEX_HEADER_LAN_KEY, &lan_key) ||
-      !lan_key) {
+  const auto lan_key = TitleLanKey(kernel_state);
+  if (!execution || !lan_key) {
     XELOGE("XNet: the title has no LAN key");
     return nullptr;
   }
-  net::Key key;
-  std::copy_n(lan_key->key, key.size(), key.begin());
+  const net::Key& key = *lan_key;
   const bool cross_platform = CrossPlatformSystemLink(kernel_state);
   if (!cross_platform && CrossPlatformTitle(kernel_state)) {
     XELOGI(
@@ -622,6 +640,110 @@ std::shared_ptr<net::XNet> GetXNet(KernelState* kernel_state) {
     return nullptr;
   }
   return kernel_state->GetKernelModule<XamModule>("xam.xex")->xnet();
+}
+
+std::shared_ptr<net::LeaderboardStore> CreateLeaderboards(
+    KernelState* kernel_state, const net::XNet& xnet) {
+  auto relays = net::InternetRelays(xnet.transport());
+  const auto key = TitleLanKey(kernel_state);
+  if (!relays || !key) {
+    return nullptr;
+  }
+  net::LeaderboardStore::Config config;
+  config.relays = std::move(relays);
+  config.title_id = kernel_state->title_id();
+  config.title_secret.assign(key->begin(), key->end());
+  config.player_secret = [kernel_state](std::string_view player) {
+    return RelayStoreSecret(kernel_state, player);
+  };
+  config.player_file = [kernel_state](std::string_view player) {
+    return LeaderboardFile(kernel_state, player);
+  };
+  return std::make_shared<net::LeaderboardStore>(std::move(config));
+}
+
+std::shared_ptr<net::LeaderboardStore> GetLeaderboards(
+    KernelState* kernel_state) {
+  if (!XNetEnabled()) {
+    return nullptr;
+  }
+  return kernel_state->GetKernelModule<XamModule>("xam.xex")->leaderboards();
+}
+
+std::shared_ptr<net::LeaderboardStore> GetReadableLeaderboards(
+    KernelState* kernel_state, uint32_t title_id) {
+  if ((title_id && title_id != kernel_state->title_id()) ||
+      !LiveConnected(kernel_state)) {
+    return nullptr;
+  }
+  return GetLeaderboards(kernel_state);
+}
+
+void ReadLeaderboards(
+    KernelState* kernel_state, net::LeaderboardStore& store,
+    const std::vector<uint32_t>& view_ids,
+    std::function<void(std::vector<StatsBoard> boards)> done) {
+  struct Reading {
+    std::vector<StatsBoard> boards;
+    std::vector<std::optional<util::GameInfoDatabase::StatsView>> views;
+    size_t left;
+    std::function<void(std::vector<StatsBoard> boards)> done;
+  };
+  auto reading = std::make_shared<Reading>(
+      Reading{std::vector<StatsBoard>(view_ids.size()),
+              {},
+              view_ids.size(),
+              std::move(done)});
+  const auto* database = kernel_state->emulator()->game_info_database();
+  const auto players = LeaderboardPlayers(kernel_state);
+  for (size_t i = 0; i < view_ids.size(); ++i) {
+    const auto& view = reading->views.emplace_back(
+        database ? database->GetStatsView(view_ids[i]) : std::nullopt);
+    reading->boards[i].lowest_first = view && RanksLowestFirst(*view);
+  }
+  // Each comes on the store's thread, once every board above is set up.
+  for (size_t i = 0; i < view_ids.size(); ++i) {
+    store.Read(view_ids[i], players,
+               [reading, i, view_id = view_ids[i]](
+                   std::vector<net::Standing> standings, bool heard) {
+                 XELOGI("Leaderboards: view {:08X} has {} players{}", view_id,
+                        standings.size(), heard ? "" : ", no relay answered");
+                 const auto& view = reading->views[i];
+                 for (net::Standing& standing : standings) {
+                   if (view) {
+                     KeepViewColumns(*view, standing);
+                   } else {
+                     standing.columns.clear();
+                   }
+                 }
+                 reading->boards[i].standings = std::move(standings);
+                 if (--reading->left == 0) {
+                   reading->done(std::move(reading->boards));
+                 }
+               });
+  }
+}
+
+std::string LeaderboardPlayer(const UserProfile& profile) {
+  return fmt::format("{:016X}", profile.xuid());
+}
+
+std::vector<std::string> LeaderboardPlayers(KernelState* kernel_state) {
+  std::vector<std::string> players;
+  for (uint32_t i = 0; i < XUserMaxUserCount; ++i) {
+    const auto* profile = kernel_state->xam_state()->GetUserProfile(i);
+    if (profile && profile->IsLiveEnabled()) {
+      players.push_back(LeaderboardPlayer(*profile));
+    }
+  }
+  return players;
+}
+
+std::filesystem::path LeaderboardFile(KernelState* kernel_state,
+                                      std::string_view player) {
+  return kernel_state->xam_state()->profile_manager()->GetProfilePath(
+             ParseXuid(player).value_or(0)) /
+         "leaderboards" / fmt::format("{:08X}.jsonl", kernel_state->title_id());
 }
 
 std::vector<ListedTitleServer> ListTitleServers(KernelState* kernel_state) {

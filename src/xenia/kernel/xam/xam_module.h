@@ -28,6 +28,7 @@
 #include "xenia/kernel/xam/xam_task.h"
 #include "xenia/kernel/xam/xam_xhttp.h"
 #include "xenia/kernel/xam/xam_xnet.h"
+#include "xenia/net/leaderboard_store.h"
 #include "xenia/net/live_directory.h"
 #include "xenia/net/live_presence.h"
 #include "xenia/net/xnet.h"
@@ -66,6 +67,14 @@ class XamModule : public KernelModule {
   std::shared_ptr<net::XNet> started_xnet();
   // Serves Live sessions on the XNet from first use, see GetLiveDirectory.
   std::shared_ptr<net::LiveDirectory> live_directory();
+  // Opened on first use, see GetLeaderboards.
+  std::shared_ptr<net::LeaderboardStore> leaderboards();
+  // Has the relays take back the records of whoever is signed in to Live that
+  // they lost.
+  void RestoreLeaderboards();
+  // Sends the scores that are still pending, which waits for the relays a
+  // little.
+  void FinishLeaderboards();
   // Carries presence and invites over the LAN from when XNet starts. Never
   // waits on XNet, as presence changes under the global critical region.
   std::shared_ptr<net::PresenceBackend> presence_backend();
@@ -121,6 +130,7 @@ class XamModule : public KernelModule {
   bool xnet_started_ = false;
   std::shared_ptr<net::XNet> xnet_;
   std::shared_ptr<net::LiveDirectory> live_directory_;
+  std::shared_ptr<net::LeaderboardStore> leaderboards_;
   uint16_t system_link_port_ = net::secure::kSystemLinkPort;
   EthernetIntercept ethernet_intercept_;
   TaskPool task_pool_;

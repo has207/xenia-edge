@@ -9,6 +9,7 @@
 
 #include "xenia/kernel/xam/xam_module.h"
 
+#include <filesystem>
 #include <fstream>
 #include <iomanip>
 #include <sstream>
@@ -116,6 +117,7 @@ std::shared_ptr<net::XNet> XamModule::xnet() {
   // Users already signed in to Live show up on the LAN.
   if (started) {
     PublishPresence(kernel_state_);
+    RestoreLeaderboards();
   }
   return xnet;
 }
@@ -134,6 +136,44 @@ std::shared_ptr<net::LiveDirectory> XamModule::live_directory() {
     xnet->AddService(live_directory_);
   }
   return live_directory_;
+}
+
+std::shared_ptr<net::LeaderboardStore> XamModule::leaderboards() {
+  auto xnet = this->xnet();
+  {
+    std::lock_guard lock(xnet_mutex_);
+    if (leaderboards_ || !xnet) {
+      return leaderboards_;
+    }
+  }
+  // Made outside xnet_mutex_, as this takes the transport's own.
+  auto leaderboards = CreateLeaderboards(kernel_state_, *xnet);
+  std::lock_guard lock(xnet_mutex_);
+  // Not once XNet shut down.
+  if (!leaderboards_ && xnet == xnet_) {
+    leaderboards_ = std::move(leaderboards);
+  }
+  return leaderboards_;
+}
+
+void XamModule::RestoreLeaderboards() {
+  for (const std::string& player : LeaderboardPlayers(kernel_state_)) {
+    std::error_code error;
+    if (!std::filesystem::exists(LeaderboardFile(kernel_state_, player),
+                                 error)) {
+      continue;
+    }
+    if (auto store = leaderboards()) {
+      store->Restore(player);
+    }
+  }
+}
+
+void XamModule::FinishLeaderboards() {
+  // Destroyed once the mutex is released, as that waits.
+  std::shared_ptr<net::LeaderboardStore> leaderboards;
+  std::lock_guard lock(xnet_mutex_);
+  leaderboards = std::move(leaderboards_);
 }
 
 std::shared_ptr<net::PresenceBackend> XamModule::presence_backend() {
@@ -160,11 +200,13 @@ void XamModule::ShutdownXNet() {
     std::shared_ptr<net::XNet> xnet;
     std::shared_ptr<net::LiveDirectory> live_directory;
     std::shared_ptr<net::LivePresence> live_presence;
+    std::shared_ptr<net::LeaderboardStore> leaderboards;
     std::scoped_lock lock(xnet_mutex_, presence_mutex_);
     xnet_started_ = true;
     xnet = std::move(xnet_);
     live_directory = std::move(live_directory_);
     live_presence = std::move(live_presence_);
+    leaderboards = std::move(leaderboards_);
   }
   // Nobody's presence is heard until the next title's XNet starts.
   kernel_state_->emulator()->live_friends()->SetAllOffline(

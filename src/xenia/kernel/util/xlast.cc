@@ -378,6 +378,20 @@ std::string XLast::GetFriendlyName(uint32_t id) const {
       .value();
 }
 
+std::string XLast::GetStatsViewFriendlyName(uint32_t id) const {
+  if (!HasXLast()) {
+    return {};
+  }
+  const std::string xpath = fmt::format(
+      "/XboxLiveSubmissionProject/GameConfigProject/StatsViews/StatsView[@id = "
+      "\"{}\"]",
+      id);
+  return parsed_xlast_->select_node(xpath.c_str())
+      .node()
+      .attribute("friendlyName")
+      .value();
+}
+
 std::vector<uint32_t> XLast::GetContextValueStringIds(
     uint32_t context_id) const {
   std::vector<uint32_t> string_ids;

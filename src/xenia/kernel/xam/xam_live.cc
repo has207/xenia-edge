@@ -84,6 +84,7 @@ void UpdateLiveConnection(KernelState* kernel_state) {
     if (changed) {
       ReportLiveConnection(kernel_state, online);
     }
+    xam->RestoreLeaderboards();
   } else {
     // Signing in to Live starts the title's XNet online, which needs the title
     // loaded. Starting it reports the connection.

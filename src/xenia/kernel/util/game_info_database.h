@@ -136,9 +136,14 @@ class GameInfoDatabase {
   std::optional<GameInfoDatabase::Achievement> GetAchievement(
       const uint32_t id) const;
   PropertyBag GetPropertyBag(const xam::PropertyBag& property_bag) const;
-  Field GetField(const xam::ViewFieldEntry& field_entry) const;
+  Field GetField(const xam::ViewFieldEntry& field_entry,
+                 XLanguage language) const;
   std::optional<GameInfoDatabase::StatsView> GetStatsView(
-      const uint32_t id) const;
+      const uint32_t id, XLanguage language = XLanguage::kInvalid) const;
+  // Stats view |id| in English, with what the XLAST names it and its columns
+  // where the title left the text to be written.
+  std::optional<GameInfoDatabase::StatsView> GetEnglishStatsView(
+      uint32_t id) const;
   Presence GetPresence() const;
   std::optional<GameInfoDatabase::PresenceMode> GetPresenceMode(
       const uint32_t context_value) const;

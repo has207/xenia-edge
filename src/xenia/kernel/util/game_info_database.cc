@@ -188,7 +188,7 @@ GameInfoDatabase::PropertyBag GameInfoDatabase::GetPropertyBag(
 }
 
 GameInfoDatabase::Field GameInfoDatabase::GetField(
-    const xam::ViewFieldEntry& field_entry) const {
+    const xam::ViewFieldEntry& field_entry, XLanguage language) const {
   Field field = {};
 
   field.property_id = field_entry.property_id;
@@ -198,7 +198,7 @@ GameInfoDatabase::Field GameInfoDatabase::GetField(
   field.ordinal = field_entry.ordinal;
   field.field_type = field_entry.field_type;
   field.format_type = field_entry.format_type;
-  field.name = GetLocalizedString(field_entry.string_id);
+  field.name = GetLocalizedString(field_entry.string_id, language);
 
   if (field.name.empty()) {
     field.name = xam::AttributeIdToName(field.attribute_id);
@@ -208,7 +208,7 @@ GameInfoDatabase::Field GameInfoDatabase::GetField(
 }
 
 std::optional<GameInfoDatabase::StatsView> GameInfoDatabase::GetStatsView(
-    const uint32_t id) const {
+    const uint32_t id, XLanguage language) const {
   if (!is_valid_) {
     return std::nullopt;
   }
@@ -238,20 +238,38 @@ std::optional<GameInfoDatabase::StatsView> GameInfoDatabase::GetStatsView(
   stats_view.view.shared_index = xdbf_stats_view->view_entry.shared_index;
 
   stats_view.view.name =
-      GetLocalizedString(xdbf_stats_view->view_entry.string_id);
+      GetLocalizedString(xdbf_stats_view->view_entry.string_id, language);
 
   for (const auto& column : xdbf_stats_view->shared_view.column_entries) {
-    stats_view.shared_view.column_entries.push_back(GetField(column));
+    stats_view.shared_view.column_entries.push_back(GetField(column, language));
   }
 
   for (const auto& row : xdbf_stats_view->shared_view.row_entries) {
-    stats_view.shared_view.row_entries.push_back(GetField(row));
+    stats_view.shared_view.row_entries.push_back(GetField(row, language));
   }
 
   stats_view.shared_view.properties =
       GetPropertyBag(xdbf_stats_view->shared_view.property_bag);
 
   return stats_view;
+}
+
+std::optional<GameInfoDatabase::StatsView>
+GameInfoDatabase::GetEnglishStatsView(uint32_t id) const {
+  auto view = GetStatsView(id, XLanguage::kEnglish);
+  if (!view) {
+    return std::nullopt;
+  }
+  if (view->view.name == kStringPlaceholder) {
+    view->view.name =
+        xlast_gamedata_ ? xlast_gamedata_->GetStatsViewFriendlyName(id) : "";
+  }
+  for (Field& column : view->shared_view.column_entries) {
+    if (column.name == kStringPlaceholder) {
+      column.name = GetAttributeName(column.property_id);
+    }
+  }
+  return view;
 }
 
 GameInfoDatabase::Presence GameInfoDatabase::GetPresence() const {

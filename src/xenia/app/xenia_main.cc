@@ -561,7 +561,15 @@ void EmulatorApp::OnDestroy() {
   // The profiler needs to shut down before the graphics context.
   Profiler::Shutdown();
 
-  // The exit below skips what tells other instances this one is going.
+  // The exit below skips what sends the last scores and tells other instances
+  // this one is going.
+  if (emulator_ && emulator_->kernel_state()) {
+    if (auto xam =
+            emulator_->kernel_state()->GetKernelModule<kernel::xam::XamModule>(
+                "xam.xex")) {
+      xam->FinishLeaderboards();
+    }
+  }
   net::LeaveInternet(std::chrono::seconds(1));
 
   // TODO(DrChat): Remove this code and do a proper exit.

@@ -59,6 +59,14 @@ uint32_t xeXamEnumerate(uint32_t handle, uint32_t flags, lpvoid_t buffer_ptr,
     return result;
   } else if (overlapped_ptr) {
     assert_true(!items_returned);
+    // One that waits for the network can't do that on the dispatch thread,
+    // which everything else overlapped needs too.
+    if (buffer_ptr && e->NeedsLoading()) {
+      e->Load(
+          [finish = kernel_state()->PendCancelableOverlapped(overlapped_ptr),
+           run] { finish(run); });
+      return X_ERROR_IO_PENDING;
+    }
     kernel_state()->CompleteOverlappedDeferredEx(run, overlapped_ptr);
     return X_ERROR_IO_PENDING;
   } else {

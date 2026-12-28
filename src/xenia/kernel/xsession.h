@@ -10,12 +10,14 @@
 #ifndef XENIA_KERNEL_XSESSION_H_
 #define XENIA_KERNEL_XSESSION_H_
 
+#include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
 #include <utility>
 #include <vector>
 
+#include "xenia/kernel/xam/leaderboards.h"
 #include "xenia/kernel/xam/live_sessions.h"
 #include "xenia/kernel/xobject.h"
 #include "xenia/net/xnet_secure.h"
@@ -111,10 +113,11 @@ class XSession : public XObject {
   // gets its info to pass on, or for no user the info passed on is taken.
   // Connections carry on under the new key.
   X_RESULT MigrateHost(uint32_t user_index, uint32_t info_ptr);
-  // XSessionWriteStats for |xuid|, or every member for 0. No leaderboard
-  // takes them, so they go nowhere.
-  X_RESULT WriteStats(uint64_t xuid);
-  // XSessionFlushStats, with no written stats to send.
+  // XSessionWriteStats of |view_count| XSESSION_VIEW_PROPERTIES for |xuid|, or
+  // for 0 the skills of every member, which go nowhere. Leaderboards get them
+  // with the next flush.
+  X_RESULT WriteStats(uint64_t xuid, uint32_t view_count, uint32_t views_ptr);
+  // XSessionFlushStats, which XSessionEnd does too.
   X_RESULT FlushStats();
   X_RESULT Modify(uint32_t flags, uint32_t max_public_slots,
                   uint32_t max_private_slots);
@@ -136,6 +139,11 @@ class XSession : public XObject {
     bool private_slot = false;
   };
 
+  // What titles wrote to views, by the member's XUID and the view.
+  using ViewStats = std::map<uint64_t, std::map<uint32_t, xam::WrittenStats>>;
+
+  // Adds |stats| to the leaderboards. Not under mutex_.
+  void PublishStats(const ViewStats& stats);
   // A context of the user who created the session, 0 when unset.
   uint32_t CreatorContext(uint32_t id) const;
   // The rest expect mutex_ held.
@@ -168,6 +176,8 @@ class XSession : public XObject {
   XSESSION_INFO info_{};
   std::vector<Member> members_;
   bool listed_ = false;
+  // Not flushed yet.
+  ViewStats stats_;
   // Local users whose presence the session sets.
   std::vector<uint32_t> presence_users_;
 };
