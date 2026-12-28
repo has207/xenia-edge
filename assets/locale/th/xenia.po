@@ -2018,17 +2018,21 @@ msgstr "ไม่ต้องแสดงข้อความนี้อีก
 msgid "Network Usage"
 msgstr "การใช้งานเครือข่าย"
 
-#: src/xenia/app/emulator_window.cc:2577
+#: src/xenia/app/emulator_window.cc:2611
 msgid ""
 "In order to support online multiplayer features, Xenia Edge connects to several public servers on the internet. These are called Nostr relays and are used to facilitate matchmaking to find other players online in each game. The app also uses these to identify games with players who are currently online.\n"
 "\n"
 "Like any server you connect to, the relays can see your IP address. As can the players with whom you establish an online session, as Live connections are P2P. Simply checking how many players are online does not connect to other players.\n"
+"\n"
+"Scores from games with Live leaderboards are posted to the relays along with your gamertag, where anyone can see them.\n"
 "\n"
 "To play only on your local network and not connect to the public servers, turn on network_live_local_only. To turn off networking entirely set network_transport = \"off\"."
 msgstr ""
 "เพื่อรองรับฟีเจอร์ผู้เล่นหลายคนแบบออนไลน์ Xenia Edge จะเชื่อมต่อกับเซิร์ฟเวอร์สาธารณะหลายแห่งบนอินเทอร์เน็ต เซิร์ฟเวอร์เหล่านี้เรียกว่ารีเลย์ Nostr และใช้ช่วยในการจับคู่เพื่อค้นหาผู้เล่นคนอื่นที่ออนไลน์อยู่ในแต่ละเกม แอปยังใช้เซิร์ฟเวอร์เหล่านี้เพื่อระบุเกมที่มีผู้เล่นออนไลน์อยู่ในขณะนี้ด้วย\n"
 "\n"
 "เช่นเดียวกับเซิร์ฟเวอร์ใดๆ ที่คุณเชื่อมต่อ รีเลย์สามารถเห็นที่อยู่ IP ของคุณได้ ผู้เล่นที่คุณสร้างเซสชันออนไลน์ด้วยก็เห็นได้เช่นกัน เนื่องจากการเชื่อมต่อ Live เป็นแบบ P2P การตรวจสอบจำนวนผู้เล่นที่ออนไลน์เพียงอย่างเดียวจะไม่เชื่อมต่อกับผู้เล่นคนอื่น\n"
+"\n"
+"คะแนนจากเกมที่มีลีดเดอร์บอร์ด Live จะถูกโพสต์ไปยังรีเลย์พร้อมกับ Gamertag ของคุณ ซึ่งใครๆ ก็สามารถเห็นได้\n"
 "\n"
 "หากต้องการเล่นบนเครือข่ายท้องถิ่นเท่านั้นและไม่เชื่อมต่อกับเซิร์ฟเวอร์สาธารณะ ให้เปิด network_live_local_only หากต้องการปิดระบบเครือข่ายทั้งหมด ให้ตั้งค่า network_transport = \"off\""
 

@@ -2616,6 +2616,8 @@ void EmulatorWindow::ShowNetworkNotice() {
         "As can the players with whom you establish an online session, as Live "
         "connections are P2P. Simply checking how many players are online does "
         "not connect to other players.\n\n"
+        "Scores from games with Live leaderboards are posted to the relays "
+        "along with your gamertag, where anyone can see them.\n\n"
         "To play only on your local network and not connect to the public "
         "servers, turn on network_live_local_only. To turn off networking "
         "entirely set network_transport = \"off\".");
