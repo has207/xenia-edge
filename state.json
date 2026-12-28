@@ -18,6 +18,10 @@
         {
           "date": "2026-12-27",
           "ok": true
+        },
+        {
+          "date": "2026-12-28",
+          "ok": true
         }
       ],
       "operator": "9fec72d579baaa772af9e71e638b529215721ace6e0f8320725ecbf9f77f85b1",
@@ -40,6 +44,10 @@
         },
         {
           "date": "2026-12-27",
+          "ok": true
+        },
+        {
+          "date": "2026-12-28",
           "ok": true
         }
       ],
@@ -65,6 +73,10 @@
         {
           "date": "2026-12-27",
           "ok": true
+        },
+        {
+          "date": "2026-12-28",
+          "ok": true
         }
       ],
       "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
@@ -88,6 +100,10 @@
         {
           "date": "2026-12-27",
           "ok": true
+        },
+        {
+          "date": "2026-12-28",
+          "ok": true
         }
       ],
       "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
@@ -110,6 +126,10 @@
         },
         {
           "date": "2026-12-27",
+          "ok": true
+        },
+        {
+          "date": "2026-12-28",
           "ok": true
         }
       ],
@@ -138,10 +158,16 @@
           "date": "2026-12-27",
           "ok": false,
           "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings"
+        },
+        {
+          "date": "2026-12-28",
+          "ok": false,
+          "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings"
         }
       ],
       "operator": "b707d6be7fd9cc9e1aee83e81c3994156cfcf74ded5b09111930fdeeeb5a0c20",
-      "wasListed": true
+      "wasListed": true,
+      "problemSince": "2026-12-28"
     },
     "wss://relay.ditto.pub": {
       "status": "listed",
@@ -160,6 +186,10 @@
         },
         {
           "date": "2026-12-27",
+          "ok": true
+        },
+        {
+          "date": "2026-12-28",
           "ok": true
         }
       ],
@@ -185,6 +215,10 @@
         {
           "date": "2026-12-27",
           "ok": true
+        },
+        {
+          "date": "2026-12-28",
+          "ok": true
         }
       ],
       "wasListed": true
@@ -205,6 +239,10 @@
         },
         {
           "date": "2026-12-27",
+          "ok": true
+        },
+        {
+          "date": "2026-12-28",
           "ok": true
         }
       ],
@@ -235,6 +273,10 @@
         {
           "date": "2026-12-27",
           "ok": true
+        },
+        {
+          "date": "2026-12-28",
+          "ok": true
         }
       ],
       "operator": "8b0548c57067522b615b19aa1e0f2693571d5f68724eb7eab009af03d0e2ccab",
@@ -263,6 +305,10 @@
         {
           "date": "2026-12-27",
           "ok": true
+        },
+        {
+          "date": "2026-12-28",
+          "ok": true
         }
       ],
       "operator": "16bce6ed5b498e1f794a6d2f1b494e08f6f188a41733d4915eec6c2520b39ac7",
@@ -284,6 +330,10 @@
         },
         {
           "date": "2026-12-27",
+          "ok": true
+        },
+        {
+          "date": "2026-12-28",
           "ok": true
         }
       ],
@@ -391,108 +441,114 @@
     "maxFailures": 5
   },
   "run": {
-    "time": "2026-12-27T16:24:47.748Z",
+    "time": "2026-12-28T20:14:01.724Z",
     "counted": true,
     "results": {
       "wss://nos.lol": {
         "ok": true,
         "reason": "",
         "notes": [
-          "707 notes/h, 58 authors",
-          "361 ms"
+          "667 notes/h, 85 authors",
+          "273 ms"
         ]
       },
       "wss://nostr.mom": {
         "ok": true,
         "reason": "",
         "notes": [
-          "308 notes/h, 60 authors",
-          "385 ms"
+          "390 notes/h, 68 authors",
+          "286 ms"
         ]
       },
       "wss://offchain.pub": {
         "ok": true,
         "reason": "",
         "notes": [
-          "598 notes/h, 50 authors",
-          "104 ms"
+          "750 notes/h, 26 authors",
+          "140 ms"
         ]
       },
       "wss://nostr.bitcoiner.social": {
         "ok": true,
         "reason": "",
         "notes": [
-          "430 notes/h, 88 authors",
-          "139 ms"
+          "357 notes/h, 54 authors",
+          "119 ms"
         ]
       },
       "wss://relay.nostr.net": {
         "ok": true,
         "reason": "",
         "notes": [
-          "672 notes/h, 64 authors",
-          "313 ms"
+          "732 notes/h, 61 authors",
+          "236 ms"
         ]
       },
       "wss://yabu.me": {
         "ok": false,
         "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings",
         "notes": [
-          "153 notes/h, 47 authors",
-          "235 ms"
+          "84 notes/h, 44 authors",
+          "192 ms"
         ]
       },
       "wss://relay.ditto.pub": {
         "ok": true,
         "reason": "",
         "notes": [
-          "2222 notes/h, 70 authors",
-          "68 ms"
+          "2880 notes/h, 80 authors",
+          "47 ms"
         ]
       },
       "wss://relay.snort.social": {
         "ok": true,
         "reason": "",
         "notes": [
-          "2057 notes/h, 50 authors",
-          "100 ms"
+          "3711 notes/h, 57 authors",
+          "108 ms"
         ]
       },
       "wss://relay.primal.net": {
         "ok": true,
         "reason": "",
         "notes": [
-          "3910 notes/h, 20 authors",
-          "208 ms"
+          "4533 notes/h, 47 authors",
+          "249 ms"
         ]
       },
       "wss://nostr.wecsats.io": {
         "ok": true,
         "reason": "",
         "notes": [
-          "167 notes/h, 91 authors",
-          "177 ms"
+          "246 notes/h, 91 authors",
+          "186 ms"
         ]
       },
       "wss://strfry.jeannesbryan.my.id": {
         "ok": true,
         "reason": "",
         "notes": [
-          "34 notes/h, 30 authors",
-          "418 ms"
+          "56 notes/h, 37 authors",
+          "396 ms"
         ]
       },
       "wss://bridge.tagomago.me": {
         "ok": true,
         "reason": "",
         "notes": [
-          "33 notes/h, 42 authors",
-          "167 ms"
+          "56 notes/h, 40 authors",
+          "241 ms"
         ]
       }
     }
   },
   "log": [
+    {
+      "time": "2026-12-28T20:14:01.724Z",
+      "changes": [
+        "wss://yabu.me is to be removed: rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings"
+      ]
+    },
     {
       "time": "2026-12-24T06:05:20.984Z",
       "changes": [
