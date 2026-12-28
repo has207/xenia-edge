@@ -262,8 +262,10 @@ TEST_CASE("Rejects malformed relay messages", "[nostr]") {
            "[\"OK\",\"" + id.substr(2) + "\",true,\"\"]",
            std::string(R"(["EVENT","sub",{"id":"00"}])"),
            std::string(R"(["EVENT","sub"])"),
+           // Deep enough to overflow the stack of a recursive parser.
+           std::string(1000000, '['),
        }) {
-    INFO(text);
+    INFO(text.substr(0, 100));
     CHECK_FALSE(ParseRelayMessage(text));
   }
   // A tag that isn't all strings.

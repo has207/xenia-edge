@@ -390,7 +390,8 @@ std::string CloseMessage(std::string_view subscription) {
 
 std::optional<RelayMessage> ParseRelayMessage(std::string_view text) {
   rapidjson::Document document;
-  document.Parse(text.data(), text.size());
+  // Iterative, as nesting too deep would overflow the stack otherwise.
+  document.Parse<rapidjson::kParseIterativeFlag>(text.data(), text.size());
   if (document.HasParseError() || !document.IsArray() || document.Empty() ||
       !document[0].IsString()) {
     return std::nullopt;
