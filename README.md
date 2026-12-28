@@ -16,9 +16,9 @@ Releases
 --------
 [Latest](https://github.com/has207/xenia-edge/releases/latest) ◦ [All](https://github.com/has207/xenia-edge/releases)
 
-Live Sessions
--------------
-[Live Sessions Dashboard](https://has207.github.io/xenia-edge/sessions/)
+Online Play
+-----------
+[Live Sessions Dashboard](https://has207.github.io/xenia-edge/sessions/) ◦ [Leaderboards Dashboard](https://has207.github.io/xenia-edge/leaderboards/)
 
 Discord
 -------
@@ -31,7 +31,7 @@ FAQ
   A: Edge doesn't use Xbox Live servers, Edge instances find and connect to each other directly instead. Live multiplayer works on the local network and over the internet with the default settings and a signed-in profile, which games then see as connected to Xbox Live. Profiles made in Edge are Live-enabled, an older one needs ```Live Enabled``` checked in ```Profile/<your gamertag>/Edit...```. Public sessions show up in the game's own matchmaking for players anywhere, and the [Live sessions page](https://has207.github.io/xenia-edge/sessions/) (also under ```Help/Live sessions...```) and the players online count in the game library show which games people are playing right now. To play with friends, invite them from a Discord chat: with the Discord desktop app running and Discord Rich Presence turned on. If you already have friends to play with use your own server, or find people to play with in the [Xenia Edge Discord](https://discord.com/channels/1580815544154595380/1580816339029725404). The **+** button in the chat offers an invite while your session has room, private sessions included. Accepting starts the game on their end and joins your session, as long as the game is in their library and they have run Edge at least once. Edge asks your router to forward the ports it needs with UPnP. If two players still can't connect, the log says why, usually a strict NAT on one side that turning on UPnP on the router or forwarding a port fixes. To keep your sessions on the local network set ```network_live_local_only = true```. Live only connects Edge instances and can't reach real consoles, for those see System Link below.
 
 - Q: Are Xbox Live parties and voice chat supported?<br>
-  A: No, Edge doesn't emulate parties or voice, so neither party chat nor in-game voice chat works. Use Discord instead: a Discord call with the people you're playing with stays up across games the way party chat did, and you can invite them to your session from the same chat.
+  A: In-game voice chat works, party chat doesn't. To set up a headset, choose a microphone, an output or both under ```Voice/Headset```, or under Voice Chat in the Guide menu while playing. Games then see it on the first controller. In place of party chat use Discord: a Discord call with the people you're playing with stays up across games the way party chat did, and you can invite them to your session from the same chat.
 
 - Q: How to use System Link?<br>
   A: System Link works without any configuration with other Edge instances on the same network, using the default ```network_transport = "tunnel"```. If that's all you care about you can stop reading here. To play with real consoles, or System Link over the internet, you need [XLink Kai](https://www.teamxlink.co.uk/), which is the only way Edge can reach consoles. Run the Kai engine somewhere on your network, most likely the same PC you're running Xenia on, and set Network Mode to ```kai``` in the settings (```network_transport = "kai"```). For remote players, add each other as friends in the Kai Engine interface, or all join the same Kai arena for the game. On RGH/JTAG consoles you have to disable the Nova plugin in Aurora as that replaces normal System Link on the console. Kai can also run on another machine, which needs "Allow remote DDS connections" in its settings and ```network_kai_engine = $IP_OF_PC_RUNNING_KAI``` on every Edge instance, but again you don't *need* Kai for Edge-only play on one network. Shadowrun, Lost Planet Colonies, Aliens: Colonial Marines and Universe at War: Earth Assault can also play System Link with consoles and Windows PCs on the local network with ```systemlink_cross_platform = true```.

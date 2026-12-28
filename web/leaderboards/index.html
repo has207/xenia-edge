@@ -1,0 +1,538 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Xenia Edge leaderboards</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7f9;
+    --card: #ffffff;
+    --text: #1b1f24;
+    --muted: #5b6573;
+    --line: #dfe3e8;
+    --accent: #107c10;
+    --warn: #b7791f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #111418;
+      --card: #1a1f25;
+      --text: #e6e9ed;
+      --muted: #96a0ad;
+      --line: #2b323b;
+      --accent: #4cc24c;
+      --warn: #e0a84a;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 960px; margin: 0 auto; padding: 32px 20px 48px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  a { color: var(--accent); }
+  .back { display: inline-block; margin-bottom: 12px; font-size: 14px; }
+  .heading { display: flex; align-items: center; gap: 14px; margin-bottom: 20px; }
+  .heading .cover { width: 48px; height: 67px; }
+  .heading h1 { margin: 0; }
+  .summary { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
+  .stat {
+    flex: 1 1 140px;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    padding: 12px 16px;
+  }
+  .stat b { display: block; font-size: 26px; font-variant-numeric: tabular-nums; }
+  .stat span { color: var(--muted); font-size: 13px; }
+  #search {
+    display: block;
+    width: 100%;
+    margin-bottom: 12px;
+    padding: 9px 14px;
+    background: var(--card);
+    color: var(--text);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    font: inherit;
+  }
+  #search[hidden] { display: none; }
+  #search:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .scroll { overflow-x: auto; }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    background: var(--card);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    overflow: hidden;
+  }
+  th, td { padding: 8px 14px; text-align: left; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: none; }
+  th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .id { color: var(--muted); font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
+  .title { display: flex; align-items: center; gap: 12px; }
+  .label { display: grid; }
+  .cover {
+    flex: none;
+    width: 40px;
+    height: 56px;
+    border-radius: 4px;
+    object-fit: cover;
+    background: var(--line);
+  }
+  .muted { color: var(--muted); }
+  .note { margin: 0 0 10px; color: var(--muted); font-size: 13px; }
+  .empty {
+    background: var(--card);
+    border: 1px dashed var(--line);
+    border-radius: 10px;
+    padding: 32px 16px;
+    text-align: center;
+    color: var(--muted);
+  }
+  footer { margin-top: 24px; color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <div id="page">
+    <div id="top"></div>
+    <input id="search" type="search" autocomplete="off" spellcheck="false" hidden>
+    <div id="list"></div>
+  </div>
+  <footer id="status">Connecting to the relays…</footer>
+</main>
+<script src="../common.js"></script>
+<script>
+"use strict";
+
+// LeaderboardStore's kStandingKind, a player's standing on a board of a title.
+const STANDING_KIND = 33537;
+const ID = /^[0-9A-F]{8}$/;
+const MAX_NAME = 64;
+const MAX_GAMERTAG = 15;
+const MAX_COLUMNS = 64;
+// How many players of a board are shown.
+const TOP = 100;
+
+// The title shown, all of them without one.
+const selected = (() => {
+  const id = new URLSearchParams(location.search).get("id")?.toUpperCase();
+  return ID.test(id ?? "") ? id : null;
+})();
+// Every standing, by its player's key and board. Players have another key for
+// each title.
+const records = new Map();
+const scheduleRender = scheduler(render);
+// Not drawn again with the rest, so it keeps its focus while someone types.
+const search = document.getElementById("search");
+
+// |text| as a 64-bit integer, null for anything else.
+function integer(text) {
+  if (typeof text !== "string" || !/^-?[0-9]{1,19}$/.test(text)) {
+    return null;
+  }
+  const number = BigInt(text);
+  return BigInt.asIntN(64, number) === number ? number : null;
+}
+
+// What |content| says of a player, null for an empty record, which resets
+// them, or one Xenia Edge didn't write.
+function readStanding(content) {
+  let record;
+  try {
+    record = JSON.parse(content);
+  } catch {
+    return null;
+  }
+  if (typeof record?.view !== "string" || typeof record.gamertag !== "string" ||
+      !Array.isArray(record.columns)) {
+    return null;
+  }
+  // Players without one have no rank.
+  const rating = integer(record.rating);
+  if (rating === null && record.rating !== undefined) {
+    return null;
+  }
+  const columns = new Map();
+  for (const column of record.columns.slice(0, MAX_COLUMNS)) {
+    const value = typeof column?.value === "number" ? column.value
+                                                    : integer(column?.value);
+    if (!Number.isInteger(column?.id) || typeof column.name !== "string" ||
+        value === null) {
+      return null;
+    }
+    columns.set(column.id, {
+      name: clip(column.name.trim(), MAX_NAME),
+      hidden: column.hidden === true,
+      value,
+    });
+  }
+  return {
+    board: clip(record.view.trim(), MAX_NAME),
+    hidden: record.hidden === true,
+    lowestFirst: record.lowest_first === true,
+    gamertag: clip(record.gamertag.trim(), MAX_GAMERTAG),
+    rating,
+    columns,
+  };
+}
+
+function received(event) {
+  const title = tag(event, "t")?.[1];
+  const board = tag(event, "d")?.[1];
+  if (event.kind !== STANDING_KIND || !ID.test(title) || !ID.test(board) ||
+      (selected && title !== selected)) {
+    return;
+  }
+  const key = `${event.pubkey}:${board}`;
+  const kept = records.get(key);
+  // NIP-01 keeps the newest, then the lowest id.
+  if (kept && (event.created_at < kept.created_at ||
+               (event.created_at === kept.created_at && event.id >= kept.id))) {
+    return;
+  }
+  records.set(key, {
+    id: event.id,
+    created_at: event.created_at,
+    player: event.pubkey,
+    title,
+    board,
+    standing: readStanding(event.content),
+  });
+  scheduleRender();
+}
+
+// What most of |values| are, so no single player names a board.
+function common(values) {
+  const counts = new Map();
+  for (const value of values) {
+    counts.set(value, (counts.get(value) || 0) + 1);
+  }
+  let most;
+  for (const [value, count] of counts) {
+    if (count > (counts.get(most) || 0)) {
+      most = value;
+    }
+  }
+  return most;
+}
+
+// The boards of each title that has any, without those the title hides.
+function boards() {
+  const titles = new Map();
+  for (const record of records.values()) {
+    if (!record.standing) {
+      continue;
+    }
+    const title = titles.get(record.title) || new Map();
+    const board = title.get(record.board) || [];
+    board.push(record);
+    title.set(record.board, board);
+    titles.set(record.title, title);
+  }
+  for (const [title, found] of titles) {
+    for (const [id, players] of found) {
+      const standings = players.map((record) => record.standing);
+      if (common(standings.map((standing) => standing.hidden))) {
+        found.delete(id);
+        continue;
+      }
+      const lowestFirst = common(standings.map((s) => s.lowestFirst));
+      found.set(id, {
+        id,
+        name: common(standings.map((s) => s.board).filter(Boolean)) ||
+              `Board ${parseInt(id, 16)}`,
+        lowestFirst,
+        players: rank(players, lowestFirst),
+        newest: Math.max(...players.map((record) => record.created_at)),
+      });
+    }
+    if (!found.size) {
+      titles.delete(title);
+    }
+  }
+  return titles;
+}
+
+// |players| in the order Xenia Edge ranks them, those without a rating last.
+function rank(players, lowestFirst) {
+  return players.sort((a, b) => {
+    const [first, second] = [a.standing.rating, b.standing.rating];
+    if (first === null || second === null) {
+      return (first === null) - (second === null);
+    }
+    if (first !== second) {
+      return (first < second) === lowestFirst ? -1 : 1;
+    }
+    return a.created_at - b.created_at || (a.player < b.player ? -1 : 1);
+  });
+}
+
+const number = (value) =>
+    value === null ? "–" : value.toLocaleString(undefined,
+                                                { maximumFractionDigits: 3 });
+
+function link(text, href) {
+  const element = document.createElement("a");
+  element.href = href;
+  element.textContent = text;
+  return element;
+}
+
+function back(text, href) {
+  const element = link(`‹ ${text}`, href);
+  element.className = "back";
+  return element;
+}
+
+// The title's art, |name| and ID.
+function titleLabel(id, name) {
+  const element = document.createElement("div");
+  element.className = "title";
+  const label = document.createElement("span");
+  label.className = "label";
+  const code = document.createElement("span");
+  code.className = "id";
+  code.textContent = id;
+  label.append(name, code);
+  element.append(cover(id), label);
+  return element;
+}
+
+function heading(text) {
+  const element = document.createElement("h1");
+  element.textContent = text;
+  return element;
+}
+
+function summary(...stats) {
+  const element = document.createElement("div");
+  element.className = "summary";
+  element.append(...stats);
+  return element;
+}
+
+function scrollable(content) {
+  const element = document.createElement("div");
+  element.className = "scroll";
+  element.append(content);
+  return element;
+}
+
+const titleName = (id) => names[id] || "Unknown title";
+const nothing = (text) => empty(loading() ? "Reading the relays…" : text);
+
+// Those of |rows| whose |text| has every word searched for. Offers to search
+// for |what| if there are any rows.
+function searched(rows, what, text) {
+  search.hidden = !rows.length;
+  search.placeholder = `Search ${what}`;
+  search.setAttribute("aria-label", search.placeholder);
+  const words = search.value.toLowerCase().split(/\s+/).filter(Boolean);
+  return rows.filter((row) => {
+    const within = text(row).toLowerCase();
+    return words.every((word) => within.includes(word));
+  });
+}
+
+// Every title with scores.
+function renderTitles(top, list, titles) {
+  const rows = [...titles].map(([id, found]) => {
+    const all = [...found.values()];
+    return {
+      id,
+      boards: found.size,
+      players: new Set(all.flatMap((board) =>
+          board.players.map((record) => record.player))).size,
+      scores: all.reduce((sum, board) => sum + board.players.length, 0),
+      newest: Math.max(...all.map((board) => board.newest)),
+    };
+  }).sort((a, b) => b.players - a.players || b.newest - a.newest);
+  const total = (name) => rows.reduce((sum, row) => sum + row[name], 0);
+  const title = document.createElement("div");
+  title.className = "heading";
+  title.append(heading("Leaderboards"));
+  top.append(back("Live sessions", "../sessions/index.html"), title,
+             summary(stat(number(rows.length), "titles"),
+                     stat(number(total("boards")), "boards"),
+                     stat(number(total("scores")), "scores")));
+  const shown = searched(rows, "titles",
+                         (row) => `${titleName(row.id)} ${row.id}`);
+  if (!shown.length) {
+    list.append(nothing(rows.length ? "No titles match." : "No scores yet."));
+    return;
+  }
+  const element = table([["Title"], ["Boards", "num"], ["Players", "num"],
+                         ["Newest score", "num"]]);
+  const body = element.createTBody();
+  for (const row of shown) {
+    const tr = body.insertRow();
+    tr.insertCell().append(
+        titleLabel(row.id, link(titleName(row.id), `?id=${row.id}`)));
+    cell(tr, number(row.boards), "num");
+    cell(tr, number(row.players), "num");
+    cell(tr, ago(row.newest), "num");
+  }
+  list.append(scrollable(element));
+}
+
+// The boards of the title shown.
+function renderBoards(list, found) {
+  const boards = [...found.keys()].sort().map((id) => found.get(id));
+  const shown = searched(boards, "boards", (board) => board.name);
+  if (!shown.length) {
+    list.append(nothing(boards.length ? "No boards match."
+                                      : "No scores for this title yet."));
+    return;
+  }
+  const element = table([["Board"], ["Players", "num"], ["First place"],
+                         ["Rating", "num"], ["Newest score", "num"]]);
+  const body = element.createTBody();
+  for (const board of shown) {
+    const [first] = board.players;
+    const tr = body.insertRow();
+    tr.insertCell().append(link(board.name, `#${board.id}`));
+    cell(tr, number(board.players.length), "num");
+    const ranked = first.standing.rating !== null;
+    cell(tr, ranked ? first.standing.gamertag : "–", ranked ? "" : "muted");
+    cell(tr, number(first.standing.rating), "num");
+    cell(tr, ago(board.newest), "num");
+  }
+  list.append(scrollable(element));
+}
+
+// Everyone on |board|, with the columns the title shows.
+function renderBoard(list, board) {
+  const players = board.players.map((record, index) => ({ record, index }));
+  const shown = searched(players, "players",
+                         ({ record }) => record.standing.gamertag);
+  if (!shown.length) {
+    list.append(nothing("No players match."));
+    return;
+  }
+  const columns = new Map();
+  for (const { standing } of board.players) {
+    for (const [id, column] of standing.columns) {
+      const same = columns.get(id) || [];
+      same.push(column);
+      columns.set(id, same);
+    }
+  }
+  for (const [id, same] of columns) {
+    // Few players having one is likely someone making it up.
+    if (same.length * 2 < board.players.length ||
+        common(same.map((column) => column.hidden))) {
+      columns.delete(id);
+    }
+  }
+  const ids = [...columns.keys()].sort((a, b) => a - b);
+  const note = document.createElement("p");
+  note.className = "note";
+  note.textContent = `${board.lowestFirst ? "Lowest" : "Highest"} rating first`;
+  const element = table([
+    ["Rank", "num"], ["Player"], ["Rating", "num"],
+    ...ids.map((id) => [
+      common(columns.get(id).map((column) => column.name).filter(Boolean)) ||
+          `Column ${id}`,
+      "num",
+    ]),
+    ["Scored", "num"],
+  ]);
+  const body = element.createTBody();
+  for (const { record, index } of shown.slice(0, TOP)) {
+    const { gamertag, rating, columns: values } = record.standing;
+    const tr = body.insertRow();
+    cell(tr, rating === null ? "–" : number(index + 1), "num");
+    // Tells apart players with the same gamertag.
+    cell(tr, gamertag || "–").title = `Key ${record.player.slice(0, 12)}`;
+    cell(tr, number(rating), "num");
+    for (const id of ids) {
+      cell(tr, number(values.get(id)?.value ?? null), "num");
+    }
+    cell(tr, ago(record.created_at), "num");
+  }
+  list.append(note, scrollable(element));
+  const more = shown.length - TOP;
+  if (more > 0) {
+    const rest = document.createElement("p");
+    rest.className = "note";
+    rest.textContent = `and ${plural(more, "more player")}`;
+    list.append(rest);
+  }
+}
+
+// The title shown and its boards, or the one the address names.
+function renderTitle(top, list, found) {
+  const board = found.get(location.hash.slice(1));
+  const title = document.createElement("div");
+  title.className = "heading";
+  title.append(titleLabel(selected, heading(board ? board.name
+                                                  : titleName(selected))));
+  top.append(board ? back(titleName(selected), "#")
+                   : back("Leaderboards", "index.html"), title);
+  const shown = board ? [board] : [...found.values()];
+  const players = new Set(shown.flatMap((each) =>
+      each.players.map((record) => record.player)));
+  const newest = Math.max(...shown.map((each) => each.newest));
+  top.append(summary(
+      ...(board ? [] : [stat(number(found.size), "boards")]),
+      stat(number(players.size), "players"),
+      stat(shown.length ? ago(newest) : "–", "newest score")));
+  if (board) {
+    renderBoard(list, board);
+  } else {
+    renderBoards(list, found);
+  }
+}
+
+function render() {
+  const page = document.getElementById("page");
+  // Rendering again keeps the link in focus.
+  const focused = page.contains(document.activeElement)
+      ? document.activeElement.getAttribute("href") : null;
+  const top = document.getElementById("top");
+  const list = document.getElementById("list");
+  top.replaceChildren();
+  list.replaceChildren();
+  const titles = boards();
+  if (selected) {
+    document.title = `${titleName(selected)} · Xenia Edge leaderboards`;
+    renderTitle(top, list, titles.get(selected) || new Map());
+  } else {
+    renderTitles(top, list, titles);
+  }
+  document.getElementById("status").textContent = connectedText() +
+      " Scores are what each player's copy of Xenia Edge posts, in the " +
+      "game's own numbers. Updates as players score.";
+  if (focused) {
+    page.querySelector(`a[href="${focused}"]`)?.focus({ preventScroll: true });
+  }
+}
+
+loadTitles(scheduleRender);
+read({
+  standings: {
+    kinds: [STANDING_KIND],
+    ...(selected ? { "#t": [selected] } : {}),
+  },
+}, { received, changed: scheduleRender });
+search.addEventListener("input", scheduleRender);
+addEventListener("hashchange", () => {
+  search.value = "";
+  scrollTo(0, 0);
+  scheduleRender();
+});
+render();
+// Keeps the ages current.
+setInterval(scheduleRender, 30000);
+</script>
+</body>
+</html>

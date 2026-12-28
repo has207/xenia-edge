@@ -34,7 +34,8 @@
     font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
   }
   main { max-width: 880px; margin: 0 auto; padding: 32px 20px 48px; }
-  h1 { font-size: 22px; margin: 0 0 20px; }
+  h1 { font-size: 22px; margin: 0; }
+  .heading { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; margin-bottom: 20px; }
   .summary { display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px; }
   .stat {
     flex: 1 1 140px;
@@ -158,7 +159,10 @@
 </head>
 <body>
 <main>
-  <h1>Live sessions</h1>
+  <div class="heading">
+    <h1>Live sessions</h1>
+    <a href="../leaderboards/index.html">Leaderboards</a>
+  </div>
   <div class="summary">
     <div class="stat"><b id="titles">0</b><span>titles</span></div>
     <div class="stat"><b id="sessions">0</b><span>sessions</span></div>
