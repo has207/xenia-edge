@@ -67,6 +67,9 @@ bool Matches(const Filter& filter, const Event& event) {
   if (filter.since && event.created_at < *filter.since) {
     return false;
   }
+  if (filter.until && event.created_at > *filter.until) {
+    return false;
+  }
   for (const auto& query : filter.tags) {
     const bool tagged =
         std::any_of(event.tags.begin(), event.tags.end(), [&](const auto& tag) {
@@ -151,8 +154,11 @@ struct RelayPool::State {
 
   explicit State(Timing timing) : timing(timing) {}
 
-  void Deliver(std::string_view subscription, const Event& event);
-  void EndOfStored(std::string_view subscription, std::string_view relay);
+  void Deliver(std::string_view subscription, std::string_view relay,
+               const Event& event);
+  // Runs |handler| of |subscription|, if it has that, with |relay|.
+  void Tell(std::string_view subscription, std::string_view relay,
+            std::function<void(std::string_view relay)> Handlers::* handler);
   const mbedtls_ssl_config* Tls() {
     if (!tls) {
       tls = std::make_unique<TlsConfig>();
@@ -551,10 +557,10 @@ class RelayPool::Relay {
     }
     switch (message->type) {
       case RelayMessage::Type::kEvent:
-        pool_.Deliver(message->subscription, message->event);
+        pool_.Deliver(message->subscription, text_, message->event);
         break;
       case RelayMessage::Type::kEndOfStored:
-        pool_.EndOfStored(message->subscription, text_);
+        pool_.Tell(message->subscription, text_, &Handlers::end_of_stored);
         break;
       case RelayMessage::Type::kOk:
         unanswered_.erase(message->event_id);
@@ -589,7 +595,7 @@ class RelayPool::Relay {
       SubscribeAgain(*id);
     }
     // The handler may unsubscribe.
-    pool_.EndOfStored(name, text_);
+    pool_.Tell(name, text_, &Handlers::closed);
   }
 
   void SubscribeAgain(RelayPool::SubscriptionId id) {
@@ -733,7 +739,8 @@ class RelayPool::Relay {
   bool refused_ = false;
 };
 
-void RelayPool::State::Deliver(std::string_view name, const Event& event) {
+void RelayPool::State::Deliver(std::string_view name, std::string_view relay,
+                               const Event& event) {
   const auto id = ParseSubscriptionName(name);
   const auto found = id ? subscriptions.find(*id) : subscriptions.end();
   if (found == subscriptions.end()) {
@@ -742,8 +749,13 @@ void RelayPool::State::Deliver(std::string_view name, const Event& event) {
   auto& subscription = found->second;
   if (!std::any_of(
           subscription.filters.begin(), subscription.filters.end(),
-          [&](const Filter& filter) { return Matches(filter, event); }) ||
-      subscription.seen.contains(event.id) || !Verify(event)) {
+          [&](const Filter& filter) { return Matches(filter, event); })) {
+    return;
+  }
+  if (subscription.handlers.sent) {
+    subscription.handlers.sent(relay, event);
+  }
+  if (subscription.seen.contains(event.id) || !Verify(event)) {
     return;
   }
   if (subscription.seen_order.size() == kMaxSeen) {
@@ -758,15 +770,17 @@ void RelayPool::State::Deliver(std::string_view name, const Event& event) {
   }
 }
 
-void RelayPool::State::EndOfStored(std::string_view name,
-                                   std::string_view relay) {
+void RelayPool::State::Tell(
+    std::string_view name, std::string_view relay,
+    std::function<void(std::string_view relay)> Handlers::* handler) {
   const auto id = ParseSubscriptionName(name);
   const auto found = id ? subscriptions.find(*id) : subscriptions.end();
   if (found == subscriptions.end()) {
     return;
   }
-  if (const auto handler = found->second.handlers.end_of_stored) {
-    handler(relay);
+  // A copy, since it may unsubscribe.
+  if (const auto run = found->second.handlers.*handler) {
+    run(relay);
   }
 }
 

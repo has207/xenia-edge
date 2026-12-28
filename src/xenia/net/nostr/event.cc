@@ -371,6 +371,10 @@ std::string RequestMessage(std::string_view subscription,
       key("since");
       out += std::to_string(*filter.since);
     }
+    if (filter.until) {
+      key("until");
+      out += std::to_string(*filter.until);
+    }
     if (filter.limit) {
       key("limit");
       out += std::to_string(*filter.limit);

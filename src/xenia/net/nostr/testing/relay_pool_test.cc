@@ -8,8 +8,10 @@
  */
 
 #include <chrono>
+#include <functional>
 #include <memory>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -29,17 +31,32 @@ using namespace std::chrono_literals;
 struct Heard {
   std::mutex mutex;
   std::vector<Event> events;
+  // Who sent something.
+  std::multiset<std::string, std::less<>> senders;
   std::vector<std::string> ends;
+  std::vector<std::string> closes;
 
   RelayPool::Handlers Handlers() {
-    return {[this](const Event& event) {
-              std::lock_guard lock(mutex);
-              events.push_back(event);
-            },
-            [this](std::string_view relay) {
-              std::lock_guard lock(mutex);
-              ends.emplace_back(relay);
-            }};
+    return {.event =
+                [this](const Event& event) {
+                  std::lock_guard lock(mutex);
+                  events.push_back(event);
+                },
+            .sent =
+                [this](std::string_view relay, const Event&) {
+                  std::lock_guard lock(mutex);
+                  senders.emplace(relay);
+                },
+            .end_of_stored =
+                [this](std::string_view relay) {
+                  std::lock_guard lock(mutex);
+                  ends.emplace_back(relay);
+                },
+            .closed =
+                [this](std::string_view relay) {
+                  std::lock_guard lock(mutex);
+                  closes.emplace_back(relay);
+                }};
   }
   size_t event_count() {
     std::lock_guard lock(mutex);
@@ -48,6 +65,10 @@ struct Heard {
   size_t end_count() {
     std::lock_guard lock(mutex);
     return ends.size();
+  }
+  size_t close_count() {
+    std::lock_guard lock(mutex);
+    return closes.size();
   }
 };
 
@@ -102,6 +123,8 @@ TEST_CASE("Events reach subscribers once through every relay", "[nostr]") {
   CHECK(heard.event_count() == 1);
   std::lock_guard lock(heard.mutex);
   CHECK(heard.events[0] == offer);
+  CHECK(heard.senders.count(first.url()) == 1);
+  CHECK(heard.senders.count(second.url()) == 1);
 }
 
 TEST_CASE("Events that don't match or verify are dropped", "[nostr]") {
@@ -131,6 +154,8 @@ TEST_CASE("Events that don't match or verify are dropped", "[nostr]") {
   CHECK(heard.event_count() == 1);
   std::lock_guard lock(heard.mutex);
   CHECK(heard.events[0] == good);
+  // Only what matches, but whether it verifies or not.
+  CHECK(heard.senders.size() == 3);
 }
 
 TEST_CASE("Events by authors a filter doesn't name are dropped", "[nostr]") {
@@ -197,6 +222,9 @@ TEST_CASE("Subscriptions a relay closes come back", "[nostr]") {
 
   relay.Refuse("rate-limited: slow down");
   REQUIRE(WaitFor([&] { return relay.requests().size() >= 4; }));
+  CHECK(heard.close_count() >= 3);
+  // It didn't send all it has those times.
+  CHECK(heard.end_count() == 1);
   relay.Allow();
   const auto keys = Keys::Generate();
   int published = 0;
@@ -221,13 +249,13 @@ TEST_CASE("Subscriptions a relay blocks wait for the next connection",
   REQUIRE(WaitFor([&] { return relay.requests().size() == 1; }));
   std::this_thread::sleep_for(200ms);
   CHECK(relay.requests().size() == 1);
-  // It has nothing to send.
-  CHECK(heard.end_count() == 1);
+  CHECK(heard.close_count() == 1);
+  CHECK(heard.end_count() == 0);
 
   relay.Allow();
   relay.DropConnections();
   REQUIRE(WaitFor([&] { return relay.requests().size() == 2; }));
-  REQUIRE(WaitFor([&] { return heard.end_count() == 2; }));
+  REQUIRE(WaitFor([&] { return heard.end_count() == 1; }));
 }
 
 TEST_CASE("A closed subscription doesn't come back once it's gone", "[nostr]") {

@@ -500,6 +500,7 @@ struct RelayStore::State {
       }
       found->second.ended.emplace(relay);
     };
+    handlers.closed = handlers.end_of_stored;
     return config.relays->Subscribe(std::move(filters), handlers);
   }
 

@@ -268,14 +268,18 @@ void SessionListings::Search(std::function<void(Details details)> done) {
   auto& watch = state->watch.emplace();
   watch.started = Clock::now();
   // The handlers wait for the lock so they find the watch.
-  watch.subscription = state->relays.Subscribe(
-      {filter}, {[state](const nostr::Event& event) { state->Received(event); },
-                 [state](std::string_view relay) {
-                   std::lock_guard lock(state->mutex);
-                   if (state->watch) {
-                     state->watch->ended.emplace(relay);
-                   }
-                 }});
+  nostr::RelayPool::Handlers handlers;
+  handlers.event = [state](const nostr::Event& event) {
+    state->Received(event);
+  };
+  handlers.end_of_stored = [state](std::string_view relay) {
+    std::lock_guard lock(state->mutex);
+    if (state->watch) {
+      state->watch->ended.emplace(relay);
+    }
+  };
+  handlers.closed = handlers.end_of_stored;
+  watch.subscription = state->relays.Subscribe({filter}, std::move(handlers));
 }
 
 void SessionListings::Tick() {

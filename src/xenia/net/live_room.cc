@@ -683,10 +683,9 @@ LiveRoom::LiveRoom(nostr::RelayPool& relays, std::span<const uint8_t> secret,
   filter.since = Now() - kFreshSeconds;
   State* state = state_.get();
   state->subscription = relays.Subscribe(
-      {filter}, {[state](const nostr::Event& event) {
-                   state->Post([state, event] { state->Received(event); });
-                 },
-                 {}});
+      {filter}, {.event = [state](const nostr::Event& event) {
+        state->Post([state, event] { state->Received(event); });
+      }});
   state->thread = std::thread([state] { state->Run(); });
 }
 

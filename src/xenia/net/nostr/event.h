@@ -85,6 +85,8 @@ struct Filter {
   std::vector<PublicKey> authors;
   std::vector<std::pair<char, std::vector<std::string>>> tags;
   std::optional<int64_t> since;
+  // Inclusive, as |since| is.
+  std::optional<int64_t> until;
   // How many of the newest stored events relays send, not what comes after.
   std::optional<size_t> limit;
 };
