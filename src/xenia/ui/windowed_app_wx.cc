@@ -83,18 +83,18 @@ void SuppressMacAutoMenuItems();
 void ActivateMacApp();
 #endif
 
-bool XeniaWxApp::OnInit() {
-  // Skip wxApp::OnInit() — its default implementation parses argv with a
-  // parser that doesn't know our cvars and would reject them. We do our own
-  // parsing below, after the WindowedApp is constructed and can supply its
-  // positional options.
+WxWindowedAppHost::WxWindowedAppHost() = default;
+WxWindowedAppHost::~WxWindowedAppHost() = default;
 
+bool WxWindowedAppHost::ParseCommandLine() {
+  if (command_line_parsed_) {
+    return true;
+  }
+  command_line_parsed_ = true;
+
+  // The WindowedApp supplies the positional options.
   app_context_ = std::make_unique<WxWindowedAppContext>();
   app_ = GetWindowedAppCreator()(*app_context_);
-
-#if XE_PLATFORM_MAC
-  SuppressMacAutoMenuItems();
-#endif
 
 #if XE_PLATFORM_WIN32
   // Use GetCommandLineW so Unicode paths in positional args survive.
@@ -102,6 +102,23 @@ bool XeniaWxApp::OnInit() {
                                      app_->GetPositionalOptions(), nullptr)) {
     return false;
   }
+#else
+  cvar::ParseLaunchArguments(g_argc, g_argv, app_->GetPositionalOptionsUsage(),
+                             app_->GetPositionalOptions());
+#endif
+  return true;
+}
+
+bool WxWindowedAppHost::Initialize(wxAppConsole& wx_app) {
+  if (!ParseCommandLine()) {
+    return false;
+  }
+
+#if XE_PLATFORM_MAC
+  SuppressMacAutoMenuItems();
+#endif
+
+#if XE_PLATFORM_WIN32
   if (xe::IsUnattended()) {
     // Windows shows no error dialog for a crash nobody is there to close.
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX |
@@ -116,8 +133,6 @@ bool XeniaWxApp::OnInit() {
     xe::AttachConsole();
   }
 #else
-  cvar::ParseLaunchArguments(g_argc, g_argv, app_->GetPositionalOptionsUsage(),
-                             app_->GetPositionalOptions());
   xe::InitializeLogging(app_->GetName());
   XELOGI("Build: "
 #ifdef XE_BUILD_VERSION
@@ -138,7 +153,7 @@ bool XeniaWxApp::OnInit() {
 
 #if XE_PLATFORM_WIN32
   // Opt into UXTheme dark mode when the system is in dark theme.
-  MSWEnableDarkMode();
+  static_cast<wxApp&>(wx_app).MSWEnableDarkMode();
 #endif
 
   // Don't popup dialog boxes for wx warnings (e.g. libpng iCCP profile
@@ -152,8 +167,8 @@ bool XeniaWxApp::OnInit() {
   std::string id(app_->GetTitle());
   std::transform(id.begin(), id.end(), id.begin(),
                  [](unsigned char c) { return std::tolower(c); });
-  SetAppName(wxString::FromUTF8(id));
-  SetVendorName(wxString::FromUTF8(app_->GetName()));
+  wx_app.SetAppName(wxString::FromUTF8(id));
+  wx_app.SetVendorName(wxString::FromUTF8(app_->GetName()));
 
   if (!app_->OnInitialize()) {
     return false;
@@ -166,7 +181,7 @@ bool XeniaWxApp::OnInit() {
   return true;
 }
 
-int XeniaWxApp::OnExit() {
+void WxWindowedAppHost::Shutdown() {
   if (app_) {
     app_->InvokeOnDestroy();
     app_.reset();
@@ -178,9 +193,25 @@ int XeniaWxApp::OnExit() {
 #else
   xe::ShutdownLogging();
 #endif
+}
 
+// Neither calls the wx OnInit() - its default implementation parses argv with a
+// parser that doesn't know our cvars and would reject them.
+bool XeniaWxApp::OnInit() { return host_->Initialize(*this); }
+
+int XeniaWxApp::OnExit() {
+  host_->Shutdown();
   return wxApp::OnExit();
 }
+
+#if XE_PLATFORM_LINUX
+bool XeniaWxConsoleApp::OnInit() { return host_->Initialize(*this); }
+
+int XeniaWxConsoleApp::OnExit() {
+  host_->Shutdown();
+  return wxAppConsole::OnExit();
+}
+#endif
 
 }  // namespace ui
 }  // namespace xe

@@ -12,6 +12,7 @@
 #include <wx/dirdlg.h>
 #include <wx/filedlg.h>
 
+#include "xenia/base/logging.h"
 #include "xenia/base/platform.h"
 #include "xenia/ui/window_wx.h"
 
@@ -72,7 +73,11 @@ wxString WxFilePicker::BuildWildcard() const {
 bool WxFilePicker::Show(Window* parent_window) {
   wxWindow* parent = nullptr;
   if (parent_window) {
-    auto* wx_window = static_cast<WxWindow*>(parent_window);
+    auto* wx_window = dynamic_cast<WxWindow*>(parent_window);
+    if (!wx_window) {
+      XELOGW("No window to show the file picker over");
+      return false;
+    }
     parent = wx_window->frame();
   }
 

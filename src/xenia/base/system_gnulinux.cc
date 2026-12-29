@@ -12,6 +12,7 @@
 #include <stdlib.h>
 
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 #include <fstream>
 #include <string>
@@ -23,10 +24,10 @@
 
 // Forward-declared instead of pulling in <SDL3/SDL.h> — xenia-base must not
 // drag SDL onto its include path, and only the dlsym() cast needs the type.
-// Flags and signature are stable across SDL2/3.
+// Flags and signature are those of SDL3.
 namespace {
-using SDL_ShowSimpleMessageBox_fn = int (*)(uint32_t flags, const char* title,
-                                            const char* message, void* window);
+using SDL_ShowSimpleMessageBox_fn = bool (*)(uint32_t flags, const char* title,
+                                             const char* message, void* window);
 using SDL_OpenURL_fn = bool (*)(const char* url);
 using SDL_GetError_fn = const char* (*)();
 constexpr uint32_t kSDL_MessageBoxError = 0x00000010;
@@ -108,7 +109,10 @@ void ShowSimpleMessageBox(SimpleMessageBoxType type, std::string_view message) {
           flags = kSDL_MessageBoxError;
           break;
       }
-      pSDL_ShowSimpleMessageBox(flags, title, message_copy, NULL);
+      if (!pSDL_ShowSimpleMessageBox(flags, title, message_copy, NULL)) {
+        // Such as with no display to show it on.
+        std::fprintf(stderr, "%s: %s\n", title, message_copy);
+      }
     }
     dlclose(libsdl);
   }
