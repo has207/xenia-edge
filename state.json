@@ -22,6 +22,10 @@
         {
           "date": "2026-12-28",
           "ok": true
+        },
+        {
+          "date": "2026-12-29",
+          "ok": true
         }
       ],
       "operator": "9fec72d579baaa772af9e71e638b529215721ace6e0f8320725ecbf9f77f85b1",
@@ -48,6 +52,10 @@
         },
         {
           "date": "2026-12-28",
+          "ok": true
+        },
+        {
+          "date": "2026-12-29",
           "ok": true
         }
       ],
@@ -77,6 +85,10 @@
         {
           "date": "2026-12-28",
           "ok": true
+        },
+        {
+          "date": "2026-12-29",
+          "ok": true
         }
       ],
       "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
@@ -104,6 +116,10 @@
         {
           "date": "2026-12-28",
           "ok": true
+        },
+        {
+          "date": "2026-12-29",
+          "ok": true
         }
       ],
       "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
@@ -130,6 +146,10 @@
         },
         {
           "date": "2026-12-28",
+          "ok": true
+        },
+        {
+          "date": "2026-12-29",
           "ok": true
         }
       ],
@@ -163,6 +183,11 @@
           "date": "2026-12-28",
           "ok": false,
           "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings"
+        },
+        {
+          "date": "2026-12-29",
+          "ok": false,
+          "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings"
         }
       ],
       "operator": "b707d6be7fd9cc9e1aee83e81c3994156cfcf74ded5b09111930fdeeeb5a0c20",
@@ -190,6 +215,10 @@
         },
         {
           "date": "2026-12-28",
+          "ok": true
+        },
+        {
+          "date": "2026-12-29",
           "ok": true
         }
       ],
@@ -219,6 +248,10 @@
         {
           "date": "2026-12-28",
           "ok": true
+        },
+        {
+          "date": "2026-12-29",
+          "ok": true
         }
       ],
       "wasListed": true
@@ -243,6 +276,10 @@
         },
         {
           "date": "2026-12-28",
+          "ok": true
+        },
+        {
+          "date": "2026-12-29",
           "ok": true
         }
       ],
@@ -277,6 +314,10 @@
         {
           "date": "2026-12-28",
           "ok": true
+        },
+        {
+          "date": "2026-12-29",
+          "ok": true
         }
       ],
       "operator": "8b0548c57067522b615b19aa1e0f2693571d5f68724eb7eab009af03d0e2ccab",
@@ -309,6 +350,10 @@
         {
           "date": "2026-12-28",
           "ok": true
+        },
+        {
+          "date": "2026-12-29",
+          "ok": true
         }
       ],
       "operator": "16bce6ed5b498e1f794a6d2f1b494e08f6f188a41733d4915eec6c2520b39ac7",
@@ -334,6 +379,10 @@
         },
         {
           "date": "2026-12-28",
+          "ok": true
+        },
+        {
+          "date": "2026-12-29",
           "ok": true
         }
       ],
@@ -441,103 +490,103 @@
     "maxFailures": 5
   },
   "run": {
-    "time": "2026-12-28T20:14:01.724Z",
+    "time": "2026-12-29T17:27:06.593Z",
     "counted": true,
     "results": {
       "wss://nos.lol": {
         "ok": true,
         "reason": "",
         "notes": [
-          "667 notes/h, 85 authors",
-          "273 ms"
+          "629 notes/h, 69 authors",
+          "244 ms"
         ]
       },
       "wss://nostr.mom": {
         "ok": true,
         "reason": "",
         "notes": [
-          "390 notes/h, 68 authors",
-          "286 ms"
+          "300 notes/h, 61 authors",
+          "246 ms"
         ]
       },
       "wss://offchain.pub": {
         "ok": true,
         "reason": "",
         "notes": [
-          "750 notes/h, 26 authors",
-          "140 ms"
+          "538 notes/h, 80 authors",
+          "57 ms"
         ]
       },
       "wss://nostr.bitcoiner.social": {
         "ok": true,
         "reason": "",
         "notes": [
-          "357 notes/h, 54 authors",
-          "119 ms"
+          "425 notes/h, 72 authors",
+          "109 ms"
         ]
       },
       "wss://relay.nostr.net": {
         "ok": true,
         "reason": "",
         "notes": [
-          "732 notes/h, 61 authors",
-          "236 ms"
+          "741 notes/h, 66 authors",
+          "265 ms"
         ]
       },
       "wss://yabu.me": {
         "ok": false,
         "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings",
         "notes": [
-          "84 notes/h, 44 authors",
-          "192 ms"
+          "168 notes/h, 43 authors",
+          "242 ms"
         ]
       },
       "wss://relay.ditto.pub": {
         "ok": true,
         "reason": "",
         "notes": [
-          "2880 notes/h, 80 authors",
-          "47 ms"
+          "2169 notes/h, 66 authors",
+          "73 ms"
         ]
       },
       "wss://relay.snort.social": {
         "ok": true,
         "reason": "",
         "notes": [
-          "3711 notes/h, 57 authors",
-          "108 ms"
+          "1343 notes/h, 34 authors",
+          "89 ms"
         ]
       },
       "wss://relay.primal.net": {
         "ok": true,
         "reason": "",
         "notes": [
-          "4533 notes/h, 47 authors",
-          "249 ms"
+          "3750 notes/h, 16 authors",
+          "199 ms"
         ]
       },
       "wss://nostr.wecsats.io": {
         "ok": true,
         "reason": "",
         "notes": [
-          "246 notes/h, 91 authors",
-          "186 ms"
+          "250 notes/h, 87 authors",
+          "307 ms"
         ]
       },
       "wss://strfry.jeannesbryan.my.id": {
         "ok": true,
         "reason": "",
         "notes": [
-          "56 notes/h, 37 authors",
-          "396 ms"
+          "94 notes/h, 37 authors",
+          "420 ms"
         ]
       },
       "wss://bridge.tagomago.me": {
         "ok": true,
         "reason": "",
         "notes": [
-          "56 notes/h, 40 authors",
-          "241 ms"
+          "34 notes/h, 41 authors",
+          "178 ms"
         ]
       }
     }
