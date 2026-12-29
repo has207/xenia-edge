@@ -596,6 +596,16 @@ struct GetViewportInfoArgs {
 void GetHostViewportInfo(GetViewportInfoArgs* XE_RESTRICT args,
                          ViewportInfo& viewport_info_out);
 
+// Adds the constant part of the guest polygon offset to the depth of everything
+// drawn with a viewport calculated by GetHostViewportInfo with the same args.
+// The unit of the host depth bias is up to the implementation, and with a
+// floating-point depth buffer, it gets smaller closer to 0. If false is
+// returned, the constant part must be in the host depth bias.
+bool ApplyConstantPolygonOffsetToViewport(const RegisterFile& regs,
+                                          const GetViewportInfoArgs& args,
+                                          bool primitive_polygonal,
+                                          ViewportInfo& viewport_info);
+
 struct alignas(16) Scissor {
   // Offset from render target UV = 0 to +UV.
   uint32_t offset[2];

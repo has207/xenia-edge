@@ -674,14 +674,15 @@ class VulkanCommandProcessor final : public CommandProcessor {
     viz_predicate_buffer_failed_ = false;
   }
 
-  void UpdateDynamicState(const draw_util::ViewportInfo& viewport_info,
-                          bool primitive_polygonal,
-                          reg::RB_DEPTHCONTROL normalized_depth_control,
-                          uint32_t draw_resolution_scale_x,
-                          uint32_t draw_resolution_scale_y,
-                          bool depth_bias_in_pixel_shader,
-                          bool window_offset_in_edram,
-                          uint32_t alpha_7e3_companion_blends);
+  // Whether the unit of the host depth bias is exact and the same at every
+  // depth.
+  bool IsDepthBiasForceUnorm() const;
+  void UpdateDynamicState(
+      const draw_util::ViewportInfo& viewport_info, bool primitive_polygonal,
+      reg::RB_DEPTHCONTROL normalized_depth_control,
+      uint32_t draw_resolution_scale_x, uint32_t draw_resolution_scale_y,
+      bool depth_bias_in_pixel_shader, bool depth_bias_constant_in_viewport,
+      bool window_offset_in_edram, uint32_t alpha_7e3_companion_blends);
   void UpdateSystemConstantValues(
       bool primitive_polygonal,
       const PrimitiveProcessor::ProcessingResult& primitive_processing_result,

@@ -48,11 +48,9 @@ DEFINE_bool(
     "Vulkan");
 
 DEFINE_bool(vulkan_depth_bias_force_unorm, true,
-            "Apply the depth bias in constant units on float depth buffers "
-            "where VK_EXT_depth_bias_control supports it, so the bias keeps "
-            "its absolute size at every depth. Otherwise, the bias unit of a "
-            "float depth buffer shrinks with the depth, and decals may "
-            "Z-fight, especially with reversed depth.",
+            "Use VK_EXT_depth_bias_control, where supported, to keep the "
+            "constant depth bias the same size at every depth. Otherwise, "
+            "it's added to the depth range of the viewport where possible.",
             "Vulkan");
 
 namespace xe {
@@ -4323,11 +4321,15 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
     previous_viewport_info_args_ = gviargs;
     previous_viewport_info_ = viewport_info;
   }
+  const bool depth_bias_constant_in_viewport =
+      !apply_host_depth_polygon_offset && !IsDepthBiasForceUnorm() &&
+      draw_util::ApplyConstantPolygonOffsetToViewport(
+          regs, gviargs, primitive_polygonal, viewport_info);
   // Update dynamic graphics pipeline state.
   UpdateDynamicState(viewport_info, primitive_polygonal,
                      normalized_depth_control, draw_resolution_scale_x,
                      draw_resolution_scale_y, apply_host_depth_polygon_offset,
-                     window_offset_tiles != 0,
+                     depth_bias_constant_in_viewport, window_offset_tiles != 0,
                      pipeline->alpha_7e3_companion_blends);
 
   auto vgt_draw_initiator = regs.Get<reg::VGT_DRAW_INITIATOR>();
@@ -6541,12 +6543,21 @@ void VulkanCommandProcessor::DestroyScratchBuffer() {
                                          scratch_buffer_memory_);
 }
 
+bool VulkanCommandProcessor::IsDepthBiasForceUnorm() const {
+  const ui::vulkan::VulkanDevice::Properties& device_properties =
+      GetVulkanDevice()->properties();
+  return cvars::vulkan_depth_bias_force_unorm &&
+         device_properties.depthBiasControl &&
+         device_properties.leastRepresentableValueForceUnormRepresentation &&
+         device_properties.depthBiasExact;
+}
+
 void VulkanCommandProcessor::UpdateDynamicState(
     const draw_util::ViewportInfo& viewport_info, bool primitive_polygonal,
     reg::RB_DEPTHCONTROL normalized_depth_control,
     uint32_t draw_resolution_scale_x, uint32_t draw_resolution_scale_y,
-    bool depth_bias_in_pixel_shader, bool window_offset_in_edram,
-    uint32_t alpha_7e3_companion_blends) {
+    bool depth_bias_in_pixel_shader, bool depth_bias_constant_in_viewport,
+    bool window_offset_in_edram, uint32_t alpha_7e3_companion_blends) {
 #if XE_GPU_FINE_GRAINED_DRAW_SCOPES
   SCOPE_profile_cpu_f("gpu");
 #endif  // XE_GPU_FINE_GRAINED_DRAW_SCOPES
@@ -6610,13 +6621,7 @@ void VulkanCommandProcessor::UpdateDynamicState(
   SetScissor(scissor_rect);
 
   // Depth bias.
-  const ui::vulkan::VulkanDevice::Properties& device_properties =
-      GetVulkanDevice()->properties();
-  const bool depth_bias_force_unorm =
-      cvars::vulkan_depth_bias_force_unorm &&
-      device_properties.depthBiasControl &&
-      device_properties.leastRepresentableValueForceUnormRepresentation &&
-      device_properties.depthBiasExact;
+  const bool depth_bias_force_unorm = IsDepthBiasForceUnorm();
   float depth_bias_constant_factor, depth_bias_slope_factor;
   if (depth_bias_in_pixel_shader) {
     depth_bias_constant_factor = 0.0f;
@@ -6634,6 +6639,9 @@ void VulkanCommandProcessor::UpdateDynamicState(
       // With a constant bias unit, the host 0...0.5 depth range no longer
       // lowers the exponent (see kD3D10PolygonOffsetFactorFloat24).
       depth_bias_constant_factor *= 0.5f;
+    }
+    if (depth_bias_constant_in_viewport) {
+      depth_bias_constant_factor = 0.0f;
     }
     // With non-square resolution scaling, make sure the worst-case impact is
     // reverted (slope only along the scaled axis), thus max. Per-draw scale

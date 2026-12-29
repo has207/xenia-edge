@@ -246,7 +246,8 @@ class MetalCommandProcessor : public CommandProcessor,
   // Fixed-function depth/stencil state (mirrors Vulkan dynamic state).
   void ApplyDepthStencilState(bool primitive_polygonal,
                               reg::RB_DEPTHCONTROL normalized_depth_control);
-  void ApplyRasterizerState(bool primitive_polygonal);
+  void ApplyRasterizerState(bool primitive_polygonal,
+                            bool depth_bias_constant_in_viewport);
 
   // Draw setup.
 
@@ -256,8 +257,10 @@ class MetalCommandProcessor : public CommandProcessor,
       const Shader& vertex_shader,
       Shader::HostVertexShaderType host_vertex_shader_type,
       const RegisterFile& regs);
-  void ComputeDrawViewportInfo(const RegisterFile& regs,
+  // Returns whether the constant depth bias is in the viewport.
+  bool ComputeDrawViewportInfo(const RegisterFile& regs,
                                const Shader* pixel_shader,
+                               bool primitive_polygonal,
                                reg::RB_DEPTHCONTROL normalized_depth_control,
                                draw_util::ViewportInfo& viewport_info_out);
   void ApplyViewportAndScissor(const RegisterFile& regs,

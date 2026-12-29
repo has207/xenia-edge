@@ -813,6 +813,66 @@ void GetHostViewportInfo(GetViewportInfoArgs* XE_RESTRICT args,
   }
 }
 
+bool ApplyConstantPolygonOffsetToViewport(const RegisterFile& regs,
+                                          const GetViewportInfoArgs& args,
+                                          bool primitive_polygonal,
+                                          ViewportInfo& viewport_info) {
+  // The offset doesn't apply to depth written by the guest pixel shader.
+  if (!args.normalized_depth_control.z_enable ||
+      args.pixel_shader_writes_depth) {
+    return false;
+  }
+  float polygon_offset_scale, polygon_offset;
+  GetPreferredFacePolygonOffset(regs, primitive_polygonal, polygon_offset_scale,
+                                polygon_offset);
+  if (!polygon_offset) {
+    return false;
+  }
+  if (args.depth_format == xenos::DepthRenderTargetFormat::kD24FS8) {
+    // GetHostViewportInfo remaps the guest 0...1 to 0...0.5.
+    polygon_offset *= 0.5f;
+  }
+
+  const float z_min = viewport_info.z_min;
+  const float z_max = viewport_info.z_max;
+  float ndc_z_scale = 1.0f;
+  float ndc_z_offset = 0.0f;
+  if (args.depth_clamped) {
+    // Not clipped at the Z planes, and the clamping range must stay the same.
+    if (z_min != z_max) {
+      ndc_z_offset = polygon_offset / (z_max - z_min);
+    }
+  } else {
+    // Moving the viewport's range rather than the vertices, so polygons placed
+    // explicitly at Z = 0 or Z = W are not clipped.
+    const float z_min_unclamped = z_min + polygon_offset;
+    const float z_max_unclamped = z_max + polygon_offset;
+    const float z_min_offset = xe::saturate(z_min_unclamped);
+    const float z_max_offset = xe::saturate(z_max_unclamped);
+    const float z_range = z_max_offset - z_min_offset;
+    if (z_range &&
+        (z_min_offset != z_min_unclamped || z_max_offset != z_max_unclamped)) {
+      // The host viewport can't go beyond 0...1. Adjust the vertex depth for
+      // the part of the range that's left. This slightly changes the depth of
+      // polygons clipped at the Z planes, which must stay the same between
+      // passes separated by a tiny offset.
+      if (std::abs(polygon_offset) < std::abs(z_max - z_min) * 0x1p-17f) {
+        return false;
+      }
+      // The scale is a few ULPs lower so that rounding doesn't move Z = W past
+      // the clip plane.
+      ndc_z_scale = (z_max - z_min) / z_range * (1.0f - 0x1p-22f);
+      ndc_z_offset = (z_min_unclamped - z_min_offset) / z_range;
+    }
+    viewport_info.z_min = z_min_offset;
+    viewport_info.z_max = z_max_offset;
+  }
+  viewport_info.ndc_scale[2] *= ndc_z_scale;
+  viewport_info.ndc_offset[2] =
+      viewport_info.ndc_offset[2] * ndc_z_scale + ndc_z_offset;
+  return true;
+}
+
 bool IsDiscardBandCulledWithCullDistances(const RegisterFile& regs,
                                           bool cull_distances_supported) {
   auto pa_cl_vte_cntl = regs.Get<reg::PA_CL_VTE_CNTL>();

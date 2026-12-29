@@ -2907,9 +2907,9 @@ bool MetalCommandProcessor::RequestDrawSharedMemoryRanges(
   return true;
 }
 
-void MetalCommandProcessor::ComputeDrawViewportInfo(
+bool MetalCommandProcessor::ComputeDrawViewportInfo(
     const RegisterFile& regs, const Shader* pixel_shader,
-    reg::RB_DEPTHCONTROL normalized_depth_control,
+    bool primitive_polygonal, reg::RB_DEPTHCONTROL normalized_depth_control,
     draw_util::ViewportInfo& viewport_info_out) {
   constexpr uint32_t kViewportBoundsMax = 32767;
   bool convert_z_to_float24 = ::cvars::depth_float24_convert_in_pixel_shader;
@@ -2940,6 +2940,8 @@ void MetalCommandProcessor::ComputeDrawViewportInfo(
     previous_viewport_info_args_ = gviargs;
     previous_viewport_info_ = viewport_info_out;
   }
+  return draw_util::ApplyConstantPolygonOffsetToViewport(
+      regs, gviargs, primitive_polygonal, viewport_info_out);
 }
 
 void MetalCommandProcessor::ApplyViewportAndScissor(
@@ -3643,15 +3645,16 @@ bool MetalCommandProcessor::EncodeDraw(
   }
 
   draw_util::ViewportInfo viewport_info;
-  ComputeDrawViewportInfo(regs, metal_pixel_shader, normalized_depth_control,
-                          viewport_info);
+  const bool depth_bias_constant_in_viewport =
+      ComputeDrawViewportInfo(regs, metal_pixel_shader, primitive_polygonal,
+                              normalized_depth_control, viewport_info);
   ApplyViewportAndScissor(regs, viewport_info);
 
   if (bound_pipeline_state_ != pipeline) {
     current_render_encoder_->setRenderPipelineState(pipeline);
     bound_pipeline_state_ = pipeline;
   }
-  ApplyRasterizerState(primitive_polygonal);
+  ApplyRasterizerState(primitive_polygonal, depth_bias_constant_in_viewport);
   ApplyDepthStencilState(primitive_polygonal, normalized_depth_control);
 
   UpdateSpirvSystemConstantValues(
@@ -4442,7 +4445,8 @@ void MetalCommandProcessor::ApplyDepthStencilState(
   }
 }
 
-void MetalCommandProcessor::ApplyRasterizerState(bool primitive_polygonal) {
+void MetalCommandProcessor::ApplyRasterizerState(
+    bool primitive_polygonal, bool depth_bias_constant_in_viewport) {
   SCOPE_profile_cpu_f("gpu");
   if (!current_render_encoder_ || !render_target_cache_) {
     return;
@@ -4493,7 +4497,9 @@ void MetalCommandProcessor::ApplyRasterizerState(bool primitive_polygonal) {
                                     xenos::DepthRenderTargetFormat::kD24S8
                                 ? draw_util::kD3D10PolygonOffsetFactorUnorm24
                                 : draw_util::kD3D10PolygonOffsetFactorFloat24;
-  float depth_bias_constant = polygon_offset * depth_bias_factor;
+  float depth_bias_constant = depth_bias_constant_in_viewport
+                                  ? 0.0f
+                                  : polygon_offset * depth_bias_factor;
   float depth_bias_slope =
       polygon_offset_scale * xenos::kPolygonOffsetScaleSubpixelUnit *
       float(std::max(render_target_cache_->draw_resolution_scale_x(),
