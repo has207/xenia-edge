@@ -885,8 +885,20 @@ void XamLoaderLaunchTitleEx_entry(lpstring_t raw_name_ptr,
 }
 DECLARE_XAM_EXPORT1(XamLoaderLaunchTitleEx, kNone, kSketchy);
 
-// Launches a system extended partition file, which is how the dashboard starts
-// the Indie Player with an indie game in the launch data.
+// Launches a system extended partition file.
+static X_HRESULT LaunchSystemExtFile(std::string_view name, const void* data,
+                                     uint32_t data_size, uint32_t flags) {
+  const std::string path = FindSystemExtFile(name);
+  if (path.empty() || !kernel_state()->file_system()->ResolvePath(path)) {
+    XELOGW("{} isn't in the system files and can't be launched", name);
+    return X_HRESULT_FROM_WIN32(X_ERROR_NOT_FOUND);
+  }
+  SetLaunchData(data, data_size);
+  LaunchTitle(path, {}, flags);
+  return X_E_SUCCESS;
+}
+
+// The dashboard starts the Indie Player with an indie game in the launch data.
 X_HRESULT_result_t XdfLaunchNewImageFromCache_entry(lpstring_t name_ptr,
                                                     lpvoid_t data_ptr,
                                                     dword_t data_size,
@@ -894,17 +906,32 @@ X_HRESULT_result_t XdfLaunchNewImageFromCache_entry(lpstring_t name_ptr,
   if (!name_ptr || (data_ptr && !data_size)) {
     return X_E_INVALIDARG;
   }
-  const std::string name = name_ptr.value();
-  const std::string path = FindSystemExtFile(name);
-  if (path.empty() || !kernel_state()->file_system()->ResolvePath(path)) {
-    XELOGW("XdfLaunchNewImageFromCache: {} isn't in the system files", name);
-    return X_HRESULT_FROM_WIN32(X_ERROR_NOT_FOUND);
-  }
-  SetLaunchData(data_ptr, data_size);
-  LaunchTitle(path, {}, flags);
-  return X_E_SUCCESS;
+  return LaunchSystemExtFile(name_ptr.value(), data_ptr, data_size, flags);
 }
 DECLARE_XAM_EXPORT1(XdfLaunchNewImageFromCache, kNone, kImplemented);
+
+struct X_AVATAR_EDITOR_LAUNCH_DATA {
+  be<uint32_t> magic;
+  be<uint32_t> user_index;
+  be<uint32_t> unk_08;
+  be<char16_t> text[0x80];
+};
+static_assert_size(X_AVATAR_EDITOR_LAUNCH_DATA, 0x10C);
+
+X_HRESULT_result_t XamLaunchAvatarEditor_entry(dword_t user_index, dword_t unk,
+                                               lpu16string_t text_ptr) {
+  X_AVATAR_EDITOR_LAUNCH_DATA data = {};
+  data.magic = 0x45504958;  // EPIX
+  data.user_index = user_index.value();
+  data.unk_08 = unk.value();
+  if (text_ptr) {
+    xe::string_util::copy_and_swap_truncating(
+        reinterpret_cast<char16_t*>(data.text), text_ptr.value(),
+        xe::countof(data.text));
+  }
+  return LaunchSystemExtFile("AvatarEditor.xex", &data, sizeof(data), 0);
+}
+DECLARE_XAM_EXPORT1(XamLaunchAvatarEditor, kNone, kImplemented);
 
 // The package manager's error for a name no installed package has.
 constexpr X_HRESULT kPackageFileNotFound = 0x8B050009;
