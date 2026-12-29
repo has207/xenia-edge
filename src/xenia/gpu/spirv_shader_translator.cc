@@ -1825,6 +1825,15 @@ bool SpirvShaderTranslator::IsPsParamGenPositionGuestPixel() const {
            0b0011) != 0);
 }
 
+bool SpirvShaderTranslator::IsPsParamGenPositionDitheringDisabled() const {
+  uint32_t param_gen_interpolator = GetPsParamGenInterpolator();
+  return param_gen_interpolator != UINT32_MAX && !IsMemoryExportUsed() &&
+         (GetCurrentDrawResolutionScaleX() > 1 ||
+          GetCurrentDrawResolutionScaleY() > 1) &&
+         current_shader().IsEntryXYOnlyDitheringDependentFetches(
+             param_gen_interpolator);
+}
+
 void SpirvShaderTranslator::EnsureBuildPointAvailable() {
   if (!builder_->getBuildPoint()->isTerminated()) {
     return;
@@ -4308,7 +4317,11 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
     // pixel's place within the guest pixel.
     assert_true(input_fragment_coordinates_ != spv::NoResult);
     bool param_gen_guest_pixel = IsPsParamGenPositionGuestPixel();
+    bool param_gen_dithering_disabled = IsPsParamGenPositionDitheringDisabled();
     auto param_gen_position = [&](int component, uint32_t scale) {
+      if (param_gen_dithering_disabled) {
+        return const_float_0_;
+      }
       id_vector_temp_.clear();
       id_vector_temp_.push_back(builder_->makeIntConstant(component));
       spv::Id position = builder_->createLoad(

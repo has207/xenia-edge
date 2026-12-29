@@ -949,6 +949,10 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // Whether the PsParamGen position is truncated to the guest pixel's, rather
   // than keeping the host pixel's place within the guest pixel.
   bool IsPsParamGenPositionGuestPixel() const;
+  // Whether the PsParamGen position is zero for all pixels to turn off the
+  // dithering of shadow map lookups, whose pattern is only averaged out when
+  // the result is read at the guest resolution.
+  bool IsPsParamGenPositionDitheringDisabled() const;
 
   // Must be called before emitting any SPIR-V operations that must be in a
   // block in translator callbacks to ensure that if the last instruction added

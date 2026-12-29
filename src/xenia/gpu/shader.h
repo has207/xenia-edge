@@ -1056,6 +1056,12 @@ class Shader {
     return uint32_t((sources >> reg) & 1) |
            (uint32_t((sources >> (32 + reg)) & 1) << 1);
   }
+  // Whether the X and the Y of the temporary register on entry are only used to
+  // move the coordinates of 2D texture fetches by a step chosen by comparing
+  // their fraction, and those coordinates also depend on the result of another
+  // fetch, such as shadow map lookups dithered with the PsParamGen position.
+  // Pixel shaders only.
+  bool IsEntryXYOnlyDitheringDependentFetches(uint32_t reg) const;
   // Whether the result of the 2D texture fetch at the address may reach the X
   // or the Y coordinate of a 2D texture fetch, such as a normal map offsetting
   // a reflection lookup. Pixel shaders only.
@@ -1241,6 +1247,9 @@ class Shader {
   uint64_t
       entry_vertex_fetch_address_registers_[xenos::kMaxShaderTempRegisters /
                                             16] = {};
+  // 4 bits per register (see IsEntryXYOnlyDitheringDependentFetches).
+  uint64_t entry_not_only_dithering_registers_[xenos::kMaxShaderTempRegisters /
+                                               16] = {};
   // Per instruction address, the values on entry that may reach the X (bits
   // 0:31) and the Y (bits 32:63) coordinates of a 2D texture fetch there:
   // bit r for the X or Y of temporary register r < 16, bit 16 + r for its Z or

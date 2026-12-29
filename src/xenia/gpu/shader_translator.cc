@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cstdarg>
+#include <optional>
 
 #include "xenia/base/logging.h"
 #include "xenia/gpu/gpu_flags.h"
@@ -788,7 +789,18 @@ enum class ReachedUse {
   kVertexFetchAddress,
   // Only the X and Y coordinates of 2D texture fetches.
   kTextureFetchCoordinates,
+  // Any use, except for the operands of frc.
+  kAllButFraction,
+  // Any use, except for the operands of comparisons returning 0 or 1.
+  kAllButComparison,
+  // Only the operands of pixel kill operations.
+  kPixelKill,
 };
+
+constexpr bool IsAllButOneReachedUse(ReachedUse use) {
+  return use == ReachedUse::kAllButFraction ||
+         use == ReachedUse::kAllButComparison;
+}
 
 // Temporary register components, 4 bits per register, and the previous scalar
 // result whose values may reach a rounding-sensitive use.
@@ -846,11 +858,17 @@ struct RoundingSensitiveValues {
             components);
       case InstructionStorageTarget::kExportAddress:
       case InstructionStorageTarget::kExportData:
-        return use == ReachedUse::kRoundingSensitive ? components : 0;
+        return use == ReachedUse::kRoundingSensitive ||
+                       IsAllButOneReachedUse(use)
+                   ? components
+                   : 0;
       case InstructionStorageTarget::kPosition:
         // Z and W are clipped exactly at the near and far planes. Geometry on
         // a plane must not round past it.
         return use == ReachedUse::kRoundingSensitive ? components & 0b1100 : 0;
+      case InstructionStorageTarget::kColor:
+      case InstructionStorageTarget::kDepth:
+        return IsAllButOneReachedUse(use) ? components : 0;
       default:
         return 0;
     }
@@ -920,6 +938,8 @@ void GatherInstructionRoundingSensitivity(const uint32_t* op_ptr, bool is_fetch,
       }
       if (reaches_coordinates) {
         values.AddOperand(instr.operands[0], 0b0011);
+      } else if (IsAllButOneReachedUse(use)) {
+        values.AddOperand(instr.operands[0], 0b0111);
       }
     }
     return;
@@ -951,6 +971,32 @@ void GatherInstructionRoundingSensitivity(const uint32_t* op_ptr, bool is_fetch,
       default:
         break;
     }
+  } else if (IsAllButOneReachedUse(use)) {
+    switch (instr.vector_opcode) {
+      case AluVectorOpcode::kFrc:
+        if (use == ReachedUse::kAllButFraction) {
+          vector_operands_used = false;
+        }
+        break;
+      case AluVectorOpcode::kSeq:
+      case AluVectorOpcode::kSgt:
+      case AluVectorOpcode::kSge:
+      case AluVectorOpcode::kSne:
+        if (use == ReachedUse::kAllButComparison) {
+          vector_operands_used = false;
+        }
+        break;
+      default:
+        if (GetAluVectorOpcodeInfo(instr.vector_opcode).changed_state) {
+          vector_operands_used = true;
+        }
+        break;
+    }
+  } else if (use == ReachedUse::kPixelKill) {
+    if (GetAluVectorOpcodeInfo(instr.vector_opcode).changed_state &
+        kAluOpChangedStatePixelKill) {
+      vector_operands_used = true;
+    }
   }
 
   // Retaining also passes the previous scalar result on.
@@ -969,6 +1015,32 @@ void GatherInstructionRoundingSensitivity(const uint32_t* op_ptr, bool is_fetch,
         break;
       default:
         break;
+    }
+  } else if (IsAllButOneReachedUse(use)) {
+    switch (instr.scalar_opcode) {
+      case AluScalarOpcode::kFrcs:
+        if (use == ReachedUse::kAllButFraction) {
+          scalar_operands_used = false;
+        }
+        break;
+      case AluScalarOpcode::kSeqs:
+      case AluScalarOpcode::kSgts:
+      case AluScalarOpcode::kSges:
+      case AluScalarOpcode::kSnes:
+        if (use == ReachedUse::kAllButComparison) {
+          scalar_operands_used = false;
+        }
+        break;
+      default:
+        if (GetAluScalarOpcodeInfo(instr.scalar_opcode).changed_state) {
+          scalar_operands_used = true;
+        }
+        break;
+    }
+  } else if (use == ReachedUse::kPixelKill) {
+    if (GetAluScalarOpcodeInfo(instr.scalar_opcode).changed_state &
+        kAluOpChangedStatePixelKill) {
+      scalar_operands_used = true;
     }
   }
 
@@ -1246,6 +1318,74 @@ void GatherInstructionCoordinateSources(const uint32_t* op_ptr, bool is_fetch,
                                : scalar_sources;
 }
 
+// Finds the execs that are never skipped, and the predicated instructions in
+// each exec, 1 bit per instruction, that always run if the exec does. The
+// predicate value is known after a jump on the opposite one isn't taken, until
+// an instruction changes it or another jump may lead there.
+void GatherKnownPredicates(const uint32_t* ucode_dwords,
+                           uint32_t instruction_bound,
+                           const std::vector<ParsedExecInstruction>& execs,
+                           const std::vector<std::vector<uint32_t>>& successors,
+                           std::vector<uint8_t>& never_skipped,
+                           std::vector<uint32_t>& known_to_pass_predicate) {
+  uint32_t cf_index_count = uint32_t(execs.size());
+  std::vector<uint32_t> predecessor_counts(cf_index_count);
+  for (const std::vector<uint32_t>& cf_successors : successors) {
+    for (uint32_t successor : cf_successors) {
+      ++predecessor_counts[successor];
+    }
+  }
+  std::optional<bool> predicate;
+  for (uint32_t cf_index = 0; cf_index < cf_index_count; ++cf_index) {
+    if (!cf_index || predecessor_counts[cf_index] != 1 ||
+        std::find(successors[cf_index - 1].cbegin(),
+                  successors[cf_index - 1].cend(),
+                  cf_index) == successors[cf_index - 1].cend()) {
+      predicate.reset();
+    }
+    const ParsedExecInstruction& exec = execs[cf_index];
+    std::optional<bool> predicate_if_skipped = predicate;
+    if (exec.type == ParsedExecInstruction::Type::kPredicated) {
+      never_skipped[cf_index] = predicate == exec.condition;
+      predicate = exec.condition;
+    }
+    for (uint32_t i = 0; i < exec.instruction_count; ++i) {
+      uint32_t address = exec.instruction_address + i;
+      if (address >= instruction_bound) {
+        break;
+      }
+      const uint32_t* op_ptr = ucode_dwords + address * 3;
+      if ((exec.sequence >> (i * 2)) & 0b01) {
+        auto& op = *reinterpret_cast<const FetchInstruction*>(op_ptr);
+        if (op.is_predicated() && predicate == op.predicate_condition()) {
+          known_to_pass_predicate[cf_index] |= UINT32_C(1) << i;
+        }
+        continue;
+      }
+      auto& op = *reinterpret_cast<const AluInstruction*>(op_ptr);
+      if (op.is_predicated() && predicate == op.predicate_condition()) {
+        known_to_pass_predicate[cf_index] |= UINT32_C(1) << i;
+      }
+      if ((GetAluVectorOpcodeInfo(op.vector_opcode()).changed_state |
+           GetAluScalarOpcodeInfo(op.scalar_opcode()).changed_state) &
+          kAluOpChangedStatePredicate) {
+        predicate.reset();
+      }
+    }
+    if (exec.type != ParsedExecInstruction::Type::kUnconditional &&
+        !never_skipped[cf_index] && predicate != predicate_if_skipped) {
+      predicate.reset();
+    }
+    ControlFlowInstruction cf_ab[2];
+    UnpackControlFlowInstructions(ucode_dwords + (cf_index >> 1) * 3, cf_ab);
+    const ControlFlowInstruction& cf = cf_ab[cf_index & 1];
+    if (cf.opcode() == ControlFlowOpcode::kCondJmp &&
+        !cf.cond_jmp.is_unconditional() && cf.cond_jmp.is_predicated()) {
+      predicate = !cf.cond_jmp.condition();
+    }
+  }
+}
+
 // Whether an exec and all its instructions are predicated on the same
 // condition, and none of them changes the predicate, so a pixel runs either all
 // of them or none.
@@ -1332,6 +1472,14 @@ void GatherEntryRoundingSensitivity(
         runs_into_next[cf_index] ? run_ends[cf_index + 1] : cf_index;
   }
 
+  std::vector<uint8_t> never_skipped(cf_index_count);
+  std::vector<uint32_t> known_to_pass_predicate(cf_index_count);
+  // The other uses assume that predicated instructions may always be skipped.
+  if (IsAllButOneReachedUse(use) || use == ReachedUse::kPixelKill) {
+    GatherKnownPredicates(ucode_dwords, uint32_t(results.size()), execs,
+                          successors, never_skipped, known_to_pass_predicate);
+  }
+
   std::vector<RoundingSensitiveValues> values_before(cf_index_count);
   // If the exec runs, for the one before it in its run.
   std::vector<RoundingSensitiveValues> values_before_if_run(cf_index_count);
@@ -1349,8 +1497,9 @@ void GatherEntryRoundingSensitivity(
       }
       const ParsedExecInstruction& exec = execs[cf_index];
       bool may_skip =
-          exec.type != ParsedExecInstruction::Type::kUnconditional ||
-          runs_into_next[cf_index];
+          !never_skipped[cf_index] &&
+          (exec.type != ParsedExecInstruction::Type::kUnconditional ||
+           runs_into_next[cf_index]);
       // Skipping also skips the rest of the run.
       RoundingSensitiveValues values_if_skipped;
       if (may_skip) {
@@ -1366,7 +1515,9 @@ void GatherEntryRoundingSensitivity(
         GatherInstructionRoundingSensitivity(
             ucode_dwords + address * 3,
             ((exec.sequence >> (i * 2)) & 0b01) != 0, shader_type, use,
-            predicated_as_whole[cf_index], values, results[address]);
+            predicated_as_whole[cf_index] ||
+                ((known_to_pass_predicate[cf_index] >> i) & 1),
+            values, results[address]);
       }
       if (!(values == values_before_if_run[cf_index])) {
         values_before_if_run[cf_index] = values;
@@ -1408,7 +1559,40 @@ void Shader::GatherAluRoundingSensitivity() {
                                    successors, ReachedUse::kVertexFetchAddress,
                                    entry_vertex_fetch_address_registers_,
                                    alu_results);
+    for (ReachedUse use :
+         {ReachedUse::kAllButFraction, ReachedUse::kAllButComparison,
+          ReachedUse::kPixelKill}) {
+      uint64_t entry_registers[xenos::kMaxShaderTempRegisters / 16] = {};
+      GatherEntryRoundingSensitivity(ucode_data_.data(), type(), execs,
+                                     successors, use, entry_registers,
+                                     alu_results);
+      for (size_t i = 0; i < xe::countof(entry_registers); ++i) {
+        entry_not_only_dithering_registers_[i] |= entry_registers[i];
+      }
+    }
   }
+}
+
+bool Shader::IsEntryXYOnlyDitheringDependentFetches(uint32_t reg) const {
+  if (!(GetEntryRoundingSensitiveComponents(reg) & 0b0011) ||
+      (GetEntryRegisterComponents(entry_not_only_dithering_registers_, reg) &
+       0b0011)) {
+    return false;
+  }
+  bool any_fetch_reached = false;
+  for (uint32_t address = 0; address < texture_fetch_coordinate_sources_.size();
+       ++address) {
+    if (!GetTextureFetchAxesReachedByEntryXY(address, reg)) {
+      continue;
+    }
+    any_fetch_reached = true;
+    uint64_t sources = texture_fetch_coordinate_sources_[address];
+    if ((uint32_t(sources | (sources >> 32)) & kFetchResultCoordinateSources) !=
+        kFetchResultCoordinateSources) {
+      return false;
+    }
+  }
+  return any_fetch_reached;
 }
 
 void Shader::GatherMemExportAddressSteps() {
