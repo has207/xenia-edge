@@ -200,9 +200,12 @@ struct Readiness {
 
 // A guest TCP socket, guarded by XNet's mutex.
 struct StreamState {
+  // Counts up with each stream created.
+  uint64_t serial = 0;
   uint16_t port = 0;
   // Holds |port| rather than sharing a listening stream's.
   bool reserved = false;
+  PortSharing sharing = PortSharing::kNone;
   bool listening = false;
   size_t backlog = 0;
   // A listening stream's connections that aren't accepted yet, oldest first.
@@ -384,8 +387,9 @@ struct XNet::State {
   std::map<std::pair<uint16_t, bool>, std::weak_ptr<Inbox>> ports;
   uint16_t next_port = kFirstDynamicPort;
   // TCP ports that streams bound.
-  std::map<uint16_t, std::weak_ptr<StreamState>> stream_ports;
+  std::multimap<uint16_t, std::weak_ptr<StreamState>> stream_ports;
   uint16_t next_stream_port = kFirstDynamicPort;
+  uint64_t next_stream_serial = 0;
   // Listening streams and connections, which segments find their way to.
   std::vector<std::shared_ptr<StreamState>> streams;
   // Segments this console sent itself.
@@ -935,7 +939,8 @@ struct XNet::State {
   }
 
   // Port 0 picks a free one.
-  uint32_t Reserve(const std::shared_ptr<StreamState>& stream, uint16_t port) {
+  uint32_t Reserve(const std::shared_ptr<StreamState>& stream, uint16_t port,
+                   PortSharing sharing) {
     std::erase_if(stream_ports, [](const auto& entry) {
       auto bound = entry.second.lock();
       return !bound || bound->closed;
@@ -950,12 +955,19 @@ struct XNet::State {
           next_stream_port = kFirstDynamicPort;
         }
       } while (stream_ports.contains(port));
-    } else if (stream_ports.contains(port)) {
-      return kWsaAddressInUse;
+    } else {
+      const auto [begin, end] = stream_ports.equal_range(port);
+      for (auto it = begin; it != end; ++it) {
+        if (sharing != PortSharing::kReuse ||
+            it->second.lock()->sharing == PortSharing::kExclusive) {
+          return kWsaAddressInUse;
+        }
+      }
     }
     stream->port = port;
     stream->reserved = true;
-    stream_ports[port] = stream;
+    stream->sharing = sharing;
+    stream_ports.emplace(port, stream);
     return 0;
   }
 
@@ -964,10 +976,24 @@ struct XNet::State {
       return;
     }
     stream.reserved = false;
-    auto found = stream_ports.find(stream.port);
-    if (found != stream_ports.end() && found->second.lock().get() == &stream) {
-      stream_ports.erase(found);
+    std::erase_if(stream_ports, [&](const auto& entry) {
+      return entry.second.lock().get() == &stream;
+    });
+  }
+
+  // The stream that answers a SYN for |port|: the one created first of those
+  // without a connection, or none while that one doesn't listen.
+  std::shared_ptr<StreamState> Listener(uint16_t port) const {
+    std::shared_ptr<StreamState> first;
+    const auto [begin, end] = stream_ports.equal_range(port);
+    for (auto it = begin; it != end; ++it) {
+      auto stream = it->second.lock();
+      if (stream && !stream->connection &&
+          (!first || stream->serial < first->serial)) {
+        first = std::move(stream);
+      }
     }
+    return first && first->listening ? first : nullptr;
   }
 
   void SendSegment(const Route& route, const tcp::Segment& segment,
@@ -1009,10 +1035,7 @@ struct XNet::State {
       return;
     }
     if (syn) {
-      for (auto& listener : streams) {
-        if (!listener->listening || listener->port != packet.destination_port) {
-          continue;
-        }
+      if (const auto listener = Listener(packet.destination_port)) {
         // The peer sends its SYN again later.
         if (listener->pending.size() >= listener->backlog) {
           return;
@@ -1156,12 +1179,7 @@ struct XNet::State {
     // Held SYNs go to ports that listen now, or are refused once they waited
     // long enough.
     for (auto held = held_syns.begin(); held != held_syns.end();) {
-      const uint16_t port = held->packet.destination_port;
-      const bool listening =
-          std::ranges::any_of(streams, [&](const auto& stream) {
-            return stream->listening && stream->port == port;
-          });
-      if (!listening && now < held->until) {
+      if (!Listener(held->packet.destination_port) && now < held->until) {
         ++held;
         continue;
       }
@@ -1525,7 +1543,7 @@ class XNet::Stream final : public XNetStream {
     return Endpoint{stream_->remote_address, stream_->remote_port};
   }
 
-  uint32_t Bind(uint16_t port) override {
+  uint32_t Bind(uint16_t port, PortSharing sharing) override {
     std::lock_guard lock(state_->mutex);
     if (stream_->error) {
       return stream_->error;
@@ -1536,7 +1554,7 @@ class XNet::Stream final : public XNetStream {
     if (!state_->transport->healthy()) {
       return kWsaNetworkDown;
     }
-    return state_->Reserve(stream_, port);
+    return state_->Reserve(stream_, port, sharing);
   }
 
   uint32_t Listen(int backlog) override {
@@ -1615,20 +1633,27 @@ class XNet::Stream final : public XNetStream {
         return kWsaAddressNotAvailable;
       }
       if (!stream_->port) {
-        if (const uint32_t error = state_->Reserve(stream_, 0)) {
+        if (const uint32_t error =
+                state_->Reserve(stream_, 0, PortSharing::kNone)) {
           return error;
         }
       }
       XELOGI("XNet TCP: port {} connecting to {:08X}:{}", stream_->port,
              destination.address, destination.port);
       // A socket closed earlier may still be finishing a connection on these
-      // ports, which this one replaces.
+      // ports, which this one replaces like one waiting out TIME_WAIT.
       for (auto& other : state_->streams) {
         auto& old = other->connection;
-        if (other->closed && old && !old->closed() &&
-            other->port == stream_->port &&
-            other->remote_port == destination.port && other->route == route) {
+        if (!old || old->closed() || other->port != stream_->port ||
+            other->remote_port != destination.port || other->route != route) {
+          continue;
+        }
+        if (other->closed) {
           old->Abort();
+        } else if (old->state() == tcp::State::TimeWait) {
+          old->Detach();
+        } else {
+          return kWsaAddressInUse;
         }
       }
       stream_->route = route;
@@ -2408,7 +2433,9 @@ std::unique_ptr<XNetStream> XNet::CreateStream(uint32_t& error) {
     error = kWsaNetworkDown;
     return nullptr;
   }
-  return std::make_unique<Stream>(state_, std::make_shared<StreamState>());
+  auto stream = std::make_shared<StreamState>();
+  stream->serial = state_->next_stream_serial++;
+  return std::make_unique<Stream>(state_, std::move(stream));
 }
 
 void XNet::SetFrameReceiver(

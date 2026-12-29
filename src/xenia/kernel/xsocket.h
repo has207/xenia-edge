@@ -319,6 +319,8 @@ class XSocket : public XObject {
   uint16_t linger_on_ = 0;
   uint16_t linger_seconds_ = 60;
   bool no_delay_ = false;
+  bool reuse_address_ = false;
+  bool exclusive_address_ = false;
   uint8_t ip_ttl_ = 64;
   uint8_t ip_dscp_ = 0;
   std::vector<uint32_t> multicast_groups_;

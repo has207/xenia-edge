@@ -1821,6 +1821,90 @@ TEST_CASE("XNet stream ports are their own", "[net][xnet][tcp]") {
   CHECK(second->Bind(1003) == 0);
 }
 
+TEST_CASE("XNet streams share a port they may reuse", "[net][xnet][tcp]") {
+  Pair pair;
+  auto holder = Stream(*pair.a);
+  REQUIRE(holder->Bind(1003) == 0);
+  // Only the stream being bound needs SO_REUSEADDR.
+  auto reusing = Stream(*pair.a);
+  CHECK(reusing->Bind(1003, PortSharing::kReuse) == 0);
+  CHECK(reusing->port() == 1003);
+  auto plain = Stream(*pair.a);
+  CHECK(plain->Bind(1003) == kWsaAddressInUse);
+  auto exclusive = Stream(*pair.a);
+  CHECK(exclusive->Bind(1003, PortSharing::kExclusive) == kWsaAddressInUse);
+  // The port stays taken until every holder is closed.
+  holder->Close(false);
+  CHECK(exclusive->Bind(1003, PortSharing::kExclusive) == kWsaAddressInUse);
+  reusing->Close(false);
+  REQUIRE(exclusive->Bind(1003, PortSharing::kExclusive) == 0);
+  CHECK(plain->Bind(1003, PortSharing::kReuse) == kWsaAddressInUse);
+}
+
+TEST_CASE("XNet streams sharing a port answer in the order they were created",
+          "[net][xnet][tcp]") {
+  Pair pair;
+  auto first = Stream(*pair.b);
+  auto second = Stream(*pair.b);
+  REQUIRE(second->Bind(1003, PortSharing::kReuse) == 0);
+  REQUIRE(first->Bind(1003, PortSharing::kReuse) == 0);
+  REQUIRE(second->Listen(5) == 0);
+  uint32_t host;
+  REQUIRE(pair.a->Map(pair.b->identity(), pair.id, host) == 0);
+  // The second doesn't stand in for the first before it listens.
+  auto early = Stream(*pair.a);
+  CHECK(early->Connect({host, 1003}, kWait) == kWsaConnectionRefused);
+  REQUIRE(first->Listen(5) == 0);
+  auto client = Stream(*pair.a);
+  REQUIRE(client->Connect({host, 1003}, kWait) == 0);
+  Endpoint source;
+  uint32_t error = 0;
+  CHECK_FALSE(second->Accept(source, 0, error));
+  CHECK(error == kWsaWouldBlock);
+  auto accepted = first->Accept(source, kWait, error);
+  REQUIRE(accepted);
+  CHECK(source.port == client->port());
+  first->Close(false);
+  auto next = Stream(*pair.a);
+  REQUIRE(next->Connect({host, 1003}, kWait) == 0);
+  CHECK(second->Accept(source, kWait, error));
+  CHECK(source.port == next->port());
+}
+
+TEST_CASE("XNet streams connect from a port another one listens on",
+          "[net][xnet][tcp]") {
+  Pair pair;
+  // Both consoles use one port for everything.
+  auto client = Stream(*pair.a);
+  REQUIRE(client->Bind(1003, PortSharing::kReuse) == 0);
+  auto listener = Stream(*pair.a);
+  REQUIRE(listener->Bind(1003, PortSharing::kReuse) == 0);
+  REQUIRE(listener->Listen(5) == 0);
+  auto host_listener = Listen(*pair.b, 1003);
+  uint32_t host, guest;
+  REQUIRE(pair.a->Map(pair.b->identity(), pair.id, host) == 0);
+  REQUIRE(pair.b->Map(pair.a->identity(), pair.id, guest) == 0);
+  REQUIRE(client->Connect({host, 1003}, kWait) == 0);
+  Endpoint source;
+  uint32_t error = 0;
+  auto accepted = host_listener->Accept(source, kWait, error);
+  REQUIRE(accepted);
+  CHECK(source == Endpoint{guest, 1003});
+  // One connection for each pair of ports.
+  auto again = Stream(*pair.a);
+  REQUIRE(again->Bind(1003, PortSharing::kReuse) == 0);
+  CHECK(again->Connect({host, 1003}, kWait) == kWsaAddressInUse);
+  const auto data = Pattern(5000, 1);
+  REQUIRE(SendAll(*client, data));
+  CHECK(ReceiveAll(*accepted, data.size()) == data);
+  // The connected stream doesn't keep the listener from being reached.
+  auto other = Stream(*pair.b);
+  REQUIRE(other->Connect({guest, 1003}, kWait) == 0);
+  auto reached = listener->Accept(source, kWait, error);
+  REQUIRE(reached);
+  CHECK(source.port == other->port());
+}
+
 TEST_CASE("XNet streams wake calls when closed or the LAN goes away",
           "[net][xnet][tcp]") {
   for (bool lan : {false, true}) {

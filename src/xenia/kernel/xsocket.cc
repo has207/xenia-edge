@@ -820,6 +820,10 @@ void XSocket::KeepOption(uint32_t level, uint32_t optname,
     linger_seconds_ = linger[1];
   } else if (level == 0xFFFF && optname == ~0x0080u) {
     linger_on_ = !value;
+  } else if (level == 0xFFFF && optname == 0x0004) {
+    reuse_address_ = value != 0;
+  } else if (level == 0xFFFF && optname == ~0x0004u) {
+    exclusive_address_ = value != 0;
   } else if (level == X_IPPROTO_TCP && optname == 0x0001) {
     no_delay_ = value != 0;
   }
@@ -954,10 +958,11 @@ X_STATUS XSocket::StreamGetOption(uint32_t level, uint32_t optname,
   std::optional<uint32_t> value = GuestOption(level, optname);
   if (level == 0xFFFF && optname == 0x1008) {
     value = X_SOCK_STREAM;
-  } else if (level == 0xFFFF && (optname == 0x0004 || optname == 0x0008 ||
-                                 optname == 0x0020 || optname == 0x0100)) {
-    // SO_REUSEADDR, SO_KEEPALIVE, SO_BROADCAST and SO_OOBINLINE, which no
-    // stream uses.
+  } else if (level == 0xFFFF && optname == 0x0004) {
+    value = reuse_address_;
+  } else if (level == 0xFFFF &&
+             (optname == 0x0008 || optname == 0x0020 || optname == 0x0100)) {
+    // SO_KEEPALIVE, SO_BROADCAST and SO_OOBINLINE, which no stream uses.
     value = 0;
   }
   if (!value) {
@@ -1941,7 +1946,10 @@ X_STATUS XSocket::BindXNet(uint32_t address, uint16_t port) {
     return X_STATUS_UNSUCCESSFUL;
   }
   if (xnet_stream_) {
-    if (const uint32_t error = xnet_stream_->Bind(port)) {
+    const auto sharing = exclusive_address_ ? net::PortSharing::kExclusive
+                         : reuse_address_   ? net::PortSharing::kReuse
+                                            : net::PortSharing::kNone;
+    if (const uint32_t error = xnet_stream_->Bind(port, sharing)) {
       last_error_ = error;
       return X_STATUS_UNSUCCESSFUL;
     }

@@ -143,6 +143,10 @@ class XNetPort {
                       uint32_t wait_ms, uint32_t& error) = 0;
 };
 
+// Whether a TCP port can have more than one stream. SO_REUSEADDR lets a stream
+// bind a port others hold, unless one of them has SO_EXCLUSIVEADDRUSE.
+enum class PortSharing { kNone, kReuse, kExclusive };
+
 // A guest TCP socket on XNet. Errors are Winsock codes. Calls that take
 // |wait_ms| wait up to that long to make progress. With 0 they fail with
 // kWsaWouldBlock rather than wait.
@@ -156,7 +160,9 @@ class XNetStream {
   // Where a connection leads.
   virtual std::optional<Endpoint> peer() const = 0;
   // Port 0 picks a free one.
-  virtual uint32_t Bind(uint16_t port) = 0;
+  virtual uint32_t Bind(uint16_t port,
+                        PortSharing sharing = PortSharing::kNone) = 0;
+  // Connections go to the stream created first of those that share the port.
   virtual uint32_t Listen(int backlog) = 0;
   virtual std::unique_ptr<XNetStream> Accept(Endpoint& peer, uint32_t wait_ms,
                                              uint32_t& error) = 0;
