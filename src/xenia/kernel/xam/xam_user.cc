@@ -439,6 +439,17 @@ dword_result_t XamUserWriteProfileSettings_entry(
 }
 DECLARE_XAM_EXPORT1(XamUserWriteProfileSettings, kUserProfiles, kImplemented);
 
+// Settings are saved as they're written, which leaves nothing to sync.
+dword_result_t XamUserProfileSync_entry(
+    dword_t user_mask, pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  if (!overlapped_ptr) {
+    return X_ERROR_SUCCESS;
+  }
+  kernel_state()->CompleteOverlappedImmediate(overlapped_ptr, X_ERROR_SUCCESS);
+  return X_ERROR_IO_PENDING;
+}
+DECLARE_XAM_EXPORT1(XamUserProfileSync, kUserProfiles, kImplemented);
+
 // The console sends user preference requests to the XGI app and returns a
 // Win32 error from the result.
 static dword_result_t SendUserPreferenceRequest(uint32_t message,
