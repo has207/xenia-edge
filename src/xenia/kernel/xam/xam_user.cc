@@ -336,7 +336,9 @@ uint32_t XamUserReadProfileSettingsEx(
 
       if (is_valid) {
         if (xuids) {
-          out_setting->xuid = user_profile->xuid();
+          // Titles look the setting up by the XUID they asked for, which can be
+          // the online one.
+          out_setting->xuid = static_cast<uint64_t>(xuids[0]);
         } else {
           out_setting->xuid = -1;
           out_setting->user_index = user_index;
