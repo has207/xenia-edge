@@ -1162,6 +1162,13 @@ void EmulatorWindow::OnEmulatorInitialized() {
         if (!package.empty()) {
           args.push_back("--launch_package=" + package);
         }
+        // The exit may skip sending the last scores, and the new process loads
+        // those kept.
+        auto* kernel_state = emulator_->kernel_state();
+        using kernel::xam::XamModule;
+        if (auto xam = kernel_state->GetKernelModule<XamModule>("xam.xex")) {
+          xam->FinishLeaderboards();
+        }
         if (!SpawnEmulatorProcess(args, host_path)) {
           return;
         }
