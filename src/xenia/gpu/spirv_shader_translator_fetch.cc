@@ -936,20 +936,6 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
       }
     }
 
-    // The part of the offset that lines the texels up with the pixels is in
-    // guest texels. With the PsParamGen position, which is in host pixels, it's
-    // a place within the host texel instead.
-    std::array<float, 2> alignment_offset =
-        GetTextureAlignmentOffset(fetch_constant_index);
-    uint32_t position_reached_axes =
-        current_shader().GetTextureFetchAxesReachedByEntryXY(
-            current_instruction_address(), GetPsParamGenInterpolator());
-    for (uint32_t i = 0; i < 2; ++i) {
-      if (position_reached_axes & (UINT32_C(1) << i)) {
-        alignment_offset[i] = 0.0f;
-      }
-    }
-
     // Noise tiled over the screen is drawn at one or more texels per guest
     // pixel and offsets other fetches. Implicit gradients only, as they move
     // with the coordinates.
@@ -1114,6 +1100,21 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
             offset_values[2] = instr.attributes.offset_z;
           }
           break;
+      }
+    }
+    // The part of the offset that lines the texels up with the pixels is in
+    // guest texels. With the PsParamGen position at the host pixel, it's a
+    // place within the host texel instead. At the guest pixel, the whole offset
+    // is in guest texels, as the shader steps and filters by them.
+    std::array<float, 2> alignment_offset =
+        GetTextureAlignmentOffset(fetch_constant_index);
+    uint32_t position_reached_axes =
+        current_shader().GetTextureFetchAxesReachedByEntryXY(
+            current_instruction_address(), GetPsParamGenInterpolator());
+    for (uint32_t i = 0; i < 2; ++i) {
+      if (position_reached_axes & (UINT32_C(1) << i)) {
+        alignment_offset[i] =
+            IsPsParamGenPositionGuestPixel() ? offset_values[i] : 0.0f;
       }
     }
     uint32_t offsets_not_zero = 0b000;
@@ -1441,8 +1442,6 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
     // Whether this texture is from a resolution-scaled resolve operation.
     spv::Id is_texture_resolve_scaled = spv::NoResult;
     // Whether the size and offset calculations take that into account.
-    spv::Id scales_texture_offsets = spv::NoResult;
-    // Both, for the size and offset calculations.
     spv::Id is_texture_resolved = spv::NoResult;
     // A draw at native resolution steps by guest texels.
     if (GetCurrentDrawResolutionScaleX() > 1 ||
@@ -1465,7 +1464,7 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
               spv::OpBitwiseAnd, type_uint_, textures_resolved,
               builder_->makeUintConstant(UINT32_C(1) << fetch_constant_index)),
           const_uint_0_);
-      scales_texture_offsets = builder_->createBinOp(
+      spv::Id scales_texture_offsets = builder_->createBinOp(
           spv::OpINotEqual, type_bool_,
           builder_->createBinOp(
               spv::OpBitwiseAnd, type_uint_, main_system_constant_flags_,
@@ -1801,23 +1800,8 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
           assert_true(size_guest[i] != spv::NoResult);
           spv::Id size_host = builder_->createNoContractionBinOp(
               spv::OpFMul, type_float_, size_guest[i], axis_scale_float);
-          spv::Id coordinate = coordinates[i];
-          if (scales_texture_offsets != spv::NoResult && offset_values[i]) {
-            // The offset was applied in host texels, while the guest steps by
-            // guest texels.
-            coordinate = builder_->createTriOp(
-                spv::OpSelect, type_float_, scales_texture_offsets,
-                builder_->createNoContractionBinOp(
-                    spv::OpFAdd, type_float_, coordinate,
-                    builder_->createNoContractionBinOp(
-                        spv::OpFDiv, type_float_,
-                        builder_->makeFloatConstant(offset_values[i] *
-                                                    float(axis_scale - 1)),
-                        size_host)),
-                coordinate);
-          }
           spv::Id coordinate_guest_texels = builder_->createNoContractionBinOp(
-              spv::OpFMul, type_float_, coordinate, size_guest[i]);
+              spv::OpFMul, type_float_, coordinates[i], size_guest[i]);
           // Otherwise the offset already includes the epsilon.
           if (point_snap) {
             coordinate_guest_texels = builder_->createNoContractionBinOp(
@@ -1840,7 +1824,7 @@ void SpirvShaderTranslator::ProcessTextureFetchInstruction(
                   const_float_0_5),
               size_host);
           spv::Id coordinate_filtered = builder_->createNoContractionBinOp(
-              spv::OpFAdd, type_float_, coordinate,
+              spv::OpFAdd, type_float_, coordinates[i],
               builder_->createNoContractionBinOp(
                   spv::OpFDiv, type_float_,
                   builder_->createNoContractionBinOp(
