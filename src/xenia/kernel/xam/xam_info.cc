@@ -752,7 +752,7 @@ static void StartTitle(XamModule::LoaderData& loader_data,
                         emulator->KeepsXboxGame(host_path)
                             ? xe::path_to_utf8(emulator->xbox_disc_path())
                             : std::string(),
-                        package_path);
+                        package_path, emulator->back_uri());
   }
 
   XELOGI("XamLoaderLaunchTitle: terminating to launch new title");
@@ -1156,31 +1156,50 @@ constexpr uint32_t kXNotificationDashboardNavigate = 0x80040021;
 // The kind of launch data that holds a URI for the dashboard to go to.
 constexpr uint32_t kNavigateLaunchDataKind = 0xC;
 
-static X_HRESULT LaunchUri(uint32_t user_index, const std::string& uri_in,
-                           uint32_t flags) {
+// What a URI for the dashboard resolves to starts with this.
+constexpr std::string_view kDashboardUriPrefix = "title:FFFE07D1:";
+
+// Resolves |uri|, which has to be for the dashboard, the only title whose
+// handler is here.
+static X_HRESULT ResolveDashboardUri(std::string& uri, bool privileged) {
   // The console picks LIVE's templates when LIVE's logon succeeded.
   const X_RESULT logon =
       kernel_state()->app_manager()->DispatchMessageSync(0xFC, 0x58003, 0, 0);
   const bool live = int32_t(logon) >= 0 && logon != 0x001510F1;
-  std::string uri = uri_in;
-  bool privileged = flags & 0x80000000;
   if (const X_HRESULT result = ResolveUri(uri, privileged, live);
       XFAILED(result)) {
-    XELOGW("XamLaunchURI: can't resolve {}: {:08X}", uri_in, result);
+    XELOGW("Can't resolve the URI {}: {:08X}", uri, result);
     return result;
   }
-  XELOGI("XamLaunchURI: {} resolves to {}", uri_in, uri);
   // A title: URI goes to the handler the console's xam has for the title,
-  // with the rest of the URI. Only the dashboard's is here.
-  const std::string prefix = fmt::format("title:{:08X}:", kDashboardID);
-  if (!xe::utf8::starts_with_case(uri, prefix)) {
-    XELOGW("XamLaunchURI: not opening {}", uri);
+  // with the rest of the URI.
+  if (!xe::utf8::starts_with_case(uri, kDashboardUriPrefix)) {
+    XELOGW("Not opening the URI {}", uri);
     return X_E_NOT_SUPPORTED;
   }
   // Only an alias or a privileged caller reaches the dashboard's handler.
-  if (!privileged) {
-    return X_E_ACCESS_DENIED;
+  return privileged ? X_E_SUCCESS : X_E_ACCESS_DENIED;
+}
+
+std::vector<uint8_t> GetDashboardUriLaunchData(uint32_t user_index,
+                                               std::string_view uri) {
+  const std::string_view rest = uri.substr(kDashboardUriPrefix.size());
+  std::vector<uint8_t> data(kMaxUriSize, 0);
+  xe::store_and_swap<uint32_t>(data.data() + 4, kNavigateLaunchDataKind);
+  xe::store_and_swap<uint32_t>(data.data() + 8, user_index);
+  std::memcpy(data.data() + 0xC, rest.data(),
+              std::min(rest.size(), kMaxUriSize - 0xC - 1));
+  return data;
+}
+
+static X_HRESULT LaunchUri(uint32_t user_index, const std::string& uri_in,
+                           uint32_t flags) {
+  std::string uri = uri_in;
+  if (const X_HRESULT result = ResolveDashboardUri(uri, flags & 0x80000000);
+      XFAILED(result)) {
+    return result;
   }
+  XELOGI("XamLaunchURI: {} resolves to {}", uri_in, uri);
   // The dashboard's handler gives the running dashboard the URI as launch
   // data with a notification when asked to with flag 4. Otherwise it launches
   // the dashboard with that launch data.
@@ -1188,16 +1207,10 @@ static X_HRESULT LaunchUri(uint32_t user_index, const std::string& uri_in,
     XELOGW("XamLaunchURI: not launching the dashboard for {}", uri);
     return X_E_NOT_SUPPORTED;
   }
-  const std::string rest = uri.substr(prefix.size());
-  std::vector<uint8_t> data(kMaxUriSize, 0);
-  xe::store_and_swap<uint32_t>(data.data() + 4, kNavigateLaunchDataKind);
-  xe::store_and_swap<uint32_t>(data.data() + 8, user_index);
-  std::memcpy(data.data() + 0xC, rest.data(),
-              std::min(rest.size(), kMaxUriSize - 0xC - 1));
   auto& loader_data =
       kernel_state()->GetKernelModule<XamModule>("xam.xex")->loader_data();
   loader_data.launch_data_present = true;
-  loader_data.launch_data = std::move(data);
+  loader_data.launch_data = GetDashboardUriLaunchData(user_index, uri);
   kernel_state()->BroadcastNotification(
       static_cast<XNotificationID>(kXNotificationDashboardNavigate),
       (user_index << 16) | kNavigateLaunchDataKind);
@@ -1229,26 +1242,17 @@ dword_result_t XamLaunchURI_entry(dword_t user_index, lpstring_t uri_ptr,
 }
 DECLARE_XAM_EXPORT1(XamLaunchURI, kNone, kSketchy);
 
-// The URI to go back to, which the console keeps with whether a system title
-// pushed it.
-static std::string back_uri_;
-static bool back_uri_from_system_title_ = false;
-
+// Keeps the URI titles exit to. The dashboard pushes the page it's on.
 dword_result_t XamPushBackURI_entry(lpstring_t uri_ptr) {
-  if (!uri_ptr) {
-    back_uri_.clear();
-    back_uri_from_system_title_ = false;
-    return X_E_SUCCESS;
+  std::string uri = uri_ptr ? uri_ptr.value() : std::string();
+  const bool too_long = uri.size() >= kMaxUriSize;
+  const bool from_dashboard = kernel_state()->title_id() == kDashboardID;
+  if (too_long ||
+      (!uri.empty() && XFAILED(ResolveDashboardUri(uri, from_dashboard)))) {
+    uri.clear();
   }
-  const std::string uri = uri_ptr.value();
-  if (uri.size() >= kMaxUriSize) {
-    back_uri_.clear();
-    back_uri_from_system_title_ = false;
-    return X_E_INSUFFICIENT_BUFFER;
-  }
-  back_uri_ = uri;
-  back_uri_from_system_title_ = IsSystemTitle(kernel_state()->title_id());
-  return X_E_SUCCESS;
+  kernel_state()->emulator()->set_back_uri(std::move(uri));
+  return too_long ? X_E_INSUFFICIENT_BUFFER : X_E_SUCCESS;
 }
 DECLARE_XAM_EXPORT1(XamPushBackURI, kNone, kImplemented);
 

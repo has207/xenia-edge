@@ -38,6 +38,7 @@
 
 #include <wx/timer.h>
 
+#include "third_party/fmt/include/fmt/ranges.h"
 #include "third_party/imgui/imgui.h"
 #include "third_party/stb/stb_image_write.h"
 #include "third_party/tomlplusplus/toml.hpp"
@@ -382,7 +383,7 @@ namespace {
 bool IsLaunchOnlyArg(std::string_view arg) {
   for (const std::string_view name :
        {"--target=", "--launch_module=", "--launch_flags=", "--launch_data=",
-        "--launch_xbox_disc=", "--launch_package=",
+        "--launch_xbox_disc=", "--launch_package=", "--launch_back_uri=",
         "--slot_bindings_passthrough=", "--boot_animation="}) {
     if (xe::utf8::starts_with(arg, name)) {
       return true;
@@ -1132,12 +1133,13 @@ void EmulatorWindow::OnEmulatorInitialized() {
   emulator_->set_on_launch_new_title(
       [this](const std::string& host_path, const std::string& launch_module,
              uint32_t launch_flags, const std::string& launch_data,
-             const std::string& xbox_disc, const std::string& package) {
+             const std::string& xbox_disc, const std::string& package,
+             const std::string& back_uri) {
         XELOGI(
             "Launching new title: host_path={}, launch_module={}, flags={}, "
-            "data_len={}, xbox_disc={}, package={}",
+            "data_len={}, xbox_disc={}, package={}, back_uri={}",
             xe::strip_pii(host_path), launch_module, launch_flags,
-            launch_data.length(), xe::strip_pii(xbox_disc), package);
+            launch_data.length(), xe::strip_pii(xbox_disc), package, back_uri);
 
         std::vector<std::string> args;
         // Preserve return_to_ui through the title-to-title chain. The game list
@@ -1164,6 +1166,9 @@ void EmulatorWindow::OnEmulatorInitialized() {
         }
         if (!package.empty()) {
           args.push_back("--launch_package=" + package);
+        }
+        if (!back_uri.empty()) {
+          args.push_back("--launch_back_uri=" + back_uri);
         }
         // The exit may skip sending the last scores, and the new process loads
         // those kept.
@@ -1628,7 +1633,7 @@ bool EmulatorWindow::Initialize() {
           wxEVT_TOOL,
           [this](wxCommandEvent&) {
             if (emulator_->is_title_open()) {
-              FileClose();
+              ConfirmReturn();
             } else {
               FileOpen();
             }
@@ -2127,19 +2132,7 @@ void EmulatorWindow::ToggleContextMenu(bool use_cursor_position) {
 
   context_menu->AddSeparator();
 
-  const char* return_label =
-      DashboardIsHome() ? "Return to Dashboard" : "Return to Game List";
-  context_menu->AddAction(return_label, [this, input_sys, return_label]() {
-    new ui::ImGuiConfirmDialog(
-        imgui_drawer(), return_label,
-        "Really stop title? Unsaved progress will be lost.",
-        [this](bool confirmed) {
-          if (confirmed) {
-            StopTitleAndReturnHome();
-          }
-        },
-        input_sys);
-  });
+  context_menu->AddAction(GetReturnLabel(), [this]() { ConfirmReturn(); });
 
   context_menu->AddAction("Quit Xenia", [this, input_sys]() {
     new ui::ImGuiConfirmDialog(
@@ -2335,7 +2328,7 @@ std::filesystem::path EmulatorWindow::GetInstalledDashboardPath() const {
 
 bool EmulatorWindow::DashboardIsHome() const {
   std::error_code ec;
-  return cvars::boot_to_dashboard &&
+  return (cvars::boot_to_dashboard || !emulator_->back_uri().empty()) &&
          std::filesystem::exists(GetInstalledDashboardPath(), ec);
 }
 
@@ -2431,7 +2424,23 @@ void EmulatorWindow::FileAddGames() {
   dlg.ShowModal();
 }
 
+bool EmulatorWindow::ReturnsToDashboard() const {
+  return emulator_->title_id() != kernel::kDashboardID && DashboardIsHome();
+}
+
+const char* EmulatorWindow::GetReturnLabel() const {
+  return ReturnsToDashboard() ? "Return to Dashboard" : "Return to Game List";
+}
+
+void EmulatorWindow::ConfirmReturn() {
+  ConfirmStopTitle(GetReturnLabel(), ReturnsToDashboard());
+}
+
 void EmulatorWindow::FileClose() {
+  ConfirmStopTitle("Stop title", /*to_dashboard=*/false);
+}
+
+void EmulatorWindow::ConfirmStopTitle(const char* title, bool to_dashboard) {
   // Another click on the toolbar or menu, which stay live under ImGui dialogs,
   // mustn't open a second confirmation.
   if (!emulator_->is_title_open() || stop_title_dialog_) {
@@ -2440,11 +2449,16 @@ void EmulatorWindow::FileClose() {
   // Render the confirmation through ImGui so it stacks correctly with any
   // open ImGui dialogs and doesn't deadlock the render panel's paint loop.
   stop_title_dialog_ = new ui::ImGuiConfirmDialog(
-      imgui_drawer(), "Stop title",
+      imgui_drawer(), title,
       "Really stop title? Unsaved progress will be lost.",
-      [this](bool confirmed) {
+      [this, to_dashboard](bool confirmed) {
         stop_title_dialog_ = nullptr;
-        if (confirmed) {
+        if (!confirmed) {
+          return;
+        }
+        if (to_dashboard) {
+          StopTitleAndReturnHome();
+        } else {
           StopTitleAndReturnToList();
         }
       },
@@ -2464,7 +2478,8 @@ bool EmulatorWindow::StopTitleAndReturnToList() {
   if (!Emulator::CanRelaunchInProcess()) {
     if (auto cb = emulator_->on_launch_new_title()) {
       cb(/*host_path=*/{}, /*launch_module=*/{}, /*launch_flags=*/0,
-         /*launch_data=*/{}, /*xbox_disc=*/{}, /*package=*/{});
+         /*launch_data=*/{}, /*xbox_disc=*/{}, /*package=*/{},
+         /*back_uri=*/{});
     }
     return false;
   }
@@ -2490,11 +2505,18 @@ bool EmulatorWindow::StopTitleAndReturnHome() {
   if (!emulator_->is_title_open()) {
     return false;
   }
+  std::vector<uint8_t> launch_data;
+  if (const std::string uri = emulator_->back_uri(); !uri.empty()) {
+    XELOGI("Going back to {}", uri);
+    launch_data = kernel::xam::GetDashboardUriLaunchData(/*user_index=*/0, uri);
+  }
   // Deferred, since the context menu asks from inside a draw. The dashboard's
   // launch clears the file XeFu found missing, so it's taken first.
   return app_context_.CallInUIThreadDeferred(
-      [this, missing_xefu_file = emulator_->TakeMissingXeFuFile()]() {
-        RunTitle(GetInstalledDashboardPath());
+      [this, launch_data = std::move(launch_data),
+       missing_xefu_file = emulator_->TakeMissingXeFuFile()]() {
+        RunTitle(GetInstalledDashboardPath(), /*boot_animation=*/false,
+                 launch_data);
         if (!missing_xefu_file.empty()) {
           ShowMissingXeFuFile(missing_xefu_file);
         }
@@ -2706,8 +2728,11 @@ void EmulatorWindow::ApplyContentVisibility() {
     auto* tb = wx_toolbar_state_->toolbar;
     if (title_open) {
       tb->SetToolBitmap(kToolIdOpenBack, wx_toolbar_state_->back_bundle);
-      tb->SetToolShortHelp(kToolIdOpenBack,
-                           _("Stop the running title and return to the list"));
+      tb->SetToolShortHelp(
+          kToolIdOpenBack,
+          ReturnsToDashboard()
+              ? _("Stop the running title and return to the dashboard")
+              : _("Stop the running title and return to the list"));
     } else {
       tb->SetToolBitmap(kToolIdOpenBack, wx_toolbar_state_->open_bundle);
       tb->SetToolShortHelp(kToolIdOpenBack, _("Open a title"));
@@ -4783,7 +4808,8 @@ void EmulatorWindow::JoinFromDiscord(const kernel::xam::JoinTicket& ticket) {
 }
 
 xe::X_STATUS EmulatorWindow::RunTitle(const std::filesystem::path& path_to_file,
-                                      bool boot_animation) {
+                                      bool boot_animation,
+                                      std::vector<uint8_t> launch_data) {
   std::error_code ec = {};
   bool titleExists = std::filesystem::exists(path_to_file, ec);
 
@@ -4837,10 +4863,11 @@ xe::X_STATUS EmulatorWindow::RunTitle(const std::filesystem::path& path_to_file,
     if (Emulator::CanRelaunchInProcess()) {
       // Detached non-guest thread: RelaunchTitle terminates all guest threads.
       auto* emulator = emulator_;
-      std::thread([emulator, host_path = std::move(host_path)]() mutable {
+      std::thread([emulator, host_path = std::move(host_path),
+                   launch_data = std::move(launch_data)]() mutable {
         emulator->RelaunchTitle(host_path, /*launch_module=*/{},
-                                /*launch_flags=*/0, /*launch_data=*/{},
-                                /*keep_xbox_game=*/false);
+                                /*launch_flags=*/0, std::move(launch_data),
+                                /*from_title=*/false);
       }).detach();
       return X_STATUS_SUCCESS;
     }
@@ -4848,7 +4875,8 @@ xe::X_STATUS EmulatorWindow::RunTitle(const std::filesystem::path& path_to_file,
     auto cb = emulator_->on_launch_new_title();
     if (cb) {
       cb(host_path, /*launch_module=*/{}, /*launch_flags=*/0,
-         /*launch_data=*/{}, /*xbox_disc=*/{}, /*package=*/{});
+         fmt::format("{:02X}", fmt::join(launch_data, "")), /*xbox_disc=*/{},
+         /*package=*/{}, /*back_uri=*/{});
     }
     return X_STATUS_UNSUCCESSFUL;
   }

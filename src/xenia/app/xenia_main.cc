@@ -108,6 +108,7 @@ DECLARE_uint32(launch_flags);
 DECLARE_string(launch_data);
 DECLARE_string(launch_xbox_disc);
 DECLARE_string(launch_package);
+DECLARE_string(launch_back_uri);
 
 #if XE_PLATFORM_WIN32 && XE_ARCH_AMD64 == 1
 DEFINE_bool(enable_rdrand_ntdll_patch, false,
@@ -705,6 +706,7 @@ void EmulatorApp::EmulatorThread() {
   if (!cvars::launch_xbox_disc.empty()) {
     emulator_->InsertXboxGame(xe::to_path(cvars::launch_xbox_disc));
   }
+  emulator_->set_back_uri(cvars::launch_back_uri);
 
   if (!path.empty()) {
     // Normalize the path and make absolute.

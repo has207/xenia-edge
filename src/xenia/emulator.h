@@ -191,6 +191,17 @@ class Emulator {
     return last_launch_package_;
   }
 
+  // The URI XamPushBackURI resolved, which titles exit to. Passes from title to
+  // title until the UI launches one. Empty to exit to the UI.
+  std::string back_uri() const {
+    std::lock_guard<std::mutex> lock(back_uri_mutex_);
+    return back_uri_;
+  }
+  void set_back_uri(std::string uri) {
+    std::lock_guard<std::mutex> lock(back_uri_mutex_);
+    back_uri_ = std::move(uri);
+  }
+
   // Name of the title in the default language.
   const std::string& title_name() const { return title_name_; }
   // For a launcher that picks its game after launch.
@@ -479,12 +490,12 @@ class Emulator {
 
   // Full in-process relaunch: terminates threads, Shutdown(), Setup(),
   // then launches with new params. Must be called from a non-guest thread.
-  // keep_xbox_game leaves an original Xbox game in the drive for the XeFu
-  // build a guest launches. A launch from the UI is a fresh one.
+  // A launch from_title leaves an original Xbox game in the drive for the XeFu
+  // build a guest launches and keeps the back_uri(). A launch from the UI is a
+  // fresh one.
   void RelaunchTitle(const std::string& host_path,
                      const std::string& launch_module, uint32_t launch_flags,
-                     std::vector<uint8_t> launch_data,
-                     bool keep_xbox_game = true,
+                     std::vector<uint8_t> launch_data, bool from_title = true,
                      const std::string& package_path = {});
 
   // Whether a title launch replaces the running title in-process rather than
@@ -620,11 +631,11 @@ class Emulator {
   // Called when XamLoaderLaunchTitle requests launching a new title.
   // The callback should spawn a new process with the given parameters.
   // Parameters: host_path, launch_module, launch_flags, launch_data (hex),
-  // the original Xbox game left in the drive for it, and the package inside
-  // host_path it runs from
+  // the original Xbox game left in the drive for it, the package inside
+  // host_path it runs from, and the back_uri() it keeps
   using LaunchNewTitleCallback = std::function<void(
       const std::string&, const std::string&, uint32_t, const std::string&,
-      const std::string&, const std::string&)>;
+      const std::string&, const std::string&, const std::string&)>;
   LaunchNewTitleCallback on_launch_new_title() const {
     return on_launch_new_title_;
   }
@@ -705,6 +716,8 @@ class Emulator {
   std::filesystem::path command_line_;
   std::filesystem::path last_launch_path_;  // persists across relaunch
   std::string last_launch_package_;
+  mutable std::mutex back_uri_mutex_;
+  std::string back_uri_;
   // The original Xbox game XeFu runs, its .xbe file, disc image or package,
   // shown to XeFu as the disc. Persists across launches from xefu_path.
   std::filesystem::path xbox_disc_path_;

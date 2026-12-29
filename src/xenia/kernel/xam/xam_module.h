@@ -18,7 +18,9 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <unordered_map>
+#include <vector>
 
 #include "xenia/cpu/export_resolver.h"
 #include "xenia/kernel/kernel_module.h"
@@ -36,6 +38,10 @@
 namespace xe {
 namespace kernel {
 namespace xam {
+
+// The launch data that opens |uri|, an Emulator::back_uri(), in the dashboard.
+std::vector<uint8_t> GetDashboardUriLaunchData(uint32_t user_index,
+                                               std::string_view uri);
 
 class XamModule : public KernelModule {
  public:

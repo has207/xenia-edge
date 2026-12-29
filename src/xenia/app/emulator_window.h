@@ -123,8 +123,10 @@ class EmulatorWindow {
   // With |boot_animation| the boot animation plays before the title starts.
   void LaunchTitleInNewProcess(const std::filesystem::path& path_to_file,
                                bool boot_animation = false);
+  // |launch_data| is for a title that replaces the running one.
   xe::X_STATUS RunTitle(const std::filesystem::path& path_to_file,
-                        bool boot_animation = false);
+                        bool boot_animation = false,
+                        std::vector<uint8_t> launch_data = {});
   // Joins the Live session a friend let the user join from Discord, starting
   // its game from the library unless it's running.
   void JoinFromDiscord(const kernel::xam::JoinTicket& ticket);
@@ -262,6 +264,12 @@ class EmulatorWindow {
   bool GetGuestOutputMousePosition(const ui::MouseEvent& e, float& x_out,
                                    float& y_out, bool& inside_out) const;
   void FileClose();
+  // Whether leaving the running title by hand goes to the dashboard, which
+  // itself leaves for the game list.
+  bool ReturnsToDashboard() const;
+  const char* GetReturnLabel() const;
+  void ConfirmReturn();
+  void ConfirmStopTitle(const char* title, bool to_dashboard);
   void UpdateAddGamesMenuState();
   void UpdateStartDashboardMenuState();
   void InstallContent();
@@ -432,7 +440,8 @@ class EmulatorWindow {
   // if a process swap was scheduled (or no title is open).
   bool StopTitleAndReturnToList();
   // StopTitleAndReturnToList, or with DashboardIsHome, starts the dashboard in
-  // place of the title. Returns true when the dashboard is on its way.
+  // place of the title, on the page it was left on. Returns true when the
+  // dashboard is on its way.
   bool StopTitleAndReturnHome();
 };
 

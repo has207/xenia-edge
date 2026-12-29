@@ -122,6 +122,11 @@ DEFINE_CVar(launch_package, "",
             "Used internally for title-to-title launches.",
             "General", true, std::string);
 
+DEFINE_CVar(launch_back_uri, "",
+            "URI that a title restart request goes back to when it exits. "
+            "Used internally for title-to-title launches.",
+            "General", true, std::string);
+
 DEFINE_bool(dump_xex, false, "Dump the main XEX to current directory on launch",
             "General");
 
@@ -1614,8 +1619,7 @@ X_STATUS Emulator::InstallContentPackage(
 void Emulator::RelaunchTitle(const std::string& host_path,
                              const std::string& launch_module,
                              uint32_t launch_flags,
-                             std::vector<uint8_t> launch_data,
-                             bool keep_xbox_game,
+                             std::vector<uint8_t> launch_data, bool from_title,
                              const std::string& package_path) {
   // Each UI launch and guest launch request relaunches on its own thread, so a
   // burst of them queues here. One a newer request replaced while it waited is
@@ -1684,8 +1688,9 @@ void Emulator::RelaunchTitle(const std::string& host_path,
 
   Shutdown();
   // After Shutdown() closes the title, which reads the game while it's open.
-  if (!keep_xbox_game) {
+  if (!from_title) {
     EjectXboxGame();
+    set_back_uri({});
   }
   SetupAgain();
   if (const X_STATUS result = SetupSubsystems(); XFAILED(result)) {
@@ -1783,8 +1788,9 @@ void Emulator::ResetTitle() {
   }
 
   Shutdown();
-  // Nothing is left in the drive for the next launch.
+  // Nothing is left for the next launch.
   EjectXboxGame();
+  set_back_uri({});
   SetupAgain();
 
   relaunching_ = false;
