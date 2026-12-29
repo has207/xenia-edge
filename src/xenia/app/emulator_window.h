@@ -256,7 +256,7 @@ class EmulatorWindow {
   void OnMouseUp(const ui::MouseEvent& e);
   void OnMouseMove(const ui::MouseEvent& e);
   void OnMouseWheel(const ui::MouseEvent& e);
-  // The dashboard's mouse input, while it takes the game window's mouse.
+  // The mouse input of a title that takes the game window's mouse.
   kernel::xam::DashMouse* GetDashMouse() const;
   bool HasOpenDialogs() const;
   // The mouse as fractions of the guest output, clamped to it, with whether

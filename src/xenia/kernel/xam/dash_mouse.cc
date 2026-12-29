@@ -13,6 +13,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iterator>
+#include <string_view>
 
 #include "xenia/base/logging.h"
 #include "xenia/base/math.h"
@@ -29,19 +30,24 @@ namespace xe {
 namespace kernel {
 namespace xam {
 
-// What a dashboard build doesn't export, by its 2.0.<build> version.
+// What a title's 2.0.<build> version doesn't export.
 struct DashLocations {
+  uint32_t title_id;
   uint16_t build;
+  // Zero in the dashboard, which exports them.
+  DashFunctions functions;
   // Sends a pointer message to the element under a point in its UI, with (root
   // or 0 for its own, message, value, user, x << 32 | y). Its Kinect support
   // moves a hand with 0x41 and presses with 0x42.
   uint32_t send_pointer;
   // The element its UI last sent a pointer move over.
   uint32_t pointer_over;
-  // Whether an element is shown.
-  uint32_t is_shown;
   // An element's data, which keeps its size and position in its parent.
   uint32_t get_element_data;
+
+  // Only for the dashboard.
+  // Whether an element is shown.
+  uint32_t is_shown;
   // A list's first shown item, how many are shown, an item's element and
   // setting the current item.
   uint32_t get_top_item;
@@ -52,17 +58,32 @@ struct DashLocations {
   // buttons do.
   uint32_t app;
   uint32_t get_legend_scene;
+
+  // Only for the Avatar Editor.
+  // Its UI's root element, the handle its calls take for an element's data and
+  // setting whether the pointer reaches an element.
+  uint32_t root;
+  uint32_t get_handle;
+  uint32_t set_hittable;
+  // Its app, the pages it's in, the current one, opening one and leaving for
+  // the title that started it.
+  uint32_t editor;
+  uint32_t pages;
+  uint32_t get_page;
+  uint32_t open_page;
+  uint32_t exit;
 };
 
 namespace {
 
 constexpr DashLocations kDashLocations[] = {
     {
+        .title_id = kDashboardID,
         .build = 17559,
         .send_pointer = 0x921E8938,
         .pointer_over = 0x929968A4,
-        .is_shown = 0x927A5E40,
         .get_element_data = 0x921CD3D8,
+        .is_shown = 0x927A5E40,
         .get_top_item = 0x92287628,
         .get_visible_item_count = 0x92279A10,
         .get_item_element = 0x922865D0,
@@ -70,12 +91,34 @@ constexpr DashLocations kDashLocations[] = {
         .app = 0x9296D990,
         .get_legend_scene = 0x92182CE0,
     },
+    {
+        .title_id = kAvatarEditorID,
+        .build = 17559,
+        .functions =
+            {
+                .has_focus = 0x9216C3F8,
+                .set_focus = 0x92170D58,
+                .get_parent = 0x92169140,
+                .get_user_focus = 0x92168808,
+                .get_focus = 0x921687F8,
+                .find_class = 0x9215F398,
+                .is_class = 0x9215A8E8,
+            },
+        .send_pointer = 0x921720E0,
+        .pointer_over = 0x945C1F64,
+        .get_element_data = 0x92159FF8,
+        .root = 0x945C21E8,
+        .get_handle = 0x9215AAD8,
+        .set_hittable = 0x92169A78,
+        .editor = 0x92327340,
+        .pages = 0x92328AB4,
+        .get_page = 0x920EBF88,
+        .open_page = 0x920ED2F0,
+        .exit = 0x920C38D0,
+    },
 };
 
-// Its exports by ordinal, for whether an element holds or contains the focus,
-// focusing an element for a user, an element's parent, the focus of a user and
-// of any user, finding a class by name, whether an element is of a class and
-// an element's object.
+// The ordinals the dashboard exports its DashFunctions by.
 constexpr uint16_t kHasFocusOrdinal = 0x27D9;
 constexpr uint16_t kSetFocusOrdinal = 0x27DC;
 constexpr uint16_t kGetParentOrdinal = 0x27AD;
@@ -92,15 +135,39 @@ constexpr int32_t kHeight = 720;
 // all users or one per user and focusing for one user clears the shared one,
 // which leaves the pad's navigation nothing to move from.
 constexpr uint32_t kAllUsers = 0xFF;
-// Where an element's data keeps its width and height and its position in its
-// parent.
+// Where an element's data keeps its object, the data of its first child and
+// next sibling, its width and height, its position in its parent and its flags.
+constexpr uint32_t kElementObject = 0x00;
+constexpr uint32_t kElementFirstChild = 0x0C;
+constexpr uint32_t kElementNextSibling = 0x14;
 constexpr uint32_t kElementWidth = 0x1C;
 constexpr uint32_t kElementHeight = 0x20;
 constexpr uint32_t kElementX = 0x28;
 constexpr uint32_t kElementY = 0x2C;
-// The classes its calls look up by name.
-constexpr char16_t kListClassName[] = u"XuiList";
-constexpr char16_t kLegendSceneClassName[] = u"ControlPackLegendScene";
+constexpr uint32_t kElementFlags = 0xB4;
+constexpr uint32_t kElementShown = 0x00000001;
+constexpr uint32_t kElementHittable = 0x02000000;
+// The classes its calls look up by name. The last ones are the Avatar Editor's
+// buttons that take the focus, which most of its pages keep from the pointer.
+constexpr std::u16string_view kClassNames[] = {
+    u"XuiList",
+    u"ControlPackLegendScene",
+    u"XuiButton",
+    u"AvatarItemButtonOverride",
+    u"AvatarPageLeftButtonOverride",
+    u"AvatarPageRightButtonOverride",
+    u"AvatarSelectionPreviousOverride",
+    u"AvatarSelectionNextOverride",
+};
+constexpr size_t kListClass = 0;
+constexpr size_t kLegendSceneClass = 1;
+constexpr size_t kButtonClass = 2;
+constexpr size_t kFirstFocusableClass = 3;
+constexpr size_t kMaxClassName = 40;
+// The Avatar Editor's pages: the empty one it exits from, and the first one,
+// with its categories and Save and Exit.
+constexpr uint32_t kEmptyPage = 1;
+constexpr uint32_t kTopPage = 2;
 // The legend scene keeps a 0x214 byte record per button from +0x18 in A, B, X,
 // Y order. A record's text to show is at +0x10C, empty while the button does
 // nothing.
@@ -113,6 +180,9 @@ constexpr uint32_t kPointerMove = 0x33;
 constexpr uint32_t kNuiPointerMove = 0x41;
 constexpr uint32_t kNuiPress = 0x42;
 
+// How long a wheel detent holds a trigger, and the most several add up to.
+constexpr std::chrono::milliseconds kTriggerHold{100};
+constexpr std::chrono::milliseconds kMaxTriggerHold{500};
 // How far a press moves before it drags, as a touch would.
 constexpr int32_t kDragDistance = 12;
 constexpr size_t kMaxQueued = 64;
@@ -129,6 +199,7 @@ void DashMouse::Attach(cpu::XexModule* module) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     events_.clear();
+    trigger_release_ = {};
   }
   buttons_.clear();
   click_pending_ = false;
@@ -143,16 +214,20 @@ void DashMouse::Attach(cpu::XexModule* module) {
   button_down_ = 0;
   locations_ = nullptr;
 
-  if (!module || kernel_state_->title_id() != kDashboardID) {
+  const uint32_t title_id = kernel_state_->title_id();
+  if (!module || (title_id != kDashboardID && title_id != kAvatarEditorID)) {
     return;
   }
   const xex2_opt_execution_info* info = module->opt_execution_info();
   const uint32_t build = info ? uint32_t(info->version().build) : 0;
-  const DashLocations* locations = std::find_if(
-      std::begin(kDashLocations), std::end(kDashLocations),
-      [build](const DashLocations& entry) { return entry.build == build; });
+  const DashLocations* locations =
+      std::find_if(std::begin(kDashLocations), std::end(kDashLocations),
+                   [title_id, build](const DashLocations& entry) {
+                     return entry.title_id == title_id && entry.build == build;
+                   });
   if (locations == std::end(kDashLocations)) {
-    XELOGI("Dashboard mouse input: no locations for dashboard 2.0.{}", build);
+    XELOGI("Mouse input: no locations for title {:08X} 2.0.{}", title_id,
+           build);
     return;
   }
   auto resolve = [module, build](uint16_t ordinal, uint32_t& address) {
@@ -160,40 +235,40 @@ void DashMouse::Attach(cpu::XexModule* module) {
     if (address && module->ContainsAddress(address)) {
       return true;
     }
-    XELOGW("Dashboard mouse input: dashboard 2.0.{} doesn't export {:04X}",
-           build, ordinal);
+    XELOGW("Mouse input: dashboard 2.0.{} doesn't export {:04X}", build,
+           ordinal);
     return false;
   };
-  if (!resolve(kHasFocusOrdinal, exports_.has_focus) ||
-      !resolve(kSetFocusOrdinal, exports_.set_focus) ||
-      !resolve(kGetParentOrdinal, exports_.get_parent) ||
-      !resolve(kGetUserFocusOrdinal, exports_.get_user_focus) ||
-      !resolve(kGetFocusOrdinal, exports_.get_focus) ||
-      !resolve(kFindClassOrdinal, exports_.find_class) ||
-      !resolve(kIsClassOrdinal, exports_.is_class) ||
-      !resolve(kGetObjectOrdinal, exports_.get_object)) {
+  functions_ = locations->functions;
+  if (title_id == kDashboardID &&
+      (!resolve(kHasFocusOrdinal, functions_.has_focus) ||
+       !resolve(kSetFocusOrdinal, functions_.set_focus) ||
+       !resolve(kGetParentOrdinal, functions_.get_parent) ||
+       !resolve(kGetUserFocusOrdinal, functions_.get_user_focus) ||
+       !resolve(kGetFocusOrdinal, functions_.get_focus) ||
+       !resolve(kFindClassOrdinal, functions_.find_class) ||
+       !resolve(kIsClassOrdinal, functions_.is_class) ||
+       !resolve(kGetObjectOrdinal, functions_.get_object))) {
     return;
   }
   if (!scratch_) {
     auto memory = kernel_state_->memory();
     const uint32_t scratch = memory->SystemHeapAlloc(
-        4 + sizeof(kListClassName) + sizeof(kLegendSceneClassName));
+        4 + std::size(kClassNames) * kMaxClassName * sizeof(char16_t));
     if (!scratch) {
       return;
     }
-    list_class_name_ = scratch + 4;
-    legend_class_name_ = list_class_name_ + sizeof(kListClassName);
-    xe::string_util::copy_and_swap_truncating(
-        memory->TranslateVirtual<char16_t*>(list_class_name_), kListClassName,
-        std::size(kListClassName));
-    xe::string_util::copy_and_swap_truncating(
-        memory->TranslateVirtual<char16_t*>(legend_class_name_),
-        kLegendSceneClassName, std::size(kLegendSceneClassName));
+    class_names_ = scratch + 4;
+    auto names = memory->TranslateVirtual<char16_t*>(class_names_);
+    for (size_t i = 0; i < std::size(kClassNames); ++i) {
+      xe::string_util::copy_and_swap_truncating(names + i * kMaxClassName,
+                                                kClassNames[i], kMaxClassName);
+    }
     scratch_ = scratch;
   }
   locations_ = locations;
   active_ = true;
-  XELOGI("Dashboard mouse input enabled for dashboard 2.0.{}", build);
+  XELOGI("Mouse input enabled for title {:08X} 2.0.{}", title_id, build);
 }
 
 void DashMouse::Queue(EventType type, float x, float y, uint32_t value) {
@@ -208,7 +283,7 @@ void DashMouse::Queue(EventType type, float x, float y, uint32_t value) {
       !events_.empty() && events_.back().type == type) {
     events_.back() = event;
   } else {
-    // Past the cap, as while the dashboard stops reading, the queue starts over
+    // Past the cap, as while the title stops reading, the queue starts over
     // from a cancel so a lost release leaves no press held.
     if (events_.size() >= kMaxQueued) {
       events_.clear();
@@ -238,6 +313,32 @@ void DashMouse::Wheel(bool away) {
   Queue(EventType::kWheel, 0.0f, 0.0f, away ? 1 : 0);
 }
 
+bool DashMouse::IsAvatarEditor() const {
+  return locations_->title_id == kAvatarEditorID;
+}
+
+void DashMouse::HoldTrigger(bool left) {
+  const auto now = std::chrono::steady_clock::now();
+  std::lock_guard<std::mutex> lock(mutex_);
+  // Turning back takes over from what's left of the other direction.
+  if (left != trigger_is_left_ || trigger_release_ < now) {
+    trigger_release_ = now;
+  }
+  trigger_is_left_ = left;
+  trigger_release_ =
+      std::min(trigger_release_ + kTriggerHold, now + kMaxTriggerHold);
+}
+
+void DashMouse::ApplyTrigger(hid::X_INPUT_GAMEPAD* gamepad) {
+  if (!active_) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(mutex_);
+  if (std::chrono::steady_clock::now() < trigger_release_) {
+    (trigger_is_left_ ? gamepad->left_trigger : gamepad->right_trigger) = 0xFF;
+  }
+}
+
 bool DashMouse::Update(hid::X_INPUT_KEYSTROKE* keystroke, bool ui_active) {
   if (!active_) {
     return false;
@@ -246,8 +347,11 @@ bool DashMouse::Update(hid::X_INPUT_KEYSTROKE* keystroke, bool ui_active) {
   {
     std::lock_guard<std::mutex> lock(mutex_);
     events.swap(events_);
+    if (ui_active) {
+      trigger_release_ = {};
+    }
   }
-  // Nothing reaches the dashboard under system UI and nothing waits for it.
+  // Nothing reaches the title under system UI and nothing waits for it.
   if (ui_active) {
     if (dragging_) {
       Send(kPointerUp, last_x_, last_y_);
@@ -290,7 +394,11 @@ bool DashMouse::Update(hid::X_INPUT_KEYSTROKE* keystroke, bool ui_active) {
           dragging_ = true;
           Send(kPointerDown, press_x_, press_y_);
         }
-        Send(dragging_ ? kPointerMove : kNuiPointerMove, event.x, event.y);
+        if (dragging_) {
+          Send(kPointerMove, event.x, event.y);
+        } else {
+          SendMove(event.x, event.y);
+        }
         break;
       case EventType::kPress:
         // A press away from the pending click drops it.
@@ -316,6 +424,10 @@ bool DashMouse::Update(hid::X_INPUT_KEYSTROKE* keystroke, bool ui_active) {
           Send(kPointerUp, event.x, event.y);
         } else if (pressed_ && on_list_) {
           queue_button(ui::VirtualKey::kXInputPadA);
+        } else if (pressed_ && IsAvatarEditor()) {
+          if (FocusPointed(event.x, event.y)) {
+            queue_button(ui::VirtualKey::kXInputPadA);
+          }
         } else if (pressed_ && HasXAction(event.x, event.y)) {
           click_pending_ = true;
           click_deadline_ = std::chrono::steady_clock::now() +
@@ -327,6 +439,13 @@ bool DashMouse::Update(hid::X_INPUT_KEYSTROKE* keystroke, bool ui_active) {
         dragging_ = false;
         break;
       case EventType::kDoubleClick:
+        // With no X actions to tell it from, it's one more click.
+        if (IsAvatarEditor()) {
+          pressed_ = true;
+          press_x_ = last_x_;
+          press_y_ = last_y_;
+          break;
+        }
         // Some hosts send a press before the double click, which mustn't
         // click on its release.
         if (click_pending_) {
@@ -347,11 +466,24 @@ bool DashMouse::Update(hid::X_INPUT_KEYSTROKE* keystroke, bool ui_active) {
         break;
       case EventType::kBack:
         click_pending_ = false;
-        queue_button(ui::VirtualKey::kXInputPadB);
+        // The Avatar Editor ignores B on its first page. Going back from there
+        // exits without saving.
+        if (IsAvatarEditor() &&
+            Call(locations_->get_page, {locations_->pages}) == kTopPage) {
+          constexpr uint64_t kNone = ~uint64_t(0);
+          Call(locations_->open_page,
+               {locations_->pages, kEmptyPage, 0, 0, kNone, kNone});
+          Call(locations_->exit, {locations_->editor});
+        } else {
+          queue_button(ui::VirtualKey::kXInputPadB);
+        }
         break;
       case EventType::kWheel:
         click_pending_ = false;
-        if (on_list_) {
+        // LT and RT turn the avatar.
+        if (IsAvatarEditor()) {
+          HoldTrigger(event.value != 0);
+        } else if (on_list_) {
           queue_button(event.value ? ui::VirtualKey::kXInputPadDpadUp
                                    : ui::VirtualKey::kXInputPadDpadDown);
         } else {
@@ -407,10 +539,88 @@ void DashMouse::Send(uint32_t message, int32_t x, int32_t y) {
        {0, message, 1, 0, (uint64_t(uint32_t(x)) << 32) | uint32_t(y)});
 }
 
+void DashMouse::SendMove(int32_t x, int32_t y) {
+  if (IsAvatarEditor()) {
+    MarkButtons();
+  }
+  Send(kNuiPointerMove, x, y);
+}
+
+void DashMouse::MarkButtons() {
+  auto memory = kernel_state_->memory();
+  auto load = [memory](uint32_t address) {
+    return xe::load_and_swap<uint32_t>(memory->TranslateVirtual(address));
+  };
+  const uint32_t button_class = FindClass(kButtonClass);
+  const uint32_t root = GetData(load(locations_->root));
+  if (!button_class || !root) {
+    return;
+  }
+  uint32_t classes[std::size(kClassNames) - kFirstFocusableClass];
+  for (size_t i = 0; i < std::size(classes); ++i) {
+    classes[i] = FindClass(kFirstFocusableClass + i);
+  }
+  std::vector<uint32_t> parents = {root};
+  while (!parents.empty()) {
+    uint32_t data = load(parents.back() + kElementFirstChild);
+    parents.pop_back();
+    for (; data; data = load(data + kElementNextSibling)) {
+      const uint32_t flags = load(data + kElementFlags);
+      if (!(flags & kElementShown)) {
+        continue;
+      }
+      const uint32_t element =
+          Call(locations_->get_handle, {load(data + kElementObject)});
+      if (!Call(functions_.is_class, {element, button_class})) {
+        parents.push_back(data);
+      } else if (!(flags & kElementHittable) &&
+                 std::any_of(std::begin(classes), std::end(classes),
+                             [this, element](uint32_t focusable) {
+                               return Call(functions_.is_class,
+                                           {element, focusable}) != 0;
+                             })) {
+        Call(locations_->set_hittable, {element, 1});
+      }
+    }
+  }
+}
+
+bool DashMouse::FocusPointed(int32_t x, int32_t y) {
+  // A click may turn the page under a resting pointer, so what it's over now
+  // takes the focus again.
+  SendMove(x, y);
+  hovered_ = 0;
+  Hover();
+  const uint32_t focus = GetFocus();
+  uint32_t element = hovered_;
+  for (int depth = 0; element && depth < kMaxHoverDepth; ++depth) {
+    if (element == focus) {
+      return true;
+    }
+    element = GetParent(element);
+  }
+  return false;
+}
+
+uint32_t DashMouse::FindClass(size_t name) {
+  return Call(
+      functions_.find_class,
+      {class_names_ + uint32_t(name * kMaxClassName * sizeof(char16_t))});
+}
+
+uint32_t DashMouse::GetData(uint32_t element) {
+  auto memory = kernel_state_->memory();
+  xe::store_and_swap<uint32_t>(memory->TranslateVirtual(scratch_), 0);
+  if (int32_t(Call(locations_->get_element_data, {element, scratch_})) < 0) {
+    return 0;
+  }
+  return xe::load_and_swap<uint32_t>(memory->TranslateVirtual(scratch_));
+}
+
 uint32_t DashMouse::GetParent(uint32_t element) {
   auto memory = kernel_state_->memory();
   xe::store_and_swap<uint32_t>(memory->TranslateVirtual(scratch_), 0);
-  if (int32_t(Call(exports_.get_parent, {element, scratch_})) < 0) {
+  if (int32_t(Call(functions_.get_parent, {element, scratch_})) < 0) {
     return 0;
   }
   return xe::load_and_swap<uint32_t>(memory->TranslateVirtual(scratch_));
@@ -427,10 +637,10 @@ void DashMouse::Hover() {
   }
   hovered_ = element;
   for (int depth = 0; element && depth < kMaxHoverDepth; ++depth) {
-    if (Call(exports_.has_focus, {element})) {
+    if (Call(functions_.has_focus, {element})) {
       return;
     }
-    if (int32_t(Call(exports_.set_focus, {element, kAllUsers})) >= 0) {
+    if (int32_t(Call(functions_.set_focus, {element, kAllUsers})) >= 0) {
       focus_ = GetFocus();
       // Back on the list, its row takes the focus again.
       list_item_ = ~0u;
@@ -441,12 +651,12 @@ void DashMouse::Hover() {
 }
 
 uint32_t DashMouse::FindList(uint32_t element) {
-  const uint32_t list_class = Call(exports_.find_class, {list_class_name_});
+  const uint32_t list_class = FindClass(kListClass);
   if (!list_class) {
     return 0;
   }
   for (int depth = 0; element && depth < kMaxTreeDepth; ++depth) {
-    if (Call(exports_.is_class, {element, list_class})) {
+    if (Call(functions_.is_class, {element, list_class})) {
       return element;
     }
     element = GetParent(element);
@@ -456,15 +666,9 @@ uint32_t DashMouse::FindList(uint32_t element) {
 
 bool DashMouse::GetBounds(uint32_t element, uint32_t ancestor, float& x,
                           float& y, float& width, float& height) {
-  auto memory = kernel_state_->memory();
-  auto data_of = [this, memory](uint32_t handle) -> uint8_t* {
-    xe::store_and_swap<uint32_t>(memory->TranslateVirtual(scratch_), 0);
-    if (int32_t(Call(locations_->get_element_data, {handle, scratch_})) < 0) {
-      return nullptr;
-    }
-    const uint32_t data =
-        xe::load_and_swap<uint32_t>(memory->TranslateVirtual(scratch_));
-    return data ? memory->TranslateVirtual(data) : nullptr;
+  auto data_of = [this](uint32_t handle) -> uint8_t* {
+    const uint32_t data = GetData(handle);
+    return data ? kernel_state_->memory()->TranslateVirtual(data) : nullptr;
   };
   const uint8_t* data = data_of(element);
   if (!data) {
@@ -492,8 +696,8 @@ bool DashMouse::GetBounds(uint32_t element, uint32_t ancestor, float& x,
 }
 
 uint32_t DashMouse::GetFocus() {
-  const uint32_t focus = Call(exports_.get_user_focus, {0});
-  return focus ? focus : Call(exports_.get_focus, {});
+  const uint32_t focus = Call(functions_.get_user_focus, {0});
+  return focus ? focus : Call(functions_.get_focus, {});
 }
 
 bool DashMouse::HasXAction(int32_t x, int32_t y) {
@@ -507,14 +711,14 @@ bool DashMouse::HasXAction(int32_t x, int32_t y) {
     return false;
   }
   const uint32_t scene = Call(locations_->get_legend_scene, {locations_->app});
-  const uint32_t legend_class = Call(exports_.find_class, {legend_class_name_});
+  const uint32_t legend_class = FindClass(kLegendSceneClass);
   if (!scene || !legend_class ||
-      !Call(exports_.is_class, {scene, legend_class})) {
+      !Call(functions_.is_class, {scene, legend_class})) {
     return false;
   }
   auto memory = kernel_state_->memory();
   xe::store_and_swap<uint32_t>(memory->TranslateVirtual(scratch_), 0);
-  Call(exports_.get_object, {scene, scratch_});
+  Call(functions_.get_object, {scene, scratch_});
   const uint32_t legend =
       xe::load_and_swap<uint32_t>(memory->TranslateVirtual(scratch_));
   return legend && xe::load_and_swap<uint16_t>(
@@ -522,6 +726,9 @@ bool DashMouse::HasXAction(int32_t x, int32_t y) {
 }
 
 bool DashMouse::HoverList(int32_t x, int32_t y) {
+  if (IsAvatarEditor()) {
+    return false;
+  }
   // A list routes the pointer no further than itself or what holds it so the
   // item under the pointer comes from where the list shows its items.
   // The list stays while the focus is where the pointer left it and goes
@@ -577,8 +784,8 @@ bool DashMouse::HoverList(int32_t x, int32_t y) {
     }
     if (index != list_item_) {
       list_item_ = index;
-      if (!Call(exports_.has_focus, {list_})) {
-        Call(exports_.set_focus, {list_, kAllUsers});
+      if (!Call(functions_.has_focus, {list_})) {
+        Call(functions_.set_focus, {list_, kAllUsers});
       }
       Call(locations_->set_current_item, {list_, index});
       focus_ = GetFocus();

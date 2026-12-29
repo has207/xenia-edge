@@ -136,9 +136,9 @@ dword_result_t XamInputGetState_entry(dword_t user_index, dword_t flags,
 
   X_RESULT result;
   auto input_system = kernel_state()->emulator()->input_system();
+  auto xam_state = kernel_state()->xam_state();
   {
     auto lock = input_system->lock();
-    auto xam_state = kernel_state()->xam_state();
     bool ui_active = xam_state->IsUIActive();
     result = input_system->GetState(
         user_index, !flags ? X_INPUT_FLAG::X_INPUT_FLAG_GAMEPAD : flags, state,
@@ -161,6 +161,7 @@ dword_result_t XamInputGetState_entry(dword_t user_index, dword_t flags,
     if (!(flags & kInputFlagSystem)) {
       input_state->gamepad.buttons =
           input_state->gamepad.buttons & ~hid::X_INPUT_GAMEPAD_GUIDE;
+      xam_state->dash_mouse()->ApplyTrigger(&input_state->gamepad);
     }
   }
 
@@ -201,7 +202,7 @@ dword_result_t XamInputGetKeystrokeEx_entry(
   keystroke.Zero();
 
   bool ui_active = kernel_state()->xam_state()->IsUIActive();
-  // The dashboard's own reads also carry the host mouse to it.
+  // A title's own reads also carry the host mouse to it.
   if (!(flags & kInputFlagSystem) &&
       kernel_state()->xam_state()->dash_mouse()->Update(keystroke, ui_active)) {
     *user_index_ptr = keystroke->user_index;

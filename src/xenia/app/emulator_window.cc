@@ -341,7 +341,7 @@ DEFINE_bool(
 DEFINE_bool(disable_game_window_mouse, false,
             "Disables mouse interactions in the game window, including "
             "double-click to fullscreen, the right-click context menu and "
-            "mouse input to the dashboard.",
+            "mouse input to the dashboard and the Avatar Editor.",
             "General");
 DEFINE_bool(offer_title_updates, false,
             "Offers to install a title update for a game when it's launched.",
@@ -2025,8 +2025,8 @@ void EmulatorWindow::OnMouseWheel(const ui::MouseEvent& e) {
 }
 
 void EmulatorWindow::OnMouseDown(const ui::MouseEvent& e) {
-  // The dashboard takes the mouse unless a dialog is over it, with right and
-  // the back button going back in place of the context menu.
+  // The title takes the mouse unless a dialog is over it, with right and the
+  // back button going back in place of the context menu.
   kernel::xam::DashMouse* dash_mouse = GetDashMouse();
   if (dash_mouse && !HasOpenDialogs()) {
     float x, y;
