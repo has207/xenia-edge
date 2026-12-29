@@ -20,7 +20,8 @@
 
 DEFINE_transient_bool(disable_ui, false,
                       "Shows no window. Needs unattended, since nobody could "
-                      "answer a dialog or close Xenia.",
+                      "answer a dialog or close Xenia. On Linux, this also "
+                      "runs without an X11 or Wayland display.",
                       "General");
 
 DEFINE_bool(disable_doubleclick_fullscreen, false,
@@ -43,6 +44,7 @@ DEFINE_bool(disable_doubleclick_fullscreen, false,
 #elif XE_PLATFORM_LINUX
 #include <gtk/gtk.h>
 #include "xenia/ui/surface_gnulinux.h"
+#include "xenia/ui/window_headless.h"
 #elif XE_PLATFORM_MAC
 #include "xenia/ui/surface_mac.h"
 #endif
@@ -54,6 +56,13 @@ std::unique_ptr<Window> Window::Create(WindowedAppContext& app_context,
                                        const std::string_view title,
                                        uint32_t desired_logical_width,
                                        uint32_t desired_logical_height) {
+#if XE_PLATFORM_LINUX
+  // GTK isn't started for disable_ui, see windowed_app_main_linux.cc.
+  if (cvars::disable_ui) {
+    return std::make_unique<HeadlessWindow>(
+        app_context, title, desired_logical_width, desired_logical_height);
+  }
+#endif
   return std::make_unique<WxWindow>(app_context, title, desired_logical_width,
                                     desired_logical_height);
 }

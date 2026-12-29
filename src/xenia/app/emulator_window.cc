@@ -651,8 +651,12 @@ class AboutDialog : public wxGenericAboutDialog {
 void ShowWindowMessage(ui::Window* window, const wxString& caption,
                        const wxString& message, long icon) {
   auto* wx_window = dynamic_cast<ui::WxWindow*>(window);
-  wxMessageBox(message, caption, wxOK | icon,
-               wx_window ? wx_window->frame() : nullptr);
+  if (!wx_window) {
+    // wx dialogs need a GUI wxApp, even ones answered without being shown.
+    LogUIElement("message box", caption.utf8_string(), message.utf8_string());
+    return;
+  }
+  wxMessageBox(message, caption, wxOK | icon, wx_window->frame());
 }
 
 #ifdef XE_BUILD_VERSION
@@ -1310,7 +1314,7 @@ bool EmulatorWindow::Initialize() {
   window_->AddInputListener(&window_listener_, kZOrderEmulatorWindowInput);
 
   // FIXME: This code is really messy.
-  {
+  if (dynamic_cast<ui::WxWindow*>(window_.get())) {
     if (auto* config = wxConfigBase::Get()) {
       bool persisted = true;
       if (config->Read("/ui/show_toolbar", &persisted)) {
@@ -3846,7 +3850,12 @@ void EmulatorWindow::RefreshProfileIcon() {
 
 void EmulatorWindow::ShowNoProfilePrompt() {
   auto* wx_window = dynamic_cast<ui::WxWindow*>(window_.get());
-  wxWindow* parent = wx_window ? wx_window->frame() : nullptr;
+  if (!wx_window) {
+    // wx dialogs need a GUI wxApp, even ones answered without being shown.
+    XELOGI("No profile available");
+    return;
+  }
+  wxWindow* parent = wx_window->frame();
 
   const bool offer_migration = emulator_->HasDataToMigrate();
 

@@ -11,16 +11,26 @@
 #include <unistd.h>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
+#include <utility>
 
 #include <wx/wx.h>
 
+#include "xenia/base/cvar.h"
 #include "xenia/base/platform.h"
 #include "xenia/ui/windowed_app_wx.h"
 
-// XeniaWxApp owns OnInit / OnExit. Cvar/logging init and command-line parsing
-// happen in XeniaWxApp::OnInit after the WindowedApp is constructed and can
-// supply its positional options.
-wxIMPLEMENT_APP_NO_MAIN(xe::ui::XeniaWxApp);
+DECLARE_bool(disable_ui);
+
+static std::unique_ptr<xe::ui::WxWindowedAppHost> app_host;
+
+static wxAppConsole* CreateWxApp() {
+  wxAppConsole::CheckBuildOptions(WX_BUILD_OPTIONS_SIGNATURE, "xenia");
+  if (cvars::disable_ui) {
+    return new xe::ui::XeniaWxConsoleApp(std::move(app_host));
+  }
+  return new xe::ui::XeniaWxApp(std::move(app_host));
+}
 
 int main(int argc, char** argv) {
   // If spawned by an outgoing xenia process, wait for it to exit before we
@@ -51,6 +61,19 @@ int main(int argc, char** argv) {
 
   xe::ui::g_argc = argc;
   xe::ui::g_argv = argv;
+
+  // wxApp connects to the display before its OnInit, too late to find out there
+  // that none is wanted.
+  app_host = std::make_unique<xe::ui::WxWindowedAppHost>();
+  if (!app_host->ParseCommandLine()) {
+    return EXIT_FAILURE;
+  }
+  if (cvars::disable_ui) {
+    // SDL would turn SIGINT and SIGTERM into a quit event that nothing handles,
+    // and there is no window to close instead.
+    setenv("SDL_NO_SIGNAL_HANDLERS", "1", 0);
+  }
+  wxApp::SetInitializerFunction(CreateWxApp);
 
   return wxEntry(argc, argv);
 }
