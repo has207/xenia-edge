@@ -69,8 +69,9 @@ inline std::string ServerFrame(uint8_t opcode, std::string_view payload) {
 // tested.
 class FakeRelay {
  public:
-  explicit FakeRelay(bool answering = true)
-      : acceptor_(io_, {asio::ip::address_v4::loopback(), 0}),
+  // On any free port when |port| is 0.
+  explicit FakeRelay(bool answering = true, uint16_t port = 0)
+      : acceptor_(io_, {asio::ip::address_v4::loopback(), port}),
         answering_(answering) {
     AcceptNext();
     thread_ = std::thread([this] { io_.run(); });
@@ -88,10 +89,8 @@ class FakeRelay {
     thread_.join();
   }
 
-  std::string url() const {
-    return "ws://127.0.0.1:" +
-           std::to_string(acceptor_.local_endpoint().port());
-  }
+  uint16_t port() const { return acceptor_.local_endpoint().port(); }
+  std::string url() const { return "ws://127.0.0.1:" + std::to_string(port()); }
 
   // Answers the upgrades that have been waiting.
   void Answer() {

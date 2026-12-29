@@ -50,8 +50,8 @@ std::unique_ptr<net::XNet> CreateXNet(KernelState* kernel_state, uint16_t port);
 // or could not start, then the title gets no network at all.
 std::shared_ptr<net::XNet> GetXNet(KernelState* kernel_state);
 
-// Opens the running title's leaderboards on the relays |xnet| reaches. Null
-// when it reaches none.
+// Opens the running title's leaderboards on the relays |xnet| reaches, if any.
+// Null without the title's LAN key.
 std::shared_ptr<net::LeaderboardStore> CreateLeaderboards(
     KernelState* kernel_state, const net::XNet& xnet);
 // The running title's leaderboards, opened on first use. Null without them,

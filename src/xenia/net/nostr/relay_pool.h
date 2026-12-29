@@ -70,6 +70,9 @@ class RelayPool {
   void Flush(std::chrono::milliseconds timeout);
   // Relays with an open connection.
   size_t connected() const;
+  // Relays with an open connection and those that may get one soon, which
+  // leaves out the ones that the last attempt to connect to failed.
+  size_t reachable() const;
 
  private:
   class Relay;

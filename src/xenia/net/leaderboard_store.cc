@@ -41,6 +41,9 @@ constexpr size_t kMaxPages = 20;
 // How many seconds the clocks of other players may be ahead. Records dated
 // later would win over those made since.
 constexpr int64_t kMaxAhead = 60;
+// The kind of kept records of what was written without an answer of the relays.
+// Those are never published.
+constexpr uint32_t kPendingKind = kStandingKind + 1;
 
 int64_t Now() {
   return std::chrono::duration_cast<std::chrono::seconds>(
@@ -107,11 +110,14 @@ struct LeaderboardStore::State {
     std::filesystem::path file;
     // By view name.
     Records kept;
+    // What was written without an answer of the relays, not in |kept|.
+    Records pending;
   };
 
   // Gives |player|'s record's new content from the current one, null for none.
+  // |known| is false when the relays may hold another.
   using Change = std::function<std::optional<std::string>(
-      const nostr::PublicKey& player, const nostr::Event* current)>;
+      const nostr::PublicKey& player, const nostr::Event* current, bool known)>;
 
   // What a relay sent of a page.
   struct Page {
@@ -136,13 +142,16 @@ struct LeaderboardStore::State {
     std::map<std::string, Page, std::less<>> sent;
     // The relays that hold more than the pages before it.
     std::set<std::string> behind;
-    // Whether any relay answered.
-    bool heard = false;
+    // The relays that sent all of their first page.
+    std::set<std::string> answered;
     // The newest record of each player on each view.
     std::map<std::pair<nostr::PublicKey, std::string>, nostr::Event> records;
 
-    // For a write.
+    // For a write or a restore.
     Player* player = nullptr;
+    // For a restore, which lasts until a relay answers.
+    bool restores = false;
+    // For a write.
     std::string view;
     Change change;
     // For anything else, run without the lock.
@@ -186,27 +195,30 @@ struct LeaderboardStore::State {
       const auto message =
           nostr::ParseRelayMessage("[\"EVENT\",\"\"," + line + "]");
       if (!message || message->event.pubkey != player.keys->public_key() ||
-          !IsRecord(message->event) || !nostr::Verify(message->event)) {
+          !(IsRecord(message->event) ||
+            IsRecord(message->event, kPendingKind)) ||
+          !nostr::Verify(message->event)) {
         XELOGW("Leaderboards: skipped a damaged kept record");
         continue;
       }
-      player.kept.insert_or_assign(*FindTag(message->event, "d"),
-                                   message->event);
+      auto& records =
+          message->event.kind == kPendingKind ? player.pending : player.kept;
+      records.insert_or_assign(*FindTag(message->event, "d"), message->event);
     }
   }
 
-  // Under the lock.
-  static void Keep(Player& player, const std::string& view,
-                   const nostr::Event& record) {
-    player.kept.insert_or_assign(view, record);
+  // Writes |player|'s file. Under the lock.
+  static bool Save(const Player& player) {
     std::error_code error;
     std::filesystem::create_directories(player.file.parent_path(), error);
     // Whole or not at all.
     auto partial = player.file;
     partial += ".partial";
     std::ofstream out(partial, std::ios::binary | std::ios::trunc);
-    for (const auto& [name, event] : player.kept) {
-      out << nostr::EventJson(event) << '\n';
+    for (const Records* records : {&player.kept, &player.pending}) {
+      for (const auto& [view, event] : *records) {
+        out << nostr::EventJson(event) << '\n';
+      }
     }
     out.close();
     if (!out) {
@@ -218,12 +230,26 @@ struct LeaderboardStore::State {
       XELOGW("Leaderboards: can't keep the player's records: {}",
              error.message());
     }
+    return !error;
   }
 
-  bool IsRecord(const nostr::Event& event) const {
+  bool IsRecord(const nostr::Event& event,
+                uint32_t kind = kStandingKind) const {
     const std::string* event_title = FindTag(event, "t");
-    return event.kind == kStandingKind && event_title &&
-           *event_title == title && FindTag(event, "d");
+    return event.kind == kind && event_title && *event_title == title &&
+           FindTag(event, "d");
+  }
+
+  nostr::Event MakeRecord(const Player& player, const std::string& view,
+                          std::string content, int64_t created_at,
+                          bool pending = false) const {
+    nostr::Event record;
+    record.created_at = created_at;
+    record.kind = pending ? kPendingKind : kStandingKind;
+    record.tags = {{"d", view}, {"t", title}};
+    record.content = std::move(content);
+    nostr::Sign(record, *player.keys);
+    return record;
   }
 
   std::string Content(const Standing& standing,
@@ -414,7 +440,12 @@ struct LeaderboardStore::State {
       if (Search* search = find()) {
         Page& page = search->sent[std::string(relay)];
         page.whole = page.done = true;
-        search->heard = true;
+        if (search->pages == 1) {
+          if (search->restores && search->answered.empty()) {
+            search->started = std::chrono::steady_clock::now();
+          }
+          search->answered.emplace(relay);
+        }
       }
     };
     handlers.closed = [this, find](std::string_view relay) {
@@ -436,20 +467,42 @@ struct LeaderboardStore::State {
     }
   }
 
-  // Whether |search| is for a write that nothing is kept for, so only the
-  // relays can tell what it adds to. Under the lock.
-  static bool NeedsAnswer(const Search& search) {
-    return search.change && !search.player->kept.contains(search.view);
+  // The newest of |player|'s record of |view| that's kept and what the relays
+  // sent, null for none. Under the lock.
+  static const nostr::Event* Newest(const Player& player,
+                                    const std::string& view,
+                                    const Search& search) {
+    const auto sent = search.records.find({player.keys->public_key(), view});
+    const auto kept = player.kept.find(view);
+    if (sent == search.records.end()) {
+      return kept != player.kept.end() ? &kept->second : nullptr;
+    }
+    return kept == player.kept.end() || Replaces(sent->second, kept->second)
+               ? &sent->second
+               : &kept->second;
+  }
+
+  // Whether no relay that may still answer is left. Under the lock.
+  bool Complete(const Search& search) const {
+    return search.answered.size() >= config.relays->reachable();
+  }
+
+  // Whether the relays told what |search|'s write adds to. Under the lock.
+  bool Known(const Search& search) const {
+    return !search.answered.empty() &&
+           !search.player->pending.contains(search.view) &&
+           (Newest(*search.player, search.view, search) || Complete(search));
   }
 
   // Whether the page may still get more. Under the lock.
   bool Waiting(const Search& search) const {
     const auto elapsed = std::chrono::steady_clock::now() - search.started;
-    if (!search.heard) {
+    if (search.answered.empty()) {
       // The pool asks relays that refused or weren't connected again.
-      return NeedsAnswer(search) || elapsed < config.max_search;
+      return search.restores ||
+             (elapsed < config.max_search && config.relays->reachable());
     }
-    if (elapsed >= config.max_search) {
+    if (elapsed >= (search.restores ? config.max_restore : config.max_search)) {
       return false;
     }
     if (search.pages > 1) {
@@ -457,6 +510,12 @@ struct LeaderboardStore::State {
         const auto page = search.sent.find(relay);
         return page == search.sent.end() || !page->second.done;
       });
+    }
+    // One that hasn't answered may hold what the others lost.
+    if ((search.restores ||
+         (search.change && !Newest(*search.player, search.view, search))) &&
+        !Complete(search)) {
+      return true;
     }
     const size_t done = std::ranges::count_if(
         search.sent, [](const auto& page) { return page.second.done; });
@@ -530,82 +589,200 @@ struct LeaderboardStore::State {
     }
   }
 
-  // Whether a write still waits for what only the connected relays can tell.
+  // Whether a write still waits for what the connected relays tell.
   bool AwaitsAnswer() {
     std::lock_guard lock(mutex);
     return config.relays->connected() &&
            std::ranges::any_of(searches, [this](const auto& entry) {
-             return NeedsAnswer(entry.second) && Waiting(entry.second);
+             const Search& search = entry.second;
+             return search.change &&
+                    !search.player->pending.contains(search.view) &&
+                    !Known(search);
            });
   }
 
   // Not under the lock.
   void Finish(const Search& search) {
-    if (search.change) {
-      Write(search);
-    } else {
+    if (!search.change) {
       search.done(search);
+      return;
+    }
+    Write(search);
+    bool restore;
+    {
+      std::lock_guard lock(mutex);
+      restore = search.answered.empty() ||
+                search.player->pending.contains(search.view);
+    }
+    if (restore) {
+      Restore(*search.player);
     }
   }
 
-  // Keeps the newer of |player|'s kept record of |view| and what the relays
-  // sent, publishing the kept one if they answered without it. Under the lock.
-  const nostr::Event* Sync(Player& player, const std::string& view,
-                           const Search& search) const {
-    const auto sent = search.records.find({player.keys->public_key(), view});
+  // Not under the lock.
+  void Restore(Player& player) {
+    std::lock_guard lock(mutex);
+    if ((player.kept.empty() && player.pending.empty()) ||
+        std::ranges::any_of(searches, [&](const auto& entry) {
+          return entry.second.restores && entry.second.player == &player;
+        })) {
+      return;
+    }
+    Search search;
+    search.player = &player;
+    search.restores = true;
+    search.filters = {RecordFilter(nullptr)};
+    search.filters[0].authors = {player.keys->public_key()};
+    search.done = [this, &player](const Search& search) {
+      std::lock_guard lock(mutex);
+      std::set<std::string> views;
+      for (const Records* records : {&player.kept, &player.pending}) {
+        for (const auto& [view, record] : *records) {
+          views.insert(view);
+        }
+      }
+      for (const std::string& view : views) {
+        if (AddPending(player, view, search)) {
+          Sync(player, view, search);
+        }
+      }
+    };
+    Begin(std::move(search));
+  }
+
+  // |player|'s record of |view| once |pending| is added to |known|, null for
+  // none. Nullopt when the title doesn't have the view.
+  std::optional<nostr::Event> Combine(const Player& player,
+                                      const std::string& view,
+                                      const nostr::Event* known,
+                                      const nostr::Event& pending) const {
+    if (!known) {
+      return MakeRecord(player, view, pending.content, pending.created_at);
+    }
+    // Newer than either, so relays keep it instead.
+    const int64_t created_at =
+        std::max(known->created_at + 1, pending.created_at);
+    const bool known_newer = Replaces(*known, pending);
+    const auto known_standing = ReadStanding(*known);
+    const auto pending_standing = ReadStanding(pending);
+    if (!known_standing || !pending_standing) {
+      // Nothing from before a reset counts.
+      return known_newer
+                 ? *known
+                 : MakeRecord(player, view, pending.content, created_at);
+    }
+    uint32_t id = 0;
+    std::from_chars(view.data(), view.data() + view.size(), id, 16);
+    auto combined =
+        config.combine(id, known_newer ? *pending_standing : *known_standing,
+                       known_newer ? *known_standing : *pending_standing);
+    if (!combined) {
+      return std::nullopt;
+    }
+    combined->updated_at = known_standing->updated_at;
+    combined->player = known_standing->player;
+    if (*combined == *known_standing) {
+      return *known;
+    }
+    return MakeRecord(player, view,
+                      Content(*combined, player.keys->public_key()),
+                      created_at);
+  }
+
+  // Adds what's pending of |player| on |view| to the record of it. False when
+  // that can't be saved, as it would be added again later. Under the lock.
+  bool AddPending(Player& player, const std::string& view,
+                  const Search& search) const {
+    const auto pending = player.pending.find(view);
+    if (pending == player.pending.end()) {
+      return true;
+    }
+    auto combined =
+        Combine(player, view, Newest(player, view, search), pending->second);
+    if (!combined) {
+      return true;
+    }
+    Player before = player;
+    player.kept.insert_or_assign(view, std::move(*combined));
+    player.pending.erase(pending);
+    if (!Save(player)) {
+      player = std::move(before);
+      return false;
+    }
+    return true;
+  }
+
+  // Keeps |player|'s newest record of |view|, publishing it if the relays
+  // answered without it. Under the lock.
+  void Sync(Player& player, const std::string& view, const Search& search) {
+    const nostr::Event* newest = Newest(player, view, search);
+    if (!newest) {
+      return;
+    }
+    const nostr::Event record = *newest;
     const auto kept = player.kept.find(view);
-    if (sent == search.records.end()) {
-      if (kept == player.kept.end()) {
-        return nullptr;
-      }
-      if (search.heard) {
-        config.relays->Publish(kept->second);
-      }
-      return &kept->second;
+    if (kept == player.kept.end() || kept->second.id != record.id) {
+      player.kept.insert_or_assign(view, record);
+      Save(player);
     }
-    if (kept == player.kept.end() || Replaces(sent->second, kept->second)) {
-      Keep(player, view, sent->second);
-    } else if (kept->second.id != sent->second.id) {
-      config.relays->Publish(kept->second);
+    const auto sent = search.records.find({player.keys->public_key(), view});
+    if (sent != search.records.end() ? sent->second.id != record.id
+                                     : !search.answered.empty()) {
+      Publish(record);
     }
-    return &player.kept.find(view)->second;
+  }
+
+  // Under the lock.
+  void Publish(const nostr::Event& record) {
+    config.relays->Publish(record);
+    published = true;
   }
 
   // Only the store's thread writes, one record after another. Not under the
   // lock.
   void Write(const Search& search) {
+    Player& player = *search.player;
     std::optional<nostr::Event> current;
+    bool known;
+    // Newer than the current ones, so relays keep it instead.
+    int64_t created_at = Now();
     {
       std::lock_guard lock(mutex);
-      const auto sent =
-          search.records.find({search.player->keys->public_key(), search.view});
-      const auto kept = search.player->kept.find(search.view);
-      if (kept != search.player->kept.end()) {
-        current = kept->second;
+      const nostr::Event* newest = Newest(player, search.view, search);
+      const auto found = player.pending.find(search.view);
+      const nostr::Event* pending =
+          found != player.pending.end() ? &found->second : nullptr;
+      known = Known(search);
+      if (const nostr::Event* record = known ? newest : pending) {
+        current = *record;
       }
-      if (sent != search.records.end() &&
-          (!current || Replaces(sent->second, *current))) {
-        current = sent->second;
+      for (const nostr::Event* record : {newest, pending}) {
+        if (record) {
+          created_at = std::max(created_at, record->created_at + 1);
+        }
       }
     }
-    auto content = search.change(search.player->keys->public_key(),
-                                 current ? &*current : nullptr);
+    auto content = search.change(player.keys->public_key(),
+                                 current ? &*current : nullptr, known);
     std::lock_guard lock(mutex);
     if (!content) {
-      Sync(*search.player, search.view, search);
+      Sync(player, search.view, search);
       return;
     }
-    nostr::Event record;
-    // Newer than the current one, so relays keep it instead.
-    record.created_at =
-        std::max(Now(), current ? current->created_at + 1 : int64_t(0));
-    record.kind = kStandingKind;
-    record.tags = {{"d", search.view}, {"t", title}};
-    record.content = std::move(*content);
-    nostr::Sign(record, *search.player->keys);
-    Keep(*search.player, search.view, record);
-    config.relays->Publish(record);
-    published = true;
+    // A reset holds whatever the relays have.
+    if (!known && !content->empty()) {
+      player.pending.insert_or_assign(
+          search.view, MakeRecord(player, search.view, std::move(*content),
+                                  created_at, /*pending=*/true));
+      Save(player);
+      return;
+    }
+    const nostr::Event record =
+        MakeRecord(player, search.view, std::move(*content), created_at);
+    player.kept.insert_or_assign(search.view, record);
+    player.pending.erase(search.view);
+    Save(player);
+    Publish(record);
   }
 
   bool BeginWrite(std::string_view name, uint32_t view, Change change) {
@@ -633,7 +810,7 @@ struct LeaderboardStore::State {
   // By when they began, so writes end in order.
   std::map<uint64_t, Search> searches;
   uint64_t next_search = 1;
-  // Whether any write was published.
+  // Whether any record was published.
   bool published = false;
 };
 
@@ -669,16 +846,9 @@ LeaderboardStore::~LeaderboardStore() {
   // Not under the lock, which their handlers take.
   for (const auto& [id, search] : searches) {
     state_->config.relays->Unsubscribe(search.subscription);
-    if (!search.change) {
-      continue;
+    if (search.change) {
+      state_->Write(search);
     }
-    if (!search.heard && State::NeedsAnswer(search)) {
-      // Newer than any the relays may hold, it would replace that.
-      XELOGW("Leaderboards: dropped a write to view {}, no relay answered",
-             search.view);
-      continue;
-    }
-    state_->Write(search);
   }
   // Also what the thread published just before it ended.
   if (state_->published) {
@@ -687,29 +857,9 @@ LeaderboardStore::~LeaderboardStore() {
 }
 
 void LeaderboardStore::Restore(std::string_view name) {
-  State* state = state_.get();
-  State::Player* player = state->FindPlayer(name);
-  if (!player) {
-    return;
+  if (State::Player* player = state_->FindPlayer(name)) {
+    state_->Restore(*player);
   }
-  std::lock_guard lock(state->mutex);
-  if (player->kept.empty()) {
-    return;
-  }
-  State::Search search;
-  search.filters = {state->RecordFilter(nullptr)};
-  search.filters[0].authors = {player->keys->public_key()};
-  search.done = [state, player](const State::Search& search) {
-    std::lock_guard lock(state->mutex);
-    std::vector<std::string> views;
-    for (const auto& [view, record] : player->kept) {
-      views.push_back(view);
-    }
-    for (const std::string& view : views) {
-      state->Sync(*player, view, search);
-    }
-  };
-  state->Begin(std::move(search));
 }
 
 bool LeaderboardStore::Write(std::string_view player, uint32_t view,
@@ -718,8 +868,8 @@ bool LeaderboardStore::Write(std::string_view player, uint32_t view,
   return state->BeginWrite(
       player, view,
       [state, update = std::move(update)](
-          const nostr::PublicKey& key,
-          const nostr::Event* current) -> std::optional<std::string> {
+          const nostr::PublicKey& key, const nostr::Event* current,
+          bool known) -> std::optional<std::string> {
         const auto standing =
             current ? state->ReadStanding(*current) : std::nullopt;
         auto updated = update(standing ? &*standing : nullptr);
@@ -740,9 +890,9 @@ bool LeaderboardStore::Write(std::string_view player, uint32_t view,
 bool LeaderboardStore::Reset(std::string_view player, uint32_t view) {
   return state_->BeginWrite(
       player, view,
-      [](const nostr::PublicKey&,
-         const nostr::Event* current) -> std::optional<std::string> {
-        if (!current || current->content.empty()) {
+      [](const nostr::PublicKey&, const nostr::Event* current,
+         bool known) -> std::optional<std::string> {
+        if (known && (!current || current->content.empty())) {
           return std::nullopt;
         }
         return "";
@@ -777,13 +927,29 @@ void LeaderboardStore::Read(uint32_t view,
         records.emplace(address.first, record);
       }
     }
+    std::vector<State::Player*> pending;
     {
       std::lock_guard lock(state->mutex);
       for (State::Player* player : own) {
-        if (const nostr::Event* record = state->Sync(*player, name, search)) {
-          records.insert_or_assign(record->pubkey, *record);
+        state->Sync(*player, name, search);
+        const nostr::Event* newest = State::Newest(*player, name, search);
+        std::optional<nostr::Event> record =
+            newest ? std::optional(*newest) : std::nullopt;
+        if (const auto found = player->pending.find(name);
+            found != player->pending.end()) {
+          pending.push_back(player);
+          if (auto combined =
+                  state->Combine(*player, name, newest, found->second)) {
+            record = std::move(combined);
+          }
+        }
+        if (record) {
+          records.insert_or_assign(record->pubkey, std::move(*record));
         }
       }
+    }
+    for (State::Player* player : pending) {
+      state->Restore(*player);
     }
     std::map<uint64_t, Standing> by_xuid;
     const auto precedence = [&](const Standing& standing) {
@@ -808,7 +974,7 @@ void LeaderboardStore::Read(uint32_t view,
     for (auto& [xuid, standing] : by_xuid) {
       standings.push_back(std::move(standing));
     }
-    done(std::move(standings), search.heard);
+    done(std::move(standings), !search.answered.empty());
   };
   std::lock_guard lock(state->mutex);
   state->Begin(std::move(search));

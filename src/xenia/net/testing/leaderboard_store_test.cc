@@ -39,6 +39,8 @@ using nostr::test::WaitFor;
 
 constexpr uint32_t kTitle = 0xABCD1234;
 constexpr uint32_t kView = 0x1F;
+constexpr uint32_t kLastView = 0x2F;
+constexpr uint32_t kUnknownView = 0x3F;
 
 std::span<const uint8_t> AsBytes(std::string_view text) {
   return {reinterpret_cast<const uint8_t*>(text.data()), text.size()};
@@ -78,6 +80,18 @@ LeaderboardStore::Config Fast(std::vector<std::string> urls,
   };
   config.player_file = [path = folder.path](std::string_view player) {
     return path / std::string(player) / "ABCD1234.jsonl";
+  };
+  config.combine = [](uint32_t view, const Standing& older,
+                      const Standing& newer) -> std::optional<Standing> {
+    if (view == kUnknownView) {
+      return std::nullopt;
+    }
+    Standing standing = newer;
+    // A view of the last rating and others of the sum.
+    if (view != kLastView) {
+      standing.rating = *older.rating + *newer.rating;
+    }
+    return standing;
   };
   config.min_search = 0ms;
   config.max_search = 500ms;
@@ -512,6 +526,324 @@ TEST_CASE("Leaderboards don't start over before a relay answers",
   CHECK(Records(relay)[0].content.find("\"43\"") != std::string::npos);
 }
 
+TEST_CASE("Leaderboards keep first standings without relays",
+          "[leaderboard_store]") {
+  const bool reading = GENERATE(false, true);
+  Folder folder;
+  {
+    LeaderboardStore store(Fast({}, folder));
+    store.Write("me", kView, Adding(5));
+    store.Write("me", kView, Adding(2));
+    const Result read = ReadView(store, {"me"});
+    CHECK_FALSE(read.heard);
+    REQUIRE(read.standings.size() == 1);
+    CHECK(read.standings[0].rating == 7);
+    CHECK(ReadView(store).standings.empty());
+  }
+  {
+    // One that ends before its thread gets to the write.
+    LeaderboardStore(Fast({}, folder)).Write("me", kView, Adding(3));
+  }
+  {
+    LeaderboardStore store(Fast({}, folder));
+    CHECK(ReadView(store, {"me"}).standings[0].rating == 10);
+  }
+
+  FakeRelay relay;
+  relay.Store();
+  const auto config = Fast({relay.url()}, folder);
+  int64_t rating = 0;
+  SECTION("and publish them") { rating = 10; }
+  SECTION("and add them to the relays'") {
+    relay.AddStored(RatedRecord(PlayerKeys("me"), Now() - 9, 9, 42));
+    rating = 52;
+  }
+  SECTION("and add newer ones of the relays'") {
+    relay.AddStored(RatedRecord(PlayerKeys("me"), Now() + 9, 9, 42));
+    rating = 52;
+  }
+  SECTION("but not to one that was reset since") {
+    relay.AddStored(Record(PlayerKeys("me"), Now() + 9, ""));
+  }
+  Connect(config);
+  const auto rated = [](const Result& read) {
+    return read.standings.empty() ? 0 : read.standings[0].rating.value_or(0);
+  };
+  {
+    LeaderboardStore store(config);
+    if (reading) {
+      CHECK(rated(ReadView(store, {"me"})) == rating);
+    } else {
+      store.Restore("me");
+    }
+    if (rating) {
+      REQUIRE(WaitFor([&] { return Records(relay).size() == 1; }));
+      CHECK(Records(relay)[0].kind == kStandingKind);
+    }
+    CHECK(rated(ReadView(store)) == rating);
+  }
+  // Only once.
+  LeaderboardStore store(config);
+  store.Restore("me");
+  CHECK(rated(ReadView(store, {"me"})) == rating);
+  CHECK(Records(relay).size() == (rating ? 1 : 0));
+}
+
+TEST_CASE("Leaderboards combine standings in the order they were made",
+          "[leaderboard_store]") {
+  Folder first, second;
+  const auto write = [](const Folder& folder, int64_t rating) {
+    LeaderboardStore(Fast({}, folder))
+        .Write("me", kLastView,
+               [&](const Standing*) { return Row(9, "Player", rating); });
+  };
+  write(first, 1);
+  std::this_thread::sleep_for(1100ms);
+  write(second, 2);
+
+  FakeRelay relay;
+  relay.Store();
+  const bool newer_first = GENERATE(false, true);
+  for (const Folder* folder :
+       {newer_first ? &second : &first, newer_first ? &first : &second}) {
+    const auto config = Fast({relay.url()}, *folder);
+    Connect(config);
+    LeaderboardStore store(config);
+    store.Restore("me");
+    std::this_thread::sleep_for(300ms);
+  }
+  // The older one changes nothing.
+  CHECK(Records(relay).size() == (newer_first ? 1 : 2));
+  const auto config = Fast({relay.url()}, first);
+  Connect(config);
+  LeaderboardStore store(config);
+  CHECK(ReadView(store, {}, kLastView).standings[0].rating == 2);
+}
+
+TEST_CASE("Leaderboards add what was made without relays to another PC's",
+          "[leaderboard_store]") {
+  FakeRelay relay;
+  relay.Store();
+  Folder first, second;
+  const auto online = [&](const Folder& folder, auto use) {
+    const auto config = Fast({relay.url()}, folder);
+    Connect(config);
+    LeaderboardStore store(config);
+    use(store);
+  };
+  online(first, [&](LeaderboardStore& store) {
+    store.Write("me", kView, Adding(10));
+    REQUIRE(WaitFor([&] { return Records(relay).size() == 1; }));
+  });
+  {
+    LeaderboardStore store(Fast({}, first));
+    store.Write("me", kView, Adding(1));
+    CHECK(ReadView(store, {"me"}).standings[0].rating == 11);
+    store.Write("me", kView, Adding(1));
+    CHECK(ReadView(store, {"me"}).standings[0].rating == 12);
+  }
+  online(second, [&](LeaderboardStore& store) {
+    store.Write("me", kView, Adding(5));
+    REQUIRE(WaitFor([&] { return Records(relay).size() == 2; }));
+  });
+  online(first, [&](LeaderboardStore& store) {
+    store.Restore("me");
+    REQUIRE(WaitFor([&] { return Records(relay).size() == 3; }));
+    CHECK(ReadView(store).standings[0].rating == 17);
+    CHECK(ReadView(store, {"me"}).standings[0].rating == 17);
+    store.Write("me", kView, Adding(1));
+    REQUIRE(WaitFor([&] { return Records(relay).size() == 4; }));
+    CHECK(ReadView(store).standings[0].rating == 18);
+  });
+}
+
+TEST_CASE("Leaderboards publish nothing for standings that change nothing",
+          "[leaderboard_store]") {
+  FakeRelay relay;
+  relay.Store();
+  Folder folder;
+  const auto rate = [](const Standing*) { return Row(9, "Player", 3); };
+  const auto config = Fast({relay.url()}, folder);
+  Connect(config);
+  {
+    LeaderboardStore store(config);
+    store.Write("me", kLastView, rate);
+    REQUIRE(WaitFor([&] { return Records(relay).size() == 1; }));
+  }
+  LeaderboardStore(Fast({}, folder)).Write("me", kLastView, rate);
+  LeaderboardStore store(config);
+  store.Restore("me");
+  store.Write("me", kLastView + 1, rate);
+  REQUIRE(WaitFor([&] { return Records(relay).size() == 2; }));
+  std::this_thread::sleep_for(200ms);
+  CHECK(Records(relay).size() == 2);
+}
+
+TEST_CASE("Leaderboards wait for relays that are still connecting",
+          "[leaderboard_store]") {
+  const bool kept = GENERATE(false, true);
+  FakeRelay empty, full(false);
+  empty.Store();
+  full.Store();
+  full.AddStored(RatedRecord(PlayerKeys("me"), Now() - 9, 9, 42));
+  Folder folder;
+  if (kept) {
+    LeaderboardStore(Fast({}, folder)).Write("me", kView, Adding(1));
+  }
+  const auto config = Fast({empty.url(), full.url()}, folder);
+  Connect(config);
+  LeaderboardStore store(config);
+  if (kept) {
+    store.Restore("me");
+  } else {
+    store.Write("me", kView, Adding(1));
+  }
+  // Longer than a search takes.
+  std::this_thread::sleep_for(900ms);
+  CHECK(Records(empty).empty());
+  CHECK(ReadView(store, {"me"}).standings[0].rating == 1);
+  full.Answer();
+  REQUIRE(WaitFor([&] { return Records(full).size() == 1; }));
+  CHECK(Records(full)[0].content.find("\"43\"") != std::string::npos);
+}
+
+TEST_CASE("Leaderboards don't wait forever for a relay that never answers",
+          "[leaderboard_store]") {
+  FakeRelay relay, silent(false);
+  relay.Store();
+  Folder folder;
+  auto config = Fast({relay.url(), silent.url()}, folder);
+  config.max_search = 100ms;
+  config.max_restore = 400ms;
+  Connect(config);
+  LeaderboardStore store(config);
+  store.Write("me", kView, Adding(1));
+  REQUIRE(WaitFor([&] { return Records(relay).size() == 1; }));
+  CHECK(ReadView(store).standings[0].rating == 1);
+}
+
+TEST_CASE("Leaderboards count what was kept once even if it can't be saved",
+          "[leaderboard_store]") {
+  Folder folder;
+  LeaderboardStore(Fast({}, folder)).Write("me", kView, Adding(1));
+  FakeRelay relay;
+  relay.Store();
+  relay.AddStored(RatedRecord(PlayerKeys("me"), Now() - 9, 9, 42));
+  const auto config = Fast({relay.url()}, folder);
+  Connect(config);
+  // In the place of the file it writes first.
+  auto blocking = config.player_file("me");
+  blocking += ".partial";
+  std::filesystem::create_directories(blocking);
+  {
+    LeaderboardStore store(config);
+    store.Restore("me");
+    std::this_thread::sleep_for(300ms);
+    CHECK(Records(relay).empty());
+    CHECK(ReadView(store, {"me"}).standings[0].rating == 43);
+  }
+  std::filesystem::remove(blocking);
+  LeaderboardStore store(config);
+  store.Restore("me");
+  REQUIRE(WaitFor([&] { return Records(relay).size() == 1; }));
+  CHECK(ReadView(store).standings[0].rating == 43);
+}
+
+TEST_CASE("Leaderboards keep standings on views the title doesn't have",
+          "[leaderboard_store]") {
+  Folder folder;
+  LeaderboardStore(Fast({}, folder)).Write("me", kUnknownView, Adding(1));
+  FakeRelay relay;
+  relay.Store();
+  {
+    const auto config = Fast({relay.url()}, folder);
+    Connect(config);
+    LeaderboardStore store(config);
+    Folder another;
+    const auto another_config = Fast({relay.url()}, another);
+    Connect(another_config);
+    LeaderboardStore(another_config).Write("me", kUnknownView, Adding(42));
+    REQUIRE(Records(relay).size() == 1);
+    store.Restore("me");
+    std::this_thread::sleep_for(300ms);
+    CHECK(ReadView(store, {"me"}, kUnknownView).standings[0].rating == 42);
+    CHECK(Records(relay).size() == 1);
+  }
+  auto config = Fast({relay.url()}, folder);
+  config.combine = [combine = config.combine](uint32_t, const Standing& older,
+                                              const Standing& newer) {
+    return combine(kView, older, newer);
+  };
+  Connect(config);
+  LeaderboardStore store(config);
+  store.Restore("me");
+  REQUIRE(WaitFor([&] { return Records(relay).size() == 2; }));
+  CHECK(ReadView(store, {}, kUnknownView).standings[0].rating == 43);
+}
+
+TEST_CASE("Leaderboards add what was kept once a relay answers",
+          "[leaderboard_store]") {
+  FakeRelay empty(false), full(false);
+  empty.Store();
+  full.Store();
+  full.AddStored(RatedRecord(PlayerKeys("me"), Now() - 9, 9, 42));
+  full.Delay(200ms);
+  Folder folder;
+  auto config = Fast({empty.url(), full.url()}, folder);
+  config.max_search = 400ms;
+  config.max_restore = 400ms;
+  LeaderboardStore store(config);
+  store.Write("me", kView, Adding(1));
+  CHECK(ReadView(store, {"me"}).standings[0].rating == 1);
+  std::this_thread::sleep_for(600ms);
+  // The one that has none answers first.
+  full.Answer();
+  Connect(config);
+  empty.Answer();
+  REQUIRE(WaitFor([&] { return Records(full).size() == 1; }));
+  CHECK(Records(full)[0].content.find("\"43\"") != std::string::npos);
+}
+
+TEST_CASE("Leaderboards reset without relays for good", "[leaderboard_store]") {
+  Folder folder;
+  {
+    LeaderboardStore store(Fast({}, folder));
+    REQUIRE(store.Reset("me", kView));
+    CHECK(ReadView(store, {"me"}).standings.empty());
+    SECTION("before a first standing") {}
+    SECTION("after one") {
+      store.Write("me", kView, Adding(4));
+      REQUIRE(store.Reset("me", kView));
+    }
+    store.Write("me", kView, Adding(3));
+  }
+  FakeRelay relay;
+  relay.Store();
+  relay.AddStored(RatedRecord(PlayerKeys("me"), Now() - 9, 9, 42));
+  const auto config = Fast({relay.url()}, folder);
+  Connect(config);
+  LeaderboardStore store(config);
+  store.Restore("me");
+  REQUIRE(WaitFor([&] { return Records(relay).size() == 1; }));
+  CHECK(ReadView(store).standings[0].rating == 3);
+}
+
+TEST_CASE("Leaderboards don't wait for relays out of reach",
+          "[leaderboard_store]") {
+  Folder folder;
+  std::string closed;
+  {
+    closed = FakeRelay().url();
+  }
+  auto config = Fast({closed}, folder);
+  config.max_search = 5s;
+  LeaderboardStore store(config);
+  const auto started = std::chrono::steady_clock::now();
+  store.Write("me", kView, Adding(1));
+  CHECK(ReadView(store, {"me"}).standings[0].rating == 1);
+  CHECK(std::chrono::steady_clock::now() - started < 2s);
+}
+
 TEST_CASE("Leaderboards don't start over when a relay refuses to answer",
           "[leaderboard_store]") {
   FakeRelay relay;
@@ -554,28 +886,32 @@ TEST_CASE("Leaderboards that end finish writing what the relays answer",
       LeaderboardStore(config).Write("me", kView, Adding(1));
     }
     CHECK(Records(relay).empty());
-    CHECK_FALSE(std::filesystem::exists(config.player_file("me")));
+    relay.Delay(0ms);
+    LeaderboardStore store(config);
+    store.Restore("me");
+    REQUIRE(WaitFor([&] { return Records(relay).size() == 1; }));
+    CHECK(ReadView(store).standings[0].rating == 43);
   }
 }
 
 TEST_CASE("Leaderboards write in order however late the relays answer",
           "[leaderboard_store]") {
-  FakeRelay relay(false);
+  FakeRelay relay;
   relay.Store();
+  relay.Refuse("rate-limited: slow down");
   Folder folder;
   auto config = Fast({relay.url()}, folder);
-  config.min_search = 300ms;
-  config.max_search = 400ms;
+  config.max_search = 5s;
+  Connect(config);
   LeaderboardStore store(config);
   const auto setting = [](int64_t rating) {
     return [rating](const Standing*) { return Row(9, "Player", rating); };
   };
-  // The first has to ask again, so the second has waited for longer then.
+  // The first has to ask again, so the second is answered before it.
   store.Write("me", kView, setting(1));
-  std::this_thread::sleep_for(300ms);
+  std::this_thread::sleep_for(350ms);
+  relay.Allow();
   store.Write("me", kView, setting(2));
-  std::this_thread::sleep_for(150ms);
-  relay.Answer();
   REQUIRE(WaitFor([&] { return Records(relay).size() == 2; }));
   CHECK(ReadView(store, {"me"}).standings[0].rating == 2);
 }

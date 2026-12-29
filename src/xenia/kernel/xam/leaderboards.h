@@ -91,6 +91,12 @@ std::optional<net::Standing> MergeStats(
     const util::GameInfoDatabase::StatsView& view, const StatsUser& user,
     const WrittenStats& written, const net::Standing* current);
 
+// What a player's standings on |view|, made without knowing of each other, come
+// to the way each column aggregates.
+net::Standing CombineStandings(const util::GameInfoDatabase::StatsView& view,
+                               const net::Standing& older,
+                               const net::Standing& newer);
+
 // Leaves |standing|, which anyone may have written, only the columns |view| has
 // that hold what it says they do.
 void KeepViewColumns(const util::GameInfoDatabase::StatsView& view,

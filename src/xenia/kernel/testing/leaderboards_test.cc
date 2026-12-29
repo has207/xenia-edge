@@ -28,6 +28,7 @@ using net::Standing;
 using util::GameInfoDatabase;
 using xam::AddWrittenStats;
 using xam::AggregationType;
+using xam::CombineStandings;
 using xam::KeepViewColumns;
 using xam::MergeStats;
 using xam::RanksLowestFirst;
@@ -218,6 +219,46 @@ TEST_CASE("Stats writes add to a standing as each column aggregates",
   CHECK(Integer(Merged(kScore, kSum, {kMax32, int64_t(1)})) == kMax32 + 1);
   CHECK(Integer(Merged(kScore, kSum, {kMax64, int64_t(1)})) == kMax64);
   CHECK(Integer(Merged(kScore, kSum, {kMin64, int64_t(-1)})) == kMin64);
+}
+
+TEST_CASE("Standings combine as each column aggregates", "[leaderboards]") {
+  using enum AggregationType;
+  // Two columns of the property that rates players too.
+  const auto view =
+      View(kMax, {Column(1, kScore, kSum, "Total"),
+                  Column(2, kScore, kLast, "Last"), Column(3, kLaps, kMin),
+                  Column(4, kDistance, kSum), Column(5, kMap, kLast)});
+  const StatsUser renamed{kUser.xuid, "Player Two"};
+  const auto merge = [&](const StatsUser& user, std::vector<int64_t> scores,
+                         WrittenStats others) {
+    std::optional<Standing> standing;
+    for (const int64_t score : scores) {
+      others.insert_or_assign(kScore, score);
+      standing =
+          MergeStats(view, user, others, standing ? &*standing : nullptr);
+    }
+    return *standing;
+  };
+  const Standing older =
+      merge(kUser, {5, 9}, {{kLaps, int64_t(3)}, {kMap, int64_t(7)}});
+  const Standing newer =
+      merge(renamed, {8, 2}, {{kLaps, int64_t(4)}, {kDistance, 1.5}});
+  const Standing combined = CombineStandings(view, older, newer);
+  CHECK(combined.xuid == kUser.xuid);
+  CHECK(combined.gamertag == "Player Two");
+  CHECK(combined.rating == 9);
+  REQUIRE(combined.columns.size() == 5);
+  CHECK(Integer(combined.columns[0]) == 24);
+  CHECK(Integer(combined.columns[1]) == 2);
+  CHECK(Integer(combined.columns[2]) == 3);
+  CHECK(Double(combined.columns[3]) == 3.0);
+  CHECK(Integer(combined.columns[4]) == 7);
+
+  // Either may have no rating.
+  Standing unrated = newer;
+  unrated.rating.reset();
+  CHECK(CombineStandings(view, older, unrated).rating == 9);
+  CHECK(CombineStandings(view, unrated, older).rating == 9);
 }
 
 TEST_CASE("Stats columns have the types titles read them as",

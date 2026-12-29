@@ -10,6 +10,7 @@
 #include "xenia/kernel/xam/leaderboards.h"
 
 #include <algorithm>
+#include <functional>
 #include <iterator>
 #include <limits>
 #include <string_view>
@@ -27,6 +28,8 @@ namespace xam {
 namespace {
 
 constexpr uint16_t kRatingColumn = 0xFFFE;
+
+using StatsValue = WrittenStats::mapped_type;
 
 // The type a column of |property_id| reads back as, whatever the title wrote it
 // as. Nullopt for strings and binary data, which don't.
@@ -138,9 +141,15 @@ bool RanksLowestFirst(const util::GameInfoDatabase::StatsView& view) {
                        static_cast<uint16_t>(AggregationType::kMin);
 }
 
-std::optional<net::Standing> MergeStats(
+namespace {
+
+// The standing |user| has on |view| once what |written| gives for its columns
+// is added to |current|, null for none. Nullopt when it gives nothing.
+std::optional<net::Standing> Merge(
     const util::GameInfoDatabase::StatsView& view, const StatsUser& user,
-    const WrittenStats& written, const net::Standing* current) {
+    const net::Standing* current,
+    const std::function<std::optional<StatsValue>(
+        const util::GameInfoDatabase::Field& field)>& written) {
   net::Standing merged;
   merged.view_name = view.view.name;
   merged.hidden = view.view.hidden;
@@ -154,9 +163,8 @@ std::optional<net::Standing> MergeStats(
   }
   if (const auto* field = RatingField(view)) {
     merged.rating_hidden = IsFieldHidden(*field);
-    const auto value = written.find(field->property_id);
-    const auto* rating =
-        value != written.end() ? std::get_if<int64_t>(&value->second) : nullptr;
+    const auto value = written(*field);
+    const auto* rating = value ? std::get_if<int64_t>(&*value) : nullptr;
     if (rating) {
       merged.rating = merged.rating ? Aggregate(field->aggregation_type,
                                                 *merged.rating, *rating)
@@ -170,7 +178,7 @@ std::optional<net::Standing> MergeStats(
     if (field.attribute_id >= kFirstLiveColumn || !type) {
       continue;
     }
-    std::optional<std::variant<int64_t, double>> value;
+    std::optional<StatsValue> value;
     if (current) {
       const auto kept = std::ranges::find(current->columns, field.attribute_id,
                                           &net::Standing::Column::id);
@@ -178,16 +186,15 @@ std::optional<net::Standing> MergeStats(
         value = kept->value;
       }
     }
-    if (const auto found = written.find(field.property_id);
-        found != written.end()) {
+    if (const auto added = written(field)) {
       value = std::visit(
-          [&](auto number) -> std::variant<int64_t, double> {
+          [&](auto number) -> StatsValue {
             using Number = decltype(number);
             const auto* kept = value ? std::get_if<Number>(&*value) : nullptr;
             return kept ? Aggregate(field.aggregation_type, *kept, number)
                         : number;
           },
-          found->second);
+          *added);
       keeps_any = true;
     }
     if (!value) {
@@ -206,6 +213,39 @@ std::optional<net::Standing> MergeStats(
     return std::nullopt;
   }
   return merged;
+}
+
+}  // namespace
+
+std::optional<net::Standing> MergeStats(
+    const util::GameInfoDatabase::StatsView& view, const StatsUser& user,
+    const WrittenStats& written, const net::Standing* current) {
+  return Merge(view, user, current,
+               [&](const util::GameInfoDatabase::Field& field)
+                   -> std::optional<StatsValue> {
+                 const auto found = written.find(field.property_id);
+                 return found != written.end() ? std::optional(found->second)
+                                               : std::nullopt;
+               });
+}
+
+net::Standing CombineStandings(const util::GameInfoDatabase::StatsView& view,
+                               const net::Standing& older,
+                               const net::Standing& newer) {
+  return Merge(view, {newer.xuid, newer.gamertag}, &older,
+               [&](const util::GameInfoDatabase::Field& field)
+                   -> std::optional<StatsValue> {
+                 if (field.attribute_id == kRatingColumn) {
+                   return newer.rating;
+                 }
+                 const auto found =
+                     std::ranges::find(newer.columns, field.attribute_id,
+                                       &net::Standing::Column::id);
+                 return found != newer.columns.end()
+                            ? std::optional(found->value)
+                            : std::nullopt;
+               })
+      .value_or(older);
 }
 
 void KeepViewColumns(const util::GameInfoDatabase::StatsView& view,

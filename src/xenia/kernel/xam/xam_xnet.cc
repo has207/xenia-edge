@@ -94,7 +94,8 @@ DEFINE_bool(network_live_local_only, false,
             "Keeps Live sessions on the local network. They aren't listed on "
             "the Nostr relays, searches don't look there and players over "
             "the internet can't join them. Files titles kept on Live aren't "
-            "downloaded.",
+            "downloaded. Leaderboards show only your own scores, which are "
+            "posted once you turn this off.",
             "Network");
 DEFINE_bool(network_ignore_xstorage_version, true,
             "Gives titles the files they kept on Live even if the files are "
@@ -644,13 +645,16 @@ std::shared_ptr<net::XNet> GetXNet(KernelState* kernel_state) {
 
 std::shared_ptr<net::LeaderboardStore> CreateLeaderboards(
     KernelState* kernel_state, const net::XNet& xnet) {
-  auto relays = net::InternetRelays(xnet.transport());
   const auto key = TitleLanKey(kernel_state);
-  if (!relays || !key) {
+  if (!key) {
     return nullptr;
   }
   net::LeaderboardStore::Config config;
-  config.relays = std::move(relays);
+  config.relays = net::InternetRelays(xnet.transport());
+  if (!config.relays) {
+    config.relays =
+        std::make_shared<net::nostr::RelayPool>(std::vector<std::string>());
+  }
   config.title_id = kernel_state->title_id();
   config.title_secret.assign(key->begin(), key->end());
   config.player_secret = [kernel_state](std::string_view player) {
@@ -658,6 +662,14 @@ std::shared_ptr<net::LeaderboardStore> CreateLeaderboards(
   };
   config.player_file = [kernel_state](std::string_view player) {
     return LeaderboardFile(kernel_state, player);
+  };
+  config.combine = [kernel_state](uint32_t view_id, const net::Standing& older,
+                                  const net::Standing& newer) {
+    const auto* database = kernel_state->emulator()->game_info_database();
+    const auto view =
+        database ? database->GetEnglishStatsView(view_id) : std::nullopt;
+    return view ? std::optional(CombineStandings(*view, older, newer))
+                : std::nullopt;
   };
   return std::make_shared<net::LeaderboardStore>(std::move(config));
 }

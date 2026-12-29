@@ -352,6 +352,48 @@ TEST_CASE("A relay that goes silent is reconnected", "[nostr]") {
   REQUIRE(WaitFor([&] { return relay.accepted() >= 2; }));
 }
 
+TEST_CASE("Relays are out of reach once connecting fails", "[nostr]") {
+  CHECK(RelayPool({}, Fast()).reachable() == 0);
+
+  FakeRelay relay(false);
+  std::string closed;
+  {
+    closed = FakeRelay().url();
+  }
+  RelayPool pool({relay.url(), closed}, Fast());
+  // The other is still connecting.
+  REQUIRE(WaitFor([&] { return pool.reachable() == 1; }));
+  relay.Answer();
+  REQUIRE(WaitFor([&] { return pool.connected() == 1; }));
+  CHECK(pool.reachable() == 1);
+  // It's tried again before it counts as out of reach.
+  relay.DropConnections();
+  REQUIRE(WaitFor([&] { return relay.accepted() == 2; }));
+  CHECK(pool.reachable() == 1);
+}
+
+TEST_CASE("Relays are tried again once one is back in reach", "[nostr]") {
+  uint16_t port;
+  {
+    port = FakeRelay().port();
+  }
+  FakeRelay slow(false);
+  RelayPool::Timing timing;
+  timing.connect_timeout = 150ms;
+  timing.first_retry = 100ms;
+  RelayPool pool({"ws://127.0.0.1:" + std::to_string(port), slow.url()},
+                 timing);
+  // It's tried at 0, 0.1, 0.3, 0.7 and 1.5 s, the slow one at 0, 0.25, 0.6,
+  // 1.15 and 2.1 s.
+  std::this_thread::sleep_for(1350ms);
+  CHECK(pool.reachable() == 0);
+  FakeRelay relay(true, port);
+  slow.Answer();
+  REQUIRE(WaitFor([&] { return pool.connected(); }));
+  CHECK(WaitFor([&] { return pool.connected() == 2; }, 300ms));
+  CHECK(pool.reachable() == 2);
+}
+
 TEST_CASE("Relay URLs that don't parse are left out", "[nostr]") {
   FakeRelay relay;
   RelayPool pool({"https://nos.lol", relay.url()}, Fast());

@@ -176,6 +176,8 @@ struct RelayPool::State {
   std::vector<std::unique_ptr<Relay>> relays;
   std::atomic<SubscriptionId> next_subscription{1};
   std::atomic<size_t> connected{0};
+  // Relays that the last attempt to connect to failed.
+  std::atomic<size_t> unreachable{0};
   std::thread thread;
 };
 
@@ -495,6 +497,16 @@ class RelayPool::Relay {
     }
     failures_ = 0;
     ++pool_.connected;
+    // The network may only just be back.
+    if (pool_.unreachable == pool_.relays.size()) {
+      for (const auto& relay : pool_.relays) {
+        relay->TryAgain();
+      }
+    }
+    if (unreachable_) {
+      unreachable_ = false;
+      --pool_.unreachable;
+    }
     for (const auto& [id, subscription] : pool_.subscriptions) {
       SendText(RequestMessage(SubscriptionName(id), subscription.filters));
     }
@@ -670,6 +682,19 @@ class RelayPool::Relay {
     tls_in_read_ = 0;
   }
 
+  // Connects now instead of after the wait.
+  void TryAgain() {
+    if (unreachable_) {
+      unreachable_ = false;
+      --pool_.unreachable;
+    }
+    if (phase_ == Phase::kWaiting) {
+      retry_ = pool_.timing.first_retry;
+      ++attempt_;
+      Connect();
+    }
+  }
+
   void Fail(const std::string& reason) {
     if (phase_ == Phase::kWaiting) {
       return;
@@ -679,6 +704,9 @@ class RelayPool::Relay {
       if (Clock::now() - opened_ >= kStableConnection) {
         retry_ = pool_.timing.first_retry;
       }
+    } else if (!unreachable_) {
+      unreachable_ = true;
+      ++pool_.unreachable;
     }
     if (!failures_++) {
       XELOGW("Nostr: {} {}", text_, reason);
@@ -716,6 +744,8 @@ class RelayPool::Relay {
   Phase phase_ = Phase::kWaiting;
   std::chrono::milliseconds retry_;
   uint32_t failures_ = 0;
+  // Whether the last attempt failed.
+  bool unreachable_ = false;
   Clock::time_point opened_;
   Clock::time_point last_heard_;
 
@@ -887,5 +917,9 @@ void RelayPool::Flush(std::chrono::milliseconds timeout) {
 }
 
 size_t RelayPool::connected() const { return state_->connected; }
+
+size_t RelayPool::reachable() const {
+  return state_->relays.size() - state_->unreachable;
+}
 
 }  // namespace xe::net::nostr
