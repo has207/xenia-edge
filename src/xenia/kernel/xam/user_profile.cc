@@ -13,6 +13,7 @@
 
 #include "embedded_app_icon.h"
 #include "third_party/fmt/include/fmt/format.h"
+#include "xenia/base/filesystem.h"
 #include "xenia/base/png_utils.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/shim_utils.h"
@@ -50,6 +51,20 @@ UserProfile::UserProfile(const uint64_t xuid,
   AddMissingIconSize(XTileType::kGamerTile, XTileType::kGamerTileSmall);
   AddMissingIconSize(XTileType::kPersonalGamerTile,
                      XTileType::kPersonalGamerTileSmall);
+}
+
+UserProfile::UserProfile(const uint64_t xuid,
+                         const X_XAMACCOUNTINFO* account_info,
+                         const std::filesystem::path& path,
+                         const uint32_t title_id)
+    : xuid_(xuid), account_info_(*account_info) {
+  auto read_gpd = [&path](uint32_t id) {
+    return xe::filesystem::ReadAllBytes(path / fmt::format("{:08X}.gpd", id));
+  };
+  dashboard_gpd_ = GpdInfoProfile(read_gpd(kDashboardID));
+  if (title_id != kDashboardID) {
+    games_gpd_.emplace(title_id, GpdInfoTitle(title_id, read_gpd(title_id)));
+  }
 }
 
 GpdInfo* UserProfile::GetGpd(const uint32_t title_id) {

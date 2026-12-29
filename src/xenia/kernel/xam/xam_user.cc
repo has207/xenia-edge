@@ -12,6 +12,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <iterator>
+#include <memory>
 #include <mutex>
 #include <random>
 #include <span>
@@ -282,20 +283,18 @@ uint32_t XamUserReadProfileSettingsEx(
       return X_ERROR_FUNCTION_FAILED;
     }
 
-    auto user_profile = kernel_state()->xam_state()->GetUserProfile(user_index);
-
-    if (!user_profile && !xuids) {
-      extended_error = X_E_NO_SUCH_USER;
-      return X_ERROR_FUNCTION_FAILED;
-    }
-
-    if (xuids) {
-      uint64_t user_xuid = static_cast<uint64_t>(xuids[0]);
-      if (!kernel_state()->xam_state()->IsUserSignedIn(user_xuid)) {
-        extended_error = X_E_NO_SUCH_USER;
-        return X_ERROR_FUNCTION_FAILED;
-      }
-      user_profile = kernel_state()->xam_state()->GetUserProfile(user_xuid);
+    auto* xam_state = kernel_state()->xam_state();
+    const uint32_t settings_title =
+        title_id ? title_id : kernel_state()->title_id();
+    const uint64_t requested_xuid = xuids ? uint64_t(xuids[0]) : 0;
+    UserProfile* user_profile = xuids
+                                    ? xam_state->GetUserProfile(requested_xuid)
+                                    : xam_state->GetUserProfile(user_index);
+    std::unique_ptr<UserProfile> signed_out_profile;
+    if (!user_profile && xuids) {
+      signed_out_profile = xam_state->profile_manager()->LoadSignedOutProfile(
+          requested_xuid, settings_title);
+      user_profile = signed_out_profile.get();
     }
 
     if (!user_profile) {
@@ -329,14 +328,15 @@ uint32_t XamUserReadProfileSettingsEx(
         continue;
       }
 
-      const bool is_valid =
-          kernel_state()->xam_state()->user_tracker()->GetUserSetting(
-              user_profile->xuid(),
-              title_id ? title_id : kernel_state()->title_id(), setting_id,
-              out_setting, additional_data_buffer_ptr);
+      const bool is_valid = xam_state->user_tracker()->GetUserSetting(
+          user_profile, settings_title, setting_id, out_setting,
+          additional_data_buffer_ptr);
 
       if (is_valid) {
         if (xuids) {
+          // Titles look the setting up by the XUID they asked for, which can be
+          // the online one.
+          out_setting->xuid = requested_xuid;
         } else {
           out_setting->xuid = -1;
           out_setting->user_index = user_index;

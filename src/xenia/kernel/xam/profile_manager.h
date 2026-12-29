@@ -108,6 +108,9 @@ class ProfileManager {
   UserProfile* GetProfile(const uint64_t xuid) const;
   UserProfile* GetProfile(const uint8_t user_index) const;
   UserProfile* GetProfileLive(const uint64_t xuid) const;
+  // A copy of a profile that isn't signed in, with its settings for |title_id|.
+  std::unique_ptr<UserProfile> LoadSignedOutProfile(const uint64_t xuid,
+                                                    const uint32_t title_id);
   uint8_t GetUserIndexAssignedToProfile(const uint64_t xuid) const;
   uint8_t GetUserIndexAssignedToLiveProfile(const uint64_t xuid_online) const;
 

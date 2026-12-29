@@ -10,6 +10,7 @@
 #ifndef XENIA_KERNEL_XAM_USER_PROFILE_H_
 #define XENIA_KERNEL_XAM_USER_PROFILE_H_
 
+#include <filesystem>
 #include <map>
 #include <memory>
 #include <mutex>
@@ -105,6 +106,10 @@ enum class SignInState : uint32_t {
 class UserProfile {
  public:
   UserProfile(const uint64_t xuid, const X_XAMACCOUNTINFO* account_info);
+  // Reads only the GPDs with the settings for |title_id| from the profile's
+  // folder, which works without the profile being mounted.
+  UserProfile(const uint64_t xuid, const X_XAMACCOUNTINFO* account_info,
+              const std::filesystem::path& path, const uint32_t title_id);
 
   uint64_t xuid() const { return xuid_; }
   uint64_t GetOnlineXUID() const {

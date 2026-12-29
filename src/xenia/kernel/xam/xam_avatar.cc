@@ -129,7 +129,7 @@ dword_result_t XamAvatarGetManifestLocalUser_entry(
 
     const bool has_avatar_info_setting =
         kernel_state()->xam_state()->user_tracker()->GetUserSetting(
-            user_profile->xuid(), kDashboardID, avatar_info_id,
+            user_profile, kDashboardID, avatar_info_id,
             &avatar_info_setting_data, avatar_metadata_address);
 
     // Profile doesn't have avatar info setting

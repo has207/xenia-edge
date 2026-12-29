@@ -931,6 +931,27 @@ X_HRESULT_result_t XamPackageManagerGetFilePathW_entry(lpu16string_t name_ptr,
 }
 DECLARE_XAM_EXPORT1(XamPackageManagerGetFilePathW, kNone, kImplemented);
 
+X_HRESULT_result_t XamPackageManagerFindPackageContainingIndexedXEX_entry(
+    lpstring_t name_ptr, lpvoid_t path_ptr, dword_t path_size,
+    lpdword_t version_ptr) {
+  if (!name_ptr || !path_ptr || !path_size || !version_ptr) {
+    return X_E_INVALIDARG;
+  }
+  const auto package = FindSystemExtPackage(name_ptr.value());
+  if (!package) {
+    return X_HRESULT_FROM_WIN32(X_ERROR_FILE_NOT_FOUND);
+  }
+  if (package->path.size() >= path_size) {
+    return X_HRESULT_FROM_WIN32(X_ERROR_BUFFER_OVERFLOW);
+  }
+  xe::string_util::copy_truncating(path_ptr.as<char*>(), package->path,
+                                   path_size);
+  *version_ptr = package->version;
+  return X_E_SUCCESS;
+}
+DECLARE_XAM_EXPORT1(XamPackageManagerFindPackageContainingIndexedXEX, kNone,
+                    kImplemented);
+
 void XamLoaderTerminateTitle_entry() { kernel_state()->ExitToDashboard(); }
 DECLARE_XAM_EXPORT1(XamLoaderTerminateTitle, kNone, kSketchy);
 

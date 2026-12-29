@@ -263,6 +263,16 @@ UserProfile* ProfileManager::GetProfile(uint8_t user_index) const {
   return logged_profiles_.at(user_index).get();
 }
 
+std::unique_ptr<UserProfile> ProfileManager::LoadSignedOutProfile(
+    const uint64_t xuid, const uint32_t title_id) {
+  const X_XAMACCOUNTINFO* account = GetAccount(xuid);
+  if (!account) {
+    return nullptr;
+  }
+  return std::make_unique<UserProfile>(xuid, account, GetProfilePath(xuid),
+                                       title_id);
+}
+
 bool ProfileManager::LoadAccount(const uint64_t xuid) {
   const std::string xuid_as_string = fmt::format("{:016X}", xuid);
 

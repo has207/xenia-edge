@@ -41,6 +41,19 @@ std::string SystemExtFolderName(uint32_t version);
 // string when no manifest lists it.
 std::string FindSystemExtFile(std::string_view name);
 
+struct SystemPackage {
+  std::string path;
+  uint32_t version;
+};
+
+// The content package the manifest lists |file_name| in, with its path in the
+// system extended partition.
+std::optional<SystemPackage> FindSystemManifestPackage(
+    std::span<const uint8_t> manifest, std::string_view file_name);
+
+// The installed system's package with |file_name|, with its guest path.
+std::optional<SystemPackage> FindSystemExtPackage(std::string_view file_name);
+
 }  // namespace xam
 }  // namespace kernel
 }  // namespace xe

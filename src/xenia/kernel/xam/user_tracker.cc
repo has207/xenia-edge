@@ -597,15 +597,10 @@ std::optional<UserSetting> UserTracker::GetSetting(UserProfile* user,
   return UserSetting::GetDefaultSetting(setting_id);
 }
 
-bool UserTracker::GetUserSetting(uint64_t xuid, uint32_t title_id,
+bool UserTracker::GetUserSetting(UserProfile* user, uint32_t title_id,
                                  uint32_t setting_id,
                                  X_USER_PROFILE_SETTING* setting_ptr,
                                  uint32_t& extended_data_address) const {
-  auto user = kernel_state()->xam_state()->GetUserProfile(xuid);
-  if (!user) {
-    return false;
-  }
-
   auto setting = GetSetting(user, title_id, setting_id);
   if (!setting) {
     return false;
