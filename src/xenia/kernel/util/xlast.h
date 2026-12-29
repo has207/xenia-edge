@@ -115,6 +115,9 @@ class XLast {
   std::string GetFriendlyName(uint32_t id) const;
   // The same for stats view |id|.
   std::string GetStatsViewFriendlyName(uint32_t id) const;
+  // The same for column |attribute_id| of stats view |view_id|.
+  std::string GetStatsColumnFriendlyName(uint32_t view_id,
+                                         uint16_t attribute_id) const;
   // The strings of every value of context |context_id|.
   std::vector<uint32_t> GetContextValueStringIds(uint32_t context_id) const;
   std::optional<MatchmakingQuery> GetMatchmakingQuery(uint32_t query_id) const;

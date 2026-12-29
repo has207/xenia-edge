@@ -27,8 +27,6 @@ namespace xam {
 namespace {
 
 constexpr uint16_t kRatingColumn = 0xFFFE;
-// Live fills in the columns from this one up itself, except the rating.
-constexpr uint16_t kFirstLiveColumn = 0xFFFA;
 
 // The type a column of |property_id| reads back as, whatever the title wrote it
 // as. Nullopt for strings and binary data, which don't.
@@ -82,6 +80,10 @@ const util::GameInfoDatabase::Field* RatingField(
   const auto found = std::ranges::find(
       fields, kRatingColumn, &util::GameInfoDatabase::Field::attribute_id);
   return found != fields.end() ? &*found : nullptr;
+}
+
+bool IsFieldHidden(const util::GameInfoDatabase::Field& field) {
+  return field.flags & static_cast<uint32_t>(ViewFieldEntryFlags::kHidden);
 }
 
 // The row of |standing|, which is at |place| once ranked.
@@ -151,6 +153,7 @@ std::optional<net::Standing> MergeStats(
     merged.rating = current->rating;
   }
   if (const auto* field = RatingField(view)) {
+    merged.rating_hidden = IsFieldHidden(*field);
     const auto value = written.find(field->property_id);
     const auto* rating =
         value != written.end() ? std::get_if<int64_t>(&value->second) : nullptr;
@@ -196,10 +199,8 @@ std::optional<net::Standing> MergeStats(
           std::clamp<int64_t>(*integer, std::numeric_limits<int32_t>::min(),
                               std::numeric_limits<int32_t>::max());
     }
-    merged.columns.push_back(
-        {field.attribute_id, static_cast<uint8_t>(*type), *value, field.name,
-         (field.flags & static_cast<uint32_t>(ViewFieldEntryFlags::kHidden)) !=
-             0});
+    merged.columns.push_back({field.attribute_id, static_cast<uint8_t>(*type),
+                              *value, field.name, IsFieldHidden(field)});
   }
   if (!keeps_any) {
     return std::nullopt;

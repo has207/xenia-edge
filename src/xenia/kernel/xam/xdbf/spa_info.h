@@ -105,6 +105,11 @@ constexpr inline std::string GetViewTypeName(const uint32_t view_type) {
       return "";
   }
 }
+
+// Live fills in the columns of a view from this ID up itself, except the
+// rating.
+constexpr uint16_t kFirstLiveColumn = 0xFFFA;
+
 constexpr inline std::string AttributeIdToName(const uint16_t id) {
   switch (id) {
     case std::numeric_limits<uint16_t>::max():

@@ -10,6 +10,7 @@
 #include "xenia/kernel/util/game_info_database.h"
 
 #include <algorithm>
+#include <iterator>
 #include <span>
 #include <string_view>
 
@@ -21,14 +22,36 @@ namespace kernel {
 namespace util {
 
 namespace {
-// What the XLAST editor fills a new string with, which some titles kept.
-constexpr std::string_view kStringPlaceholder = "<String text>";
+// Text of strings nobody wrote, which many titles kept.
+constexpr std::string_view kPlaceholders[] = {
+    "<String text>",
+    "<Insert display string text>",
+    "<String Placeholder>",
+    "<Translated text>",
+};
+
+bool IsPlaceholder(std::string_view name) {
+  return std::ranges::find(kPlaceholders, name) != std::end(kPlaceholders);
+}
 
 // Whether |name| tells players something, which a placeholder or a name several
 // of |names| share, such as one left to be translated, doesn't.
 bool Tells(const std::string& name, std::span<const std::string> names) {
-  return !name.empty() && name != kStringPlaceholder &&
+  return !name.empty() && !IsPlaceholder(name) &&
          std::ranges::count(names, name) == 1;
+}
+
+// What to call something named |name| next to |names| when |friendly_name| is
+// what the XLAST names it, empty when nothing.
+std::string BestName(std::string name, std::span<const std::string> names,
+                     std::string friendly_name) {
+  if (Tells(name, names)) {
+    return name;
+  }
+  if (!friendly_name.empty()) {
+    return friendly_name;
+  }
+  return IsPlaceholder(name) ? "" : name;
 }
 }  // namespace
 
@@ -260,13 +283,28 @@ GameInfoDatabase::GetEnglishStatsView(uint32_t id) const {
   if (!view) {
     return std::nullopt;
   }
-  if (view->view.name == kStringPlaceholder) {
-    view->view.name =
-        xlast_gamedata_ ? xlast_gamedata_->GetStatsViewFriendlyName(id) : "";
+  std::vector<std::string> names;
+  for (const auto& other : *spa_gamedata_->GetStatsViews()) {
+    names.push_back(
+        GetLocalizedString(other.view_entry.string_id, XLanguage::kEnglish));
+  }
+  view->view.name = BestName(
+      view->view.name, names,
+      xlast_gamedata_ ? xlast_gamedata_->GetStatsViewFriendlyName(id) : "");
+
+  names.clear();
+  for (const Field& column : view->shared_view.column_entries) {
+    if (column.attribute_id < xam::kFirstLiveColumn) {
+      names.push_back(column.name);
+    }
   }
   for (Field& column : view->shared_view.column_entries) {
-    if (column.name == kStringPlaceholder) {
-      column.name = GetAttributeName(column.property_id);
+    if (column.attribute_id < xam::kFirstLiveColumn) {
+      column.name = BestName(column.name, names,
+                             xlast_gamedata_
+                                 ? xlast_gamedata_->GetStatsColumnFriendlyName(
+                                       id, column.attribute_id)
+                                 : "");
     }
   }
   return view;

@@ -93,6 +93,7 @@ Standing Row(uint64_t xuid, std::string gamertag, int64_t rating) {
   standing.view_name = "Best \"laps\"";
   standing.hidden = true;
   standing.lowest_first = true;
+  standing.rating_hidden = true;
   standing.xuid = xuid;
   standing.gamertag = std::move(gamertag);
   standing.rating = rating;
@@ -234,6 +235,27 @@ TEST_CASE("Leaderboards carry standings without a rating",
   REQUIRE(read.standings.size() == 1);
   CHECK_FALSE(read.standings[0].rating);
   CHECK(read.standings[0].columns.size() == 3);
+}
+
+TEST_CASE("Leaderboards tell a rating titles show from one of an older record",
+          "[leaderboard_store]") {
+  FakeRelay relay;
+  relay.Store();
+  Folder folder;
+  const auto config = Fast({relay.url()}, folder);
+  Connect(config);
+  LeaderboardStore store(config);
+  REQUIRE(store.Write("me", kView, [](const Standing*) {
+    Standing standing = Row(9, "Player", 5);
+    standing.rating_hidden = false;
+    return standing;
+  }));
+  REQUIRE(WaitFor([&] { return Records(relay).size() == 1; }));
+  CHECK(Records(relay)[0].content.find("\"rating_hidden\":false") !=
+        std::string::npos);
+  const Result read = ReadView(store, {"me"});
+  REQUIRE(read.standings.size() == 1);
+  CHECK_FALSE(read.standings[0].rating_hidden);
 }
 
 TEST_CASE("Leaderboards have one standing for an XUID", "[leaderboard_store]") {

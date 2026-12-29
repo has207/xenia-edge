@@ -140,8 +140,8 @@ class GameInfoDatabase {
                  XLanguage language) const;
   std::optional<GameInfoDatabase::StatsView> GetStatsView(
       const uint32_t id, XLanguage language = XLanguage::kInvalid) const;
-  // Stats view |id| in English, with what the XLAST names it and its columns
-  // where the title left the text to be written.
+  // Stats view |id| in English. It and its columns go by what the XLAST names
+  // them where the title's text is missing, a placeholder or shared by others.
   std::optional<GameInfoDatabase::StatsView> GetEnglishStatsView(
       uint32_t id) const;
   Presence GetPresence() const;

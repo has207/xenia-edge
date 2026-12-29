@@ -54,6 +54,13 @@ std::optional<MatchmakingQuery::Comparison> ReadComparison(
   return std::nullopt;
 }
 
+std::string StatsViewPath(uint32_t id) {
+  return fmt::format(
+      "/XboxLiveSubmissionProject/GameConfigProject/StatsViews/StatsView[@id = "
+      "\"{}\"]",
+      id);
+}
+
 }  // namespace
 
 std::optional<MatchmakingQuery> ReadMatchmakingQuery(
@@ -382,10 +389,20 @@ std::string XLast::GetStatsViewFriendlyName(uint32_t id) const {
   if (!HasXLast()) {
     return {};
   }
-  const std::string xpath = fmt::format(
-      "/XboxLiveSubmissionProject/GameConfigProject/StatsViews/StatsView[@id = "
-      "\"{}\"]",
-      id);
+  return parsed_xlast_->select_node(StatsViewPath(id).c_str())
+      .node()
+      .attribute("friendlyName")
+      .value();
+}
+
+std::string XLast::GetStatsColumnFriendlyName(uint32_t view_id,
+                                              uint16_t attribute_id) const {
+  if (!HasXLast()) {
+    return {};
+  }
+  const std::string xpath =
+      fmt::format("{}/Columns/Field[@attributeId = \"{}\"]",
+                  StatsViewPath(view_id), attribute_id);
   return parsed_xlast_->select_node(xpath.c_str())
       .node()
       .attribute("friendlyName")

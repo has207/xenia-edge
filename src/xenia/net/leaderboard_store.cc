@@ -252,6 +252,9 @@ struct LeaderboardStore::State {
     string(standing.gamertag);
     writer.Key("xuid");
     string(nostr::Seal(key, xuid, SealContext(player)));
+    // Also when shown, as older records don't tell.
+    writer.Key("rating_hidden");
+    writer.Bool(standing.rating_hidden);
     // Integers are strings, as JavaScript rounds large ones.
     if (standing.rating) {
       writer.Key("rating");
@@ -313,6 +316,7 @@ struct LeaderboardStore::State {
     standing.view_name = View(*view);
     standing.hidden = Member(document, "hidden", &Value::IsTrue);
     standing.lowest_first = Member(document, "lowest_first", &Value::IsTrue);
+    standing.rating_hidden = Member(document, "rating_hidden", &Value::IsTrue);
     standing.gamertag = View(*gamertag);
     for (const uint8_t byte : *xuid) {
       standing.xuid = standing.xuid << 8 | byte;

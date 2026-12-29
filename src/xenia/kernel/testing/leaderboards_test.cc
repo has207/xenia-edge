@@ -316,6 +316,22 @@ TEST_CASE("A standing has no rating until one is written", "[leaderboards]") {
   CHECK(second->rating == 70);
 }
 
+TEST_CASE("Standings tell whether the title hides their rating",
+          "[leaderboards]") {
+  auto view = View(AggregationType::kMax, {});
+  const WrittenStats written{{kScore, int64_t(1)}};
+  const auto shown = MergeStats(view, kUser, written, nullptr);
+  REQUIRE(shown);
+  CHECK_FALSE(shown->rating_hidden);
+
+  for (auto& field : view.shared_view.column_entries) {
+    field.flags = field.attribute_id == 0xFFFE;
+  }
+  const auto hidden = MergeStats(view, kUser, written, &*shown);
+  REQUIRE(hidden);
+  CHECK(hidden->rating_hidden);
+}
+
 TEST_CASE("Views that keep the lowest rating rank it first", "[leaderboards]") {
   auto view = View(AggregationType::kMin, {});
   CHECK(RanksLowestFirst(view));

@@ -47,6 +47,8 @@ struct Standing {
   bool hidden = false;
   // Whether the view ranks low ratings above high ones.
   bool lowest_first = false;
+  // Whether the title keeps ratings from players, which often only sort them.
+  bool rating_hidden = false;
   uint64_t xuid = 0;
   std::string gamertag;
   // Players without one have no rank.
