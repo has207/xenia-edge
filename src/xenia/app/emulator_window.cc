@@ -1021,6 +1021,9 @@ void EmulatorWindow::OnEmulatorInitialized() {
       RefreshProfileMenu();
     });
   });
+  emulator_->on_gamer_picture_changed.AddListener([this]() {
+    app_context_.CallInUIThreadDeferred([this]() { RefreshProfileIcon(); });
+  });
   emulator_->on_voice_devices_changed.AddListener(
       [this, &app_context = app_context_, alive = library_fill_alive_]() {
         app_context.CallInUIThreadDeferred([this, alive]() {

@@ -104,6 +104,8 @@ class UserTracker {
 
   std::span<const uint8_t> GetIcon(uint64_t xuid, uint32_t title_id,
                                    XTileType tile_type, uint64_t tile_id) const;
+  bool WriteIcon(uint64_t xuid, uint32_t title_id, XTileType tile_type,
+                 std::span<const uint8_t> png);
 
  private:
   bool IsUserTracked(uint64_t xuid) const;

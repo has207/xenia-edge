@@ -19,8 +19,6 @@
 #include "xenia/base/memory.h"
 #include "xenia/kernel/title_id_utils.h"
 #include "xenia/vfs/devices/xcontent_container_device.h"
-#include "xenia/vfs/entry.h"
-#include "xenia/vfs/file.h"
 #include "xenia/xbox.h"
 
 namespace xe {
@@ -34,23 +32,6 @@ constexpr size_t kLaunchDataFileNameOffset = 4;
 constexpr size_t kLaunchDataFileNameSize = 0x2A;
 constexpr size_t kLaunchDataDeviceOffset = 0x30;
 constexpr size_t kLaunchDataSize = 0x34;
-
-static std::vector<uint8_t> ReadDeviceFile(vfs::Device& device,
-                                           std::string_view name) {
-  vfs::Entry* entry = device.ResolvePath(name);
-  vfs::File* file = nullptr;
-  if (!entry || XFAILED(entry->Open(vfs::FileAccess::kFileReadData, &file))) {
-    return {};
-  }
-  std::vector<uint8_t> data(entry->size());
-  size_t bytes_read = 0;
-  const X_STATUS status = file->ReadSync(data, 0, &bytes_read);
-  file->Destroy();
-  if (XFAILED(status) || bytes_read != data.size()) {
-    return {};
-  }
-  return data;
-}
 
 std::optional<IndieGame> ReadIndieGame(
     const std::filesystem::path& package_path) {
@@ -80,9 +61,7 @@ std::optional<IndieGame> ReadIndieGame(
     if (!device || !device->Initialize()) {
       return std::nullopt;
     }
-    read = [&device](std::string_view name) {
-      return ReadDeviceFile(*device, name);
-    };
+    read = [&device](std::string_view name) { return device->ReadFile(name); };
   }
 
   const auto xml = read("GameInfo.xml");

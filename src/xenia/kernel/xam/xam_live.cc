@@ -26,12 +26,11 @@
 #include "xenia/kernel/xam/xam_module.h"
 #include "xenia/kernel/xam/xam_private.h"
 #include "xenia/kernel/xam/xam_state.h"
+#include "xenia/kernel/xam/xam_ui.h"
 #include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/kernel/xconfig.h"
 #include "xenia/net/live_directory.h"
 #include "xenia/net/live_presence.h"
-#include "xenia/ui/imgui_host_notification.h"
-#include "xenia/ui/window.h"
 
 namespace xe {
 namespace kernel {
@@ -218,19 +217,6 @@ uint64_t Now() { return Clock::QueryGuestSystemTime(); }
 const UserProfile* LiveProfile(KernelState* kernel_state, uint32_t user_index) {
   const auto* profile = kernel_state->xam_state()->GetUserProfile(user_index);
   return profile && profile->IsLiveEnabled() ? profile : nullptr;
-}
-
-// Shows a toast from any thread.
-void ShowToast(KernelState* kernel_state, std::string title, std::string text) {
-  auto* emulator = kernel_state->emulator();
-  if (!emulator->display_window()) {
-    return;
-  }
-  auto* imgui_drawer = emulator->imgui_drawer();
-  emulator->display_window()->app_context().CallInUIThread(
-      [imgui_drawer, title = std::move(title), text = std::move(text)]() {
-        new xe::ui::HostNotificationWindow(imgui_drawer, title, text, 0);
-      });
 }
 
 // The first local user signed in to Live.

@@ -14,6 +14,7 @@
 #include "xenia/base/clock.h"
 #include "xenia/base/cvar.h"
 #include "xenia/base/logging.h"
+#include "xenia/vfs/file.h"
 
 DEFINE_bool(storage_request_timing, true,
             "Make reads from the launched title's storage take as long as a "
@@ -59,6 +60,22 @@ uint64_t DriveTiming::Reserve(const Entry* entry, uint64_t offset,
 
 Device::Device(const std::string_view mount_path) : mount_path_(mount_path) {}
 Device::~Device() = default;
+
+std::vector<uint8_t> Device::ReadFile(const std::string_view path) {
+  Entry* entry = ResolvePath(path);
+  File* file = nullptr;
+  if (!entry || XFAILED(entry->Open(FileAccess::kFileReadData, &file))) {
+    return {};
+  }
+  std::vector<uint8_t> data(entry->size());
+  size_t bytes_read = 0;
+  const X_STATUS status = file->ReadSync(data, 0, &bytes_read);
+  file->Destroy();
+  if (XFAILED(status) || bytes_read != data.size()) {
+    return {};
+  }
+  return data;
+}
 
 }  // namespace vfs
 }  // namespace xe

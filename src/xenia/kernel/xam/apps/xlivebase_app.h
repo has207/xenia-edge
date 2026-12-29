@@ -47,6 +47,7 @@ class XLiveBaseApp : public App {
 
   // Live requests by their tasks.
   X_HRESULT XStringVerify(uint32_t task_ptr);
+  X_HRESULT ValidateAvatarManifest(uint32_t task_ptr);
   X_HRESULT XStorageEnumerate(uint32_t task_ptr);
   X_HRESULT XInviteSend(uint32_t task_ptr);
   X_HRESULT XOnlineQuerySearch(uint32_t task_ptr);

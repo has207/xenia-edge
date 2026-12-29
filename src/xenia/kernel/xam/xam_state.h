@@ -92,6 +92,9 @@ class XamState {
   // Set between XCustomRegisterDynamicActions and its unregister call.
   std::atomic<bool> dynamic_actions_registered_ = false;
 
+  // Whether the user was told that avatars need the system files.
+  std::atomic<bool> missing_avatar_packs_notified_ = false;
+
   // XAuth's state from the title's XampXAuthStartup calls. The count goes
   // negative on a shutdown without a matching startup.
   std::mutex xauth_mutex_;

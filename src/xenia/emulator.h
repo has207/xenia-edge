@@ -599,6 +599,8 @@ class Emulator {
   xe::Delegate<> on_title_name_change;
   // A user signed in or out, or moved between signed in locally and to Live.
   xe::Delegate<> on_signin_changed;
+  // The title gave a user a new gamer picture.
+  xe::Delegate<> on_gamer_picture_changed;
   // The running title's Live connection came up or went down.
   xe::Delegate<> on_live_connection_changed;
   // A host audio device connected or disconnected. Fired on the thread that

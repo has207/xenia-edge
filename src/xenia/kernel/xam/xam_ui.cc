@@ -38,6 +38,7 @@
 #include "xenia/ui/imgui_dialog.h"
 #include "xenia/ui/imgui_drawer.h"
 #include "xenia/ui/imgui_guest_notification.h"
+#include "xenia/ui/imgui_host_notification.h"
 
 #include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/ui/create_profile_ui.h"
@@ -76,6 +77,18 @@ bool xeXamShowDialog(const std::function<T*()>& create_dialog,
       dialog->Then(closed_fence);
     }
   });
+}
+
+void ShowToast(KernelState* kernel_state, std::string title, std::string text) {
+  auto* emulator = kernel_state->emulator();
+  if (!emulator->display_window()) {
+    return;
+  }
+  auto* imgui_drawer = emulator->imgui_drawer();
+  emulator->display_window()->app_context().CallInUIThread(
+      [imgui_drawer, title = std::move(title), text = std::move(text)]() {
+        new xe::ui::HostNotificationWindow(imgui_drawer, title, text, 0);
+      });
 }
 
 // TODO(gibbed): This is all one giant WIP that seems to work better than the

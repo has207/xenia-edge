@@ -96,6 +96,7 @@ constexpr uint32_t kInviteSendRequest = 0x0587;
 constexpr uint32_t kInviteSendRequestOld = 0x0583;
 constexpr uint32_t kFindUsersRequest = 0x0A03;
 constexpr uint32_t kQuerySearchRequest = 0x0305;
+constexpr uint32_t kValidateAvatarManifestRequest = 0x0716;
 // XONLINE_SERVICE_INFO: the service's ID, address and port.
 constexpr uint32_t kServiceInfoSize = 0xC;
 // XUserFindUsers looks up at most this many FIND_USER_INFO: an XUID, then a
@@ -394,6 +395,9 @@ X_HRESULT XLiveBaseApp::DispatchMessageSync(uint32_t message,
       case kQuerySearchRequest:
         XELOGD("XOnlineQuerySearch({:08X})", task_ptr);
         return XOnlineQuerySearch(task_ptr);
+      case kValidateAvatarManifestRequest:
+        XELOGD("ValidateAvatarManifest({:08X})", task_ptr);
+        return ValidateAvatarManifest(task_ptr);
     }
     XELOGE("Unimplemented XLIVEBASE request {:04X}, msg={:08X}, arg1={:08X}",
            request, message, buffer_ptr);
@@ -481,6 +485,20 @@ X_HRESULT XLiveBaseApp::XStringVerify(uint32_t task_ptr) {
   std::memset(results, 0, size);
   xe::store_and_swap<uint16_t>(results, count);
   xe::store_and_swap<uint32_t>(results + 2, results_ptr + kResponseSize);
+  return X_E_SUCCESS;
+}
+
+X_HRESULT XLiveBaseApp::ValidateAvatarManifest(uint32_t task_ptr) {
+  auto task = memory_->TranslateVirtual(task_ptr);
+  const uint32_t results_ptr =
+      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset);
+  const uint32_t results_size =
+      xe::load_and_swap<uint32_t>(task + kTaskResultsOffset + 4);
+  if (!results_ptr || !results_size) {
+    return X_E_INVALIDARG;
+  }
+  // A single byte, whether the avatar is valid.
+  *memory_->TranslateVirtual(results_ptr) = 1;
   return X_E_SUCCESS;
 }
 

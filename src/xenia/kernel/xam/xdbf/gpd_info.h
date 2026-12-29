@@ -160,7 +160,9 @@ class GpdInfo : public XdbfFile {
   bool IsValid() const { return !free_entries_.empty(); }
   // r/w image, setting, string.
   std::span<const uint8_t> GetImage(uint64_t id) const;
+  // Leaves an image that is already there.
   void AddImage(uint32_t id, std::span<const uint8_t> image_data);
+  void UpsertImage(uint32_t id, std::span<const uint8_t> image_data);
 
   X_XDBF_GPD_SETTING_HEADER* GetSetting(uint32_t id);
   std::span<const uint8_t> GetSettingData(uint32_t id);

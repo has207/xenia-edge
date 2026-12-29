@@ -11,6 +11,7 @@
 #define XENIA_KERNEL_XAM_XAM_UI_H_
 
 #include <algorithm>
+#include <string>
 #include <string_view>
 
 #include "xenia/kernel/util/shim_utils.h"
@@ -53,6 +54,9 @@ class XamGamepadDialog : public xe::ui::ImGuiGamepadDialog {
  private:
   std::function<void()> close_callback_ = nullptr;
 };
+
+// Shows a toast from any thread.
+void ShowToast(KernelState* kernel_state, std::string title, std::string text);
 
 class MessageBoxDialog : public XamGamepadDialog {
  public:

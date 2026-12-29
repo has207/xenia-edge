@@ -13,6 +13,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <vector>
 
 #include "xenia/base/mutex.h"
 #include "xenia/base/string_buffer.h"
@@ -65,6 +66,8 @@ class Device {
 
   virtual void Dump(StringBuffer* string_buffer) = 0;
   virtual Entry* ResolvePath(const std::string_view path) = 0;
+  // The contents of the file at |path|, empty when it can't be read.
+  std::vector<uint8_t> ReadFile(const std::string_view path);
 
   virtual const std::string& name() const = 0;
   virtual uint32_t attributes() const = 0;

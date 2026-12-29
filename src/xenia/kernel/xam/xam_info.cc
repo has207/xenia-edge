@@ -141,6 +141,10 @@ dword_result_t XamGetLiveHiveValueA_entry(
   X_RESULT result = 0x80151802;  // X_ONLINE_E_LOGON_NOT_LOGGED_ON
   if (!feature_name || !value_ptr || !value_buffer_size) {
     result = X_E_INVALIDARG;
+  } else if (feature_name.value() == "AvatarPhotoBoothEnabled") {
+    // Lets the Avatar Editor take gamer pictures.
+    xe::string_util::copy_truncating(value_ptr, "1", value_buffer_size);
+    result = X_ERROR_SUCCESS;
   }
 
   auto thread = kernel::XThread::GetCurrentThread();
@@ -1838,6 +1842,29 @@ dword_result_t XamIsOptionalMediaUpdateInstalled_entry(lpstring_t module_name,
   return version >= min_version;
 }
 DECLARE_XAM_EXPORT1(XamIsOptionalMediaUpdateInstalled, kNone, kImplemented);
+
+struct X_FITNESS_BODY_PROFILE_RECORDS {
+  be<uint32_t> size;
+  be<uint32_t> unk_04;
+  be<uint32_t> unk_08;
+  be<uint32_t> unk_0C;
+};
+static_assert_size(X_FITNESS_BODY_PROFILE_RECORDS, 0x10);
+
+dword_result_t XamFitnessClearBodyProfileRecords_entry(
+    pointer_t<X_FITNESS_BODY_PROFILE_RECORDS> records_ptr) {
+  if (!records_ptr) {
+    return X_E_INVALIDARG;
+  }
+  if (records_ptr->size != sizeof(X_FITNESS_BODY_PROFILE_RECORDS)) {
+    return X_E_UNEXPECTED;
+  }
+  records_ptr->unk_04 = 1;
+  records_ptr->unk_08 = 0;
+  records_ptr->unk_0C = 0xFFFFFFFF;
+  return X_E_SUCCESS;
+}
+DECLARE_XAM_EXPORT1(XamFitnessClearBodyProfileRecords, kNone, kStub);
 
 }  // namespace xam
 }  // namespace kernel

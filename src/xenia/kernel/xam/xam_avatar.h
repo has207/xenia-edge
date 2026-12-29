@@ -24,19 +24,102 @@ struct X_ASSET_ID {   // X_GUID
 };
 static_assert_size(X_ASSET_ID, 0x10);
 
-// More Research Needed
+enum X_AVATAR_SLOT : uint32_t {
+  AvatarSlotHead = 0x1,
+  AvatarSlotBody = 0x2,
+  AvatarSlotHair = 0x4,
+  AvatarSlotShirt = 0x8,
+  AvatarSlotTrousers = 0x10,
+  AvatarSlotShoes = 0x20,
+  AvatarSlotHat = 0x40,
+  AvatarSlotGloves = 0x80,
+  AvatarSlotGlasses = 0x100,
+  AvatarSlotWristwear = 0x200,
+  AvatarSlotEarrings = 0x400,
+  AvatarSlotRing = 0x800,
+  AvatarSlotCarryable = 0x1000,
+  AvatarSlotEyes = 0x2000,
+  AvatarSlotEyebrows = 0x4000,
+  AvatarSlotMouth = 0x8000,
+  AvatarSlotFacialHair = 0x10000,
+  AvatarSlotFacePaint = 0x20000,
+  AvatarSlotEyeShadow = 0x40000,
+  AvatarSlotNose = 0x80000,
+  AvatarSlotChin = 0x100000,
+  AvatarSlotEars = 0x200000,
+};
+
+struct X_AVATAR_ASSET_ID {
+  // The low nibble of source for an asset in the title's memory.
+  static constexpr uint8_t kSourceTitle = 0xF;
+
+  be<uint32_t> slots;  // 0x0 sz:0x4
+  be<uint16_t> index;  // 0x4 sz:0x2
+  uint8_t source;      // 0x6 sz:0x1
+  uint8_t gender;      // 0x7 sz:0x1
+  // The ID of the asset's pack. In the title's memory, 0xC0 with the asset's
+  // size in the low 24 bits, then its address.
+  be<uint32_t> origin[2];  // 0x8 sz:0x8
+};
+static_assert_size(X_AVATAR_ASSET_ID, 0x10);
+
+// An asset as titles list them.
+struct X_AVATAR_ASSET_INFO {
+  static constexpr size_t kNameLength = 64;
+
+  X_AVATAR_ASSET_ID id;            // 0x0 sz:0x10
+  be<uint32_t> slots;              // 0x10 sz:0x4
+  uint8_t gender;                  // 0x14 sz:0x1
+  uint8_t style;                   // 0x15 sz:0x1 the body it is styled for
+  be<uint32_t> flags;              // 0x18 sz:0x4
+  uint8_t colors[0x91];            // 0x1C sz:0x91
+  uint8_t unkAD[0x13];             // 0xAD sz:0x13
+  be<uint32_t> subcategory;        // 0xC0 sz:0x4
+  X_AVATAR_ASSET_ID linked;        // 0xC4 sz:0x10
+  uint8_t unkD4[0x10];             // 0xD4 sz:0x10
+  be<char16_t> name[kNameLength];  // 0xE4 sz:0x80
+  be<uint32_t> container_offset;   // 0x164 sz:0x4
+  be<uint32_t> container_size;     // 0x168 sz:0x4
+  uint8_t unk16C[0x154];           // 0x16C sz:0x154 only for awards
+  uint8_t skeleton_versions;       // 0x2C0 sz:0x1 one bit for each
+};
+static_assert_size(X_AVATAR_ASSET_INFO, 0x2C4);
+
+struct X_AVATAR_FACE_TEXTURE {
+  X_AVATAR_ASSET_ID id;  // 0x0 sz:0x10
+  be<float> unk10;       // 0x10 sz:0x4 always 1
+  be<uint32_t> unk14[3];
+};
+static_assert_size(X_AVATAR_FACE_TEXTURE, 0x20);
+
+struct X_AVATAR_COMPONENT {
+  X_AVATAR_ASSET_ID id;    // 0x0 sz:0x10
+  be<uint16_t> slots;      // 0x10 sz:0x2 the low half of the ID's
+  be<uint16_t> unk12;      // 0x12 sz:0x2
+  be<uint32_t> colors[3];  // 0x14 sz:0xC ARGB, 0 for the asset's own
+};
+static_assert_size(X_AVATAR_COMPONENT, 0x20);
+
+// Skin, hair, lips, eyes, eyebrows, eye shadow, facial hair and the two of the
+// face paint.
+constexpr size_t kAvatarColorCount = 9;
+constexpr size_t kAvatarColorSkin = 0;
+constexpr size_t kAvatarColorHair = 1;
+
 struct X_AVATAR_METADATA {
-  // body type exists between 0x120 and 0x130
-  uint8_t data1[0x4];
-  uint32_t weight;           // 0x4 sz:0x4
-  uint32_t height;           // 0x8 sz:0x4
-  uint8_t data3[0xF0];       // 0xC sz:0xF0
-  uint32_t skin_color;       // 0xFC sz:0x4
-  uint8_t data4[0x4];        // 0x100 sz:0x4
-  uint32_t lipstick_color;   // 0x104 sz:0x4
-  uint8_t data5[0x8];        // 0x108 sz:0x4
-  uint32_t eyeshadow_color;  // 0x110 sz:0x4
-  uint8_t data6[0x2D4];
+  be<uint32_t> unk0;
+  be<float> weight;                        // 0x4 sz:0x4 -1 to 1
+  be<float> height;                        // 0x8 sz:0x4 -1 to 1
+  X_AVATAR_ASSET_ID face_shapes[3];        // 0xC sz:0x30 chin, nose, ears
+  X_AVATAR_FACE_TEXTURE face_textures[6];  // 0x3C sz:0xC0
+  be<uint32_t> colors[kAvatarColorCount];  // 0xFC sz:0x24 ARGB
+  X_AVATAR_COMPONENT body;                 // 0x120 sz:0x20
+  X_AVATAR_COMPONENT head;                 // 0x140 sz:0x20
+  X_AVATAR_COMPONENT worn[13];             // 0x160 sz:0x1A0
+  // The last shoes, trousers, shirt and hair put on, which come back once
+  // nothing covers them.
+  X_AVATAR_COMPONENT covered[4];  // 0x300 sz:0x80
+  uint8_t unk380[0x68];
 };
 static_assert_size(X_AVATAR_METADATA, 0x3E8);
 
@@ -173,12 +256,153 @@ struct X_COLOR_TABLE {
 };
 static_assert_size(X_COLOR_TABLE, 8);
 
-struct X_AVATAR_ANIMATION {
-  uint32_t frame_count;
-  float duration;
-  float frames_per_second;
+// How a list of three component vectors is packed, on a hexagonal lattice.
+struct X_AVATAR_LATTICE {
+  be<float> scale;      // 0x0 sz:0x4
+  be<float> step[3];    // 0x4 sz:0xC
+  be<float> origin[3];  // 0x10 sz:0xC
+  uint32_t unk1C[3];
+  be<uint32_t> bits[3];  // 0x28 sz:0xC
 };
-static_assert_size(X_AVATAR_ANIMATION, 12);
+static_assert_size(X_AVATAR_LATTICE, 0x34);
+
+template <size_t kMaxTracks, size_t kLatticesPerTrack>
+struct X_AVATAR_TRACKS {
+  be<uint32_t> unk0;
+  be<uint32_t> count;                                      // 0x4 sz:0x4
+  be<uint32_t> frame_bits;                                 // 0x8 sz:0x4
+  X_AVATAR_LATTICE tracks[kMaxTracks][kLatticesPerTrack];  // 0xC
+};
+
+struct X_AVATAR_ANIMATION {
+  X_AVATAR_TRACKS<72, 3> bone_tracks;    // 0x0 sz:0x2BEC
+  X_AVATAR_TRACKS<72, 3> second_tracks;  // 0x2BEC sz:0x2BEC
+  X_AVATAR_TRACKS<3, 2> third_tracks;    // 0x57D8 sz:0x144
+  be<uint32_t> unk591C;
+  be<uint32_t> pair_count;       // 0x5920 sz:0x4
+  be<uint32_t> pair_total;       // 0x5924 sz:0x4 the sum of their first values
+  be<uint32_t> pairs[5][3];      // 0x5928 sz:0x3C
+  be<uint32_t> frame_count;      // 0x5964 sz:0x4
+  be<float> frames_per_second;   // 0x5968 sz:0x4
+  be<uint32_t> track_counts[4];  // 0x596C sz:0x10
+  // Where each list ends in the data.
+  be<uint32_t> bone_tracks_end;    // 0x597C sz:0x4
+  be<uint32_t> second_tracks_end;  // 0x5980 sz:0x4
+  be<uint32_t> third_tracks_end;   // 0x5984 sz:0x4
+  // The size of the title's buffer, then of the data in it.
+  be<uint32_t> data_size;  // 0x5988 sz:0x4
+  be<uint32_t> data_ptr;   // 0x598C sz:0x4
+};
+static_assert_size(X_AVATAR_ANIMATION, 0x5990);
+
+constexpr size_t kAvatarMaxBones = 72;
+
+struct X_AVATAR_BONE {
+  be<uint32_t> parent;        // 0x0 sz:0x4 0xFF for none
+  be<uint32_t> first_child;   // 0x4 sz:0x4 0xFF for none
+  be<uint32_t> next_sibling;  // 0x8 sz:0x4 0xFF for none
+  be<uint32_t> unkC;
+  be<float> position[4];        // 0x10 sz:0x10
+  be<float> rotation[4];        // 0x20 sz:0x10
+  be<float> local_position[4];  // 0x30 sz:0x10
+  be<float> local_rotation[4];  // 0x40 sz:0x10
+  be<float> scale[4];           // 0x50 sz:0x10
+};
+static_assert_size(X_AVATAR_BONE, 0x60);
+
+struct X_AVATAR_SKELETON {
+  be<uint32_t> bone_count;  // 0x0 sz:0x4
+  be<uint32_t> bones_ptr;   // 0x4 sz:0x4
+  be<uint32_t> unk8[2];
+  X_AVATAR_BONE bones[kAvatarMaxBones];  // 0x10 sz:0x1B00
+};
+static_assert_size(X_AVATAR_SKELETON, 0x1B10);
+
+struct X_AVATAR_TEXTURE {
+  be<uint32_t> format;  // 0x0 sz:0x4 D3DFORMAT
+  be<uint32_t> width;   // 0x4 sz:0x4
+  be<uint32_t> height;  // 0x8 sz:0x4
+  be<uint32_t> size;    // 0xC sz:0x4
+  be<uint32_t> unk10;
+  be<uint32_t> slice_size;  // 0x14 sz:0x4
+  be<uint32_t> unk18;
+  be<uint32_t> level_count;  // 0x1C sz:0x4
+  be<uint32_t> slice_count;  // 0x20 sz:0x4
+  be<uint32_t> data_ptr;     // 0x24 sz:0x4
+  be<uint32_t> unk28;
+};
+static_assert_size(X_AVATAR_TEXTURE, 0x2C);
+
+struct X_AVATAR_SHADER_PARAMETER {
+  static constexpr uint32_t kTypeTexture = 1;
+  static constexpr uint32_t kTypeColor = 3;
+
+  be<uint32_t> type;  // 0x0 sz:0x4
+  be<uint32_t> id;    // 0x4 sz:0x4
+  union {
+    be<uint16_t> texture_index;  // 0x8 sz:0x2
+    be<float> color[4];          // 0x8 sz:0x10
+    be<uint32_t> data[4];
+  };
+};
+static_assert_size(X_AVATAR_SHADER_PARAMETER, 0x18);
+
+struct X_AVATAR_DRAW {
+  be<uint32_t> pass;                         // 0x0 sz:0x4
+  X_AVATAR_SHADER_PARAMETER parameters[20];  // 0x4 sz:0x1E0
+  be<uint32_t> triangle_count;               // 0x1E4 sz:0x4
+  be<uint32_t> vertex_count;                 // 0x1E8 sz:0x4
+  be<uint32_t> uv_count;                     // 0x1EC sz:0x4
+  be<uint32_t> vertex_stride;                // 0x1F0 sz:0x4
+  be<uint32_t> index_size;                   // 0x1F4 sz:0x4
+  be<uint32_t> vertices_ptr;                 // 0x1F8 sz:0x4
+  be<uint32_t> indices_ptr;                  // 0x1FC sz:0x4
+};
+static_assert_size(X_AVATAR_DRAW, 0x200);
+
+// Two half floats per set of texture coordinates follow.
+struct X_AVATAR_VERTEX {
+  be<float> position[3];    // 0x0 sz:0xC
+  be<uint32_t> normal;      // 0xC sz:0x4 11:11:10
+  uint8_t bone_weights[4];  // 0x10 sz:0x4
+  uint8_t bones[4];         // 0x14 sz:0x4
+  be<uint32_t> color;       // 0x18 sz:0x4
+};
+static_assert_size(X_AVATAR_VERTEX, 0x1C);
+
+struct X_AVATAR_MODEL {
+  be<uint32_t> unk0;
+  be<uint32_t> gpu_size;       // 0x4 sz:0x4
+  be<uint32_t> textures_size;  // 0x8 sz:0x4
+  be<uint32_t> vertices_size;  // 0xC sz:0x4
+  be<uint32_t> indices_size;   // 0x10 sz:0x4
+  be<uint32_t> draw_count;     // 0x14 sz:0x4
+  be<uint32_t> texture_count;  // 0x18 sz:0x4
+  be<uint32_t> textures_ptr;   // 0x1C sz:0x4
+  be<uint32_t> gpu_ptr;        // 0x20 sz:0x4
+  be<uint32_t> vertices_ptr;   // 0x24 sz:0x4
+  be<uint32_t> indices_ptr;    // 0x28 sz:0x4
+  be<uint32_t> draws_ptr;      // 0x2C sz:0x4
+  be<uint32_t> textures_ptr2;  // 0x30 sz:0x4
+};
+static_assert_size(X_AVATAR_MODEL, 0x34);
+
+constexpr size_t kAvatarMaxModels = 13;
+
+// The textures and draws of every model follow.
+struct X_AVATAR_ASSETS {
+  be<uint32_t> skeleton_ptr;    // 0x0 sz:0x4
+  be<uint32_t> carryable_ptr;   // 0x4 sz:0x4
+  be<uint32_t> model_count;     // 0x8 sz:0x4
+  be<uint32_t> components_ptr;  // 0xC sz:0x4
+  be<uint32_t> models_ptr;      // 0x10 sz:0x4
+  be<uint32_t> unk14[3];
+  X_AVATAR_SKELETON skeleton;                       // 0x20 sz:0x1B10
+  X_AVATAR_COMPONENT components[kAvatarMaxModels];  // 0x1B30 sz:0x1A0
+  X_AVATAR_MODEL models[kAvatarMaxModels];          // 0x1CD0 sz:0x2A4
+  be<uint32_t> unk1F74[3];
+};
+static_assert_size(X_AVATAR_ASSETS, 0x1F80);
 
 }  // namespace xam
 }  // namespace kernel

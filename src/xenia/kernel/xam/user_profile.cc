@@ -42,6 +42,9 @@ UserProfile::UserProfile(const uint64_t xuid,
   LoadProfileIcon(XTileType::kPersonalGamerTile);
   LoadProfileIcon(XTileType::kPersonalGamerTileSmall);
 
+  LoadProfileIcon(XTileType::kAvatarGamerTile);
+  LoadProfileIcon(XTileType::kAvatarGamerTileSmall);
+
   // A picture on disk in one size gets the other here, since titles can ask
   // for either.
   AddMissingIconSize(XTileType::kGamerTile, XTileType::kGamerTileSmall);

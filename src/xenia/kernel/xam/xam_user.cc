@@ -13,6 +13,7 @@
 #include <cstring>
 #include <iterator>
 #include <mutex>
+#include <random>
 #include <span>
 #include <string>
 #include <string_view>
@@ -336,9 +337,6 @@ uint32_t XamUserReadProfileSettingsEx(
 
       if (is_valid) {
         if (xuids) {
-          // Titles look the setting up by the XUID they asked for, which can be
-          // the online one.
-          out_setting->xuid = static_cast<uint64_t>(xuids[0]);
         } else {
           out_setting->xuid = -1;
           out_setting->user_index = user_index;
@@ -1296,6 +1294,125 @@ dword_result_t XamWriteGamerTile_entry(
   return X_ERROR_IO_PENDING;
 }
 DECLARE_XAM_EXPORT1(XamWriteGamerTile, kUserProfiles, kSketchy);
+
+using GuestPng = std::span<const uint8_t>;
+
+dword_result_t XamWriteTile_entry(dword_t tile_type, dword_t title_id,
+                                  qword_t item_id, dword_t user_index,
+                                  lpvoid_t png_ptr, dword_t png_size,
+                                  pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  auto run = [=](uint32_t& extended_error, uint32_t& length) -> X_RESULT {
+    length = 0;
+    auto user = user_index < XUserMaxUserCount
+                    ? kernel_state()->xam_state()->GetUserProfile(user_index)
+                    : nullptr;
+    if (!user) {
+      extended_error = X_E_NO_SUCH_USER;
+      return X_ERROR_FUNCTION_FAILED;
+    }
+    if (!png_ptr || !kernel_state()->xam_state()->user_tracker()->WriteIcon(
+                        user->xuid(), title_id, XTileType(uint32_t(tile_type)),
+                        GuestPng(png_ptr.as<const uint8_t*>(), png_size))) {
+      extended_error = X_E_FAIL;
+      return X_ERROR_FUNCTION_FAILED;
+    }
+    kernel_state()->BroadcastNotification(
+        kXNotificationSystemProfileSettingChanged, 1 << user_index);
+    extended_error = X_E_SUCCESS;
+    return X_ERROR_SUCCESS;
+  };
+
+  if (!overlapped_ptr) {
+    uint32_t extended_error, length;
+    return run(extended_error, length);
+  }
+
+  kernel_state()->CompleteOverlappedDeferredEx(run, overlapped_ptr);
+  return X_ERROR_IO_PENDING;
+}
+DECLARE_XAM_EXPORT1(XamWriteTile, kUserProfiles, kSketchy);
+
+// Every picture of the avatar gets a new gamer picture key.
+static std::u16string MakeAvatarPictureKey() {
+  const uint32_t id = std::random_device()();
+  std::u16string key =
+      xe::to_utf16(fmt::format("{:08x}{:08x}{:08x}", kAvatarGamerPictureID,
+                               0x10000 | id >> 16, 0x10000 | (id & 0xFFFF)));
+  // Settings keep strings in the byte order of the guest.
+  for (char16_t& character : key) {
+    character = xe::byte_swap(character);
+  }
+  return key;
+}
+
+dword_result_t XamWriteGamerTileEx_entry(
+    dword_t user_index, dword_t flags, dword_t title_id, dword_t big_tile_id,
+    dword_t small_tile_id, dword_t unk6, lpvoid_t big_png_ptr,
+    dword_t big_png_size, lpvoid_t small_png_ptr, dword_t small_png_size,
+    pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  constexpr uint32_t kMakeGamerPicture = 0x10;
+  constexpr uint32_t kMakePersonalPicture = 0x20;
+
+  auto run = [=](uint32_t& extended_error, uint32_t& length) -> X_RESULT {
+    length = 0;
+    auto user = user_index < XUserMaxUserCount
+                    ? kernel_state()->xam_state()->GetUserProfile(user_index)
+                    : nullptr;
+    if (!user) {
+      extended_error = X_E_NO_SUCH_USER;
+      return X_ERROR_FUNCTION_FAILED;
+    }
+    if (title_id != kAvatarGamerPictureID || !big_png_ptr || !small_png_ptr) {
+      XELOGW("XamWriteGamerTileEx: only pictures of avatars are supported");
+      extended_error = X_E_FAIL;
+      return X_ERROR_FUNCTION_FAILED;
+    }
+
+    auto* user_tracker = kernel_state()->xam_state()->user_tracker();
+    const auto write = [&](XTileType big_type, XTileType small_type) {
+      return user_tracker->WriteIcon(
+                 user->xuid(), title_id, big_type,
+                 GuestPng(big_png_ptr.as<const uint8_t*>(), big_png_size)) &&
+             user_tracker->WriteIcon(
+                 user->xuid(), title_id, small_type,
+                 GuestPng(small_png_ptr.as<const uint8_t*>(), small_png_size));
+    };
+    const auto set_key = [&](UserSettingId id, const std::u16string& key) {
+      const UserSetting setting(id, key);
+      user_tracker->UpsertSetting(user->xuid(), kDashboardID, &setting);
+    };
+    const std::u16string key = MakeAvatarPictureKey();
+    bool is_written =
+        write(XTileType::kAvatarGamerTile, XTileType::kAvatarGamerTileSmall);
+    if (is_written && flags & kMakeGamerPicture) {
+      is_written = write(XTileType::kGamerTile, XTileType::kGamerTileSmall);
+      set_key(UserSettingId::XPROFILE_GAMERCARD_PICTURE_KEY, key);
+    }
+    if (is_written && flags & kMakePersonalPicture) {
+      is_written = write(XTileType::kPersonalGamerTile,
+                         XTileType::kPersonalGamerTileSmall);
+      set_key(UserSettingId::XPROFILE_GAMERCARD_PERSONAL_PICTURE, key);
+    }
+    if (!is_written) {
+      extended_error = X_E_FAIL;
+      return X_ERROR_FUNCTION_FAILED;
+    }
+    kernel_state()->BroadcastNotification(
+        kXNotificationSystemProfileSettingChanged, 1 << user_index);
+    kernel_state()->emulator()->on_gamer_picture_changed();
+    extended_error = X_E_SUCCESS;
+    return X_ERROR_SUCCESS;
+  };
+
+  if (!overlapped_ptr) {
+    uint32_t extended_error, length;
+    return run(extended_error, length);
+  }
+
+  kernel_state()->CompleteOverlappedDeferredEx(run, overlapped_ptr);
+  return X_ERROR_IO_PENDING;
+}
+DECLARE_XAM_EXPORT1(XamWriteGamerTileEx, kUserProfiles, kSketchy);
 
 dword_result_t XamSessionCreateHandle_entry(lpdword_t handle_ptr) {
   auto session = object_ref<XSession>(new XSession(kernel_state()));
