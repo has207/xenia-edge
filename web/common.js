@@ -213,9 +213,10 @@ const isEvent = (event) =>
 // Reads all that the relays hold of |filters|, which has a filter for each
 // request by its name, and what they get from then on. |handlers| has
 // received(event, url), changed() when |loaded| or a connection does, and
-// maybe closed(url).
+// maybe closed(url). Gives a function that reads other filters instead over the
+// same connections, named unlike the ones before.
 function read(filters, handlers) {
-  RELAYS.forEach((url) => {
+  const starts = RELAYS.map((url) => {
     // What the relay is still sending pages of.
     const pages = new Map();
     // Asks for what |name| reads up to |until|, all when undefined.
@@ -236,16 +237,17 @@ function read(filters, handlers) {
       }
       handlers.changed();
     };
+    const start = (socket) => {
+      const since = Math.floor(now());
+      socket.send(JSON.stringify(["REQ", "live", ...Object.values(filters)
+          .map((filter) => ({ ...filter, since }))]));
+      for (const name of Object.keys(filters)) {
+        request(socket, name);
+      }
+      handlers.changed();
+    };
     connect(url, {
-      open(socket) {
-        const since = Math.floor(now());
-        socket.send(JSON.stringify(["REQ", "live", ...Object.values(filters)
-            .map((filter) => ({ ...filter, since }))]));
-        for (const name of Object.keys(filters)) {
-          request(socket, name);
-        }
-        handlers.changed();
-      },
+      open: start,
       message([type, name, event]) {
         const page = pages.get(name);
         if (type === "EVENT") {
@@ -282,7 +284,23 @@ function read(filters, handlers) {
         handlers.changed();
       },
     });
+    return () => {
+      const socket = sockets.get(url);
+      // One that isn't open starts with them once it is.
+      if (socket.readyState === WebSocket.OPEN) {
+        for (const name of pages.keys()) {
+          socket.send(JSON.stringify(["CLOSE", name]));
+        }
+        pages.clear();
+        loaded.delete(url);
+        start(socket);
+      }
+    };
   });
+  return (others) => {
+    filters = others;
+    starts.forEach((start) => start());
+  };
 }
 
 // Whether read() still waits for a relay.

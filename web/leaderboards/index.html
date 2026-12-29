@@ -121,12 +121,18 @@ const MAX_GAMERTAG = 15;
 const MAX_COLUMNS = 64;
 // How many players of a board are shown.
 const TOP = 100;
+// Text of names nobody wrote, which older versions of Xenia Edge posted.
+const PLACEHOLDER = /^<.*>$/;
+const LIST_TITLE = document.title;
 
-// The title shown, all of them without one.
-const selected = (() => {
+// The title the address names, null without one.
+function addressed() {
   const id = new URLSearchParams(location.search).get("id")?.toUpperCase();
   return ID.test(id ?? "") ? id : null;
-})();
+}
+
+// The title shown, all of them without one.
+let selected = addressed();
 // Every standing, by its player's key and board. Players have another key for
 // each title.
 const records = new Map();
@@ -141,6 +147,12 @@ function integer(text) {
   }
   const number = BigInt(text);
   return BigInt.asIntN(64, number) === number ? number : null;
+}
+
+// |text| as the name of something, empty when it tells nothing.
+function readName(text) {
+  const trimmed = text.trim();
+  return PLACEHOLDER.test(trimmed) ? "" : clip(trimmed, MAX_NAME);
 }
 
 // What |content| says of a player, null for an empty record, which resets
@@ -170,14 +182,16 @@ function readStanding(content) {
       return null;
     }
     columns.set(column.id, {
-      name: clip(column.name.trim(), MAX_NAME),
+      name: readName(column.name),
       hidden: column.hidden === true,
       value,
     });
   }
   return {
-    board: clip(record.view.trim(), MAX_NAME),
+    board: readName(record.view),
     hidden: record.hidden === true,
+    // Undefined in records of older versions, which don't tell.
+    ratingHidden: record.rating_hidden,
     lowestFirst: record.lowest_first === true,
     gamertag: clip(record.gamertag.trim(), MAX_GAMERTAG),
     rating,
@@ -188,8 +202,7 @@ function readStanding(content) {
 function received(event) {
   const title = tag(event, "t")?.[1];
   const board = tag(event, "d")?.[1];
-  if (event.kind !== STANDING_KIND || !ID.test(title) || !ID.test(board) ||
-      (selected && title !== selected)) {
+  if (event.kind !== STANDING_KIND || !ID.test(title) || !ID.test(board)) {
     return;
   }
   const key = `${event.pubkey}:${board}`;
@@ -251,6 +264,8 @@ function boards() {
         name: common(standings.map((s) => s.board).filter(Boolean)) ||
               `Board ${parseInt(id, 16)}`,
         lowestFirst,
+        ratingHidden: common(standings.map((s) => s.ratingHidden)
+            .filter((hidden) => typeof hidden === "boolean")) === true,
         players: rank(players, lowestFirst),
         newest: Math.max(...players.map((record) => record.created_at)),
       });
@@ -393,8 +408,10 @@ function renderBoards(list, found) {
                                       : "No scores for this title yet."));
     return;
   }
+  const rated = boards.some((board) => !board.ratingHidden);
   const element = table([["Board"], ["Players", "num"], ["First place"],
-                         ["Rating", "num"], ["Newest score", "num"]]);
+                         ...(rated ? [["Rating", "num"]] : []),
+                         ["Newest score", "num"]]);
   const body = element.createTBody();
   for (const board of shown) {
     const [first] = board.players;
@@ -403,7 +420,10 @@ function renderBoards(list, found) {
     cell(tr, number(board.players.length), "num");
     const ranked = first.standing.rating !== null;
     cell(tr, ranked ? first.standing.gamertag : "–", ranked ? "" : "muted");
-    cell(tr, number(first.standing.rating), "num");
+    if (rated) {
+      cell(tr, number(board.ratingHidden ? null : first.standing.rating),
+           "num");
+    }
     cell(tr, ago(board.newest), "num");
   }
   list.append(scrollable(element));
@@ -436,9 +456,12 @@ function renderBoard(list, board) {
   const ids = [...columns.keys()].sort((a, b) => a - b);
   const note = document.createElement("p");
   note.className = "note";
-  note.textContent = `${board.lowestFirst ? "Lowest" : "Highest"} rating first`;
+  note.textContent = board.ratingHidden
+      ? "Ranked by a rating the game doesn't show"
+      : `${board.lowestFirst ? "Lowest" : "Highest"} rating first`;
   const element = table([
-    ["Rank", "num"], ["Player"], ["Rating", "num"],
+    ["Rank", "num"], ["Player"],
+    ...(board.ratingHidden ? [] : [["Rating", "num"]]),
     ...ids.map((id) => [
       common(columns.get(id).map((column) => column.name).filter(Boolean)) ||
           `Column ${id}`,
@@ -453,7 +476,9 @@ function renderBoard(list, board) {
     cell(tr, rating === null ? "–" : number(index + 1), "num");
     // Tells apart players with the same gamertag.
     cell(tr, gamertag || "–").title = `Key ${record.player.slice(0, 12)}`;
-    cell(tr, number(rating), "num");
+    if (!board.ratingHidden) {
+      cell(tr, number(rating), "num");
+    }
     for (const id of ids) {
       cell(tr, number(values.get(id)?.value ?? null), "num");
     }
@@ -507,6 +532,7 @@ function render() {
     document.title = `${titleName(selected)} · Xenia Edge leaderboards`;
     renderTitle(top, list, titles.get(selected) || new Map());
   } else {
+    document.title = LIST_TITLE;
     renderTitles(top, list, titles);
   }
   document.getElementById("status").textContent = connectedText() +
@@ -517,19 +543,40 @@ function render() {
   }
 }
 
-loadTitles(scheduleRender);
-read({
-  standings: {
-    kinds: [STANDING_KIND],
-    ...(selected ? { "#t": [selected] } : {}),
-  },
-}, { received, changed: scheduleRender });
-search.addEventListener("input", scheduleRender);
-addEventListener("hashchange", () => {
+// Shows what the address now names. Loading the page again for it would drop
+// the connections, and relays refuse those who keep opening new ones.
+function moved() {
+  selected = addressed();
+  // Until then only the title the page was opened with is read.
+  if (onlyTitle && selected !== onlyTitle) {
+    onlyTitle = null;
+    readInstead({ all: { kinds: [STANDING_KIND] } });
+  }
   search.value = "";
   scrollTo(0, 0);
   scheduleRender();
+}
+
+loadTitles(scheduleRender);
+let onlyTitle = selected;
+const readInstead = read(onlyTitle
+    ? { title: { kinds: [STANDING_KIND], "#t": [onlyTitle] } }
+    : { all: { kinds: [STANDING_KIND] } },
+    { received, changed: scheduleRender });
+search.addEventListener("input", scheduleRender);
+document.getElementById("page").addEventListener("click", (event) => {
+  const href = event.target.closest("a")?.getAttribute("href");
+  // Those to a board don't load the page either way.
+  if (!/^(\?id=|index\.html$)/.test(href ?? "") || event.button ||
+      event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) {
+    return;
+  }
+  event.preventDefault();
+  history.pushState(null, "", href);
+  moved();
 });
+// Also after a link to a board.
+addEventListener("popstate", moved);
 render();
 // Keeps the ages current.
 setInterval(scheduleRender, 30000);
