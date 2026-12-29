@@ -2077,3 +2077,7 @@ msgstr "&Голос"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "Громкость: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "Остановить игру и вернуться к панели Xbox"

@@ -2075,3 +2075,7 @@ msgstr "M&ikrofonit"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "Äänenvoimakkuus: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "Pysäytä käynnissä oleva nimike ja palaa Xbox-koontinäyttöön"

@@ -2067,3 +2067,7 @@ msgstr "语音(&E)"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "音量: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "停止当前游戏并返回 Xbox 操作面板"

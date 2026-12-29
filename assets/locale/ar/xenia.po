@@ -2071,3 +2071,7 @@ msgstr "الميكروفونات(&E)"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "مستوى الصوت: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "إيقاف اللعبة الجارية والعودة إلى Xbox Dashboard"

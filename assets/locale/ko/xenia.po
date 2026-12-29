@@ -2073,3 +2073,7 @@ msgstr "음성(&E)"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "음량: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "실행 중인 게임을 중지하고 대시보드로 돌아가기"

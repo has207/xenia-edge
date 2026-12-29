@@ -2069,3 +2069,7 @@ msgstr "ไมโครโฟน(&E)"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "ระดับเสียง: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "หยุดเกมที่กำลังทำงานและกลับไปที่แดชบอร์ด"

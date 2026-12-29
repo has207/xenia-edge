@@ -2075,3 +2075,7 @@ msgstr "குரல்(&E)"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "ஒலி அளவு: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "இயங்கும் தலைப்பை நிறுத்தி Xbox கட்டுப்பாட்டகத்திற்குத் திரும்பு"

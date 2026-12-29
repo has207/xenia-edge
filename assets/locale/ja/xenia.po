@@ -2077,3 +2077,7 @@ msgstr "ボイス(&E)"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "音量: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "実行中のタイトルを停止してダッシュボードに戻る"

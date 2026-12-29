@@ -2077,3 +2077,7 @@ msgstr "&Mikrofonok"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "Hangerő: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "Futó cím leállítása és visszatérés az Xbox vezérlőpulthoz"

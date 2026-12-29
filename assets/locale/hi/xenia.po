@@ -2069,3 +2069,7 @@ msgstr "वॉइस(&E)"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "वॉल्यूम: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "चल रहे टाइटल को रोकें और डैशबोर्ड पर लौटें"

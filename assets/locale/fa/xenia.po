@@ -2073,3 +2073,7 @@ msgstr "میکروفون‌ها(&E)"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "بلندی صدا: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "توقف بازی در حال اجرا و بازگشت به داشبورد"

@@ -2075,3 +2075,7 @@ msgstr "&Röst"
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "Volym: %u%%"
+
+#: src/xenia/app/emulator_window.cc:2734
+msgid "Stop the running title and return to the dashboard"
+msgstr "Stoppa den körande titeln och återgå till Xbox Dashboard"
