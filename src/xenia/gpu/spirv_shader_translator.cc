@@ -3648,13 +3648,13 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
   // alpha-to-coverage can actually run (no early fragment tests).
   // Float24 in-PS conversion of the rasterizer's depth: reads gl_FragCoord.z
   // - and must do so per-sample for MSAA antialiasing of intersections.
-  bool need_frag_coord = param_gen_needed || IsSampleRate() ||
-                         DSV_IsApplyingPolygonOffset() ||
-                         IsGuestPixelCenterFetchNeeded() ||
-                         IsGuestPixelCenterVertexFetchNeeded() ||
-                         (!is_depth_only_fragment_shader_ &&
-                          current_shader().writes_color_target(0) &&
-                          !IsExecutionModeEarlyFragmentTests());
+  bool need_frag_coord =
+      param_gen_needed || IsSampleRate() || DSV_IsApplyingPolygonOffset() ||
+      IsGuestPixelCenterFetchNeeded() ||
+      IsGuestPixelCenterVertexFetchNeeded() || IsTiledNoiseFetchPossible() ||
+      (!is_depth_only_fragment_shader_ &&
+       current_shader().writes_color_target(0) &&
+       !IsExecutionModeEarlyFragmentTests());
   if (need_frag_coord) {
     input_fragment_coordinates_ = builder_->createVariable(
         spv::NoPrecision, spv::StorageClassInput, type_float4_, "gl_FragCoord");

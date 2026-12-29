@@ -224,10 +224,12 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSysFlag_ConvertColor2To7e3_Shift,
     kSysFlag_ConvertColor3To7e3_Shift,
 
-    // The draw_resolution_scaled_texture_offsets and
-    // draw_resolution_native_distortion_lod options, for toggling at run time.
+    // The draw_resolution_scaled_texture_offsets,
+    // draw_resolution_native_distortion_lod and
+    // draw_resolution_scaled_noise_textures options, for toggling at run time.
     kSysFlag_ScaledTextureOffsets_Shift,
     kSysFlag_NativeDistortionLod_Shift,
+    kSysFlag_ScaledNoiseTextures_Shift,
 
     kSysFlag_Count,
 
@@ -264,6 +266,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     kSysFlag_ConvertColor0To7e3 = 1u << kSysFlag_ConvertColor0To7e3_Shift,
     kSysFlag_ScaledTextureOffsets = 1u << kSysFlag_ScaledTextureOffsets_Shift,
     kSysFlag_NativeDistortionLod = 1u << kSysFlag_NativeDistortionLod_Shift,
+    kSysFlag_ScaledNoiseTextures = 1u << kSysFlag_ScaledNoiseTextures_Shift,
   };
   static_assert(kSysFlag_Count <= 32, "Too many flags in the system constants");
 
@@ -375,6 +378,7 @@ class SpirvShaderTranslator : public ShaderTranslator {
     //   bits 4:5 = xenos::TextureSign
     // bit 24 = normalized num_format
     // bit 26 = point sampled fetch constant
+    // bit 27 = texture_util::IsPossiblyTiledNoise with resolution scaling
     // Zero means no conversion.
     // Appended at the very tail (std140 uint4 [35]) so it disturbs neither the
     // xenos_draw.glsli tessellation offsets nor the interpreter [34] slot.
@@ -1244,6 +1248,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
   // Whether interpolants that may reach a vertex fetch address are taken at the
   // guest pixel center, rather than at the host pixel.
   bool IsGuestPixelCenterVertexFetchNeeded() const;
+  // Whether a fetch may be of a noise texture tiled over the screen that
+  // offsets other fetches, which is repeated for every host pixel.
+  bool IsTiledNoiseFetchPossible() const;
 
   // The part of the X and Y offsets of the fetches of the texture in the shader
   // that moves the whole image, such as to line the texels up with the pixels,

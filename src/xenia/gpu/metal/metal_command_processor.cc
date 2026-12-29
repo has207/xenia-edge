@@ -4869,6 +4869,9 @@ void MetalCommandProcessor::UpdateSpirvSystemConstantValues(
   if (cvars::draw_resolution_native_distortion_lod) {
     flags |= SpirvShaderTranslator::kSysFlag_NativeDistortionLod;
   }
+  if (cvars::draw_resolution_scaled_noise_textures) {
+    flags |= SpirvShaderTranslator::kSysFlag_ScaledNoiseTextures;
+  }
 
   // Vertex index loading for VS-based primitive expansion (point sprites,
   // rectangle lists).  When the primitive processor builds a host-side

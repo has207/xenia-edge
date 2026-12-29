@@ -35,6 +35,7 @@ DECLARE_bool(direct_host_resolve);
 DECLARE_bool(depth_float24_round);
 DECLARE_bool(depth_float24_convert_in_pixel_shader);
 DECLARE_bool(draw_resolution_native_distortion_lod);
+DECLARE_bool(draw_resolution_scaled_noise_textures);
 DECLARE_bool(draw_resolution_scaled_texture_offsets);
 DECLARE_string(edram_tile_count);
 DECLARE_bool(gamma_render_target_as_unorm16);

@@ -676,6 +676,22 @@ bool IsFloat16ByteFiltered(const xenos::xe_gpu_texture_fetch_t& fetch) {
   return !mip_max_level;
 }
 
+bool IsPossiblyTiledNoise(const xenos::xe_gpu_texture_fetch_t& fetch) {
+  constexpr uint32_t kMaxSize = 32;
+  if (fetch.dimension != xenos::DataDimension::k2DOrStacked ||
+      (fetch.stacked && fetch.size_2d.stack_depth)) {
+    return false;
+  }
+  // The sizes are stored minus 1.
+  if (!fetch.size_2d.width || fetch.size_2d.width >= kMaxSize ||
+      !fetch.size_2d.height || fetch.size_2d.height >= kMaxSize) {
+    return false;
+  }
+  return fetch.clamp_x == xenos::ClampMode::kRepeat &&
+         fetch.clamp_y == xenos::ClampMode::kRepeat &&
+         FormatInfo::Get(fetch.format)->type != FormatType::kCompressed;
+}
+
 }  // namespace texture_util
 }  // namespace gpu
 }  // namespace xe

@@ -1773,6 +1773,16 @@ void Shader::GatherTextureFetchCoordinateSources() {
   GatherEntryRoundingSensitivity(ucode_data_.data(), type(), execs, successors,
                                  ReachedUse::kTextureFetchCoordinates,
                                  entry_registers, results);
+  do_texture_fetch_results_reach_coordinates_ = false;
+  for (const ParsedExecInstruction& exec : execs) {
+    for (uint32_t i = 0; i < exec.instruction_count; ++i) {
+      uint32_t address = exec.instruction_address + i;
+      if (((exec.sequence >> (i * 2)) & 0b01) && address < results.size() &&
+          results[address]) {
+        do_texture_fetch_results_reach_coordinates_ = true;
+      }
+    }
+  }
   texture_fetch_coordinate_results_ = std::move(results);
 }
 

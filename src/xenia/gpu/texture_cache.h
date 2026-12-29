@@ -579,6 +579,7 @@ class TextureCache {
     TextureKey key;
     // Packed integer scale, 6 bits per component.
     // Bit 24 for normalized values.
+    // Bit 27 for texture_util::IsPossiblyTiledNoise with resolution scaling.
     uint32_t integer_scale_bits;
     // Destination swizzle merged with guest to host format swizzle.
     uint32_t host_swizzle;

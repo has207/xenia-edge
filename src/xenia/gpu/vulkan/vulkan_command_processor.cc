@@ -6937,6 +6937,9 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
   if (cvars::draw_resolution_native_distortion_lod) {
     flags |= SpirvShaderTranslator::kSysFlag_NativeDistortionLod;
   }
+  if (cvars::draw_resolution_scaled_noise_textures) {
+    flags |= SpirvShaderTranslator::kSysFlag_ScaledNoiseTextures;
+  }
   // Hybrid queries count pre-test coverage into the counter slot from the pixel
   // shader.
   uint32_t zpd_counter_index = UINT32_MAX;

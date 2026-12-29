@@ -161,6 +161,13 @@ DEFINE_bool(
     "resolution. Fixes dotted or noisy distortion at higher resolution scales, "
     "but those textures lose upscaled detail.",
     "GPU");
+DEFINE_bool(
+    draw_resolution_scaled_noise_textures, true,
+    "Repeat small noise textures that effects like ambient occlusion and "
+    "shadow filtering tile over the screen for every upscaled pixel, instead "
+    "of stretching them with the resolution scale. Makes the grid they leave "
+    "finer at higher resolution scales.",
+    "GPU");
 DEFINE_uint32(
     draw_resolution_scale_threshold, 0,
     "Surface pitch in pixels at or below render targets skip being upscaled "

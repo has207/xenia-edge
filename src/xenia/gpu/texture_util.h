@@ -360,6 +360,10 @@ void GetClampModesForDimension(const xenos::xe_gpu_texture_fetch_t& fetch,
 // single level 2D textures without border addressing.
 bool IsFloat16ByteFiltered(const xenos::xe_gpu_texture_fetch_t& fetch);
 
+// Whether the texture is small, uncompressed and repeated along both axes, like
+// the noise that ambient occlusion and shadow filters tile over the screen.
+bool IsPossiblyTiledNoise(const xenos::xe_gpu_texture_fetch_t& fetch);
+
 }  // namespace texture_util
 }  // namespace gpu
 }  // namespace xe

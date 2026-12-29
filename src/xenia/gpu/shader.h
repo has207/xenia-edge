@@ -1063,6 +1063,10 @@ class Shader {
     return address < texture_fetch_coordinate_results_.size() &&
            texture_fetch_coordinate_results_[address];
   }
+  // Whether DoesTextureFetchResultReachCoordinates for any fetch.
+  bool do_texture_fetch_results_reach_coordinates() const {
+    return do_texture_fetch_results_reach_coordinates_;
+  }
 
   // Exclusive upper bound of the indexes of paired control flow instructions
   // (each corresponds to 3 dwords).
@@ -1246,6 +1250,7 @@ class Shader {
   // ALU operation may reach the coordinates of a 2D texture fetch (see
   // DoesTextureFetchResultReachCoordinates).
   std::vector<uint8_t> texture_fetch_coordinate_results_;
+  bool do_texture_fetch_results_reach_coordinates_ = false;
   uint32_t cf_pair_index_bound_ = 0;
   uint32_t register_static_address_bound_ = 0;
   uint32_t writes_interpolators_ = 0;

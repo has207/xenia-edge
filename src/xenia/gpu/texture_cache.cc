@@ -473,6 +473,10 @@ void TextureCache::RequestTextures(uint32_t used_texture_mask) {
           GuestToHostSwizzle(fetch.swizzle, GetHostFormatSwizzle(binding.key));
       binding.integer_scale_bits =
           GetIntegerScaleBits(fetch, binding.swizzled_signs);
+      if (IsDrawResolutionScaled() &&
+          texture_util::IsPossiblyTiledNoise(fetch)) {
+        binding.integer_scale_bits |= UINT32_C(1) << 27;
+      }
 
       // Check if need to load the unsigned and the signed versions of the
       // texture (if the format is emulated with different host bit
