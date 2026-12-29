@@ -885,10 +885,11 @@ struct RoundingSensitiveValues {
 
 // Goes back over an instruction from the values that may reach the use after
 // it, and marks its ALU operations, or its 2D texture fetch for texture fetch
-// coordinates, whose results may reach one.
+// coordinates, whose results may reach one. If the predicate is known to pass,
+// a predicated instruction always replaces its result.
 void GatherInstructionRoundingSensitivity(const uint32_t* op_ptr, bool is_fetch,
                                           xenos::ShaderType shader_type,
-                                          ReachedUse use,
+                                          ReachedUse use, bool predicate_passes,
                                           RoundingSensitiveValues& values,
                                           uint8_t& results) {
   if (is_fetch) {
@@ -896,7 +897,7 @@ void GatherInstructionRoundingSensitivity(const uint32_t* op_ptr, bool is_fetch,
     if (op.opcode() == FetchOpcode::kVertexFetch) {
       ParsedVertexFetchInstruction instr;
       ParseVertexFetchInstruction(op.vertex_fetch(), op.vertex_fetch(), instr);
-      if (!instr.is_predicated) {
+      if (!instr.is_predicated || predicate_passes) {
         values.RemoveResult(instr.result);
       }
       // vfetch_mini reuses the address calculated by vfetch_full.
@@ -914,7 +915,7 @@ void GatherInstructionRoundingSensitivity(const uint32_t* op_ptr, bool is_fetch,
           values.GetResultComponents(instr.result, use)) {
         results |= 0b01;
       }
-      if (!instr.is_predicated) {
+      if (!instr.is_predicated || predicate_passes) {
         values.RemoveResult(instr.result);
       }
       if (reaches_coordinates) {
@@ -972,7 +973,7 @@ void GatherInstructionRoundingSensitivity(const uint32_t* op_ptr, bool is_fetch,
   }
 
   // Both operations read their operands before either writes its result.
-  if (!instr.is_predicated) {
+  if (!instr.is_predicated || predicate_passes) {
     values.RemoveResult(instr.vector_and_constant_result);
     values.RemoveResult(instr.scalar_result);
     if (instr.scalar_opcode != AluScalarOpcode::kRetainPrev) {
@@ -1245,6 +1246,39 @@ void GatherInstructionCoordinateSources(const uint32_t* op_ptr, bool is_fetch,
                                : scalar_sources;
 }
 
+// Whether an exec and all its instructions are predicated on the same
+// condition, and none of them changes the predicate, so a pixel runs either all
+// of them or none.
+bool IsExecPredicatedAsWhole(const uint32_t* ucode_dwords,
+                             uint32_t instruction_bound,
+                             const ParsedExecInstruction& exec) {
+  if (exec.type != ParsedExecInstruction::Type::kPredicated) {
+    return false;
+  }
+  for (uint32_t i = 0; i < exec.instruction_count; ++i) {
+    uint32_t address = exec.instruction_address + i;
+    if (address >= instruction_bound) {
+      return false;
+    }
+    const uint32_t* op_ptr = ucode_dwords + address * 3;
+    if ((exec.sequence >> (i * 2)) & 0b01) {
+      auto& op = *reinterpret_cast<const FetchInstruction*>(op_ptr);
+      if (!op.is_predicated() || op.predicate_condition() != exec.condition) {
+        return false;
+      }
+    } else {
+      auto& op = *reinterpret_cast<const AluInstruction*>(op_ptr);
+      if (!op.is_predicated() || op.predicate_condition() != exec.condition ||
+          ((GetAluVectorOpcodeInfo(op.vector_opcode()).changed_state |
+            GetAluScalarOpcodeInfo(op.scalar_opcode()).changed_state) &
+           kAluOpChangedStatePredicate)) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
 // Backward data flow over the control flow graph to the values on entry that
 // may reach the use.
 void GatherEntryRoundingSensitivity(
@@ -1255,10 +1289,16 @@ void GatherEntryRoundingSensitivity(
     std::vector<uint8_t>& results) {
   uint32_t cf_index_count = uint32_t(execs.size());
 
-  // Consecutive execs conditional on the same bool constant, with only
-  // instructionless control flow between them, either all run or all are
-  // skipped. Whether control flow goes on within such a run after each, and
-  // where the run ends.
+  std::vector<uint8_t> predicated_as_whole(cf_index_count);
+  for (uint32_t cf_index = 0; cf_index < cf_index_count; ++cf_index) {
+    predicated_as_whole[cf_index] = IsExecPredicatedAsWhole(
+        ucode_dwords, uint32_t(results.size()), execs[cf_index]);
+  }
+
+  // Consecutive execs conditional on the same bool constant, or predicated as a
+  // whole on the same condition, with only instructionless control flow between
+  // them, either all run or all are skipped. Whether control flow goes on
+  // within such a run after each, and where the run ends.
   auto goes_only_to_next = [&](uint32_t cf_index) {
     return successors[cf_index].size() == 1 &&
            successors[cf_index][0] == cf_index + 1;
@@ -1266,7 +1306,8 @@ void GatherEntryRoundingSensitivity(
   std::vector<uint8_t> runs_into_next(cf_index_count, 0);
   for (uint32_t cf_index = 0; cf_index < cf_index_count; ++cf_index) {
     const ParsedExecInstruction& exec = execs[cf_index];
-    if (exec.type != ParsedExecInstruction::Type::kConditional ||
+    if ((exec.type != ParsedExecInstruction::Type::kConditional &&
+         !predicated_as_whole[cf_index]) ||
         !goes_only_to_next(cf_index)) {
       continue;
     }
@@ -1276,10 +1317,11 @@ void GatherEntryRoundingSensitivity(
            !execs[next].instruction_count && goes_only_to_next(next)) {
       ++next;
     }
-    if (next < cf_index_count &&
-        execs[next].type == ParsedExecInstruction::Type::kConditional &&
-        execs[next].bool_constant_index == exec.bool_constant_index &&
-        execs[next].condition == exec.condition) {
+    if (next < cf_index_count && execs[next].type == exec.type &&
+        execs[next].condition == exec.condition &&
+        (predicated_as_whole[cf_index]
+             ? predicated_as_whole[next]
+             : execs[next].bool_constant_index == exec.bool_constant_index)) {
       std::fill(runs_into_next.begin() + cf_index,
                 runs_into_next.begin() + next, uint8_t(1));
     }
@@ -1323,8 +1365,8 @@ void GatherEntryRoundingSensitivity(
         }
         GatherInstructionRoundingSensitivity(
             ucode_dwords + address * 3,
-            ((exec.sequence >> (i * 2)) & 0b01) != 0, shader_type, use, values,
-            results[address]);
+            ((exec.sequence >> (i * 2)) & 0b01) != 0, shader_type, use,
+            predicated_as_whole[cf_index], values, results[address]);
       }
       if (!(values == values_before_if_run[cf_index])) {
         values_before_if_run[cf_index] = values;
