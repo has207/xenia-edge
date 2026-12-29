@@ -605,6 +605,7 @@ struct LeaderboardStore::State {
     nostr::Sign(record, *search.player->keys);
     Keep(*search.player, search.view, record);
     config.relays->Publish(record);
+    published = true;
   }
 
   bool BeginWrite(std::string_view name, uint32_t view, Change change) {
@@ -632,6 +633,8 @@ struct LeaderboardStore::State {
   // By when they began, so writes end in order.
   std::map<uint64_t, Search> searches;
   uint64_t next_search = 1;
+  // Whether any write was published.
+  bool published = false;
 };
 
 LeaderboardStore::LeaderboardStore(Config config)
@@ -664,7 +667,6 @@ LeaderboardStore::~LeaderboardStore() {
     searches.swap(state_->searches);
   }
   // Not under the lock, which their handlers take.
-  bool wrote = false;
   for (const auto& [id, search] : searches) {
     state_->config.relays->Unsubscribe(search.subscription);
     if (!search.change) {
@@ -677,9 +679,9 @@ LeaderboardStore::~LeaderboardStore() {
       continue;
     }
     state_->Write(search);
-    wrote = true;
   }
-  if (wrote) {
+  // Also what the thread published just before it ended.
+  if (state_->published) {
     state_->config.relays->Flush(std::chrono::milliseconds(1000));
   }
 }
