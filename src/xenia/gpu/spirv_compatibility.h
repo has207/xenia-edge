@@ -384,6 +384,7 @@ namespace spv {
   Capability::DemoteToHelperInvocationEXT
 #define CapabilityStencilExportEXT Capability::StencilExportEXT
 #define CapabilityFragmentBarycentricKHR Capability::FragmentBarycentricKHR
+#define CapabilityInterpolationFunction Capability::InterpolationFunction
 
 // Backward compatibility for AddressingModel
 #define AddressingModelLogical AddressingModel::Logical
