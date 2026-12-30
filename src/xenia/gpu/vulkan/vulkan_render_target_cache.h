@@ -260,6 +260,15 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   void RenderTargetReused(RenderTarget& render_target,
                           RenderTargetKey old_key) override;
 
+  bool BeginStripCopies() override;
+  void TransferAndClearRenderTargets(
+      uint32_t render_target_count, RenderTarget* const* render_targets,
+      const std::vector<Transfer>* transfers, const uint64_t* clear_values,
+      const Transfer::Rectangle* clear_rectangle) override {
+    PerformTransfersAndResolveClears(render_target_count, render_targets,
+                                     transfers, clear_values, clear_rectangle);
+  }
+
   bool IsHostDepthEncodingDifferent(
       xenos::DepthRenderTargetFormat format) const override;
   bool IsDepthFloat24ConversionSupported() const override {
@@ -572,6 +581,7 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
     uint32_t color_3_base_tiles : xenos::kEdramBaseTilesBits;  // 90
     // IsScaleNativeForPitch, which a learned class changes for a pitch.
     uint32_t scale_native : 1;  // 91
+    uint32_t strip_merged : 1;  // 92
 
     // Including all the padding, for a stable hash.
     FramebufferKey() { Reset(); }

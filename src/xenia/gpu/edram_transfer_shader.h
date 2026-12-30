@@ -178,6 +178,8 @@ union EdramTransferShaderKey {
     // size and conversion between the scale spaces.
     uint32_t dest_scale_native : 1;
     uint32_t source_scale_native : 1;
+    // Added to the destination X to transfer strips not starting at a tile.
+    uint32_t dest_x_shift_div_8 : 4;
 
     // Last bits because this affects the pipeline layout - after sorting,
     // only change it as fewer times as possible. Depth buffers have an

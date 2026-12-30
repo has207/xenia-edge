@@ -418,7 +418,10 @@ bool COMMAND_PROCESSOR::ExecutePacketType0(uint32_t packet) XE_RESTRICT {
     uint32_t base_index = (packet & 0x7FFF);
     uint32_t write_one_reg = (packet >> 15) & 0x1;
 
-    if (!write_one_reg) {
+    if (strip_merge_.is_tracking() &&
+        !strip_merge_.BeginPacket(packet, bin_mask_, reader_)) {
+      reader_.AdvanceRead(count * sizeof(uint32_t));
+    } else if (!write_one_reg) {
       COMMAND_PROCESSOR::WriteRegisterRangeFromRing(&reader_, base_index,
                                                     count);
 
@@ -488,13 +491,14 @@ bool COMMAND_PROCESSOR::ExecutePacketType3(uint32_t packet) XE_RESTRICT {
     // & 1 == predicate - when set, we do bin check to see if we should execute
     // the packet. Only type 3 packets are affected.
     // We also skip predicated swaps, as they are never valid (probably?).
-    if (packet & 1) {
-      bool any_pass = (bin_select_ & bin_mask_) != 0;
-      if (!any_pass || opcode == PM4_XE_SWAP) {
-        reader_.AdvanceRead(count * sizeof(uint32_t));
-        trace_writer_.WritePacketEnd();
-        return true;
-      }
+    bool any_pass = !(packet & 1) || (bin_select_ & bin_mask_) != 0;
+    if (strip_merge_.is_tracking()) {
+      any_pass = strip_merge_.BeginPacket(packet, bin_mask_, reader_);
+    }
+    if (!any_pass || ((packet & 1) && opcode == PM4_XE_SWAP)) {
+      reader_.AdvanceRead(count * sizeof(uint32_t));
+      trace_writer_.WritePacketEnd();
+      return true;
     }
 
     bool result = false;
@@ -620,6 +624,7 @@ bool COMMAND_PROCESSOR::ExecutePacketType3(uint32_t packet) XE_RESTRICT {
                                                value);
         }
         bin_select_ = (bin_select_ & 0xFFFFFFFF00000000ull) | value;
+        strip_merge_.OnBinSelect(bin_select_, trace_writer_.is_open());
         result = true;
       } break;
       case PM4_SET_BIN_SELECT_HI: {
@@ -630,6 +635,7 @@ bool COMMAND_PROCESSOR::ExecutePacketType3(uint32_t packet) XE_RESTRICT {
         }
         bin_select_ = (bin_select_ & 0xFFFFFFFFull) |
                       (static_cast<uint64_t>(value) << 32);
+        strip_merge_.OnBinSelect(bin_select_, trace_writer_.is_open());
         result = true;
       } break;
       case PM4_SET_BIN_MASK: {
@@ -656,6 +662,7 @@ bool COMMAND_PROCESSOR::ExecutePacketType3(uint32_t packet) XE_RESTRICT {
                                                uint32_t(val_lo));
         }
         bin_select_ = (val_hi << 32) | val_lo;
+        strip_merge_.OnBinSelect(bin_select_, trace_writer_.is_open());
         result = true;
       } break;
       case PM4_CONTEXT_UPDATE: {
@@ -827,6 +834,7 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_XE_SWAP(uint32_t packet,
     ++read_count;
   }
   reader_.AdvanceRead((count - read_count) * sizeof(uint32_t));
+  strip_merge_.EndPass();
 
   if (COMMAND_PROCESSOR::debug_markers_enabled()) {
     COMMAND_PROCESSOR::InsertDebugMarker("PM4_XE_SWAP: 0x%08X %ux%u",
@@ -934,7 +942,10 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_INDIRECT_BUFFER(
                                          list_ptr, list_length);
   }
 
+  const uint32_t running_strips =
+      strip_merge_.BeginIndirectBuffer(list_ptr, list_length);
   COMMAND_PROCESSOR::ExecuteIndirectBuffer(GpuToCpu(list_ptr), list_length);
+  strip_merge_.EndIndirectBuffer(running_strips);
   return true;
 }
 
@@ -1487,18 +1498,24 @@ bool COMMAND_PROCESSOR::ExecutePacketType3Draw(
     // A consumer draw whose survey is still outstanding runs under the
     // backend's predicate instead of blocking. Surveys themselves are
     // ordinary draws here.
-    if (COMMAND_PROCESSOR::PrepareVIZDraw(viz_query_condition)) {
+    if (!strip_merge_.is_skipping_strip() &&
+        COMMAND_PROCESSOR::PrepareVIZDraw(viz_query_condition)) {
       // Push PM4 command marker as parent for IssueDraw/IssueCopy operations.
       if (COMMAND_PROCESSOR::debug_markers_enabled()) {
         COMMAND_PROCESSOR::PushDebugMarker("%s", opcode_name);
       }
 
       screen_extents_drawn_ = true;
-      draw_succeeded = COMMAND_PROCESSOR::IssueDraw(
-          vgt_draw_initiator.prim_type, vgt_draw_initiator.num_indices,
-          is_indexed ? &index_buffer_info : nullptr,
-          xenos::IsMajorModeExplicit(vgt_draw_initiator.major_mode,
-                                     vgt_draw_initiator.prim_type));
+      auto issue_draw = [this, vgt_draw_initiator, is_indexed,
+                         index_buffer_info]() mutable {
+        return COMMAND_PROCESSOR::IssueDraw(
+            vgt_draw_initiator.prim_type, vgt_draw_initiator.num_indices,
+            is_indexed ? &index_buffer_info : nullptr,
+            xenos::IsMajorModeExplicit(vgt_draw_initiator.major_mode,
+                                       vgt_draw_initiator.prim_type));
+      };
+      draw_succeeded =
+          strip_merge_.in_pass() ? strip_merge_.Draw(issue_draw) : issue_draw();
       viz_draw_predicate_ = {};
 
       // Pop PM4 command marker.
@@ -1818,6 +1835,10 @@ bool COMMAND_PROCESSOR::ExecutePacketType3_VIZ_QUERY(
   if (COMMAND_PROCESSOR::debug_markers_enabled()) {
     COMMAND_PROCESSOR::InsertDebugMarker("PM4_VIZ_QUERY: %s id=%u",
                                          end ? "end" : "begin", id);
+  }
+
+  if (strip_merge_.is_skipping_strip()) {
+    return true;
   }
 
   if (!end) {

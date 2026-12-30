@@ -168,7 +168,8 @@ union EdramDumpShaderOffsets {
     // and another tile count beyond for a render target in the next period,
     // thus + 2 bits.
     uint32_t dispatch_first_tile : xenos::kEdramBaseTilesBits + 2;
-    uint32_t source_base_tiles : xenos::kEdramBaseTilesBits;
+    // Negative for the later strips in a strip image.
+    int32_t source_base_tiles : 32 - (xenos::kEdramBaseTilesBits + 2);
   };
   EdramDumpShaderOffsets() : offsets(0) {
     static_assert_size(*this, sizeof(offsets));

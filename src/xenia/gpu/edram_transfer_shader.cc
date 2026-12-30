@@ -564,6 +564,11 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
           uint_vector_temp));
   spv::Id dest_pixel_x =
       builder.createCompositeExtract(dest_pixel_coord, type_uint, 0);
+  if (key.dest_x_shift_div_8) {
+    dest_pixel_x = builder.createBinOp(
+        spv::OpIAdd, type_uint, dest_pixel_x,
+        builder.makeUintConstant(key.dest_x_shift_div_8 * 8 * dest_scale_x));
+  }
   spv::Id const_dest_tile_width_pixels = builder.makeUintConstant(
       dest_tile_width_samples >>
       (uint32_t(dest_is_64bpp) +
@@ -767,25 +772,28 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
   // Transform the destination 32bpp tile index into the source, wrapped, the
   // base difference is stored wrapped too. Sources in the next period hold
   // their tiles a period of rows down.
-  spv::Id source_tile_index = builder.createBinOp(
-      spv::OpIAdd, type_uint,
-      builder.createBinOp(
-          spv::OpBitwiseAnd, type_uint,
-          builder.createBinOp(
-              spv::OpIAdd, type_uint, dest_tile_index,
-              builder.createTriOp(
-                  spv::OpBitFieldUExtract, type_uint, address_constant,
-                  builder.makeUintConstant(kEdramTransferPitchTilesBits * 2),
-                  builder.makeUintConstant(xenos::kEdramBaseTilesBits))),
-          builder.makeUintConstant(options.edram_tile_count - 1)),
-      builder.createBinOp(
-          spv::OpIMul, type_uint,
-          builder.createTriOp(
-              spv::OpBitFieldUExtract, type_uint, address_constant,
-              builder.makeUintConstant(kEdramTransferPitchTilesBits * 2 +
-                                       xenos::kEdramBaseTilesBits),
-              builder.makeUintConstant(1)),
-          builder.makeUintConstant(options.edram_tile_count)));
+  auto get_source_tile_index = [&](spv::Id address) {
+    return builder.createBinOp(
+        spv::OpIAdd, type_uint,
+        builder.createBinOp(
+            spv::OpBitwiseAnd, type_uint,
+            builder.createBinOp(
+                spv::OpIAdd, type_uint, dest_tile_index,
+                builder.createTriOp(
+                    spv::OpBitFieldUExtract, type_uint, address,
+                    builder.makeUintConstant(kEdramTransferPitchTilesBits * 2),
+                    builder.makeUintConstant(xenos::kEdramBaseTilesBits))),
+            builder.makeUintConstant(options.edram_tile_count - 1)),
+        builder.createBinOp(
+            spv::OpIMul, type_uint,
+            builder.createTriOp(
+                spv::OpBitFieldUExtract, type_uint, address,
+                builder.makeUintConstant(kEdramTransferPitchTilesBits * 2 +
+                                         xenos::kEdramBaseTilesBits),
+                builder.makeUintConstant(1)),
+            builder.makeUintConstant(options.edram_tile_count)));
+  };
+  spv::Id source_tile_index = get_source_tile_index(address_constant);
   // Split the source 32bpp tile index into X and Y tile index within the source
   // image.
   spv::Id source_pitch_tiles = builder.createTriOp(
@@ -1633,19 +1641,8 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
                 builder.createAccessChain(spv::StorageClassPushConstant,
                                           push_constants, id_vector_temp),
                 spv::NoPrecision);
-            // Transform the destination tile index into the host depth source,
-            // wrapped.
-            spv::Id host_depth_source_tile_index = builder.createBinOp(
-                spv::OpBitwiseAnd, type_uint,
-                builder.createBinOp(
-                    spv::OpIAdd, type_uint, dest_tile_index,
-                    builder.createTriOp(
-                        spv::OpBitFieldUExtract, type_uint,
-                        host_depth_address_constant,
-                        builder.makeUintConstant(kEdramTransferPitchTilesBits *
-                                                 2),
-                        builder.makeUintConstant(xenos::kEdramBaseTilesBits))),
-                builder.makeUintConstant(options.edram_tile_count - 1));
+            spv::Id host_depth_source_tile_index =
+                get_source_tile_index(host_depth_address_constant);
             // Split the host depth source tile index into X and Y tile index
             // within the source image.
             spv::Id host_depth_source_pitch_tiles = builder.createTriOp(

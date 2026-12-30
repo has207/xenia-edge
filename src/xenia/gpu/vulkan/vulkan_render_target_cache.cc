@@ -1109,6 +1109,11 @@ bool VulkanRenderTargetCache::Resolve(
   DeferredCommandBuffer& command_buffer =
       command_processor_.deferred_command_buffer();
 
+  if (IsResolvedAgain()) {
+    // Skip the copy, as the strip may still read what it would replace.
+    resolve_info.copy_dest_extent_length = 0;
+  }
+
   // Copy at 1x1 if all render targets owning the source are native.
   bool copy_native = false;
   uint32_t dump_base = 0;
@@ -1118,6 +1123,7 @@ bool VulkanRenderTargetCache::Resolve(
   if (resolve_info.copy_dest_extent_length) {
     resolve_info.GetCopyEdramTileSpan(dump_base, dump_row_length_used,
                                       dump_rows, dump_pitch);
+    LoadStripToResolve(dump_base, dump_row_length_used, dump_rows, dump_pitch);
     copy_native = IsResolveSourceNativeOnly(dump_base, dump_row_length_used,
                                             dump_rows, dump_pitch);
     if (copy_native) {
@@ -2328,6 +2334,10 @@ RenderTargetCache::RenderTarget* VulkanRenderTargetCache::GrowRenderTarget(
   return copied ? dest : nullptr;
 }
 
+bool VulkanRenderTargetCache::BeginStripCopies() {
+  return command_processor_.BeginSubmission(true);
+}
+
 bool VulkanRenderTargetCache::IsHostDepthEncodingDifferent(
     xenos::DepthRenderTargetFormat format) const {
   switch (format) {
@@ -3023,6 +3033,11 @@ void VulkanRenderTargetCache::UpdateFloat16Alpha7e3Range(
 void VulkanRenderTargetCache::UpdateFloat16Alpha7e3ForDump(
     const ResolveCopyDumpRectangle& rectangle, uint32_t dump_base,
     uint32_t dump_pitch) {
+  if (rectangle.render_target->key().strip_merged) {
+    UpdateFloat16Alpha7e3(
+        *static_cast<VulkanRenderTarget*>(rectangle.render_target), false);
+    return;
+  }
   // The tiles from the first to the last of the rectangle, also between its
   // rows where they're shorter than the pitch.
   uint32_t start_tiles =
@@ -3070,6 +3085,12 @@ VulkanRenderTargetCache::GetHostRenderTargetsFramebuffer(
   if (render_pass_key.depth_and_color_used & (1 << 4)) {
     key.color_3_base_tiles =
         depth_and_color_render_targets[4]->key().base_tiles;
+  }
+  uint32_t first_rt_index;
+  if (xe::bit_scan_forward(uint32_t(render_pass_key.depth_and_color_used),
+                           &first_rt_index)) {
+    key.strip_merged =
+        depth_and_color_render_targets[first_rt_index]->key().strip_merged;
   }
   auto it = framebuffers_.find(key);
   if (it != framebuffers_.end()) {
@@ -3706,9 +3727,13 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
       if (transfer.source_contents.IsCleared()) {
         continue;
       }
-      UpdateFloat16Alpha7e3Range(
-          *static_cast<VulkanRenderTarget*>(transfer.source),
-          transfer.start_tiles, transfer.end_tiles);
+      auto& source = *static_cast<VulkanRenderTarget*>(transfer.source);
+      if (source.key().strip_merged) {
+        UpdateFloat16Alpha7e3(source, false);
+        continue;
+      }
+      UpdateFloat16Alpha7e3Range(source, transfer.start_tiles,
+                                 transfer.end_tiles);
     }
     if (!alpha_7e3_companions_supported_) {
       // The float16 image alone takes it, so keep its other alpha current.
@@ -4060,6 +4085,8 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
               source_rt_key.msaa_samples;
           new_transfer_shader_key.source_resource_format =
               source_rt_key.resource_format;
+          new_transfer_shader_key.dest_x_shift_div_8 =
+              transfer.x_shift_pixels / 8;
           new_transfer_shader_key.source_scale_native =
               source_rt_key.scale_native;
           assert_true(!host_depth_source_vulkan_rt ||
@@ -4424,8 +4451,12 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
               host_depth_source_rt_key.GetPitchTiles();
           host_depth_address_constant.source_to_dest =
               (uint32_t(dest_rt_key.base_tiles) -
-               uint32_t(host_depth_source_rt_key.base_tiles)) &
+               uint32_t(host_depth_source_rt_key.base_tiles) -
+               it->transfer.host_depth_offset_tiles) &
               (edram_tile_count() - 1);
+          host_depth_address_constant.source_next_period =
+              host_depth_source_rt_key.next_period |
+              uint32_t(it->transfer.is_host_depth_next_period);
           if (last_host_depth_address_constant != host_depth_address_constant) {
             last_host_depth_address_constant = host_depth_address_constant;
             transfer_push_constants_set &=
@@ -4440,9 +4471,12 @@ bool VulkanRenderTargetCache::PerformTransfersAndResolveClears(
           address_constant.source_pitch = source_rt_key.GetPitchTiles();
           address_constant.source_to_dest =
               (uint32_t(dest_rt_key.base_tiles) -
-               uint32_t(source_rt_key.base_tiles)) &
+               uint32_t(source_rt_key.base_tiles) -
+               it->transfer.source_offset_tiles) &
               (edram_tile_count() - 1);
-          address_constant.source_next_period = source_rt_key.next_period;
+          address_constant.source_next_period =
+              source_rt_key.next_period |
+              uint32_t(it->transfer.is_source_next_period);
           if (last_address_constant != address_constant) {
             last_address_constant = address_constant;
             transfer_push_constants_set &=
@@ -4900,7 +4934,8 @@ bool VulkanRenderTargetCache::DirectResolveRenderTargets(
         GetEdramDumpShaderResolvePixelsPerThread(rt_key.Is64bpp());
 
     EdramDumpShaderOffsets offsets;
-    offsets.source_base_tiles = rt_key.base_tiles;
+    offsets.source_base_tiles =
+        int32_t(rt_key.base_tiles) - int32_t(rectangle.strip_tiles);
     ResolveCopyDumpRectangle::Dispatch
         dispatches[ResolveCopyDumpRectangle::kMaxDispatches];
     uint32_t dispatch_count =
@@ -5263,7 +5298,8 @@ void VulkanRenderTargetCache::DumpRenderTargets(uint32_t dump_base,
     }
 
     EdramDumpShaderOffsets offsets;
-    offsets.source_base_tiles = rt_key.base_tiles;
+    offsets.source_base_tiles =
+        int32_t(rt_key.base_tiles) - int32_t(rectangle.strip_tiles);
     ResolveCopyDumpRectangle::Dispatch
         dispatches[ResolveCopyDumpRectangle::kMaxDispatches];
     uint32_t dispatch_count =

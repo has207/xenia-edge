@@ -589,10 +589,9 @@ std::vector<uint32_t> BuildEdramDumpShaderSpirv(
     // Get the linear tile index within the source texture.
     spv::Id source_tile_index = builder.createBinOp(
         spv::OpISub, type_uint, edram_tile_index_non_wrapped,
-        builder.createTriOp(
-            spv::OpBitFieldUExtract, type_uint, offsets_constant,
-            const_edram_base_tiles_bits_plus_2,
-            builder.makeUintConstant(xenos::kEdramBaseTilesBits)));
+        builder.createBinOp(spv::OpShiftRightArithmetic, type_uint,
+                            offsets_constant,
+                            const_edram_base_tiles_bits_plus_2));
     // Split the linear tile index in the source texture into X and Y in tiles.
     spv::Id source_pitch_tiles = builder.createTriOp(
         spv::OpBitFieldUExtract, type_uint, pitches_constant,
@@ -837,8 +836,9 @@ std::vector<uint32_t> BuildEdramDumpShaderSpirv(
         builder.createBinOp(
             spv::OpISub, type_uint,
             extract(offsets_constant, 0, xenos::kEdramBaseTilesBits + 2),
-            extract(offsets_constant, xenos::kEdramBaseTilesBits + 2,
-                    xenos::kEdramBaseTilesBits)),
+            builder.createBinOp(spv::OpShiftRightArithmetic, type_uint,
+                                offsets_constant,
+                                const_edram_base_tiles_bits_plus_2)),
         add(multiply(extract(pitches_constant, 0, xenos::kEdramPitchTilesBits),
                      run_tile_y),
             run_tile_x));

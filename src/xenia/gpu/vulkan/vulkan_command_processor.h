@@ -204,6 +204,11 @@ class VulkanCommandProcessor final : public CommandProcessor {
     return early_upload_command_buffer_;
   }
 
+  // If is_guest_command is true, a new full frame - with full cleanup of
+  // resources and, if needed, starting capturing - is opened if pending (as
+  // opposed to simply resuming after mid-frame synchronization). Returns
+  // whether a submission is open currently and the device is not lost.
+  bool BeginSubmission(bool is_guest_command);
   bool submission_open() const { return submission_open_; }
   uint64_t GetCurrentSubmission() const {
     return completion_timeline_.GetUpcomingSubmission();
@@ -603,11 +608,6 @@ class VulkanCommandProcessor final : public CommandProcessor {
   // the submission to await to simply check status, or pass
   // GetCurrentSubmission() to wait for all queue operations to be completed.
   void CheckSubmissionCompletionAndDeviceLoss(uint64_t await_submission);
-  // If is_guest_command is true, a new full frame - with full cleanup of
-  // resources and, if needed, starting capturing - is opened if pending (as
-  // opposed to simply resuming after mid-frame synchronization). Returns
-  // whether a submission is open currently and the device is not lost.
-  bool BeginSubmission(bool is_guest_command);
   // If is_swap is true, a full frame is closed - with, if needed, cache
   // clearing and stopping capturing. Returns whether the submission was done
   // successfully, if it has failed, leaves it open.
