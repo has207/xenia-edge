@@ -1349,6 +1349,26 @@ bool RenderTargetCache::TrackLastUpdateDrawTarget(uint64_t frame) {
   return frames.second && frame - frames.second <= kDrawTargetRecurringFrames;
 }
 
+void RenderTargetCache::TrackLastUpdateDrawTargetResolve(uint64_t frame,
+                                                         uint32_t address) {
+  if (last_update_draw_target_.IsEmpty()) {
+    return;
+  }
+  uint64_t& address_frame = resolve_address_last_frames_[address];
+  // Frame 0 is never.
+  if (!address_frame || frame - address_frame > kDrawTargetRecurringFrames) {
+    draw_target_new_texture_frames_[last_update_draw_target_] = frame;
+  }
+  address_frame = frame;
+}
+
+bool RenderTargetCache::IsLastUpdateDrawTargetResolvedToNewTexture(
+    uint64_t frame) const {
+  auto it = draw_target_new_texture_frames_.find(last_update_draw_target_);
+  return it != draw_target_new_texture_frames_.end() &&
+         frame - it->second <= kDrawTargetRecurringFrames;
+}
+
 static bool IsAsyncShaderInlineHash(uint64_t hash) {
   const char* list = cvars::async_shader_inline_hashes.c_str();
   while (*list) {
@@ -1391,6 +1411,9 @@ const char* RenderTargetCache::GetPipelineStandInWaitReason(
   }
   if (!draw_target_recurring) {
     return "not drawn recently";
+  }
+  if (IsLastUpdateDrawTargetResolvedToNewTexture(frame)) {
+    return "resolved to a new texture";
   }
   return nullptr;
 }

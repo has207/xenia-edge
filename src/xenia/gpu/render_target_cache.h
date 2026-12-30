@@ -181,10 +181,11 @@ class RenderTargetCache {
   // Why a draw has to wait for its real pipeline rather than use an async
   // stand-in (a placeholder, or skipping the draw), or nullptr if a stand-in is
   // fine. A stand-in only suits a pass redrawn every frame. The draw waits for
-  // a render target not drawn recently (maybe a one-off render to a texture), a
-  // small render target (generated data) or pixel shader memexport, whose
-  // output isn't redone. Vertex shader memexport waits too, as its output may
-  // be written only once. Nothing uses a stand-in while the storage warm-up
+  // a render target not drawn recently (maybe a one-off render to a texture),
+  // one lately resolved to a new texture (one-off renders in successive
+  // frames), a small render target (generated data) or pixel shader memexport,
+  // whose output isn't redone. Vertex shader memexport waits too, as its output
+  // may be written only once. Nothing uses a stand-in while the storage warm-up
   // runs or for shaders in async_shader_inline_hashes. Call once per draw,
   // after Update.
   const char* GetPipelineStandInWaitReason(uint64_t frame,
@@ -194,6 +195,9 @@ class RenderTargetCache {
                                            bool pixel_memexport_used,
                                            bool storage_warm_up_running);
   std::string GetLastUpdateDrawTargetName() const;
+  // Records a resolve of the last update's render target to `address`, for
+  // GetPipelineStandInWaitReason.
+  void TrackLastUpdateDrawTargetResolve(uint64_t frame, uint32_t address);
 
   // Writes the EDRAM contents into the trace, so a replay starts from the same
   // state the capture did. Split because the readback goes through the
@@ -980,6 +984,10 @@ class RenderTargetCache {
   // render target, as nothing is kept then.
   static constexpr uint64_t kDrawTargetRecurringFrames = 4;
   bool TrackLastUpdateDrawTarget(uint64_t frame);
+  // Whether the last update's render target was resolved to a new texture
+  // within kDrawTargetRecurringFrames, as one-off renders sharing a render
+  // target in successive frames are (584D07D1 item pictures).
+  bool IsLastUpdateDrawTargetResolvedToNewTexture(uint64_t frame) const;
   // Whether the last update's render target is at most
   // kDrawTargetSmallPitchTiles wide (160 pixels without MSAA). That's generated
   // data like impostors or lookup tables, often kept past the frame even when
@@ -999,6 +1007,11 @@ class RenderTargetCache {
   std::unordered_map<RenderTargetKey, std::pair<uint64_t, uint64_t>,
                      RenderTargetKey::Hasher>
       draw_target_last_frames_;
+  // The latest frame each render target was resolved to a new texture in.
+  std::unordered_map<RenderTargetKey, uint64_t, RenderTargetKey::Hasher>
+      draw_target_new_texture_frames_;
+  // The latest frame each address was resolved to in.
+  std::unordered_map<uint32_t, uint64_t> resolve_address_last_frames_;
   // Render targets used by the draw call with the last successful update or
   // previous updates, unless a different or a totally new one was bound (or
   // surface info was changed), to avoid unneeded render target switching (which

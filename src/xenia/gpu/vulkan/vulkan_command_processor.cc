@@ -5297,6 +5297,10 @@ bool VulkanCommandProcessor::IssueCopy() {
     return false;
   }
   ++submission_in_progress_.resolve_count;
+  if (written_length) {
+    render_target_cache_->TrackLastUpdateDrawTargetResolve(frame_current_,
+                                                           written_address);
+  }
 
   // The resolve wrote the device buffer. Drop any stale memexport marks so the
   // output isn't overwritten with guest RAM by a later texture load.
