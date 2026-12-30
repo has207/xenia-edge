@@ -10,16 +10,20 @@
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <numbers>
 #include <span>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "xenia/base/math.h"
 #include "xenia/base/memory.h"
 #include "xenia/kernel/xam/avatar_animation.h"
+#include "xenia/kernel/xam/avatar_assets.h"
 #include "xenia/kernel/xam/avatar_manifest.h"
 #include "xenia/kernel/xam/avatar_pack.h"
 #include "xenia/kernel/xam/avatar_skeleton.h"
@@ -76,6 +80,27 @@ std::vector<uint8_t> MakeContainer() {
   return container;
 }
 
+// As a chunk whose LZX data isn't compressed.
+std::vector<uint8_t> MakeChunk(std::span<const uint8_t> data) {
+  const uint32_t size = uint32_t(data.size());
+  const uint32_t padded_size = xe::round_up(size, 2u);
+  constexpr uint32_t kHeaderSize = 2 * sizeof(uint16_t) + 3 * sizeof(uint32_t);
+  BitWriter writer;
+  writer.Write(kHeaderSize + padded_size, 32);
+  writer.Write(0, 32);
+  writer.Write(size, 32);
+  // The type and size of the block, then the last three offsets.
+  writer.Write(0x3000 | size >> 12, 16);
+  writer.Write((size & 0xFFF) << 4, 16);
+  for (uint32_t i = 0; i < 3; ++i) {
+    writer.Write(1, 32);
+  }
+  std::vector<uint8_t> chunk = writer.data();
+  chunk.insert(chunk.end(), data.begin(), data.end());
+  chunk.resize(chunk.size() + padded_size - size);
+  return chunk;
+}
+
 std::vector<uint8_t> MakeAsset(X_AVATAR_BODY_TYPE gender,
                                X_BINARY_ASSET_TYPE type, uint32_t details,
                                std::span<const uint8_t> colors = {}) {
@@ -92,6 +117,25 @@ std::vector<uint8_t> MakeAsset(X_AVATAR_BODY_TYPE gender,
     AppendBlock(container, AvatarBlockType::kColorTable, colors);
   }
   return container;
+}
+
+// A bone at x 1 turned by a quarter around x, and one that isn't 2 further on
+// z.
+std::vector<uint8_t> MakeRotatedSkeleton() {
+  BitWriter writer;
+  writer.Write(2, 32);
+  writer.WriteLattice(1.0f / AvatarLattice::kSteps[2], {1.0f, 0.0f, 0.0f}, 2);
+  // Rotations are the axis times half the angle.
+  writer.WriteLattice(std::numbers::pi_v<float> / 8.0f, {0.0f, 0.0f, 0.0f}, 1);
+  const auto write_bone = [&](uint32_t parent, uint32_t z, uint32_t rotation) {
+    writer.Write(parent, 8);
+    writer.Write(0, 4);
+    writer.Write(z, 2);
+    writer.Write(rotation, 3);
+  };
+  write_bone(0xFF, 0, 1);
+  write_bone(0, 2, 0);
+  return writer.data();
 }
 
 X_AVATAR_COMPONENT MakeComponent(uint32_t slots, uint16_t index) {
@@ -410,6 +454,134 @@ TEST_CASE("Avatar skeleton", "[avatar]") {
 
   const std::span<const uint8_t> data = writer.data();
   REQUIRE(ReadAvatarSkeleton(data.first(data.size() - 1)).empty());
+}
+
+TEST_CASE("Rotated avatar bones", "[avatar]") {
+  const std::vector<AvatarBone> skeleton =
+      ReadAvatarSkeleton(MakeRotatedSkeleton());
+  REQUIRE(skeleton.size() == 2);
+  const float half = std::sqrt(0.5f);
+  REQUIRE(skeleton[0].rotation[0] == Approx(half));
+  REQUIRE(skeleton[0].rotation[3] == Approx(half));
+  REQUIRE(skeleton[0].local_rotation == skeleton[0].rotation);
+  REQUIRE(skeleton[1].rotation == std::array<float, 4>{0, 0, 0, 1});
+  REQUIRE(skeleton[1].local_rotation[0] == Approx(-half));
+  REQUIRE(skeleton[1].local_rotation[3] == Approx(half));
+  REQUIRE(skeleton[1].position[2] == Approx(2.0f));
+  // The parent's y axis is along z.
+  REQUIRE(skeleton[1].local_position[1] == Approx(2.0f));
+  REQUIRE(skeleton[1].local_position[2] == Approx(0.0f).margin(1e-6));
+}
+
+TEST_CASE("Item an avatar holds", "[avatar]") {
+  constexpr uint32_t kResult = 0x40000000;
+  constexpr uint32_t kSlot = X_AVATAR_SLOT::AvatarSlotCarryable;
+  AvatarPacks packs;
+  packs.main = std::make_unique<AvatarPack>();
+  packs.legacy = std::make_unique<AvatarPack>();
+  AvatarAssetsRequest request = {};
+  request.slots = kSlot;
+  request.skeleton_version = X_SKELETON_VERSION::Natal;
+  request.flip_z = GENERATE(false, true);
+  request.result_ptr = kResult;
+  request.gpu_ptr = 0xA0000000;
+  request.manifest.height = 1.0f;
+
+  std::vector<uint8_t> container =
+      MakeAsset(X_AVATAR_BODY_TYPE::All, X_BINARY_ASSET_TYPE::Component, kSlot);
+  const auto build = [&] {
+    const auto assets = BuildAvatarAssets(
+        packs, request, [&](const X_AVATAR_ASSET_ID&) { return container; });
+    REQUIRE(assets);
+    REQUIRE(assets->result.size() <= GetAvatarAssetsSize(request.slots).result);
+    return assets->result;
+  };
+  // Null when the avatar holds nothing.
+  const auto get_item =
+      [](std::span<const uint8_t> result) -> const X_AVATAR_CARRYABLE* {
+    const auto* assets =
+        reinterpret_cast<const X_AVATAR_ASSETS*>(result.data());
+    REQUIRE(assets->model_count == 0);
+    return assets->carryable_ptr ? reinterpret_cast<const X_AVATAR_CARRYABLE*>(
+                                       &result[assets->carryable_ptr - kResult])
+                                 : nullptr;
+  };
+
+  SECTION("empty hands") { REQUIRE(get_item(build()) == nullptr); }
+  SECTION("held") {
+    request.manifest.worn[0] = MakeComponent(kSlot, 1);
+    request.manifest.worn[0].id.source = X_AVATAR_ASSET_ID::kSourceAward;
+    // No draws or textures and an odd count of seams.
+    BitWriter model;
+    for (uint32_t i = 0; i < 12; ++i) {
+      model.Write(0, 32);
+    }
+    model.Write(1, 32);
+    model.Write(0, 32);
+    model.Write(0, 32);
+    AppendBlock(container, AvatarBlockType::kModel, MakeChunk(model.data()));
+
+    SECTION("without a skeleton") { REQUIRE(get_item(build()) == nullptr); }
+    SECTION("with one") {
+      AppendBlock(container, AvatarBlockType::kSkeleton,
+                  MakeChunk(MakeRotatedSkeleton()));
+      const std::vector<uint8_t> result = build();
+      const X_AVATAR_CARRYABLE* item = get_item(result);
+      REQUIRE(item);
+      REQUIRE(item->component.id.index == 1);
+      REQUIRE(item->animation_ptr == 0);
+      const auto* skeleton = reinterpret_cast<const X_AVATAR_SKELETON*>(
+          &result[item->skeleton_ptr - kResult]);
+      REQUIRE(skeleton->bone_count == 2);
+      const auto* bones = reinterpret_cast<const X_AVATAR_BONE*>(
+          &result[skeleton->bones_ptr - kResult]);
+      // The root is scaled like the avatar's.
+      const float scale =
+          reinterpret_cast<const X_AVATAR_ASSETS*>(result.data())
+              ->skeleton.bones[0]
+              .scale[0];
+      REQUIRE(scale > 1.0f);
+      REQUIRE(bones[0].scale[0] == scale);
+      REQUIRE(bones[0].position[0] == Approx(1.0f));
+      REQUIRE(bones[0].local_position[0] == Approx(scale));
+      REQUIRE(bones[1].scale[0] == 1.0f);
+      const float sign = request.flip_z ? -1.0f : 1.0f;
+      REQUIRE(bones[1].position[2] == Approx(2.0f * sign));
+      REQUIRE(bones[0].rotation[0] == Approx(std::sqrt(0.5f) * sign));
+      REQUIRE(bones[0].rotation[3] == Approx(std::sqrt(0.5f)));
+      REQUIRE(bones[1].local_position[1] == Approx(2.0f));
+    }
+    SECTION("made for the other skeleton") {
+      AppendBlock(container, AvatarBlockType::kSkeleton,
+                  MakeChunk(MakeRotatedSkeleton()));
+      request.skeleton_version = X_SKELETON_VERSION::Nxe;
+      REQUIRE(get_item(build()) == nullptr);
+    }
+    SECTION("not asked for") {
+      AppendBlock(container, AvatarBlockType::kSkeleton,
+                  MakeChunk(MakeRotatedSkeleton()));
+      request.slots = X_AVATAR_SLOT::AvatarSlotHat;
+      REQUIRE(get_item(build()) == nullptr);
+    }
+    SECTION("also worn") {
+      AppendBlock(container, AvatarBlockType::kSkeleton,
+                  MakeChunk(MakeRotatedSkeleton()));
+      request.slots = X_AVATAR_SLOT::AvatarSlotHat;
+      request.manifest.worn[0].id.slots = kSlot | request.slots;
+      const std::vector<uint8_t> result = build();
+      const auto* assets =
+          reinterpret_cast<const X_AVATAR_ASSETS*>(result.data());
+      REQUIRE(assets->carryable_ptr == 0);
+      REQUIRE(assets->model_count == 1);
+    }
+  }
+  SECTION("without a model") {
+    request.manifest.worn[0] = MakeComponent(kSlot, 1);
+    request.manifest.worn[0].id.source = X_AVATAR_ASSET_ID::kSourceAward;
+    AppendBlock(container, AvatarBlockType::kSkeleton,
+                MakeChunk(MakeRotatedSkeleton()));
+    REQUIRE(get_item(build()) == nullptr);
+  }
 }
 
 TEST_CASE("Avatar vertices follow the skeleton version", "[avatar]") {

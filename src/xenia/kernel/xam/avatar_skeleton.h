@@ -21,7 +21,7 @@ namespace xe {
 namespace kernel {
 namespace xam {
 
-// A bone at rest, which is never rotated.
+// A bone at rest. Rotations are quaternions.
 struct AvatarBone {
   static constexpr uint8_t kNone = 0xFF;
 
@@ -29,8 +29,10 @@ struct AvatarBone {
   uint8_t first_child = kNone;
   uint8_t next_sibling = kNone;
   std::array<float, 3> position = {};
+  std::array<float, 4> rotation = {0.0f, 0.0f, 0.0f, 1.0f};
   // Relative to the parent.
   std::array<float, 3> local_position = {};
+  std::array<float, 4> local_rotation = {0.0f, 0.0f, 0.0f, 1.0f};
 };
 
 // Empty when |data| isn't a skeleton.

@@ -425,9 +425,20 @@ struct X_AVATAR_ASSETS {
   X_AVATAR_SKELETON skeleton;                       // 0x20 sz:0x1B10
   X_AVATAR_COMPONENT components[kAvatarMaxModels];  // 0x1B30 sz:0x1A0
   X_AVATAR_MODEL models[kAvatarMaxModels];          // 0x1CD0 sz:0x2A4
-  be<uint32_t> unk1F74[3];
 };
-static_assert_size(X_AVATAR_ASSETS, 0x1F80);
+static_assert_size(X_AVATAR_ASSETS, 0x1F74);
+
+// What the avatar holds, right after X_AVATAR_ASSETS.
+struct X_AVATAR_CARRYABLE {
+  be<uint32_t> skeleton_ptr;        // 0x0 sz:0x4
+  X_AVATAR_COMPONENT component;     // 0x4 sz:0x20
+  X_AVATAR_MODEL model;             // 0x24 sz:0x34
+  be<uint32_t> animation_ptr;       // 0x58 sz:0x4 0 for none
+  X_AVATAR_SKELETON skeleton;       // 0x5C sz:0x1B10
+  X_AVATAR_ANIMATION animation;     // 0x1B6C sz:0x5990
+  uint8_t animation_data[0x28000];  // 0x74FC sz:0x28000
+};
+static_assert_size(X_AVATAR_CARRYABLE, 0x2F4FC);
 
 }  // namespace xam
 }  // namespace kernel

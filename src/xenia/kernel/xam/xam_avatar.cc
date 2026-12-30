@@ -44,6 +44,9 @@ static X_SKELETON_VERSION GetTitleSkeletonVersion() {
 }
 
 static bool IsTitleZFlipped() { return title_coordinate_mode != 1; }
+static bool IsTitleAnimationZFlipped() {
+  return IsTitleZFlipped() && title_version > 1;
+}
 
 // Success only means that the request was queued when there is an overlapped.
 static uint32_t CompleteCall(X_HRESULT result, uint32_t overlapped_ptr) {
@@ -235,6 +238,7 @@ dword_result_t XamAvatarGetAssets_entry(
   request.slots = avatar_component_mask;
   request.skeleton_version = GetTitleSkeletonVersion();
   request.flip_z = IsTitleZFlipped();
+  request.flip_animation_z = IsTitleAnimationZFlipped();
   request.result_ptr = result_buffer_ptr.guest_address();
   request.gpu_ptr = gpu_resource_buffer_ptr.guest_address();
   auto run = [packs, request](uint32_t& extended_error,
@@ -563,7 +567,7 @@ static bool LoadAnimation(const AvatarPacks& packs, const X_AVATAR_ASSET_ID& id,
   const auto blocks = asset->ReadBlocks(AvatarBlockType::kAnimation);
   return !blocks.empty() &&
          ReadAvatarAnimation(
-             blocks.front(), IsTitleZFlipped() && title_version > 1,
+             blocks.front(), IsTitleAnimationZFlipped(),
              {kernel_memory()->TranslateVirtual<uint8_t*>(animation->data_ptr),
               animation->data_size},
              animation);

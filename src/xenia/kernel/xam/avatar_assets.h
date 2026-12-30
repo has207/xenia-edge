@@ -36,13 +36,15 @@ struct AvatarAssetsRequest {
   X_SKELETON_VERSION skeleton_version;
   // Whether z points the other way than in the packs.
   bool flip_z;
+  bool flip_animation_z;
   // Where the title wants the assets.
   uint32_t result_ptr;
   uint32_t gpu_ptr;
 };
 
 struct AvatarAssets {
-  // An X_AVATAR_ASSETS with what it points to.
+  // An X_AVATAR_ASSETS, an X_AVATAR_CARRYABLE with that slot, then what they
+  // point to.
   std::vector<uint8_t> result;
   std::vector<uint8_t> gpu;
 };

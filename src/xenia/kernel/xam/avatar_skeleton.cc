@@ -114,6 +114,24 @@ constexpr uint8_t kSkeletonNatal[] = {
     0x29, 0x00, 0xC0, 0x73, 0x6E, 0x61, 0xEE, 0xA8, 0x88, 0x08,
 };
 
+using Quaternion = std::array<float, 4>;
+
+static Quaternion operator*(const Quaternion& a, const Quaternion& b) {
+  return {a[3] * b[0] + a[0] * b[3] + a[1] * b[2] - a[2] * b[1],
+          a[3] * b[1] - a[0] * b[2] + a[1] * b[3] + a[2] * b[0],
+          a[3] * b[2] + a[0] * b[1] - a[1] * b[0] + a[2] * b[3],
+          a[3] * b[3] - a[0] * b[0] - a[1] * b[1] - a[2] * b[2]};
+}
+
+// From the axis times half the angle.
+static Quaternion MakeRotation(const std::array<float, 3>& vector) {
+  const float half_angle = std::hypot(vector[0], vector[1], vector[2]);
+  const float scale =
+      half_angle != 0.0f ? std::sin(half_angle) / half_angle : 0.0f;
+  return {vector[0] * scale, vector[1] * scale, vector[2] * scale,
+          std::cos(half_angle)};
+}
+
 std::vector<AvatarBone> ReadAvatarSkeleton(std::span<const uint8_t> data) {
   AvatarBitReader reader(data);
   const uint32_t count = reader.Read(32);
@@ -126,7 +144,7 @@ std::vector<AvatarBone> ReadAvatarSkeleton(std::span<const uint8_t> data) {
   for (AvatarBone& bone : bones) {
     bone.parent = uint8_t(reader.Read(8));
     bone.position = positions.ReadVector(reader);
-    reader.Skip(rotations.vector_bits());
+    bone.rotation = MakeRotation(rotations.ReadVector(reader));
   }
   if (reader.overrun()) {
     return {};
@@ -134,14 +152,21 @@ std::vector<AvatarBone> ReadAvatarSkeleton(std::span<const uint8_t> data) {
   for (size_t i = 0; i < bones.size(); ++i) {
     AvatarBone& bone = bones[i];
     bone.local_position = bone.position;
+    bone.local_rotation = bone.rotation;
     if (bone.parent >= i) {
       bone.parent = AvatarBone::kNone;
       continue;
     }
     AvatarBone& parent = bones[bone.parent];
+    const Quaternion to_parent = {-parent.rotation[0], -parent.rotation[1],
+                                  -parent.rotation[2], parent.rotation[3]};
+    Quaternion offset = {};
     for (size_t axis = 0; axis < 3; ++axis) {
-      bone.local_position[axis] -= parent.position[axis];
+      offset[axis] = bone.position[axis] - parent.position[axis];
     }
+    offset = to_parent * offset * parent.rotation;
+    std::copy_n(offset.begin(), 3, bone.local_position.begin());
+    bone.local_rotation = to_parent * bone.rotation;
     // The last child comes first.
     bone.next_sibling = parent.first_child;
     parent.first_child = uint8_t(i);

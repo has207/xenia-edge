@@ -245,6 +245,7 @@ X_AVATAR_ASSET_INFO GetAvatarAwardInfo(const AvatarAward& award,
 }
 
 // Older packages only have the first skeleton's asset, Live has the second's.
+// TODO: Convert the first one offline, once there are more pairs to compare.
 static void UpdateOldItems(std::span<X_AVATAR_ASSET_INFO> items) {
   std::vector<X_AVATAR_ASSET_INFO*> old_items;
   for (X_AVATAR_ASSET_INFO& item : items) {

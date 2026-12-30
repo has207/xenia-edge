@@ -21,6 +21,7 @@
 #include "xenia/base/memory.h"
 #include "xenia/gpu/texture_address.h"
 #include "xenia/gpu/xenos.h"
+#include "xenia/kernel/xam/avatar_animation.h"
 #include "xenia/kernel/xam/avatar_manifest.h"
 #include "xenia/kernel/xam/avatar_skeleton.h"
 
@@ -39,7 +40,10 @@ AvatarAssetsSize GetAvatarAssetsSize(uint32_t slots) {
       {0x800, 0x8400},  {0x800, 0x5C00},  {0x800, 0x5800}, {0x800, 0x5C00},
       {0x800, 0x19000}};
   AvatarAssetsSize size;
-  size.result = sizeof(X_AVATAR_ASSETS);
+  size.result = xe::round_up(uint32_t(sizeof(X_AVATAR_ASSETS)), 0x10u);
+  if (slots & X_AVATAR_SLOT::AvatarSlotCarryable) {
+    size.result += uint32_t(sizeof(X_AVATAR_CARRYABLE));
+  }
   for (size_t i = 0; i < std::size(kSizes); ++i) {
     if (slots & (1u << i)) {
       size.result += kSizes[i].result;
@@ -442,6 +446,42 @@ static uint32_t GetRimLightColor(uint32_t skin) {
   return std::ranges::min_element(kRimLights, {}, distance)->light;
 }
 
+// A negative z turns rotations around x and y the other way.
+static void WriteSkeleton(std::span<const AvatarBone> bones,
+                          const AvatarBoneScales& scales, bool flip_z,
+                          X_AVATAR_SKELETON* skeleton) {
+  const float z_sign = flip_z ? -1.0f : 1.0f;
+  const float signs[] = {1.0f, 1.0f, z_sign};
+  const float rotation_signs[] = {z_sign, z_sign, 1.0f, 1.0f};
+  skeleton->bone_count = uint32_t(bones.size());
+  for (size_t i = 0; i < bones.size(); ++i) {
+    const AvatarBone& bone = bones[i];
+    X_AVATAR_BONE& out = skeleton->bones[i];
+    out.parent = bone.parent;
+    out.first_child = bone.first_child;
+    out.next_sibling = bone.next_sibling;
+    for (size_t axis = 0; axis < 3; ++axis) {
+      out.position[axis] = bone.position[axis] * signs[axis];
+      out.local_position[axis] = bone.local_position[axis] *
+                                 (i ? 1.0f : scales[0][axis]) * signs[axis];
+      out.scale[axis] = scales[i][axis];
+    }
+    for (size_t axis = 0; axis < 4; ++axis) {
+      out.rotation[axis] = bone.rotation[axis] * rotation_signs[axis];
+      out.local_rotation[axis] =
+          bone.local_rotation[axis] * rotation_signs[axis];
+    }
+    out.position[3] = 1.0f;
+    out.local_position[3] = 1.0f;
+    out.scale[3] = 1.0f;
+  }
+}
+
+static X_AVATAR_CARRYABLE& GetCarryable(std::span<uint8_t> result) {
+  return *reinterpret_cast<X_AVATAR_CARRYABLE*>(
+      &result[sizeof(X_AVATAR_ASSETS)]);
+}
+
 namespace {
 
 class AssetsBuilder {
@@ -462,6 +502,7 @@ class AssetsBuilder {
   std::optional<AvatarAsset> FindAsset(const X_AVATAR_ASSET_ID& id);
   void AddPart(const X_AVATAR_COMPONENT& component);
   std::optional<Model> BuildModel(const Part& part);
+  bool SetCarryable(const Part& part, std::span<uint8_t> result) const;
   void ApplyFace(Model* model);
   void SetColors(const Part& part, Model* model) const;
   VertexChanges GetVertexChanges(const AvatarAsset& asset) const {
@@ -489,10 +530,6 @@ std::optional<AvatarAsset> AssetsBuilder::FindAsset(
 
 void AssetsBuilder::AddPart(const X_AVATAR_COMPONENT& component) {
   if (!(component.id.slots & request_.slots)) {
-    return;
-  }
-  if (component.id.slots & X_AVATAR_SLOT::AvatarSlotCarryable) {
-    XELOGW("Avatars can't carry items");
     return;
   }
   const std::optional<AvatarAsset> asset = FindAsset(component.id);
@@ -625,6 +662,46 @@ std::optional<Model> AssetsBuilder::BuildModel(const Part& part) {
   return model;
 }
 
+// Items the avatar holds have their own skeleton and may move.
+bool AssetsBuilder::SetCarryable(const Part& part,
+                                 std::span<uint8_t> result) const {
+  const auto skeletons = part.asset.ReadBlocks(AvatarBlockType::kSkeleton);
+  if (skeletons.empty() ||
+      part.asset.metadata.skeleton_version != request_.skeleton_version) {
+    return false;
+  }
+  const std::vector<AvatarBone> bones = ReadAvatarSkeleton(skeletons.front());
+  if (bones.empty()) {
+    return false;
+  }
+  auto& assets = *reinterpret_cast<X_AVATAR_ASSETS*>(result.data());
+  X_AVATAR_CARRYABLE& carryable = GetCarryable(result);
+  const uint32_t ptr = request_.result_ptr + uint32_t(sizeof(X_AVATAR_ASSETS));
+  assets.carryable_ptr = ptr;
+  carryable.component = part.component;
+  carryable.skeleton_ptr =
+      ptr + uint32_t(offsetof(X_AVATAR_CARRYABLE, skeleton));
+  carryable.skeleton.bones_ptr =
+      carryable.skeleton_ptr + uint32_t(offsetof(X_AVATAR_SKELETON, bones));
+  // The item is as large as the avatar.
+  AvatarBoneScales scales;
+  scales.fill({1.0f, 1.0f, 1.0f});
+  std::copy_n(assets.skeleton.bones[0].scale, 3, scales[0].begin());
+  WriteSkeleton(bones, scales, request_.flip_z, &carryable.skeleton);
+
+  carryable.animation.data_size = uint32_t(sizeof(carryable.animation_data));
+  carryable.animation.data_ptr =
+      ptr + uint32_t(offsetof(X_AVATAR_CARRYABLE, animation_data));
+  const auto animations = part.asset.ReadBlocks(AvatarBlockType::kAnimation);
+  if (!animations.empty() &&
+      ReadAvatarAnimation(animations.front(), request_.flip_animation_z,
+                          carryable.animation_data, &carryable.animation)) {
+    carryable.animation_ptr =
+        ptr + uint32_t(offsetof(X_AVATAR_CARRYABLE, animation));
+  }
+  return true;
+}
+
 bool AssetsBuilder::Build(AvatarAssets* assets) {
   const X_AVATAR_METADATA& manifest = request_.manifest;
   AddPart(manifest.body);
@@ -648,7 +725,14 @@ bool AssetsBuilder::Build(AvatarAssets* assets) {
     if (!model) {
       continue;
     }
-    if (count == kAvatarMaxModels) {
+    const bool is_carryable =
+        part.component.id.slots == X_AVATAR_SLOT::AvatarSlotCarryable;
+    if (is_carryable && !SetCarryable(part, result)) {
+      XELOGW("Can't have the avatar hold asset {:04X}",
+             part.component.id.index.get());
+      continue;
+    }
+    if (!is_carryable && count == kAvatarMaxModels) {
       return false;
     }
     gpu.resize(xe::round_up(gpu.size(), kGpuAlignment, false));
@@ -669,6 +753,10 @@ bool AssetsBuilder::Build(AvatarAssets* assets) {
     header.textures_ptr2 = header.textures_ptr;
     header.draws_ptr = append(model->draws);
 
+    if (is_carryable) {
+      GetCarryable(result).model = header;
+      continue;
+    }
     auto* out = reinterpret_cast<X_AVATAR_ASSETS*>(result.data());
     out->components[count] = part.component;
     out->models[count] = header;
@@ -680,53 +768,34 @@ bool AssetsBuilder::Build(AvatarAssets* assets) {
 
 }  // namespace
 
-static X_AVATAR_ASSETS MakeAssets(const AvatarAssetsRequest& request) {
+// The skeleton without models, and room for an item the avatar holds.
+static std::vector<uint8_t> MakeResult(const AvatarAssetsRequest& request) {
+  const bool has_carryable = request.slots & X_AVATAR_SLOT::AvatarSlotCarryable;
+  std::vector<uint8_t> result(sizeof(X_AVATAR_ASSETS) +
+                              (has_carryable ? sizeof(X_AVATAR_CARRYABLE) : 0));
   const X_AVATAR_METADATA& manifest = request.manifest;
-  X_AVATAR_ASSETS assets = {};
+  auto& assets = *reinterpret_cast<X_AVATAR_ASSETS*>(result.data());
   assets.skeleton_ptr =
       request.result_ptr + uint32_t(offsetof(X_AVATAR_ASSETS, skeleton));
   assets.components_ptr =
       request.result_ptr + uint32_t(offsetof(X_AVATAR_ASSETS, components));
   assets.models_ptr =
       request.result_ptr + uint32_t(offsetof(X_AVATAR_ASSETS, models));
-
-  const std::vector<AvatarBone>& bones =
-      GetAvatarSkeleton(request.skeleton_version);
-  const AvatarBoneScales scales = GetAvatarBoneScales(
-      manifest.weight, manifest.height, GetAvatarBodyType(manifest),
-      request.skeleton_version);
-  assets.skeleton.bone_count = uint32_t(bones.size());
   assets.skeleton.bones_ptr =
       assets.skeleton_ptr + uint32_t(offsetof(X_AVATAR_SKELETON, bones));
-  for (size_t i = 0; i < bones.size(); ++i) {
-    const AvatarBone& bone = bones[i];
-    X_AVATAR_BONE& out = assets.skeleton.bones[i];
-    out.parent = bone.parent;
-    out.first_child = bone.first_child;
-    out.next_sibling = bone.next_sibling;
-    for (size_t axis = 0; axis < 3; ++axis) {
-      const float sign = axis == 2 && request.flip_z ? -1.0f : 1.0f;
-      out.position[axis] = bone.position[axis] * sign;
-      out.local_position[axis] =
-          bone.local_position[axis] * (i ? 1.0f : scales[0][axis]) * sign;
-      out.scale[axis] = scales[i][axis];
-    }
-    out.position[3] = 1.0f;
-    out.rotation[3] = 1.0f;
-    out.local_position[3] = 1.0f;
-    out.local_rotation[3] = 1.0f;
-    out.scale[3] = 1.0f;
-  }
-  return assets;
+  WriteSkeleton(GetAvatarSkeleton(request.skeleton_version),
+                GetAvatarBoneScales(manifest.weight, manifest.height,
+                                    GetAvatarBodyType(manifest),
+                                    request.skeleton_version),
+                request.flip_z, &assets.skeleton);
+  return result;
 }
 
 std::optional<AvatarAssets> BuildAvatarAssets(
     const AvatarPacks& packs, const AvatarAssetsRequest& request,
     const AvatarAssetReader& read_asset) {
-  const X_AVATAR_ASSETS empty = MakeAssets(request);
-  const auto* bytes = reinterpret_cast<const uint8_t*>(&empty);
   AvatarAssets assets;
-  assets.result.assign(bytes, bytes + sizeof(empty));
+  assets.result = MakeResult(request);
   if (!AssetsBuilder(packs, request, read_asset).Build(&assets)) {
     XELOGE("The avatar's models don't fit in what the title has for them");
     return std::nullopt;

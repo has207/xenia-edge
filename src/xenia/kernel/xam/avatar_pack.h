@@ -67,6 +67,7 @@ enum class AvatarBlockType : uint32_t {
   kTexture = 2,
   kModel = 3,
   kShapeOverrides = 4,
+  kSkeleton = 5,
   kMetadataV1 = 6,
   kColorTable = 7,
   kMetadataV2 = 8,

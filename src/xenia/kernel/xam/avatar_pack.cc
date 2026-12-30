@@ -122,8 +122,8 @@ std::vector<AvatarBlock> ParseAvatarContainer(
   return blocks;
 }
 
-// Models and textures are LZX chunks with a header of the compressed size, the
-// output offset and the output size.
+// Models, textures and skeletons are LZX chunks with a header of the compressed
+// size, the output offset and the output size.
 static std::vector<uint8_t> DecompressBlock(std::span<const uint8_t> data) {
   constexpr size_t kChunkHeaderSize = 12;
   constexpr uint32_t kWindowSize = 0x8000;
@@ -183,7 +183,8 @@ std::vector<std::vector<uint8_t>> AvatarAsset::ReadBlocks(
         continue;
       }
       if (type == AvatarBlockType::kModel ||
-          type == AvatarBlockType::kTexture) {
+          type == AvatarBlockType::kTexture ||
+          type == AvatarBlockType::kSkeleton) {
         blocks.push_back(DecompressBlock(block.data));
       } else {
         blocks.emplace_back(block.data.begin(), block.data.end());
