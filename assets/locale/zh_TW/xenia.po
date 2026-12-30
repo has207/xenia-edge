@@ -209,10 +209,6 @@ msgstr "保加利亞"
 msgid "Canada"
 msgstr "加拿大"
 
-#: src/xenia/ui/game_list_panel_wx.cc:1043
-msgid "Canary"
-msgstr "Canary"
-
 #: src/xenia/ui/game_config_dialog_wx.cc:313
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:193
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
@@ -256,10 +252,6 @@ msgstr "關閉"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:86
 msgid "Colombia"
 msgstr "哥倫比亞"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1063
-msgid "Compatibility"
-msgstr "相容性"
 
 #: src/xenia/ui/install_progress_dialog_wx.cc:221
 msgid "Complete"
@@ -445,10 +437,6 @@ msgstr "全螢幕:"
 msgid "Flight Stick"
 msgstr "飛行搖桿"
 
-#: src/xenia/app/emulator_window.cc:891
-msgid "Game &compatibility..."
-msgstr "遊戲相容性(&C)…"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:277
 msgid "GameMode not in PATH; install to enable."
 msgstr "GameMode 不在 PATH 中；請安裝以啟用。"
@@ -456,10 +444,6 @@ msgstr "GameMode 不在 PATH 中；請安裝以啟用。"
 #: src/xenia/app/emulator_window.cc:345
 msgid "Gamepad"
 msgstr "遊戲手把"
-
-#: src/xenia/ui/game_list_panel_wx.cc:96
-msgid "Gets in game"
-msgstr "可進入遊戲"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:458
 msgid "Gamer Bio:"
@@ -720,10 +704,6 @@ msgstr "Live 已啟用"
 msgid "Loading titles..."
 msgstr "正在載入遊戲清單…"
 
-#: src/xenia/ui/game_list_panel_wx.cc:98
-msgid "Loads"
-msgstr "可啟動"
-
 #: src/xenia/app/emulator_window.cc:2003
 msgid "Login"
 msgstr "登入"
@@ -762,10 +742,6 @@ msgstr ""
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:273
 msgid "MangoHUD not in PATH; install to enable."
 msgstr "MangoHUD 不在 PATH 中；請安裝以啟用。"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1044
-msgid "Master"
-msgstr "Master"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:136
 msgid "Mexico"
@@ -921,10 +897,6 @@ msgstr "秘魯"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:145
 msgid "Philippines"
 msgstr "菲律賓"
-
-#: src/xenia/ui/game_list_panel_wx.cc:94
-msgid "Playable"
-msgstr "可玩"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:147
 msgid "Poland"
@@ -1151,10 +1123,6 @@ msgstr "西班牙"
 msgid "Spanish"
 msgstr "西班牙文"
 
-#: src/xenia/ui/game_list_panel_wx.cc:301
-msgid "Status"
-msgstr "狀態"
-
 #: src/xenia/ui/install_progress_dialog_wx.cc:181
 msgid "Status: %s"
 msgstr "狀態: %s"
@@ -1257,17 +1225,9 @@ msgstr "阿拉伯聯合大公國"
 msgid "United States"
 msgstr "美國"
 
-#: src/xenia/ui/game_list_panel_wx.cc:103
-msgid "Unknown"
-msgstr "未知"
-
 #: src/xenia/app/emulator_window.cc:2822
 msgid "Unmute"
 msgstr "取消靜音"
-
-#: src/xenia/ui/game_list_panel_wx.cc:100
-msgid "Unplayable"
-msgstr "不可玩"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:341
 #: src/xenia/ui/quick_settings_dialog_wx.cc:619
@@ -1436,10 +1396,6 @@ msgstr "關閉資訊窗格"
 msgid "Configuration"
 msgstr "設定"
 
-#: src/xenia/ui/game_info_panel_wx.cc:437
-msgid "Details"
-msgstr "詳細資料"
-
 #: src/xenia/ui/game_info_panel_wx.cc:560
 msgid "Discs (%zu)"
 msgstr "光碟 (%zu)"
@@ -1468,10 +1424,6 @@ msgstr "圖示來自 %s"
 msgid "Icons8"
 msgstr "Icons8"
 
-#: src/xenia/ui/game_info_panel_wx.cc:211
-msgid "Info"
-msgstr "資訊"
-
 #: src/xenia/ui/game_info_panel_wx.cc:349
 msgid "Installed Content (%zu)"
 msgstr "已安裝內容 (%zu)"
@@ -1491,10 +1443,6 @@ msgstr "從未"
 #: src/xenia/ui/game_info_panel_wx.cc:391
 msgid "No art"
 msgstr "無封面"
-
-#: src/xenia/ui/game_info_panel_wx.cc:472
-msgid "No compatibility report is linked."
-msgstr "未連結相容性報告。"
 
 #: src/xenia/ui/game_info_panel_wx.cc:625
 msgid "No patches are bundled for this title."
@@ -1553,10 +1501,6 @@ msgstr ""
 "這些遊戲找到了多個版本，現在每個版本在清單中都有各自的項目。存檔與更新屬於單一版本，因此會分開保存。\n"
 "\n"
 "%s"
-
-#: src/xenia/ui/game_info_panel_wx.cc:464
-msgid "This title is not in the compatibility database."
-msgstr "此遊戲不在相容性資料庫中。"
 
 #: src/xenia/ui/game_info_panel_wx.cc:344
 msgid "Title Updates (%zu)"
@@ -1903,14 +1847,6 @@ msgstr "Live 遊戲階段(&L)…"
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr "線上玩家"
-
-#: src/xenia/ui/game_info_panel_wx.cc:503
-msgid "Online Sessions"
-msgstr "線上遊戲階段"
-
-#: src/xenia/ui/game_info_panel_wx.cc:521
-msgid "Peak Players Seen"
-msgstr "已見最多玩家數"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:235
 msgid "Network"

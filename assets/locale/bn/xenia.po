@@ -210,10 +210,6 @@ msgstr "বুলগেরিয়া"
 msgid "Canada"
 msgstr "কানাডা"
 
-#: src/xenia/ui/game_list_panel_wx.cc:1043
-msgid "Canary"
-msgstr "Canary"
-
 #: src/xenia/ui/game_config_dialog_wx.cc:313
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:193
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
@@ -257,10 +253,6 @@ msgstr "বন্ধ করুন"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:86
 msgid "Colombia"
 msgstr "কলম্বিয়া"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1063
-msgid "Compatibility"
-msgstr "সামঞ্জস্যতা"
 
 #: src/xenia/ui/install_progress_dialog_wx.cc:221
 msgid "Complete"
@@ -446,10 +438,6 @@ msgstr "ফুল স্ক্রিন:"
 msgid "Flight Stick"
 msgstr "ফ্লাইট স্টিক"
 
-#: src/xenia/app/emulator_window.cc:891
-msgid "Game &compatibility..."
-msgstr "গেম সামঞ্জস্যতা(&C)…"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:277
 msgid "GameMode not in PATH; install to enable."
 msgstr "GameMode PATH-এ নেই; সক্রিয় করতে ইনস্টল করুন।"
@@ -457,10 +445,6 @@ msgstr "GameMode PATH-এ নেই; সক্রিয় করতে ইন�
 #: src/xenia/app/emulator_window.cc:345
 msgid "Gamepad"
 msgstr "গেমপ্যাড"
-
-#: src/xenia/ui/game_list_panel_wx.cc:96
-msgid "Gets in game"
-msgstr "গেমে প্রবেশ করে"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:458
 msgid "Gamer Bio:"
@@ -721,10 +705,6 @@ msgstr "Live সক্রিয়"
 msgid "Loading titles..."
 msgstr "টাইটেল লোড করা হচ্ছে…"
 
-#: src/xenia/ui/game_list_panel_wx.cc:98
-msgid "Loads"
-msgstr "চালু হয়"
-
 #: src/xenia/app/emulator_window.cc:2003
 msgid "Login"
 msgstr "লগইন"
@@ -764,10 +744,6 @@ msgstr ""
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:273
 msgid "MangoHUD not in PATH; install to enable."
 msgstr "MangoHUD PATH-এ নেই; সক্রিয় করতে ইনস্টল করুন।"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1044
-msgid "Master"
-msgstr "Master"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:136
 msgid "Mexico"
@@ -925,10 +901,6 @@ msgstr "পেরু"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:145
 msgid "Philippines"
 msgstr "ফিলিপাইন"
-
-#: src/xenia/ui/game_list_panel_wx.cc:94
-msgid "Playable"
-msgstr "খেলার যোগ্য"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:147
 msgid "Poland"
@@ -1155,10 +1127,6 @@ msgstr "স্পেন"
 msgid "Spanish"
 msgstr "স্প্যানিশ"
 
-#: src/xenia/ui/game_list_panel_wx.cc:301
-msgid "Status"
-msgstr "অবস্থা"
-
 #: src/xenia/ui/install_progress_dialog_wx.cc:181
 msgid "Status: %s"
 msgstr "অবস্থা: %s"
@@ -1261,17 +1229,9 @@ msgstr "সংযুক্ত আরব আমিরাত"
 msgid "United States"
 msgstr "যুক্তরাষ্ট্র"
 
-#: src/xenia/ui/game_list_panel_wx.cc:103
-msgid "Unknown"
-msgstr "অজানা"
-
 #: src/xenia/app/emulator_window.cc:2822
 msgid "Unmute"
 msgstr "নিঃশব্দ বন্ধ করুন"
-
-#: src/xenia/ui/game_list_panel_wx.cc:100
-msgid "Unplayable"
-msgstr "অক্ষম"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:341
 #: src/xenia/ui/quick_settings_dialog_wx.cc:619
@@ -1440,10 +1400,6 @@ msgstr "তথ্য প্যানেল বন্ধ করুন"
 msgid "Configuration"
 msgstr "কনফিগারেশন"
 
-#: src/xenia/ui/game_info_panel_wx.cc:437
-msgid "Details"
-msgstr "বিস্তারিত"
-
 #: src/xenia/ui/game_info_panel_wx.cc:560
 msgid "Discs (%zu)"
 msgstr "ডিস্ক (%zu)"
@@ -1472,10 +1428,6 @@ msgstr "আইকন: %s"
 msgid "Icons8"
 msgstr "Icons8"
 
-#: src/xenia/ui/game_info_panel_wx.cc:211
-msgid "Info"
-msgstr "তথ্য"
-
 #: src/xenia/ui/game_info_panel_wx.cc:349
 msgid "Installed Content (%zu)"
 msgstr "ইনস্টল করা কনটেন্ট (%zu)"
@@ -1495,10 +1447,6 @@ msgstr "কখনও নয়"
 #: src/xenia/ui/game_info_panel_wx.cc:391
 msgid "No art"
 msgstr "কোনো ছবি নেই"
-
-#: src/xenia/ui/game_info_panel_wx.cc:472
-msgid "No compatibility report is linked."
-msgstr "কোনো সামঞ্জস্য প্রতিবেদন সংযুক্ত নেই।"
 
 #: src/xenia/ui/game_info_panel_wx.cc:625
 msgid "No patches are bundled for this title."
@@ -1557,10 +1505,6 @@ msgstr ""
 "এই গেমগুলো একাধিক সংস্করণে পাওয়া গেছে, এবং এখন প্রতিটি সংস্করণের তালিকায় নিজস্ব এন্ট্রি রয়েছে। সেভ ও আপডেট একটিমাত্র সংস্করণের অন্তর্গত, তাই সেগুলো আলাদা রাখা হয়।\n"
 "\n"
 "%s"
-
-#: src/xenia/ui/game_info_panel_wx.cc:464
-msgid "This title is not in the compatibility database."
-msgstr "এই টাইটেলটি সামঞ্জস্য ডেটাবেসে নেই।"
 
 #: src/xenia/ui/game_info_panel_wx.cc:344
 msgid "Title Updates (%zu)"
@@ -1907,14 +1851,6 @@ msgstr "Live সেশন(&L)…"
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr "অনলাইন খেলোয়াড়"
-
-#: src/xenia/ui/game_info_panel_wx.cc:503
-msgid "Online Sessions"
-msgstr "অনলাইন সেশন"
-
-#: src/xenia/ui/game_info_panel_wx.cc:521
-msgid "Peak Players Seen"
-msgstr "সর্বোচ্চ দেখা খেলোয়াড়"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:235
 msgid "Network"

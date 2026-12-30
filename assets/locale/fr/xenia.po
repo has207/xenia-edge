@@ -209,10 +209,6 @@ msgstr "Bulgarie"
 msgid "Canada"
 msgstr "Canada"
 
-#: src/xenia/ui/game_list_panel_wx.cc:1043
-msgid "Canary"
-msgstr "Canary"
-
 #: src/xenia/ui/game_config_dialog_wx.cc:313
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:193
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
@@ -256,10 +252,6 @@ msgstr "Fermer"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:86
 msgid "Colombia"
 msgstr "Colombie"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1063
-msgid "Compatibility"
-msgstr "Compatibilité"
 
 #: src/xenia/ui/install_progress_dialog_wx.cc:221
 msgid "Complete"
@@ -445,10 +437,6 @@ msgstr "Plein écran :"
 msgid "Flight Stick"
 msgstr "Joystick de vol"
 
-#: src/xenia/app/emulator_window.cc:891
-msgid "Game &compatibility..."
-msgstr "&Compatibilité des jeux…"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:277
 msgid "GameMode not in PATH; install to enable."
 msgstr "GameMode introuvable dans le PATH ; installez-le pour l'activer."
@@ -456,10 +444,6 @@ msgstr "GameMode introuvable dans le PATH ; installez-le pour l'activer."
 #: src/xenia/app/emulator_window.cc:345
 msgid "Gamepad"
 msgstr "Manette"
-
-#: src/xenia/ui/game_list_panel_wx.cc:96
-msgid "Gets in game"
-msgstr "Entre en jeu"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:458
 msgid "Gamer Bio:"
@@ -722,10 +706,6 @@ msgstr "Live activé"
 msgid "Loading titles..."
 msgstr "Chargement des titres…"
 
-#: src/xenia/ui/game_list_panel_wx.cc:98
-msgid "Loads"
-msgstr "Démarre"
-
 #: src/xenia/app/emulator_window.cc:2003
 msgid "Login"
 msgstr "Connexion"
@@ -766,10 +746,6 @@ msgstr ""
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:273
 msgid "MangoHUD not in PATH; install to enable."
 msgstr "MangoHUD introuvable dans le PATH ; installez-le pour l'activer."
-
-#: src/xenia/ui/game_list_panel_wx.cc:1044
-msgid "Master"
-msgstr "Master"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:136
 msgid "Mexico"
@@ -927,10 +903,6 @@ msgstr "Pérou"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:145
 msgid "Philippines"
 msgstr "Philippines"
-
-#: src/xenia/ui/game_list_panel_wx.cc:94
-msgid "Playable"
-msgstr "Jouable"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:147
 msgid "Poland"
@@ -1158,10 +1130,6 @@ msgstr "Espagne"
 msgid "Spanish"
 msgstr "Espagnol"
 
-#: src/xenia/ui/game_list_panel_wx.cc:301
-msgid "Status"
-msgstr "Statut"
-
 #: src/xenia/ui/install_progress_dialog_wx.cc:181
 msgid "Status: %s"
 msgstr "Statut : %s"
@@ -1265,17 +1233,9 @@ msgstr "Émirats arabes unis"
 msgid "United States"
 msgstr "États-Unis"
 
-#: src/xenia/ui/game_list_panel_wx.cc:103
-msgid "Unknown"
-msgstr "Inconnu"
-
 #: src/xenia/app/emulator_window.cc:2822
 msgid "Unmute"
 msgstr "Réactiver le son"
-
-#: src/xenia/ui/game_list_panel_wx.cc:100
-msgid "Unplayable"
-msgstr "Injouable"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:341
 #: src/xenia/ui/quick_settings_dialog_wx.cc:619
@@ -1448,10 +1408,6 @@ msgstr "Fermer le volet d'informations"
 msgid "Configuration"
 msgstr "Configuration"
 
-#: src/xenia/ui/game_info_panel_wx.cc:437
-msgid "Details"
-msgstr "Détails"
-
 #: src/xenia/ui/game_info_panel_wx.cc:560
 msgid "Discs (%zu)"
 msgstr "Disques (%zu)"
@@ -1480,10 +1436,6 @@ msgstr "Icônes par %s"
 msgid "Icons8"
 msgstr "Icons8"
 
-#: src/xenia/ui/game_info_panel_wx.cc:211
-msgid "Info"
-msgstr "Infos"
-
 #: src/xenia/ui/game_info_panel_wx.cc:349
 msgid "Installed Content (%zu)"
 msgstr "Contenu installé (%zu)"
@@ -1503,10 +1455,6 @@ msgstr "Jamais"
 #: src/xenia/ui/game_info_panel_wx.cc:391
 msgid "No art"
 msgstr "Aucune image"
-
-#: src/xenia/ui/game_info_panel_wx.cc:472
-msgid "No compatibility report is linked."
-msgstr "Aucun rapport de compatibilité n'est lié."
 
 #: src/xenia/ui/game_info_panel_wx.cc:625
 msgid "No patches are bundled for this title."
@@ -1565,10 +1513,6 @@ msgstr ""
 "Ces jeux ont été trouvés en plusieurs versions, et chaque version a désormais sa propre entrée dans la liste. Les sauvegardes et les mises à jour appartiennent à une seule version, elles sont donc conservées séparément.\n"
 "\n"
 "%s"
-
-#: src/xenia/ui/game_info_panel_wx.cc:464
-msgid "This title is not in the compatibility database."
-msgstr "Ce titre ne figure pas dans la base de données de compatibilité."
 
 #: src/xenia/ui/game_info_panel_wx.cc:344
 msgid "Title Updates (%zu)"
@@ -1915,14 +1859,6 @@ msgstr "Sessions &Live…"
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr "Joueurs en ligne"
-
-#: src/xenia/ui/game_info_panel_wx.cc:503
-msgid "Online Sessions"
-msgstr "Sessions en ligne"
-
-#: src/xenia/ui/game_info_panel_wx.cc:521
-msgid "Peak Players Seen"
-msgstr "Maximum de joueurs observé"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:235
 msgid "Network"

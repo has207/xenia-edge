@@ -209,10 +209,6 @@ msgstr "불가리아"
 msgid "Canada"
 msgstr "캐나다"
 
-#: src/xenia/ui/game_list_panel_wx.cc:1043
-msgid "Canary"
-msgstr "Canary"
-
 #: src/xenia/ui/game_config_dialog_wx.cc:313
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:193
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
@@ -256,10 +252,6 @@ msgstr "닫기"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:86
 msgid "Colombia"
 msgstr "콜롬비아"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1063
-msgid "Compatibility"
-msgstr "호환성"
 
 #: src/xenia/ui/install_progress_dialog_wx.cc:221
 msgid "Complete"
@@ -445,10 +437,6 @@ msgstr "전체 화면:"
 msgid "Flight Stick"
 msgstr "비행 스틱"
 
-#: src/xenia/app/emulator_window.cc:891
-msgid "Game &compatibility..."
-msgstr "게임 호환성(&C)…"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:277
 msgid "GameMode not in PATH; install to enable."
 msgstr "GameMode이(가) PATH에 없습니다. 활성화하려면 설치하세요."
@@ -456,10 +444,6 @@ msgstr "GameMode이(가) PATH에 없습니다. 활성화하려면 설치하세�
 #: src/xenia/app/emulator_window.cc:345
 msgid "Gamepad"
 msgstr "게임패드"
-
-#: src/xenia/ui/game_list_panel_wx.cc:96
-msgid "Gets in game"
-msgstr "게임 진입"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:458
 msgid "Gamer Bio:"
@@ -720,10 +704,6 @@ msgstr "Live 활성화"
 msgid "Loading titles..."
 msgstr "게임 불러오는 중…"
 
-#: src/xenia/ui/game_list_panel_wx.cc:98
-msgid "Loads"
-msgstr "실행 가능"
-
 #: src/xenia/app/emulator_window.cc:2003
 msgid "Login"
 msgstr "로그인"
@@ -763,10 +743,6 @@ msgstr ""
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:273
 msgid "MangoHUD not in PATH; install to enable."
 msgstr "MangoHUD이(가) PATH에 없습니다. 활성화하려면 설치하세요."
-
-#: src/xenia/ui/game_list_panel_wx.cc:1044
-msgid "Master"
-msgstr "Master"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:136
 msgid "Mexico"
@@ -922,10 +898,6 @@ msgstr "페루"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:145
 msgid "Philippines"
 msgstr "필리핀"
-
-#: src/xenia/ui/game_list_panel_wx.cc:94
-msgid "Playable"
-msgstr "정상 플레이"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:147
 msgid "Poland"
@@ -1153,10 +1125,6 @@ msgstr "스페인"
 msgid "Spanish"
 msgstr "스페인어"
 
-#: src/xenia/ui/game_list_panel_wx.cc:301
-msgid "Status"
-msgstr "상태"
-
 #: src/xenia/ui/install_progress_dialog_wx.cc:181
 msgid "Status: %s"
 msgstr "상태: %s"
@@ -1259,17 +1227,9 @@ msgstr "아랍에미리트"
 msgid "United States"
 msgstr "미국"
 
-#: src/xenia/ui/game_list_panel_wx.cc:103
-msgid "Unknown"
-msgstr "알 수 없음"
-
 #: src/xenia/app/emulator_window.cc:2822
 msgid "Unmute"
 msgstr "음소거 해제"
-
-#: src/xenia/ui/game_list_panel_wx.cc:100
-msgid "Unplayable"
-msgstr "플레이 불가"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:341
 #: src/xenia/ui/quick_settings_dialog_wx.cc:619
@@ -1441,10 +1401,6 @@ msgstr "정보 창 닫기"
 msgid "Configuration"
 msgstr "설정"
 
-#: src/xenia/ui/game_info_panel_wx.cc:437
-msgid "Details"
-msgstr "세부 정보"
-
 #: src/xenia/ui/game_info_panel_wx.cc:560
 msgid "Discs (%zu)"
 msgstr "디스크 (%zu)"
@@ -1473,10 +1429,6 @@ msgstr "아이콘: %s"
 msgid "Icons8"
 msgstr "Icons8"
 
-#: src/xenia/ui/game_info_panel_wx.cc:211
-msgid "Info"
-msgstr "정보"
-
 #: src/xenia/ui/game_info_panel_wx.cc:349
 msgid "Installed Content (%zu)"
 msgstr "설치된 콘텐츠 (%zu)"
@@ -1496,10 +1448,6 @@ msgstr "없음"
 #: src/xenia/ui/game_info_panel_wx.cc:391
 msgid "No art"
 msgstr "이미지 없음"
-
-#: src/xenia/ui/game_info_panel_wx.cc:472
-msgid "No compatibility report is linked."
-msgstr "연결된 호환성 보고서가 없습니다."
 
 #: src/xenia/ui/game_info_panel_wx.cc:625
 msgid "No patches are bundled for this title."
@@ -1558,10 +1506,6 @@ msgstr ""
 "이 게임들은 두 개 이상의 버전으로 발견되어 각 버전이 목록에서 별도의 항목이 되었습니다. 저장 데이터와 업데이트는 하나의 버전에 속하므로 서로 분리해 보관합니다.\n"
 "\n"
 "%s"
-
-#: src/xenia/ui/game_info_panel_wx.cc:464
-msgid "This title is not in the compatibility database."
-msgstr "이 타이틀은 호환성 데이터베이스에 없습니다."
 
 #: src/xenia/ui/game_info_panel_wx.cc:344
 msgid "Title Updates (%zu)"
@@ -1908,14 +1852,6 @@ msgstr "Live 세션(&L)…"
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr "온라인 플레이어"
-
-#: src/xenia/ui/game_info_panel_wx.cc:503
-msgid "Online Sessions"
-msgstr "온라인 세션"
-
-#: src/xenia/ui/game_info_panel_wx.cc:521
-msgid "Peak Players Seen"
-msgstr "확인된 최다 플레이어 수"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:235
 msgid "Network"

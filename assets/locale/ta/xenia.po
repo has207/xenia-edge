@@ -211,10 +211,6 @@ msgstr "பல்கேரியா"
 msgid "Canada"
 msgstr "கனடா"
 
-#: src/xenia/ui/game_list_panel_wx.cc:1043
-msgid "Canary"
-msgstr "Canary"
-
 #: src/xenia/ui/game_config_dialog_wx.cc:313
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:193
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
@@ -258,10 +254,6 @@ msgstr "மூடு"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:86
 msgid "Colombia"
 msgstr "கொலம்பியா"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1063
-msgid "Compatibility"
-msgstr "இணக்கத்தன்மை"
 
 #: src/xenia/ui/install_progress_dialog_wx.cc:221
 msgid "Complete"
@@ -447,10 +439,6 @@ msgstr "முழுத் திரை:"
 msgid "Flight Stick"
 msgstr "விமான ஸ்டிக்"
 
-#: src/xenia/app/emulator_window.cc:891
-msgid "Game &compatibility..."
-msgstr "விளையாட்டு இணக்கத்தன்மை(&C)…"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:277
 msgid "GameMode not in PATH; install to enable."
 msgstr "GameMode PATH-ல் இல்லை; செயல்படுத்த நிறுவவும்."
@@ -458,10 +446,6 @@ msgstr "GameMode PATH-ல் இல்லை; செயல்படுத்த 
 #: src/xenia/app/emulator_window.cc:345
 msgid "Gamepad"
 msgstr "கேம்பேட்"
-
-#: src/xenia/ui/game_list_panel_wx.cc:96
-msgid "Gets in game"
-msgstr "விளையாட்டுக்குள் நுழைகிறது"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:458
 msgid "Gamer Bio:"
@@ -722,10 +706,6 @@ msgstr "Live இயக்கப்பட்டது"
 msgid "Loading titles..."
 msgstr "தலைப்புகள் ஏற்றப்படுகின்றன…"
 
-#: src/xenia/ui/game_list_panel_wx.cc:98
-msgid "Loads"
-msgstr "தொடங்குகிறது"
-
 #: src/xenia/app/emulator_window.cc:2003
 msgid "Login"
 msgstr "உள்நுழை"
@@ -765,10 +745,6 @@ msgstr ""
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:273
 msgid "MangoHUD not in PATH; install to enable."
 msgstr "MangoHUD PATH-ல் இல்லை; செயல்படுத்த நிறுவவும்."
-
-#: src/xenia/ui/game_list_panel_wx.cc:1044
-msgid "Master"
-msgstr "Master"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:136
 msgid "Mexico"
@@ -924,10 +900,6 @@ msgstr "பெரு"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:145
 msgid "Philippines"
 msgstr "பிலிப்பைன்ஸ்"
-
-#: src/xenia/ui/game_list_panel_wx.cc:94
-msgid "Playable"
-msgstr "விளையாடக்கூடியது"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:147
 msgid "Poland"
@@ -1155,10 +1127,6 @@ msgstr "ஸ்பெயின்"
 msgid "Spanish"
 msgstr "ஸ்பானிஷ்"
 
-#: src/xenia/ui/game_list_panel_wx.cc:301
-msgid "Status"
-msgstr "நிலை"
-
 #: src/xenia/ui/install_progress_dialog_wx.cc:181
 msgid "Status: %s"
 msgstr "நிலை: %s"
@@ -1261,17 +1229,9 @@ msgstr "ஐக்கிய அரபு அமீரகம்"
 msgid "United States"
 msgstr "ஐக்கிய அமெரிக்கா"
 
-#: src/xenia/ui/game_list_panel_wx.cc:103
-msgid "Unknown"
-msgstr "தெரியாதது"
-
 #: src/xenia/app/emulator_window.cc:2822
 msgid "Unmute"
 msgstr "ஒலியியக்கு"
-
-#: src/xenia/ui/game_list_panel_wx.cc:100
-msgid "Unplayable"
-msgstr "விளையாட முடியாதது"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:341
 #: src/xenia/ui/quick_settings_dialog_wx.cc:619
@@ -1443,10 +1403,6 @@ msgstr "தகவல் பலகத்தை மூடு"
 msgid "Configuration"
 msgstr "கட்டமைப்பு"
 
-#: src/xenia/ui/game_info_panel_wx.cc:437
-msgid "Details"
-msgstr "விவரங்கள்"
-
 #: src/xenia/ui/game_info_panel_wx.cc:560
 msgid "Discs (%zu)"
 msgstr "வட்டுகள் (%zu)"
@@ -1475,10 +1431,6 @@ msgstr "சின்னங்கள்: %s"
 msgid "Icons8"
 msgstr "Icons8"
 
-#: src/xenia/ui/game_info_panel_wx.cc:211
-msgid "Info"
-msgstr "தகவல்"
-
 #: src/xenia/ui/game_info_panel_wx.cc:349
 msgid "Installed Content (%zu)"
 msgstr "நிறுவப்பட்ட உள்ளடக்கம் (%zu)"
@@ -1498,10 +1450,6 @@ msgstr "ஒருபோதும் இல்லை"
 #: src/xenia/ui/game_info_panel_wx.cc:391
 msgid "No art"
 msgstr "படம் இல்லை"
-
-#: src/xenia/ui/game_info_panel_wx.cc:472
-msgid "No compatibility report is linked."
-msgstr "இணக்கத்தன்மை அறிக்கை எதுவும் இணைக்கப்படவில்லை."
 
 #: src/xenia/ui/game_info_panel_wx.cc:625
 msgid "No patches are bundled for this title."
@@ -1560,10 +1508,6 @@ msgstr ""
 "இந்த விளையாட்டுகள் ஒன்றுக்கு மேற்பட்ட பதிப்புகளில் கிடைத்தன, இப்போது ஒவ்வொரு பதிப்புக்கும் பட்டியலில் தனி உள்ளீடு உள்ளது. சேமிப்புகளும் புதுப்பிப்புகளும் ஒரே பதிப்பைச் சேர்ந்தவை, எனவே அவை தனித்தனியாக வைக்கப்படுகின்றன.\n"
 "\n"
 "%s"
-
-#: src/xenia/ui/game_info_panel_wx.cc:464
-msgid "This title is not in the compatibility database."
-msgstr "இந்தத் தலைப்பு இணக்கத்தன்மை தரவுத்தளத்தில் இல்லை."
 
 #: src/xenia/ui/game_info_panel_wx.cc:344
 msgid "Title Updates (%zu)"
@@ -1910,14 +1854,6 @@ msgstr "Live அமர்வுகள்(&L)…"
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr "ஆன்லைன் வீரர்கள்"
-
-#: src/xenia/ui/game_info_panel_wx.cc:503
-msgid "Online Sessions"
-msgstr "ஆன்லைன் அமர்வுகள்"
-
-#: src/xenia/ui/game_info_panel_wx.cc:521
-msgid "Peak Players Seen"
-msgstr "அதிகபட்சம் காணப்பட்ட வீரர்கள்"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:235
 msgid "Network"

@@ -209,10 +209,6 @@ msgstr "Bulgária"
 msgid "Canada"
 msgstr "Kanada"
 
-#: src/xenia/ui/game_list_panel_wx.cc:1043
-msgid "Canary"
-msgstr "Canary"
-
 #: src/xenia/ui/game_config_dialog_wx.cc:313
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:193
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
@@ -256,10 +252,6 @@ msgstr "Bezárás"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:86
 msgid "Colombia"
 msgstr "Kolumbia"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1063
-msgid "Compatibility"
-msgstr "Kompatibilitás"
 
 #: src/xenia/ui/install_progress_dialog_wx.cc:221
 msgid "Complete"
@@ -445,10 +437,6 @@ msgstr "Teljes képernyő:"
 msgid "Flight Stick"
 msgstr "Repülő kar"
 
-#: src/xenia/app/emulator_window.cc:891
-msgid "Game &compatibility..."
-msgstr "&Játékkompatibilitás…"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:277
 msgid "GameMode not in PATH; install to enable."
 msgstr "A GameMode nincs a PATH-ban; telepítse az engedélyezéshez."
@@ -456,10 +444,6 @@ msgstr "A GameMode nincs a PATH-ban; telepítse az engedélyezéshez."
 #: src/xenia/app/emulator_window.cc:345
 msgid "Gamepad"
 msgstr "Gamepad"
-
-#: src/xenia/ui/game_list_panel_wx.cc:96
-msgid "Gets in game"
-msgstr "Játékba jut"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:458
 msgid "Gamer Bio:"
@@ -720,10 +704,6 @@ msgstr "Live engedélyezve"
 msgid "Loading titles..."
 msgstr "Címek betöltése…"
 
-#: src/xenia/ui/game_list_panel_wx.cc:98
-msgid "Loads"
-msgstr "Elindul"
-
 #: src/xenia/app/emulator_window.cc:2003
 msgid "Login"
 msgstr "Bejelentkezés"
@@ -763,10 +743,6 @@ msgstr ""
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:273
 msgid "MangoHUD not in PATH; install to enable."
 msgstr "A MangoHUD nincs a PATH-ban; telepítse az engedélyezéshez."
-
-#: src/xenia/ui/game_list_panel_wx.cc:1044
-msgid "Master"
-msgstr "Master"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:136
 msgid "Mexico"
@@ -924,10 +900,6 @@ msgstr "Peru"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:145
 msgid "Philippines"
 msgstr "Fülöp-szigetek"
-
-#: src/xenia/ui/game_list_panel_wx.cc:94
-msgid "Playable"
-msgstr "Játszható"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:147
 msgid "Poland"
@@ -1156,10 +1128,6 @@ msgstr "Spanyolország"
 msgid "Spanish"
 msgstr "Spanyol"
 
-#: src/xenia/ui/game_list_panel_wx.cc:301
-msgid "Status"
-msgstr "Állapot"
-
 #: src/xenia/ui/install_progress_dialog_wx.cc:181
 msgid "Status: %s"
 msgstr "Állapot: %s"
@@ -1262,17 +1230,9 @@ msgstr "Egyesült Arab Emírségek"
 msgid "United States"
 msgstr "Egyesült Államok"
 
-#: src/xenia/ui/game_list_panel_wx.cc:103
-msgid "Unknown"
-msgstr "Ismeretlen"
-
 #: src/xenia/app/emulator_window.cc:2822
 msgid "Unmute"
 msgstr "Némítás feloldása"
-
-#: src/xenia/ui/game_list_panel_wx.cc:100
-msgid "Unplayable"
-msgstr "Játszhatatlan"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:341
 #: src/xenia/ui/quick_settings_dialog_wx.cc:619
@@ -1445,10 +1405,6 @@ msgstr "Az információs panel bezárása"
 msgid "Configuration"
 msgstr "Konfiguráció"
 
-#: src/xenia/ui/game_info_panel_wx.cc:437
-msgid "Details"
-msgstr "Részletek"
-
 #: src/xenia/ui/game_info_panel_wx.cc:560
 msgid "Discs (%zu)"
 msgstr "Lemezek (%zu)"
@@ -1477,10 +1433,6 @@ msgstr "Ikonok: %s"
 msgid "Icons8"
 msgstr "Icons8"
 
-#: src/xenia/ui/game_info_panel_wx.cc:211
-msgid "Info"
-msgstr "Információ"
-
 #: src/xenia/ui/game_info_panel_wx.cc:349
 msgid "Installed Content (%zu)"
 msgstr "Telepített tartalom (%zu)"
@@ -1500,10 +1452,6 @@ msgstr "Soha"
 #: src/xenia/ui/game_info_panel_wx.cc:391
 msgid "No art"
 msgstr "Nincs kép"
-
-#: src/xenia/ui/game_info_panel_wx.cc:472
-msgid "No compatibility report is linked."
-msgstr "Nincs kompatibilitási jelentés csatolva."
 
 #: src/xenia/ui/game_info_panel_wx.cc:625
 msgid "No patches are bundled for this title."
@@ -1562,10 +1510,6 @@ msgstr ""
 "Ezek a játékok több kiadásban is megtalálhatók, és mostantól minden kiadásnak saját bejegyzése van a listában. A mentések és a frissítések egyetlen kiadáshoz tartoznak, ezért külön vannak tartva.\n"
 "\n"
 "%s"
-
-#: src/xenia/ui/game_info_panel_wx.cc:464
-msgid "This title is not in the compatibility database."
-msgstr "Ez a cím nem szerepel a kompatibilitási adatbázisban."
 
 #: src/xenia/ui/game_info_panel_wx.cc:344
 msgid "Title Updates (%zu)"
@@ -1912,14 +1856,6 @@ msgstr "&Live-munkamenetek…"
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr "Online játékosok"
-
-#: src/xenia/ui/game_info_panel_wx.cc:503
-msgid "Online Sessions"
-msgstr "Online munkamenetek"
-
-#: src/xenia/ui/game_info_panel_wx.cc:521
-msgid "Peak Players Seen"
-msgstr "Legtöbb látott játékos"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:235
 msgid "Network"

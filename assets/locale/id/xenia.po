@@ -210,10 +210,6 @@ msgstr "Bulgaria"
 msgid "Canada"
 msgstr "Kanada"
 
-#: src/xenia/ui/game_list_panel_wx.cc:1043
-msgid "Canary"
-msgstr "Canary"
-
 #: src/xenia/ui/game_config_dialog_wx.cc:313
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:193
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
@@ -257,10 +253,6 @@ msgstr "Tutup"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:86
 msgid "Colombia"
 msgstr "Kolombia"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1063
-msgid "Compatibility"
-msgstr "Kompatibilitas"
 
 #: src/xenia/ui/install_progress_dialog_wx.cc:221
 msgid "Complete"
@@ -446,10 +438,6 @@ msgstr "Layar Penuh:"
 msgid "Flight Stick"
 msgstr "Tongkat Penerbangan"
 
-#: src/xenia/app/emulator_window.cc:891
-msgid "Game &compatibility..."
-msgstr "&Kompatibilitas permainan…"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:277
 msgid "GameMode not in PATH; install to enable."
 msgstr "GameMode tidak ada di PATH; pasang untuk mengaktifkan."
@@ -457,10 +445,6 @@ msgstr "GameMode tidak ada di PATH; pasang untuk mengaktifkan."
 #: src/xenia/app/emulator_window.cc:345
 msgid "Gamepad"
 msgstr "Gamepad"
-
-#: src/xenia/ui/game_list_panel_wx.cc:96
-msgid "Gets in game"
-msgstr "Masuk ke Permainan"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:458
 msgid "Gamer Bio:"
@@ -721,10 +705,6 @@ msgstr "Live Diaktifkan"
 msgid "Loading titles..."
 msgstr "Memuat title…"
 
-#: src/xenia/ui/game_list_panel_wx.cc:98
-msgid "Loads"
-msgstr "Dapat Dijalankan"
-
 #: src/xenia/app/emulator_window.cc:2003
 msgid "Login"
 msgstr "Masuk"
@@ -764,10 +744,6 @@ msgstr ""
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:273
 msgid "MangoHUD not in PATH; install to enable."
 msgstr "MangoHUD tidak ada di PATH; pasang untuk mengaktifkan."
-
-#: src/xenia/ui/game_list_panel_wx.cc:1044
-msgid "Master"
-msgstr "Master"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:136
 msgid "Mexico"
@@ -925,10 +901,6 @@ msgstr "Peru"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:145
 msgid "Philippines"
 msgstr "Filipina"
-
-#: src/xenia/ui/game_list_panel_wx.cc:94
-msgid "Playable"
-msgstr "Dapat Dimainkan"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:147
 msgid "Poland"
@@ -1155,10 +1127,6 @@ msgstr "Spanyol"
 msgid "Spanish"
 msgstr "Bahasa Spanyol"
 
-#: src/xenia/ui/game_list_panel_wx.cc:301
-msgid "Status"
-msgstr "Status"
-
 #: src/xenia/ui/install_progress_dialog_wx.cc:181
 msgid "Status: %s"
 msgstr "Status: %s"
@@ -1262,17 +1230,9 @@ msgstr "Uni Emirat Arab"
 msgid "United States"
 msgstr "Amerika Serikat"
 
-#: src/xenia/ui/game_list_panel_wx.cc:103
-msgid "Unknown"
-msgstr "Tidak Diketahui"
-
 #: src/xenia/app/emulator_window.cc:2822
 msgid "Unmute"
 msgstr "Aktifkan suara"
-
-#: src/xenia/ui/game_list_panel_wx.cc:100
-msgid "Unplayable"
-msgstr "Tidak Dapat Dimainkan"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:341
 #: src/xenia/ui/quick_settings_dialog_wx.cc:619
@@ -1445,10 +1405,6 @@ msgstr "Tutup panel info"
 msgid "Configuration"
 msgstr "Konfigurasi"
 
-#: src/xenia/ui/game_info_panel_wx.cc:437
-msgid "Details"
-msgstr "Detail"
-
 #: src/xenia/ui/game_info_panel_wx.cc:560
 msgid "Discs (%zu)"
 msgstr "Disc (%zu)"
@@ -1477,10 +1433,6 @@ msgstr "Ikon oleh %s"
 msgid "Icons8"
 msgstr "Icons8"
 
-#: src/xenia/ui/game_info_panel_wx.cc:211
-msgid "Info"
-msgstr "Info"
-
 #: src/xenia/ui/game_info_panel_wx.cc:349
 msgid "Installed Content (%zu)"
 msgstr "Konten Terpasang (%zu)"
@@ -1500,10 +1452,6 @@ msgstr "Tidak pernah"
 #: src/xenia/ui/game_info_panel_wx.cc:391
 msgid "No art"
 msgstr "Tanpa gambar"
-
-#: src/xenia/ui/game_info_panel_wx.cc:472
-msgid "No compatibility report is linked."
-msgstr "Tidak ada laporan kompatibilitas yang tertaut."
 
 #: src/xenia/ui/game_info_panel_wx.cc:625
 msgid "No patches are bundled for this title."
@@ -1562,10 +1510,6 @@ msgstr ""
 "Gim-gim ini ditemukan dalam lebih dari satu versi, dan kini setiap versi memiliki entrinya sendiri dalam daftar. Simpanan dan pembaruan hanya milik satu versi, jadi keduanya dipisahkan.\n"
 "\n"
 "%s"
-
-#: src/xenia/ui/game_info_panel_wx.cc:464
-msgid "This title is not in the compatibility database."
-msgstr "Title ini tidak ada dalam basis data kompatibilitas."
 
 #: src/xenia/ui/game_info_panel_wx.cc:344
 msgid "Title Updates (%zu)"
@@ -1912,14 +1856,6 @@ msgstr "Sesi &Live…"
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr "Pemain Online"
-
-#: src/xenia/ui/game_info_panel_wx.cc:503
-msgid "Online Sessions"
-msgstr "Sesi Online"
-
-#: src/xenia/ui/game_info_panel_wx.cc:521
-msgid "Peak Players Seen"
-msgstr "Pemain Terbanyak Terlihat"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:235
 msgid "Network"

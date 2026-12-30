@@ -209,10 +209,6 @@ msgstr "Bulharsko"
 msgid "Canada"
 msgstr "Kanada"
 
-#: src/xenia/ui/game_list_panel_wx.cc:1043
-msgid "Canary"
-msgstr "Canary"
-
 #: src/xenia/ui/game_config_dialog_wx.cc:313
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:193
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
@@ -256,10 +252,6 @@ msgstr "Zavrieť"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:86
 msgid "Colombia"
 msgstr "Kolumbia"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1063
-msgid "Compatibility"
-msgstr "Kompatibilita"
 
 #: src/xenia/ui/install_progress_dialog_wx.cc:221
 msgid "Complete"
@@ -445,10 +437,6 @@ msgstr "Celá obrazovka:"
 msgid "Flight Stick"
 msgstr "Letecká páka"
 
-#: src/xenia/app/emulator_window.cc:891
-msgid "Game &compatibility..."
-msgstr "&Kompatibilita hier…"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:277
 msgid "GameMode not in PATH; install to enable."
 msgstr "GameMode nie je v PATH; nainštalujte ho na povolenie."
@@ -456,10 +444,6 @@ msgstr "GameMode nie je v PATH; nainštalujte ho na povolenie."
 #: src/xenia/app/emulator_window.cc:345
 msgid "Gamepad"
 msgstr "Gamepad"
-
-#: src/xenia/ui/game_list_panel_wx.cc:96
-msgid "Gets in game"
-msgstr "Dostane sa do hry"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:458
 msgid "Gamer Bio:"
@@ -720,10 +704,6 @@ msgstr "Live povolené"
 msgid "Loading titles..."
 msgstr "Načítavajú sa tituly…"
 
-#: src/xenia/ui/game_list_panel_wx.cc:98
-msgid "Loads"
-msgstr "Spustí sa"
-
 #: src/xenia/app/emulator_window.cc:2003
 msgid "Login"
 msgstr "Prihlásiť"
@@ -763,10 +743,6 @@ msgstr ""
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:273
 msgid "MangoHUD not in PATH; install to enable."
 msgstr "MangoHUD nie je v PATH; nainštalujte ho na povolenie."
-
-#: src/xenia/ui/game_list_panel_wx.cc:1044
-msgid "Master"
-msgstr "Master"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:136
 msgid "Mexico"
@@ -922,10 +898,6 @@ msgstr "Peru"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:145
 msgid "Philippines"
 msgstr "Filipíny"
-
-#: src/xenia/ui/game_list_panel_wx.cc:94
-msgid "Playable"
-msgstr "Hrateľné"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:147
 msgid "Poland"
@@ -1152,10 +1124,6 @@ msgstr "Španielsko"
 msgid "Spanish"
 msgstr "Španielčina"
 
-#: src/xenia/ui/game_list_panel_wx.cc:301
-msgid "Status"
-msgstr "Stav"
-
 #: src/xenia/ui/install_progress_dialog_wx.cc:181
 msgid "Status: %s"
 msgstr "Stav: %s"
@@ -1258,17 +1226,9 @@ msgstr "Spojené arabské emiráty"
 msgid "United States"
 msgstr "Spojené štáty"
 
-#: src/xenia/ui/game_list_panel_wx.cc:103
-msgid "Unknown"
-msgstr "Neznáme"
-
 #: src/xenia/app/emulator_window.cc:2822
 msgid "Unmute"
 msgstr "Zrušiť stlmenie"
-
-#: src/xenia/ui/game_list_panel_wx.cc:100
-msgid "Unplayable"
-msgstr "Nehrateľné"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:341
 #: src/xenia/ui/quick_settings_dialog_wx.cc:619
@@ -1439,10 +1399,6 @@ msgstr "Zavrieť informačný panel"
 msgid "Configuration"
 msgstr "Konfigurácia"
 
-#: src/xenia/ui/game_info_panel_wx.cc:437
-msgid "Details"
-msgstr "Podrobnosti"
-
 #: src/xenia/ui/game_info_panel_wx.cc:560
 msgid "Discs (%zu)"
 msgstr "Disky (%zu)"
@@ -1471,10 +1427,6 @@ msgstr "Ikony od %s"
 msgid "Icons8"
 msgstr "Icons8"
 
-#: src/xenia/ui/game_info_panel_wx.cc:211
-msgid "Info"
-msgstr "Info"
-
 #: src/xenia/ui/game_info_panel_wx.cc:349
 msgid "Installed Content (%zu)"
 msgstr "Nainštalovaný obsah (%zu)"
@@ -1494,10 +1446,6 @@ msgstr "Nikdy"
 #: src/xenia/ui/game_info_panel_wx.cc:391
 msgid "No art"
 msgstr "Bez obrázka"
-
-#: src/xenia/ui/game_info_panel_wx.cc:472
-msgid "No compatibility report is linked."
-msgstr "Nie je prepojená žiadna správa o kompatibilite."
 
 #: src/xenia/ui/game_info_panel_wx.cc:625
 msgid "No patches are bundled for this title."
@@ -1556,10 +1504,6 @@ msgstr ""
 "Tieto hry sa našli vo viac než jednej verzii a každá verzia má teraz v zozname vlastnú položku. Uložené pozície a aktualizácie patria k jednej verzii, preto sa uchovávajú oddelene.\n"
 "\n"
 "%s"
-
-#: src/xenia/ui/game_info_panel_wx.cc:464
-msgid "This title is not in the compatibility database."
-msgstr "Tento titul nie je v databáze kompatibility."
 
 #: src/xenia/ui/game_info_panel_wx.cc:344
 msgid "Title Updates (%zu)"
@@ -1906,14 +1850,6 @@ msgstr "Relácie &Live…"
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr "Hráči online"
-
-#: src/xenia/ui/game_info_panel_wx.cc:503
-msgid "Online Sessions"
-msgstr "Relácie online"
-
-#: src/xenia/ui/game_info_panel_wx.cc:521
-msgid "Peak Players Seen"
-msgstr "Najviac zaznamenaných hráčov"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:235
 msgid "Network"

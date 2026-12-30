@@ -210,10 +210,6 @@ msgstr "بلغاريا"
 msgid "Canada"
 msgstr "كندا"
 
-#: src/xenia/ui/game_list_panel_wx.cc:1043
-msgid "Canary"
-msgstr "Canary"
-
 #: src/xenia/ui/game_config_dialog_wx.cc:313
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:193
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
@@ -257,10 +253,6 @@ msgstr "إغلاق"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:86
 msgid "Colombia"
 msgstr "كولومبيا"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1063
-msgid "Compatibility"
-msgstr "التوافق"
 
 #: src/xenia/ui/install_progress_dialog_wx.cc:221
 msgid "Complete"
@@ -446,10 +438,6 @@ msgstr "ملء الشاشة:"
 msgid "Flight Stick"
 msgstr "عصا طيران"
 
-#: src/xenia/app/emulator_window.cc:891
-msgid "Game &compatibility..."
-msgstr "توافق الألعاب(&C)…"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:277
 msgid "GameMode not in PATH; install to enable."
 msgstr "GameMode غير موجود في PATH؛ ثبّته لتمكينه."
@@ -457,10 +445,6 @@ msgstr "GameMode غير موجود في PATH؛ ثبّته لتمكينه."
 #: src/xenia/app/emulator_window.cc:345
 msgid "Gamepad"
 msgstr "وحدة تحكم"
-
-#: src/xenia/ui/game_list_panel_wx.cc:96
-msgid "Gets in game"
-msgstr "يصل إلى اللعب"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:458
 msgid "Gamer Bio:"
@@ -721,10 +705,6 @@ msgstr "Live مُمكَّن"
 msgid "Loading titles..."
 msgstr "جارٍ تحميل الألعاب…"
 
-#: src/xenia/ui/game_list_panel_wx.cc:98
-msgid "Loads"
-msgstr "يبدأ التشغيل"
-
 #: src/xenia/app/emulator_window.cc:2003
 msgid "Login"
 msgstr "تسجيل الدخول"
@@ -764,10 +744,6 @@ msgstr ""
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:273
 msgid "MangoHUD not in PATH; install to enable."
 msgstr "MangoHUD غير موجود في PATH؛ ثبّته لتمكينه."
-
-#: src/xenia/ui/game_list_panel_wx.cc:1044
-msgid "Master"
-msgstr "Master"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:136
 msgid "Mexico"
@@ -923,10 +899,6 @@ msgstr "بيرو"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:145
 msgid "Philippines"
 msgstr "الفلبين"
-
-#: src/xenia/ui/game_list_panel_wx.cc:94
-msgid "Playable"
-msgstr "قابل للعب"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:147
 msgid "Poland"
@@ -1154,10 +1126,6 @@ msgstr "إسبانيا"
 msgid "Spanish"
 msgstr "الإسبانية"
 
-#: src/xenia/ui/game_list_panel_wx.cc:301
-msgid "Status"
-msgstr "الحالة"
-
 #: src/xenia/ui/install_progress_dialog_wx.cc:181
 msgid "Status: %s"
 msgstr "الحالة: %s"
@@ -1260,17 +1228,9 @@ msgstr "الإمارات العربية المتحدة"
 msgid "United States"
 msgstr "الولايات المتحدة"
 
-#: src/xenia/ui/game_list_panel_wx.cc:103
-msgid "Unknown"
-msgstr "غير معروف"
-
 #: src/xenia/app/emulator_window.cc:2822
 msgid "Unmute"
 msgstr "إلغاء كتم الصوت"
-
-#: src/xenia/ui/game_list_panel_wx.cc:100
-msgid "Unplayable"
-msgstr "غير قابل للعب"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:341
 #: src/xenia/ui/quick_settings_dialog_wx.cc:619
@@ -1439,10 +1399,6 @@ msgstr "إغلاق لوحة المعلومات"
 msgid "Configuration"
 msgstr "إعدادات"
 
-#: src/xenia/ui/game_info_panel_wx.cc:437
-msgid "Details"
-msgstr "التفاصيل"
-
 #: src/xenia/ui/game_info_panel_wx.cc:560
 msgid "Discs (%zu)"
 msgstr "الأقراص (%zu)"
@@ -1471,10 +1427,6 @@ msgstr "الأيقونات من %s"
 msgid "Icons8"
 msgstr "Icons8"
 
-#: src/xenia/ui/game_info_panel_wx.cc:211
-msgid "Info"
-msgstr "معلومات"
-
 #: src/xenia/ui/game_info_panel_wx.cc:349
 msgid "Installed Content (%zu)"
 msgstr "المحتوى المثبَّت (%zu)"
@@ -1494,10 +1446,6 @@ msgstr "أبدًا"
 #: src/xenia/ui/game_info_panel_wx.cc:391
 msgid "No art"
 msgstr "لا توجد صورة"
-
-#: src/xenia/ui/game_info_panel_wx.cc:472
-msgid "No compatibility report is linked."
-msgstr "لا يوجد تقرير توافق مرتبط."
 
 #: src/xenia/ui/game_info_panel_wx.cc:625
 msgid "No patches are bundled for this title."
@@ -1556,10 +1504,6 @@ msgstr ""
 "عُثر على هذه الألعاب في أكثر من إصدار، ولكل إصدار الآن مدخل خاص به في القائمة. تنتمي الحفظات والتحديثات إلى إصدار واحد فقط، لذا تُحفظ منفصلة.\n"
 "\n"
 "%s"
-
-#: src/xenia/ui/game_info_panel_wx.cc:464
-msgid "This title is not in the compatibility database."
-msgstr "هذه اللعبة غير موجودة في قاعدة بيانات التوافق."
 
 #: src/xenia/ui/game_info_panel_wx.cc:344
 msgid "Title Updates (%zu)"
@@ -1906,14 +1850,6 @@ msgstr "جلسات Live(&L)…"
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr "اللاعبون المتصلون"
-
-#: src/xenia/ui/game_info_panel_wx.cc:503
-msgid "Online Sessions"
-msgstr "الجلسات عبر الإنترنت"
-
-#: src/xenia/ui/game_info_panel_wx.cc:521
-msgid "Peak Players Seen"
-msgstr "أعلى عدد لاعبين شوهد"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:235
 msgid "Network"

@@ -209,10 +209,6 @@ msgstr "Bulgaria"
 msgid "Canada"
 msgstr "Canada"
 
-#: src/xenia/ui/game_list_panel_wx.cc:1043
-msgid "Canary"
-msgstr "Canary"
-
 #: src/xenia/ui/game_config_dialog_wx.cc:313
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:193
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
@@ -256,10 +252,6 @@ msgstr "Đóng"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:86
 msgid "Colombia"
 msgstr "Colombia"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1063
-msgid "Compatibility"
-msgstr "Tương thích"
 
 #: src/xenia/ui/install_progress_dialog_wx.cc:221
 msgid "Complete"
@@ -445,10 +437,6 @@ msgstr "Toàn màn hình:"
 msgid "Flight Stick"
 msgstr "Cần lái máy bay"
 
-#: src/xenia/app/emulator_window.cc:891
-msgid "Game &compatibility..."
-msgstr "Tương thí&ch trò chơi…"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:277
 msgid "GameMode not in PATH; install to enable."
 msgstr "GameMode không có trong PATH; cài đặt để kích hoạt."
@@ -456,10 +444,6 @@ msgstr "GameMode không có trong PATH; cài đặt để kích hoạt."
 #: src/xenia/app/emulator_window.cc:345
 msgid "Gamepad"
 msgstr "Gamepad"
-
-#: src/xenia/ui/game_list_panel_wx.cc:96
-msgid "Gets in game"
-msgstr "Vào được game"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:458
 msgid "Gamer Bio:"
@@ -720,10 +704,6 @@ msgstr "Đã bật Live"
 msgid "Loading titles..."
 msgstr "Đang nạp tựa game…"
 
-#: src/xenia/ui/game_list_panel_wx.cc:98
-msgid "Loads"
-msgstr "Khởi động được"
-
 #: src/xenia/app/emulator_window.cc:2003
 msgid "Login"
 msgstr "Đăng nhập"
@@ -763,10 +743,6 @@ msgstr ""
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:273
 msgid "MangoHUD not in PATH; install to enable."
 msgstr "MangoHUD không có trong PATH; cài đặt để kích hoạt."
-
-#: src/xenia/ui/game_list_panel_wx.cc:1044
-msgid "Master"
-msgstr "Master"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:136
 msgid "Mexico"
@@ -924,10 +900,6 @@ msgstr "Peru"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:145
 msgid "Philippines"
 msgstr "Philippines"
-
-#: src/xenia/ui/game_list_panel_wx.cc:94
-msgid "Playable"
-msgstr "Chơi được"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:147
 msgid "Poland"
@@ -1154,10 +1126,6 @@ msgstr "Tây Ban Nha"
 msgid "Spanish"
 msgstr "Tiếng Tây Ban Nha"
 
-#: src/xenia/ui/game_list_panel_wx.cc:301
-msgid "Status"
-msgstr "Trạng thái"
-
 #: src/xenia/ui/install_progress_dialog_wx.cc:181
 msgid "Status: %s"
 msgstr "Trạng thái: %s"
@@ -1260,17 +1228,9 @@ msgstr "Các Tiểu Vương quốc Ả Rập Thống nhất"
 msgid "United States"
 msgstr "Hoa Kỳ"
 
-#: src/xenia/ui/game_list_panel_wx.cc:103
-msgid "Unknown"
-msgstr "Không xác định"
-
 #: src/xenia/app/emulator_window.cc:2822
 msgid "Unmute"
 msgstr "Bật tiếng"
-
-#: src/xenia/ui/game_list_panel_wx.cc:100
-msgid "Unplayable"
-msgstr "Không chơi được"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:341
 #: src/xenia/ui/quick_settings_dialog_wx.cc:619
@@ -1439,10 +1399,6 @@ msgstr "Đóng khung thông tin"
 msgid "Configuration"
 msgstr "Cấu hình"
 
-#: src/xenia/ui/game_info_panel_wx.cc:437
-msgid "Details"
-msgstr "Chi tiết"
-
 #: src/xenia/ui/game_info_panel_wx.cc:560
 msgid "Discs (%zu)"
 msgstr "Đĩa (%zu)"
@@ -1471,10 +1427,6 @@ msgstr "Biểu tượng bởi %s"
 msgid "Icons8"
 msgstr "Icons8"
 
-#: src/xenia/ui/game_info_panel_wx.cc:211
-msgid "Info"
-msgstr "Thông tin"
-
 #: src/xenia/ui/game_info_panel_wx.cc:349
 msgid "Installed Content (%zu)"
 msgstr "Nội dung đã cài đặt (%zu)"
@@ -1494,10 +1446,6 @@ msgstr "Chưa bao giờ"
 #: src/xenia/ui/game_info_panel_wx.cc:391
 msgid "No art"
 msgstr "Không có ảnh"
-
-#: src/xenia/ui/game_info_panel_wx.cc:472
-msgid "No compatibility report is linked."
-msgstr "Chưa liên kết báo cáo tương thích nào."
 
 #: src/xenia/ui/game_info_panel_wx.cc:625
 msgid "No patches are bundled for this title."
@@ -1556,10 +1504,6 @@ msgstr ""
 "Các trò chơi này được tìm thấy ở nhiều phiên bản, và giờ mỗi phiên bản có mục riêng trong danh sách. Bản lưu và bản cập nhật thuộc về một phiên bản duy nhất, nên chúng được giữ riêng.\n"
 "\n"
 "%s"
-
-#: src/xenia/ui/game_info_panel_wx.cc:464
-msgid "This title is not in the compatibility database."
-msgstr "Tựa game này không có trong cơ sở dữ liệu tương thích."
 
 #: src/xenia/ui/game_info_panel_wx.cc:344
 msgid "Title Updates (%zu)"
@@ -1906,14 +1850,6 @@ msgstr "Phiên &Live…"
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr "Người chơi trực tuyến"
-
-#: src/xenia/ui/game_info_panel_wx.cc:503
-msgid "Online Sessions"
-msgstr "Phiên trực tuyến"
-
-#: src/xenia/ui/game_info_panel_wx.cc:521
-msgid "Peak Players Seen"
-msgstr "Số người chơi cao nhất từng thấy"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:235
 msgid "Network"

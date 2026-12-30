@@ -211,10 +211,6 @@ msgstr "Бугарска"
 msgid "Canada"
 msgstr "Канада"
 
-#: src/xenia/ui/game_list_panel_wx.cc:1043
-msgid "Canary"
-msgstr "Canary"
-
 #: src/xenia/ui/game_config_dialog_wx.cc:313
 #: src/xenia/ui/game_scan_progress_dialog_wx.cc:193
 #: src/xenia/ui/install_progress_dialog_wx.cc:123
@@ -258,10 +254,6 @@ msgstr "Затвори"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:86
 msgid "Colombia"
 msgstr "Колумбија"
-
-#: src/xenia/ui/game_list_panel_wx.cc:1063
-msgid "Compatibility"
-msgstr "Компатибилност"
 
 #: src/xenia/ui/install_progress_dialog_wx.cc:221
 msgid "Complete"
@@ -447,10 +439,6 @@ msgstr "Цео екран:"
 msgid "Flight Stick"
 msgstr "Летачки џојстик"
 
-#: src/xenia/app/emulator_window.cc:891
-msgid "Game &compatibility..."
-msgstr "&Компатибилност игара…"
-
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:277
 msgid "GameMode not in PATH; install to enable."
 msgstr "GameMode није у PATH-у; инсталирајте да бисте га омогућили."
@@ -458,10 +446,6 @@ msgstr "GameMode није у PATH-у; инсталирајте да бисте �
 #: src/xenia/app/emulator_window.cc:345
 msgid "Gamepad"
 msgstr "Гејмпад"
-
-#: src/xenia/ui/game_list_panel_wx.cc:96
-msgid "Gets in game"
-msgstr "Улази у игру"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:458
 msgid "Gamer Bio:"
@@ -722,10 +706,6 @@ msgstr "Live омогућен"
 msgid "Loading titles..."
 msgstr "Учитавање игара…"
 
-#: src/xenia/ui/game_list_panel_wx.cc:98
-msgid "Loads"
-msgstr "Покреће се"
-
 #: src/xenia/app/emulator_window.cc:2003
 msgid "Login"
 msgstr "Пријава"
@@ -765,10 +745,6 @@ msgstr ""
 #: src/xenia/ui/advanced_settings_dialog_wx.cc:273
 msgid "MangoHUD not in PATH; install to enable."
 msgstr "MangoHUD није у PATH-у; инсталирајте да бисте га омогућили."
-
-#: src/xenia/ui/game_list_panel_wx.cc:1044
-msgid "Master"
-msgstr "Master"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:136
 msgid "Mexico"
@@ -924,10 +900,6 @@ msgstr "Перу"
 #: src/xenia/ui/profile_editor_dialog_wx.cc:145
 msgid "Philippines"
 msgstr "Филипини"
-
-#: src/xenia/ui/game_list_panel_wx.cc:94
-msgid "Playable"
-msgstr "Може се играти"
 
 #: src/xenia/ui/profile_editor_dialog_wx.cc:147
 msgid "Poland"
@@ -1154,10 +1126,6 @@ msgstr "Шпанија"
 msgid "Spanish"
 msgstr "шпански"
 
-#: src/xenia/ui/game_list_panel_wx.cc:301
-msgid "Status"
-msgstr "Статус"
-
 #: src/xenia/ui/install_progress_dialog_wx.cc:181
 msgid "Status: %s"
 msgstr "Статус: %s"
@@ -1260,17 +1228,9 @@ msgstr "Уједињени Арапски Емирати"
 msgid "United States"
 msgstr "Сједињене Америчке Државе"
 
-#: src/xenia/ui/game_list_panel_wx.cc:103
-msgid "Unknown"
-msgstr "Непознато"
-
 #: src/xenia/app/emulator_window.cc:2822
 msgid "Unmute"
 msgstr "Укључи звук"
-
-#: src/xenia/ui/game_list_panel_wx.cc:100
-msgid "Unplayable"
-msgstr "Не може се играти"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:341
 #: src/xenia/ui/quick_settings_dialog_wx.cc:619
@@ -1442,10 +1402,6 @@ msgstr "Затвори таблу са подацима"
 msgid "Configuration"
 msgstr "Подешавања"
 
-#: src/xenia/ui/game_info_panel_wx.cc:437
-msgid "Details"
-msgstr "Детаљи"
-
 #: src/xenia/ui/game_info_panel_wx.cc:560
 msgid "Discs (%zu)"
 msgstr "Дискови (%zu)"
@@ -1474,10 +1430,6 @@ msgstr "Иконе: %s"
 msgid "Icons8"
 msgstr "Icons8"
 
-#: src/xenia/ui/game_info_panel_wx.cc:211
-msgid "Info"
-msgstr "Информације"
-
 #: src/xenia/ui/game_info_panel_wx.cc:349
 msgid "Installed Content (%zu)"
 msgstr "Инсталирани садржај (%zu)"
@@ -1497,10 +1449,6 @@ msgstr "Никада"
 #: src/xenia/ui/game_info_panel_wx.cc:391
 msgid "No art"
 msgstr "Нема слике"
-
-#: src/xenia/ui/game_info_panel_wx.cc:472
-msgid "No compatibility report is linked."
-msgstr "Није повезан ниједан извештај о компатибилности."
 
 #: src/xenia/ui/game_info_panel_wx.cc:625
 msgid "No patches are bundled for this title."
@@ -1559,10 +1507,6 @@ msgstr ""
 "Ове игре су пронађене у више од једног издања и свако издање сада има сопствени унос на листи. Сачуване игре и ажурирања припадају једном издању, па се чувају одвојено.\n"
 "\n"
 "%s"
-
-#: src/xenia/ui/game_info_panel_wx.cc:464
-msgid "This title is not in the compatibility database."
-msgstr "Ова игра није у бази података о компатибилности."
 
 #: src/xenia/ui/game_info_panel_wx.cc:344
 msgid "Title Updates (%zu)"
@@ -1909,14 +1853,6 @@ msgstr "&Live сесије…"
 #: src/xenia/ui/game_list_panel_wx.cc:97
 msgid "Players Online"
 msgstr "Играчи на мрежи"
-
-#: src/xenia/ui/game_info_panel_wx.cc:503
-msgid "Online Sessions"
-msgstr "Мрежне сесије"
-
-#: src/xenia/ui/game_info_panel_wx.cc:521
-msgid "Peak Players Seen"
-msgstr "Највише виђених играча"
 
 #: src/xenia/ui/quick_settings_dialog_wx.cc:235
 msgid "Network"
