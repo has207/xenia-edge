@@ -2071,10 +2071,6 @@ msgstr "Έξοδος: %s (μη συνδεδεμένη)"
 msgid "Output: None"
 msgstr "Έξοδος: Καμία"
 
-#: src/xenia/app/emulator_window.cc:1383
-msgid "Voic&e"
-msgstr "Φωνή(&E)"
-
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "Ένταση: %u%%"
@@ -2082,3 +2078,28 @@ msgstr "Ένταση: %u%%"
 #: src/xenia/app/emulator_window.cc:2734
 msgid "Stop the running title and return to the dashboard"
 msgstr "Διακοπή του τίτλου που εκτελείται και επιστροφή στον πίνακα εργαλείων Xbox"
+
+#: src/xenia/app/emulator_window.cc:1424
+msgid "&Devices"
+msgstr "Συσκευές(&D)"
+
+#: src/xenia/app/emulator_window.cc:1611
+#: src/xenia/app/emulator_window.cc:1612
+msgid "Camera"
+msgstr "Κάμερα"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s"
+msgstr "Κάμερα: %s"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s (not connected)"
+msgstr "Κάμερα: %s (μη συνδεδεμένη)"
+
+#: src/xenia/app/emulator_window.cc:562
+msgid "Camera: None"
+msgstr "Κάμερα: Καμία"
+
+#: src/xenia/app/emulator_window.cc:544
+msgid "Default"
+msgstr "Προεπιλογή"

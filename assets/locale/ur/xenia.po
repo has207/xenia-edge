@@ -2065,10 +2065,6 @@ msgstr "آؤٹ پٹ: %s (منسلک نہیں)"
 msgid "Output: None"
 msgstr "آؤٹ پٹ: کوئی نہیں"
 
-#: src/xenia/app/emulator_window.cc:1383
-msgid "Voic&e"
-msgstr "آواز(&E)"
-
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "والیوم: %u%%"
@@ -2076,3 +2072,28 @@ msgstr "والیوم: %u%%"
 #: src/xenia/app/emulator_window.cc:2734
 msgid "Stop the running title and return to the dashboard"
 msgstr "چلتے ہوئے ٹائٹل کو روکیں اور ڈیش بورڈ پر واپس جائیں"
+
+#: src/xenia/app/emulator_window.cc:1424
+msgid "&Devices"
+msgstr "آلات(&D)"
+
+#: src/xenia/app/emulator_window.cc:1611
+#: src/xenia/app/emulator_window.cc:1612
+msgid "Camera"
+msgstr "کیمرہ"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s"
+msgstr "کیمرہ: %s"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s (not connected)"
+msgstr "کیمرہ: %s (منسلک نہیں)"
+
+#: src/xenia/app/emulator_window.cc:562
+msgid "Camera: None"
+msgstr "کیمرہ: کوئی نہیں"
+
+#: src/xenia/app/emulator_window.cc:544
+msgid "Default"
+msgstr "طے شدہ"

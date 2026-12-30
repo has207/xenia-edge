@@ -2064,10 +2064,6 @@ msgstr "Đầu ra: %s (chưa kết nối)"
 msgid "Output: None"
 msgstr "Đầu ra: Không có"
 
-#: src/xenia/app/emulator_window.cc:1383
-msgid "Voic&e"
-msgstr "G&iọng nói"
-
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "Âm lượng: %u%%"
@@ -2075,3 +2071,28 @@ msgstr "Âm lượng: %u%%"
 #: src/xenia/app/emulator_window.cc:2734
 msgid "Stop the running title and return to the dashboard"
 msgstr "Dừng tựa game đang chạy và quay lại Bảng điều khiển Xbox"
+
+#: src/xenia/app/emulator_window.cc:1424
+msgid "&Devices"
+msgstr "Thiết &bị"
+
+#: src/xenia/app/emulator_window.cc:1611
+#: src/xenia/app/emulator_window.cc:1612
+msgid "Camera"
+msgstr "Camera"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s"
+msgstr "Camera: %s"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s (not connected)"
+msgstr "Camera: %s (chưa kết nối)"
+
+#: src/xenia/app/emulator_window.cc:562
+msgid "Camera: None"
+msgstr "Camera: Không có"
+
+#: src/xenia/app/emulator_window.cc:544
+msgid "Default"
+msgstr "Mặc định"

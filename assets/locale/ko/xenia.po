@@ -2066,10 +2066,6 @@ msgstr "출력: %s (연결 안 됨)"
 msgid "Output: None"
 msgstr "출력: 없음"
 
-#: src/xenia/app/emulator_window.cc:1383
-msgid "Voic&e"
-msgstr "음성(&E)"
-
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "음량: %u%%"
@@ -2077,3 +2073,28 @@ msgstr "음량: %u%%"
 #: src/xenia/app/emulator_window.cc:2734
 msgid "Stop the running title and return to the dashboard"
 msgstr "실행 중인 게임을 중지하고 대시보드로 돌아가기"
+
+#: src/xenia/app/emulator_window.cc:1424
+msgid "&Devices"
+msgstr "장치(&D)"
+
+#: src/xenia/app/emulator_window.cc:1611
+#: src/xenia/app/emulator_window.cc:1612
+msgid "Camera"
+msgstr "카메라"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s"
+msgstr "카메라: %s"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s (not connected)"
+msgstr "카메라: %s (연결 안 됨)"
+
+#: src/xenia/app/emulator_window.cc:562
+msgid "Camera: None"
+msgstr "카메라: 없음"
+
+#: src/xenia/app/emulator_window.cc:544
+msgid "Default"
+msgstr "기본값"

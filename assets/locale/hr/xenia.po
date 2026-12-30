@@ -2067,10 +2067,6 @@ msgstr "Izlaz: %s (nije povezan)"
 msgid "Output: None"
 msgstr "Izlaz: Nijedan"
 
-#: src/xenia/app/emulator_window.cc:1383
-msgid "Voic&e"
-msgstr "&Glas"
-
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "Glasnoća: %u%%"
@@ -2078,3 +2074,28 @@ msgstr "Glasnoća: %u%%"
 #: src/xenia/app/emulator_window.cc:2734
 msgid "Stop the running title and return to the dashboard"
 msgstr "Zaustavi pokrenuti naslov i vrati se na nadzornu ploču za Xbox"
+
+#: src/xenia/app/emulator_window.cc:1424
+msgid "&Devices"
+msgstr "&Uređaji"
+
+#: src/xenia/app/emulator_window.cc:1611
+#: src/xenia/app/emulator_window.cc:1612
+msgid "Camera"
+msgstr "Kamera"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s"
+msgstr "Kamera: %s"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s (not connected)"
+msgstr "Kamera: %s (nije povezana)"
+
+#: src/xenia/app/emulator_window.cc:562
+msgid "Camera: None"
+msgstr "Kamera: Nijedna"
+
+#: src/xenia/app/emulator_window.cc:544
+msgid "Default"
+msgstr "Zadano"

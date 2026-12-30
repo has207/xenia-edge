@@ -2064,10 +2064,6 @@ msgstr "الإخراج: %s (غير متصل)"
 msgid "Output: None"
 msgstr "الإخراج: لا يوجد"
 
-#: src/xenia/app/emulator_window.cc:1383
-msgid "Voic&e"
-msgstr "الميكروفونات(&E)"
-
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "مستوى الصوت: %u%%"
@@ -2075,3 +2071,28 @@ msgstr "مستوى الصوت: %u%%"
 #: src/xenia/app/emulator_window.cc:2734
 msgid "Stop the running title and return to the dashboard"
 msgstr "إيقاف اللعبة الجارية والعودة إلى Xbox Dashboard"
+
+#: src/xenia/app/emulator_window.cc:1424
+msgid "&Devices"
+msgstr "الأجهزة(&D)"
+
+#: src/xenia/app/emulator_window.cc:1611
+#: src/xenia/app/emulator_window.cc:1612
+msgid "Camera"
+msgstr "الكاميرا"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s"
+msgstr "الكاميرا: %s"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s (not connected)"
+msgstr "الكاميرا: %s (غير متصلة)"
+
+#: src/xenia/app/emulator_window.cc:562
+msgid "Camera: None"
+msgstr "الكاميرا: لا توجد"
+
+#: src/xenia/app/emulator_window.cc:544
+msgid "Default"
+msgstr "الافتراضي"

@@ -2062,10 +2062,6 @@ msgstr "आउटपुट: %s (कनेक्ट नहीं है)"
 msgid "Output: None"
 msgstr "आउटपुट: कोई नहीं"
 
-#: src/xenia/app/emulator_window.cc:1383
-msgid "Voic&e"
-msgstr "वॉइस(&E)"
-
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "वॉल्यूम: %u%%"
@@ -2073,3 +2069,28 @@ msgstr "वॉल्यूम: %u%%"
 #: src/xenia/app/emulator_window.cc:2734
 msgid "Stop the running title and return to the dashboard"
 msgstr "चल रहे टाइटल को रोकें और डैशबोर्ड पर लौटें"
+
+#: src/xenia/app/emulator_window.cc:1424
+msgid "&Devices"
+msgstr "डिवाइस(&D)"
+
+#: src/xenia/app/emulator_window.cc:1611
+#: src/xenia/app/emulator_window.cc:1612
+msgid "Camera"
+msgstr "कैमरा"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s"
+msgstr "कैमरा: %s"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s (not connected)"
+msgstr "कैमरा: %s (कनेक्ट नहीं है)"
+
+#: src/xenia/app/emulator_window.cc:562
+msgid "Camera: None"
+msgstr "कैमरा: कोई नहीं"
+
+#: src/xenia/app/emulator_window.cc:544
+msgid "Default"
+msgstr "डिफ़ॉल्ट"

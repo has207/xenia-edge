@@ -2064,10 +2064,6 @@ msgstr "Výstup: %s (nepřipojen)"
 msgid "Output: None"
 msgstr "Výstup: Žádný"
 
-#: src/xenia/app/emulator_window.cc:1383
-msgid "Voic&e"
-msgstr "&Hlas"
-
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "Hlasitost: %u%%"
@@ -2075,3 +2071,28 @@ msgstr "Hlasitost: %u%%"
 #: src/xenia/app/emulator_window.cc:2734
 msgid "Stop the running title and return to the dashboard"
 msgstr "Zastavit běžící titul a vrátit se do ovládacího centra Xbox"
+
+#: src/xenia/app/emulator_window.cc:1424
+msgid "&Devices"
+msgstr "Z&ařízení"
+
+#: src/xenia/app/emulator_window.cc:1611
+#: src/xenia/app/emulator_window.cc:1612
+msgid "Camera"
+msgstr "Kamera"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s"
+msgstr "Kamera: %s"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s (not connected)"
+msgstr "Kamera: %s (nepřipojena)"
+
+#: src/xenia/app/emulator_window.cc:562
+msgid "Camera: None"
+msgstr "Kamera: Žádná"
+
+#: src/xenia/app/emulator_window.cc:544
+msgid "Default"
+msgstr "Výchozí"

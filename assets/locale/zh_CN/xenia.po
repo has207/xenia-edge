@@ -2060,10 +2060,6 @@ msgstr "输出: %s (未连接)"
 msgid "Output: None"
 msgstr "输出: 无"
 
-#: src/xenia/app/emulator_window.cc:1383
-msgid "Voic&e"
-msgstr "语音(&E)"
-
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "音量: %u%%"
@@ -2071,3 +2067,28 @@ msgstr "音量: %u%%"
 #: src/xenia/app/emulator_window.cc:2734
 msgid "Stop the running title and return to the dashboard"
 msgstr "停止当前游戏并返回 Xbox 操作面板"
+
+#: src/xenia/app/emulator_window.cc:1424
+msgid "&Devices"
+msgstr "设备(&D)"
+
+#: src/xenia/app/emulator_window.cc:1611
+#: src/xenia/app/emulator_window.cc:1612
+msgid "Camera"
+msgstr "摄像头"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s"
+msgstr "摄像头: %s"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s (not connected)"
+msgstr "摄像头: %s (未连接)"
+
+#: src/xenia/app/emulator_window.cc:562
+msgid "Camera: None"
+msgstr "摄像头: 无"
+
+#: src/xenia/app/emulator_window.cc:544
+msgid "Default"
+msgstr "默认"

@@ -2062,10 +2062,6 @@ msgstr "เอาต์พุต: %s (ไม่ได้เชื่อมต่
 msgid "Output: None"
 msgstr "เอาต์พุต: ไม่มี"
 
-#: src/xenia/app/emulator_window.cc:1383
-msgid "Voic&e"
-msgstr "ไมโครโฟน(&E)"
-
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "ระดับเสียง: %u%%"
@@ -2073,3 +2069,28 @@ msgstr "ระดับเสียง: %u%%"
 #: src/xenia/app/emulator_window.cc:2734
 msgid "Stop the running title and return to the dashboard"
 msgstr "หยุดเกมที่กำลังทำงานและกลับไปที่แดชบอร์ด"
+
+#: src/xenia/app/emulator_window.cc:1424
+msgid "&Devices"
+msgstr "อุปกรณ์(&D)"
+
+#: src/xenia/app/emulator_window.cc:1611
+#: src/xenia/app/emulator_window.cc:1612
+msgid "Camera"
+msgstr "กล้อง"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s"
+msgstr "กล้อง: %s"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s (not connected)"
+msgstr "กล้อง: %s (ไม่ได้เชื่อมต่อ)"
+
+#: src/xenia/app/emulator_window.cc:562
+msgid "Camera: None"
+msgstr "กล้อง: ไม่มี"
+
+#: src/xenia/app/emulator_window.cc:544
+msgid "Default"
+msgstr "ค่าเริ่มต้น"

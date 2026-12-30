@@ -2068,10 +2068,6 @@ msgstr "வெளியீடு: %s (இணைக்கப்படவில்
 msgid "Output: None"
 msgstr "வெளியீடு: எதுவுமில்லை"
 
-#: src/xenia/app/emulator_window.cc:1383
-msgid "Voic&e"
-msgstr "குரல்(&E)"
-
 #: src/xenia/app/emulator_window.cc:4054
 msgid "Volume: %u%%"
 msgstr "ஒலி அளவு: %u%%"
@@ -2079,3 +2075,28 @@ msgstr "ஒலி அளவு: %u%%"
 #: src/xenia/app/emulator_window.cc:2734
 msgid "Stop the running title and return to the dashboard"
 msgstr "இயங்கும் தலைப்பை நிறுத்தி Xbox கட்டுப்பாட்டகத்திற்குத் திரும்பு"
+
+#: src/xenia/app/emulator_window.cc:1424
+msgid "&Devices"
+msgstr "சாதனங்கள்(&D)"
+
+#: src/xenia/app/emulator_window.cc:1611
+#: src/xenia/app/emulator_window.cc:1612
+msgid "Camera"
+msgstr "கேமரா"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s"
+msgstr "கேமரா: %s"
+
+#: src/xenia/app/emulator_window.cc:565
+msgid "Camera: %s (not connected)"
+msgstr "கேமரா: %s (இணைக்கப்படவில்லை)"
+
+#: src/xenia/app/emulator_window.cc:562
+msgid "Camera: None"
+msgstr "கேமரா: எதுவுமில்லை"
+
+#: src/xenia/app/emulator_window.cc:544
+msgid "Default"
+msgstr "இயல்பு"
