@@ -118,11 +118,10 @@
 
 // RelayStore's kDeletionKind, NIP-09 deletion requests.
 const DELETION_KIND = 5;
-// RelayStore's kRecordKind, the records of who rated a post and of what
-// players added to a tally.
+// RelayStore's kRecordKind, the records of who rated a post and of the total
+// of a tally.
 const RECORD_KIND = 33536;
-// How many hex digits a record names each rater by, and each player who added
-// to a tally and their count.
+// How many hex digits a record names each rater by.
 const RATER = 16;
 const MAX_WORD = 32;
 const RECENT = 50;
@@ -139,8 +138,8 @@ const TOPICS = {
 // Frpg2Server's kDeaths and kAwestones.
 const TALLIES = {
   "465307E4": {
-    deaths: "player deaths",
-    awestones: "Awestones offered",
+    "total deaths": "player deaths",
+    "total awestones": "Awestones offered",
   },
 };
 // What each title calls its areas. Dark Souls II's are from ds3os (MIT).
@@ -185,8 +184,8 @@ const posts = new Map();
 const deletions = new Map();
 // Who rated each post, by its event ID, of every version of its record.
 const raters = new Map();
-// What each player added to each tally, by title and then the tally's name,
-// the most any version of its record holds.
+// The total of each tally by its name, the most any version of its record
+// holds.
 const tallies = new Map();
 // The IDs of the posts each relay holds.
 const held = new Map(RELAYS.map((url) => [url, new Set()]));
@@ -219,23 +218,15 @@ function received(event, relay) {
   }
 }
 
-// Notes what |event| records players added to a tally.
+// Notes the total |event| records of a tally.
 function tallied(event) {
   const d = tag(event, "d")?.[1];
   const t = tag(event, "t")?.[1];
   if (t !== selected || !Object.hasOwn(TALLIES[t] || {}, d) ||
-      !new RegExp(`^([0-9a-f]{${2 * RATER}})*$`).test(event.content)) {
+      !/^[0-9]{1,20}$/.test(event.content)) {
     return;
   }
-  const title = tallies.get(t) || new Map();
-  const counts = title.get(d) || new Map();
-  for (let at = 0; at < event.content.length; at += 2 * RATER) {
-    const who = event.content.slice(at, at + RATER);
-    const count = parseInt(event.content.slice(at + RATER, at + 2 * RATER), 16);
-    counts.set(who, Math.max(counts.get(who) || 0, count));
-  }
-  title.set(d, counts);
-  tallies.set(t, title);
+  tallies.set(d, Math.max(tallies.get(d) || 0, Number(event.content)));
   scheduleRender();
 }
 
@@ -502,8 +493,7 @@ function renderPlaying(page, playing) {
   page.append(...section(heading, element));
 }
 
-// What every player of the title added to each of its tallies, such as
-// deaths.
+// The totals of the title's tallies, such as of every player's deaths.
 function renderWorld(page) {
   const labels = Object.entries(TALLIES[selected] || {});
   if (!labels.length) {
@@ -512,10 +502,7 @@ function renderWorld(page) {
   const element = document.createElement("div");
   element.className = "summary";
   for (const [name, label] of labels) {
-    const counts = tallies.get(selected)?.get(name);
-    element.append(stat(counts ? [...counts.values()].reduce((a, b) => a + b, 0)
-                               : loading() ? "–" : 0,
-                        label));
+    element.append(stat(tallies.get(name) ?? (loading() ? "–" : 0), label));
   }
   page.append(...section("World state", element));
 }

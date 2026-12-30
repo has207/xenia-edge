@@ -33,8 +33,7 @@ namespace {
 constexpr size_t kMaxTag = 64;
 // Labels (NIP-32) the posts that show their author still plays.
 constexpr std::string_view kPlaying = "playing";
-// Records name raters, and authors of tallies and what they added, in this
-// many bytes.
+// Records name raters in this many bytes.
 constexpr size_t kNumberSize = 8;
 
 int64_t Now() {
@@ -73,7 +72,7 @@ std::optional<std::vector<uint8_t>> Shown(const nostr::Event& event) {
   return shown;
 }
 
-// The number a record holds in the first bytes of |bytes|.
+// The rater the first bytes of |bytes| name.
 uint64_t Number(std::span<const uint8_t> bytes) {
   uint64_t number = 0;
   for (size_t i = 0; i < kNumberSize; ++i) {
@@ -82,44 +81,31 @@ uint64_t Number(std::span<const uint8_t> bytes) {
   return number;
 }
 
-// The numbers |hex| holds, nullopt when it isn't hex of whole numbers.
-std::optional<std::vector<uint64_t>> ReadNumbers(std::string_view hex) {
+// The raters |hex| names, nullopt when it isn't hex of whole names.
+std::optional<std::set<uint64_t>> ReadRaters(std::string_view hex) {
   if (hex.size() % (2 * kNumberSize)) {
     return std::nullopt;
   }
-  std::vector<uint64_t> numbers;
+  std::set<uint64_t> raters;
   for (size_t at = 0; at < hex.size(); at += 2 * kNumberSize) {
     std::array<uint8_t, kNumberSize> bytes;
     if (!nostr::FromHex(hex.substr(at, 2 * kNumberSize), bytes)) {
       return std::nullopt;
     }
-    numbers.push_back(Number(bytes));
+    raters.insert(Number(bytes));
   }
-  return numbers;
+  return raters;
 }
 
-// The raters |hex| names, nullopt when it isn't hex of whole names.
-std::optional<std::set<uint64_t>> ReadRaters(std::string_view hex) {
-  const auto numbers = ReadNumbers(hex);
-  if (!numbers) {
+// The total |text| holds, nullopt when it isn't a number.
+std::optional<uint64_t> ReadTotal(std::string_view text) {
+  uint64_t total = 0;
+  const char* const end = text.data() + text.size();
+  const auto [read, error] = std::from_chars(text.data(), end, total);
+  if (error != std::errc() || read != end) {
     return std::nullopt;
   }
-  return std::set<uint64_t>(numbers->begin(), numbers->end());
-}
-
-// What each author |hex| names added to a tally, nullopt when it isn't hex of
-// names, each followed by its count.
-std::optional<std::map<uint64_t, uint64_t>> ReadCounts(std::string_view hex) {
-  const auto numbers = ReadNumbers(hex);
-  if (!numbers || numbers->size() % 2) {
-    return std::nullopt;
-  }
-  std::map<uint64_t, uint64_t> counts;
-  for (size_t i = 0; i < numbers->size(); i += 2) {
-    uint64_t& count = counts[(*numbers)[i]];
-    count = std::max(count, (*numbers)[i + 1]);
-  }
-  return counts;
+  return total;
 }
 
 // |a| + |b|, or the most a count holds if that's more.
@@ -182,10 +168,10 @@ struct RelayStore::State {
     int64_t created_at = 0;
     std::set<uint64_t> raters;
   };
-  // What each author added to a tally, as far as the relays told.
+  // The total of a tally, as far as the relays told.
   struct Tally {
     int64_t created_at = 0;
-    std::map<uint64_t, uint64_t> counts;
+    uint64_t total = 0;
   };
   // What the relays sent of a search so far.
   struct Searching {
@@ -199,7 +185,7 @@ struct RelayStore::State {
     std::map<nostr::EventId, Record> records;
     // The tally it asks for, if any, and what the relays hold of it.
     std::string tally_name;
-    Tally tally;
+    std::optional<Tally> tally;
     // How many of the newest posts it finds, all of them when 0.
     size_t limit = 0;
     // Whether it asks which of the posts it found their authors took back
@@ -354,16 +340,14 @@ struct RelayStore::State {
     return event;
   }
 
-  // The record of what each author added to |name|.
+  // The record of the total of |name|.
   nostr::Event TallyEvent(std::string_view name, const Tally& tally,
                           const nostr::Keys& keys) const {
     nostr::Event event;
     event.created_at = tally.created_at;
     event.kind = kRecordKind;
     event.tags = {{"d", std::string(name)}, {"t", title}};
-    for (const auto& [author, count] : tally.counts) {
-      event.content += NumberHex(author) + NumberHex(count);
-    }
+    event.content = std::to_string(tally.total);
     nostr::Sign(event, keys);
     return event;
   }
@@ -426,21 +410,22 @@ struct RelayStore::State {
       return std::nullopt;
     }
     const auto keys = TallyKeys(name);
-    auto counts = ReadCounts(event.content);
-    if (!keys || keys->public_key() != event.pubkey || !counts) {
+    const auto total = ReadTotal(event.content);
+    if (!keys || keys->public_key() != event.pubkey || !total) {
       return std::nullopt;
     }
-    return Tally{event.created_at, std::move(*counts)};
+    return Tally{event.created_at, *total};
   }
 
-  // Each author's count is the highest any version of the record holds, as
-  // one only grows.
-  static void Merge(Tally& into, const Tally& from) {
-    into.created_at = std::max(into.created_at, from.created_at);
-    for (const auto& [author, count] : from.counts) {
-      uint64_t& kept = into.counts[author];
-      kept = std::max(kept, count);
+  // The total is the highest any version of the record holds, as it only
+  // grows.
+  static void Merge(std::optional<Tally>& into, const Tally& from) {
+    if (!into) {
+      into = from;
+      return;
     }
+    into->created_at = std::max(into->created_at, from.created_at);
+    into->total = std::max(into->total, from.total);
   }
 
   // What |search| asks the relays for first: its posts.
@@ -557,16 +542,21 @@ struct RelayStore::State {
     return id;
   }
 
+  // Whether every connected relay sent all it holds for |search|. Under the
+  // lock.
+  bool Heard(const Searching& search) const {
+    return !search.ended.empty() &&
+           search.ended.size() >= config.relays->connected();
+  }
+
   // Whether |search| may still hear of more. Under the lock.
   bool Waiting(const Searching& search) const {
     const auto elapsed = std::chrono::steady_clock::now() - search.started;
-    const bool heard = !search.ended.empty() &&
-                       search.ended.size() >= config.relays->connected();
     // The relays had that long to connect before it found the posts.
     const auto least =
         search.checking ? std::chrono::milliseconds(0) : config.min_search;
     return search.subscription && elapsed < config.max_search &&
-           !(elapsed >= least && heard);
+           !(elapsed >= least && Heard(search));
   }
 
   // Ends the searches no one waits for that are done, unless they go on to
@@ -986,29 +976,23 @@ std::optional<std::vector<RelayStore::Post>> RelayStore::Found(SearchId id) {
   return found;
 }
 
-bool RelayStore::Add(std::string_view author, std::string_view tally,
-                     uint64_t count) {
-  const nostr::Keys* keys = state_->Author(author);
-  if (!keys) {
-    return false;
-  }
-  const uint64_t adder = Number(nostr::Derive(
-      keys->public_key(), fmt::format("xenia relay store tally {}", tally)));
+void RelayStore::Add(std::string_view tally, uint64_t count) {
   std::lock_guard lock(state_->mutex);
   state_->BeginTally(
-      tally, [state = state_.get(), name = std::string(tally), adder, count](
+      tally, [state = state_.get(), name = std::string(tally), count](
                  const State::Searching& search, std::vector<Post>) {
         const auto keys = state->TallyKeys(name);
-        if (!keys) {
+        // A relay that hasn't answered may hold a total, which starting from
+        // nothing would replace.
+        if (!keys || (!search.tally && !state->Heard(search))) {
           return;
         }
-        State::Tally tally = search.tally;
-        tally.counts[adder] = SaturatingAdd(tally.counts[adder], count);
+        State::Tally tally = search.tally.value_or(State::Tally{});
+        tally.total = SaturatingAdd(tally.total, count);
         // Newer than any version seen, so relays keep it instead.
         tally.created_at = std::max(Now(), tally.created_at + 1);
         state->config.relays->Publish(state->TallyEvent(name, tally, *keys));
       });
-  return true;
 }
 
 RelayStore::SearchId RelayStore::Count(std::string_view tally) {
@@ -1019,9 +1003,7 @@ RelayStore::SearchId RelayStore::Count(std::string_view tally) {
 std::optional<uint64_t> RelayStore::Counted(SearchId id) {
   uint64_t total = 0;
   if (!state_->End(id, [&](const State::Searching& search) {
-        for (const auto& [author, count] : search.tally.counts) {
-          total = SaturatingAdd(total, count);
-        }
+        total = search.tally ? search.tally->total : 0;
       })) {
     return std::nullopt;
   }

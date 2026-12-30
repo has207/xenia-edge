@@ -68,10 +68,11 @@ nostr::Filter PlayingFilter();
 // every copy of the title can sign, so anyone can add to it, and that its
 // author takes back with it. Records name the post, which searches find them
 // by, and its author, who hears of them as they come. A tally, such as of the
-// title's deaths, is a record of what each author added to it, which every copy
-// of the title can sign too. Notices go from one author to another as they
-// play, or to all in an area, sealed like posts. It keeps nothing the relays
-// hold, each search asks them again. Methods are thread safe.
+// title's deaths, is a record of its total, which every copy of the title can
+// sign too. Of what's added to one at about the same time, only the last may
+// count. Notices go from one author to another as they play, or to all in an
+// area, sealed like posts. It keeps nothing the relays hold, each search asks
+// them again. Methods are thread safe.
 class RelayStore {
  public:
   struct Config {
@@ -187,13 +188,12 @@ class RelayStore {
   SearchId Start(const Search& search);
   // Nullopt until search |id| ends. Then what the relays sent, once.
   std::optional<std::vector<Post>> Found(SearchId id);
-  // Adds |count| to what |author| added to |tally|, on top of what the relays
-  // hold. False when they have no secret.
-  bool Add(std::string_view author, std::string_view tally, uint64_t count);
+  // Adds |count| to the total of |tally| the relays hold.
+  void Add(std::string_view tally, uint64_t count);
   // Asks the relays for |tally|.
   SearchId Count(std::string_view tally);
-  // Nullopt until search |id| ends as Found's do. Then the sum of what every
-  // author added to its tally, once.
+  // Nullopt until search |id| ends as Found's do. Then the total of its tally,
+  // once.
   std::optional<uint64_t> Counted(SearchId id);
 
  private:

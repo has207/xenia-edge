@@ -2305,10 +2305,7 @@ TEST_CASE("Frpg2 server ranks characters by what they offered",
   uint64_t total = 0;
   for (const nostr::Event& event : relay.events()) {
     if (event.kind == kRecordKind) {
-      total = 0;
-      for (size_t at = 16; at + 16 <= event.content.size(); at += 32) {
-        total += std::stoull(event.content.substr(at, 16), nullptr, 16);
-      }
+      total = std::stoull(event.content);
     }
   }
   CHECK(total == 5);

@@ -152,12 +152,12 @@ constexpr std::string_view kPlayers = "player";
 constexpr std::string_view kVisitors = "visitor";
 constexpr std::string_view kMatches = "match";
 // The tally of every player's deaths.
-constexpr std::string_view kDeaths = "deaths";
+constexpr std::string_view kDeaths = "total deaths";
 // How many Awestones each character offered in all, posted again as they
 // offer more.
 constexpr std::string_view kOfferings = "offering";
 // The tally of every Awestone offered.
-constexpr std::string_view kAwestones = "awestones";
+constexpr std::string_view kAwestones = "total awestones";
 // What a server sends another's player.
 constexpr std::string_view kInvasion = "invasion";
 constexpr std::string_view kRefusal = "refusal";
@@ -1177,16 +1177,16 @@ void Frpg2Server::Answer(Link& link, const ReliableRequest& request) {
     case kNotifyDeath:
       XELOGI("Title server: the player died in area {}",
              Value(request.body, 1));
-      if (store_ && link.player) {
-        store_->Add(link.player->xuid, kDeaths, 1);
+      if (store_) {
+        store_->Add(kDeaths, 1);
       }
       Reply(link, request, {});
       break;
     case kNotifyOfflineDeathCount: {
       const uint64_t count = Value(request.body, 1);
       XELOGI("Title server: the player's offline deaths came to {}", count);
-      if (store_ && link.player && count) {
-        store_->Add(link.player->xuid, kDeaths, count);
+      if (store_ && count) {
+        store_->Add(kDeaths, count);
       }
       Reply(link, request, {});
       break;
@@ -1977,7 +1977,7 @@ void Frpg2Server::AnswerFound(Link& link, const ReliableRequest& request,
             OfferingsData({PlayerId(link.player->xuid), link.player->xuid,
                            character, uint32_t(score),
                            Bytes(request.body, 3)}));
-        store_->Add(link.player->xuid, kAwestones, count);
+        store_->Add(kAwestones, count);
       }
       break;
     }

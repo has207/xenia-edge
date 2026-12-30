@@ -244,31 +244,19 @@ nostr::Keys TallyKeys(std::string_view tally) {
       AsBytes(kSecret), fmt::format("xenia relay store tally {}", tally)));
 }
 
-// How the record of |tally| names |author|.
-std::string Adder(std::string_view author, std::string_view tally = "deaths") {
-  const auto name =
-      nostr::Derive(AuthorKeys(author).public_key(),
-                    fmt::format("xenia relay store tally {}", tally));
-  return nostr::ToHex(std::span(name).first(8));
-}
-
-// A record of tally "deaths" holding |counts| of the authors named.
-nostr::Event TallyRecord(
-    const std::vector<std::pair<std::string, uint64_t>>& counts,
-    int64_t created_at, const nostr::Keys& keys,
-    std::string_view title = "ABCD1234") {
+// A record of tally "deaths" holding |total|.
+nostr::Event TallyRecord(std::string_view total, int64_t created_at,
+                         const nostr::Keys& keys) {
   nostr::Event event;
   event.created_at = created_at;
   event.kind = kRecordKind;
-  event.tags = {{"d", "deaths"}, {"t", std::string(title)}};
-  for (const auto& [adder, count] : counts) {
-    event.content += adder + fmt::format("{:016x}", count);
-  }
+  event.tags = {{"d", "deaths"}, {"t", "ABCD1234"}};
+  event.content = total;
   nostr::Sign(event, keys);
   return event;
 }
 
-// What every author added to |tally| as |store| finds it.
+// The total of |tally| as |store| finds it.
 uint64_t Total(RelayStore& store, std::string_view tally = "deaths") {
   const RelayStore::SearchId id = store.Count(tally);
   std::optional<uint64_t> total;
@@ -951,17 +939,16 @@ TEST_CASE("Relay stores take back a post's ratings with it",
   CHECK(!Ratings(b, post->id));
 }
 
-TEST_CASE("Relay stores add up what each author added to a tally",
-          "[net][title_servers]") {
+TEST_CASE("Relay stores add to a tally's total", "[net][title_servers]") {
   FakeRelay relay;
   relay.Store();
   RelayStore a(Fast(relay));
   RelayStore b(Fast(relay));
-  CHECK(a.Add("player 1", "deaths", 1));
+  a.Add("deaths", 1);
   REQUIRE(WaitFor([&] { return relay.events().size() == 1; }));
-  CHECK(a.Add("player 1", "deaths", 2));
+  a.Add("deaths", 2);
   REQUIRE(WaitFor([&] { return relay.events().size() == 2; }));
-  CHECK(b.Add("player 2", "deaths", 4));
+  b.Add("deaths", 4);
   REQUIRE(WaitFor([&] { return relay.events().size() == 3; }));
   CHECK(Total(a) == 7);
   CHECK(Total(b) == 7);
@@ -976,34 +963,68 @@ TEST_CASE("Relay stores add up what each author added to a tally",
   CHECK(*Tag(record, "d") == "deaths");
   REQUIRE(Tag(record, "t"));
   CHECK(*Tag(record, "t") == "ABCD1234");
-  CHECK(record.content.size() == 4 * 16);
-  CHECK(record.content.find(Adder("player 1") + fmt::format("{:016x}", 3)) !=
-        std::string::npos);
-  CHECK(record.content.find(Adder("player 2") + fmt::format("{:016x}", 4)) !=
-        std::string::npos);
+  CHECK(record.content == "7");
 }
 
-TEST_CASE("Relay stores count each author's highest count in a tally's records",
+TEST_CASE("Relay stores take the highest total of a tally's records",
           "[net][title_servers]") {
+  const nostr::Keys keys = TallyKeys("deaths");
   FakeRelay relay;
   relay.Store();
   // Versions of its record that different relays kept.
-  relay.AddStored(nostr::EventJson(TallyRecord(
-      {{Adder("a"), 5}, {Adder("b"), 1}}, Now() - 20, TallyKeys("deaths"))));
-  relay.AddStored(nostr::EventJson(TallyRecord(
-      {{Adder("a"), 3}, {Adder("b"), 2}}, Now() - 10, TallyKeys("deaths"))));
+  const int64_t newest = Now() + 30;
+  relay.AddStored(nostr::EventJson(TallyRecord("7", Now() - 20, keys)));
+  relay.AddStored(nostr::EventJson(TallyRecord("5", newest, keys)));
+  // Not those that hold no total.
+  for (const std::string_view total :
+       {"", "-1", "100 ", "1e9", "99999999999999999999"}) {
+    relay.AddStored(nostr::EventJson(TallyRecord(total, Now(), keys)));
+  }
   // Nor signed with another key.
-  relay.AddStored(nostr::EventJson(
-      TallyRecord({{Adder("c"), 100}}, Now(), nostr::Keys::Generate())));
-  relay.AddStored(nostr::EventJson(
-      TallyRecord({{Adder("c"), 100}}, Now(), TallyKeys("kills"))));
+  relay.AddStored(
+      nostr::EventJson(TallyRecord("100", Now(), nostr::Keys::Generate())));
+  relay.AddStored(
+      nostr::EventJson(TallyRecord("100", Now(), TallyKeys("kills"))));
   RelayStore store(Fast(relay));
   CHECK(Total(store) == 7);
-  // Adding to them.
-  CHECK(store.Add("b", "deaths", 1));
+  // Adding to it replaces them all.
+  store.Add("deaths", 1);
   REQUIRE(WaitFor([&] { return relay.events().size() == 1; }));
-  CHECK(relay.events()[0].created_at > Now() - 10);
+  CHECK(relay.events()[0].content == "8");
+  CHECK(relay.events()[0].created_at > newest);
   CHECK(Total(store) == 8);
+}
+
+TEST_CASE("Relay stores don't start a tally over before every relay answers",
+          "[net][title_servers]") {
+  FakeRelay empty;
+  empty.Store();
+  FakeRelay holding;
+  holding.Store();
+  holding.AddStored(
+      nostr::EventJson(TallyRecord("7", Now() - 20, TallyKeys("deaths"))));
+  holding.Delay(1s);
+  RelayStore::Config config = Fast(empty);
+  config.relays = Pool({empty.url(), holding.url()});
+  config.max_search = 200ms;
+  const auto relays = config.relays;
+  RelayStore store(std::move(config));
+  REQUIRE(WaitFor([&] { return relays->connected() == 2; }));
+  store.Add("deaths", 1);
+  std::this_thread::sleep_for(500ms);
+  CHECK(empty.events().empty());
+  CHECK(holding.events().empty());
+
+  holding.Delay(0ms);
+  store.Add("deaths", 1);
+  REQUIRE(WaitFor([&] { return empty.events().size() == 1; }));
+  CHECK(empty.events()[0].content == "8");
+
+  // One that holds it is enough to add to it.
+  holding.Delay(1s);
+  store.Add("deaths", 1);
+  REQUIRE(WaitFor([&] { return empty.events().size() == 2; }));
+  CHECK(empty.events()[1].content == "9");
 }
 
 TEST_CASE("Relay stores count tallies up to the most they can hold",
@@ -1011,18 +1032,12 @@ TEST_CASE("Relay stores count tallies up to the most they can hold",
   constexpr uint64_t kMost = std::numeric_limits<uint64_t>::max();
   FakeRelay relay;
   relay.Store();
-  RelayStore a(Fast(relay));
-  RelayStore b(Fast(relay));
-  CHECK(a.Add("player 1", "deaths", kMost - 1));
+  RelayStore store(Fast(relay));
+  store.Add("deaths", kMost - 1);
   REQUIRE(WaitFor([&] { return relay.events().size() == 1; }));
-  CHECK(b.Add("player 2", "deaths", 5));
+  store.Add("deaths", 5);
   REQUIRE(WaitFor([&] { return relay.events().size() == 2; }));
-  CHECK(Total(a) == kMost);
-  CHECK(a.Add("player 1", "deaths", 5));
-  REQUIRE(WaitFor([&] { return relay.events().size() == 3; }));
-  CHECK(relay.events()[2].content.find(Adder("player 1") +
-                                       fmt::format("{:016x}", kMost)) !=
-        std::string::npos);
+  CHECK(Total(store) == kMost);
 }
 
 TEST_CASE("Relay stores pass notices to the authors they're for",
