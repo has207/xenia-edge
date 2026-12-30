@@ -22,6 +22,7 @@
 #include "xenia/base/profiling.h"
 #include "xenia/helper/sdl/sdl_microphone.h"
 #include "xenia/helper/sdl/sdl_speaker.h"
+#include "xenia/kernel/host_devices.h"
 #include "xenia/kernel/kernel_state.h"
 
 DEFINE_transient_string(
@@ -30,11 +31,13 @@ DEFINE_transient_string(
     "Other players in a game's voice chat hear what it records. Empty for "
     "none. Games see a headset while this or headset_output is set.",
     "Voice Chat");
-DEFINE_string(headset_output, "",
+DEFINE_string(headset_output, "default",
               "Name of the playback device the voice chat headset plays other "
-              "players on. Empty for none. Games see a headset while this or "
-              "headset_microphone is set.",
+              "players on, or \"default\" for the one games play on. Empty for "
+              "none. Games see a headset while this or headset_microphone is "
+              "set.",
               "Voice Chat");
+UPDATE_from_string(headset_output, 2026, 12, 30, 15, "");
 
 namespace xe {
 namespace kernel {
@@ -233,7 +236,9 @@ bool VoiceHeadset::IsPluggedIn() {
         devices.recording = microphone_->FindDevice(microphone_name);
       }
       if (!output_name.empty()) {
-        devices.playback = speaker_->FindDevice(output_name);
+        devices.playback = output_name == kDefaultHostDevice
+                               ? speaker_->FindDefaultDevice()
+                               : speaker_->FindDevice(output_name);
       }
       // Unplugged if either one set is missing, like a whole headset.
       devices.plugged_in = (microphone_name.empty() || devices.recording) &&

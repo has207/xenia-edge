@@ -31,6 +31,9 @@ class SDLSpeaker {
 
   // Zero if it isn't connected. A device gets a new ID each time it connects.
   SDL_AudioDeviceID FindDevice(const std::string& device_name);
+  // Zero if there are no devices. What plays on it moves along when another
+  // device becomes the default.
+  SDL_AudioDeviceID FindDefaultDevice();
 
   // |on_samples_needed| runs on a host thread each time the device is about to
   // take samples, until Close returns. The device plays silence while none are

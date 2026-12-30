@@ -35,6 +35,12 @@ SDL_AudioDeviceID SDLSpeaker::FindDevice(const std::string& device_name) {
   return SDLHelper::FindAudioDevice(false, device_name);
 }
 
+SDL_AudioDeviceID SDLSpeaker::FindDefaultDevice() {
+  return SDLHelper::GetAudioDeviceNames(false).empty()
+             ? 0
+             : SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
+}
+
 bool SDLSpeaker::Open(SDL_AudioDeviceID device, uint32_t sample_rate,
                       std::function<void()> on_samples_needed) {
   Close();

@@ -535,10 +535,16 @@ wxString SlotDeviceNames(
   return names;
 }
 
+wxString HostDeviceName(const kernel::HostDeviceChoice& choice) {
+  return choice.name == kernel::kDefaultHostDevice
+             ? _("Default")
+             : wxString::FromUTF8(choice.name);
+}
+
 // What's selected for |device| and whether it's connected.
 wxString HostDeviceLabel(kernel::HostDevice device,
                          const kernel::HostDeviceChoice& selected) {
-  const wxString name = wxString::FromUTF8(selected.name);
+  const wxString name = HostDeviceName(selected);
   if (device == kernel::HostDevice::kHeadsetOutput) {
     if (name.empty()) {
       return _("Output: None");
@@ -560,6 +566,9 @@ wxString HostDeviceLabel(kernel::HostDevice device,
 std::string GuideHostDeviceName(const kernel::HostDeviceChoice& choice) {
   if (choice.name.empty()) {
     return "None";
+  }
+  if (choice.name == kernel::kDefaultHostDevice) {
+    return "Default";
   }
   return choice.connected ? choice.name : choice.name + " (not connected)";
 }
@@ -4034,7 +4043,7 @@ void EmulatorWindow::PopulateHostDeviceMenu(ui::MenuItem* parent,
   for (const auto& choice : emulator_->host_devices()->GetChoices(device)) {
     wxString label = _("None");
     if (!choice.name.empty()) {
-      label = wxControl::EscapeMnemonics(wxString::FromUTF8(choice.name));
+      label = wxControl::EscapeMnemonics(HostDeviceName(choice));
       if (!choice.connected) {
         label = wxString::Format(_("%s (not connected)"), label);
       }

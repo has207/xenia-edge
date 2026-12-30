@@ -98,8 +98,12 @@ std::vector<std::string> HostDevices::GetConnectedNames(HostDevice device) {
     audio_initialized_ = true;
     SDL_AddEventWatch(SDLEventWatch, this);
   }
-  return helper::sdl::SDLHelper::GetAudioDeviceNames(
-      device != HostDevice::kHeadsetOutput);
+  const bool is_output = device == HostDevice::kHeadsetOutput;
+  auto names = helper::sdl::SDLHelper::GetAudioDeviceNames(!is_output);
+  if (is_output && !names.empty()) {
+    names.insert(names.begin(), kDefaultHostDevice);
+  }
+  return names;
 }
 
 bool HostDevices::SDLEventWatch(void* userdata, SDL_Event* event) {

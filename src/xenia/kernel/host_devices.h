@@ -28,6 +28,9 @@ enum class HostDevice {
   kUsbMicrophone,
 };
 
+// The headset output's name for the device the title's own audio plays on.
+inline constexpr char kDefaultHostDevice[] = "default";
+
 // The device a saved setting selects a host audio device for, if it's one of
 // those.
 inline std::optional<HostDevice> FindHostDevice(std::string_view setting) {
