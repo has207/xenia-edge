@@ -10,7 +10,6 @@
 #ifndef XENIA_UI_GAME_LIST_PANEL_WX_H_
 #define XENIA_UI_GAME_LIST_PANEL_WX_H_
 
-#include <array>
 #include <cstdint>
 #include <ctime>
 #include <filesystem>
@@ -25,7 +24,6 @@
 #include <wx/srchctrl.h>
 #include <wx/timer.h>
 
-#include "xenia/app/game_compat_db.h"
 #include "xenia/app/game_library.h"
 #include "xenia/ui/game_grid_wx.h"
 #include "xenia/ui/game_info_panel_wx.h"
@@ -42,7 +40,7 @@ class EmulatorWindow;
 class GameListPanel : public wxPanel {
  public:
   // Card grids have no column headers, so the order comes from a picker.
-  enum class SortKey { kLastPlayed, kTitle, kStatus, kPlayersOnline };
+  enum class SortKey { kLastPlayed, kTitle, kPlayersOnline };
 
   using LaunchCallback = std::function<void(const std::filesystem::path&)>;
 
@@ -63,9 +61,9 @@ class GameListPanel : public wxPanel {
   // Launches the selected title via the launch callback (if one is wired).
   void ActivateSelected();
   void FocusSearch();
-  // Live sessions over the internet by title ID, none while they aren't
+  // Players in sessions over the internet by title ID, none while they aren't
   // counted.
-  void SetOnline(std::optional<std::map<uint32_t, OnlineCount>> online);
+  void SetOnline(std::optional<std::map<uint32_t, uint32_t>> online);
 
  private:
   struct Disc {
@@ -82,8 +80,7 @@ class GameListPanel : public wxPanel {
     std::filesystem::path path;
     std::vector<Disc> discs;
     time_t last_run_time = 0;
-    uint32_t peak_players = 0;
-    // Art with the compat badge burned in, at card size. Built on demand.
+    // Art at card size. Built on demand.
     wxBitmap card;
     uint32_t achievements_total = 0;
     uint32_t achievements_unlocked = 0;
@@ -95,10 +92,8 @@ class GameListPanel : public wxPanel {
 
   // Selected entry, or nullptr if none.
   const Entry* SelectedEntry() const;
-  // Raises the library's peak players of the titles that beat theirs.
-  void RecordPeakPlayers();
-  // None while sessions aren't counted.
-  std::optional<OnlineCount> OnlineFor(uint32_t title_id) const;
+  // The title's players online, none while they aren't counted.
+  std::optional<uint32_t> OnlineFor(uint32_t title_id) const;
   // The player count on a card, empty for a title nobody plays online.
   wxString OnlineBadge(uint32_t title_id) const;
 
@@ -124,12 +119,8 @@ class GameListPanel : public wxPanel {
   // Writes the sort key and direction to the wx config.
   void SaveSort();
   void OnSortChanged();
-  // Compat DB state for `e`, optimistically upgraded by the user's local
-  // achievement progress (10%+ promotes Unknown to Gameplay; 80%+ promotes
-  // anything to Playable).
-  CompatState GetEntryCompatState(const Entry& e) const;
   void SortEntries();
-  // Card art at card_size_ with the compat badge composited into a corner.
+  // Card art at card_size_.
   wxBitmap MakeCard(const Entry& entry) const;
   // Square icon cards, or cards in the covers' shape once a game has one.
   void SetCardLayout(bool cover_cards);
@@ -168,7 +159,7 @@ class GameListPanel : public wxPanel {
   LibraryKey selected_key_;
   std::vector<Entry> entries_;
   std::vector<size_t> visible_indices_;
-  std::optional<std::map<uint32_t, OnlineCount>> online_;
+  std::optional<std::map<uint32_t, uint32_t>> online_;
   LaunchCallback launch_cb_;
   std::string filter_lower_;
   // The visible row ProcessIconChunk makes the next card for, the row count
@@ -178,7 +169,6 @@ class GameListPanel : public wxPanel {
   wxSize card_size_;
   bool cover_cards_ = false;
   wxBitmap not_played_placeholder_;
-  std::array<wxBitmap, 5> compat_balls_;
 };
 
 }  // namespace app

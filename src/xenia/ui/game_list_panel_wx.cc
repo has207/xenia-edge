@@ -11,8 +11,6 @@
 
 #include <algorithm>
 #include <cctype>
-#include <cmath>
-#include <cstring>
 #include <ctime>
 #include <unordered_map>
 
@@ -23,7 +21,6 @@
 #include <wx/dcmemory.h>
 #include <wx/filedlg.h>
 #include <wx/font.h>
-#include <wx/image.h>
 #include <wx/menu.h>
 #include <wx/msgdlg.h>
 #include <wx/settings.h>
@@ -32,7 +29,6 @@
 #include <wx/stattext.h>
 
 #include "xenia/app/emulator_window.h"
-#include "xenia/app/game_compat_db.h"
 #include "xenia/base/chrono.h"
 #include "xenia/base/chrono_steady_cast.h"
 #include "xenia/base/filesystem.h"
@@ -43,7 +39,6 @@
 #include "xenia/kernel/xam/user_profile.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xdbf/gpd_info_profile.h"
-#include "xenia/ui/compat_display_wx.h"
 #include "xenia/ui/icon_decode.h"
 
 namespace xe {
@@ -92,7 +87,6 @@ constexpr SortOption kSortOptions[] = {
     {GameListPanel::SortKey::kLastPlayed, "last_played",
      wxTRANSLATE("Last Played"), true},
     {GameListPanel::SortKey::kTitle, "title", wxTRANSLATE("Title"), false},
-    {GameListPanel::SortKey::kStatus, "status", wxTRANSLATE("Status"), false},
     {GameListPanel::SortKey::kPlayersOnline, "players_online",
      wxTRANSLATE("Players Online"), true},
 };
@@ -102,35 +96,6 @@ std::string ToLower(std::string_view s) {
   std::transform(out.begin(), out.end(), out.begin(),
                  [](unsigned char c) { return std::tolower(c); });
   return out;
-}
-
-// Antialiased filled circle used as the compatibility badge on a card.
-wxBitmap MakeCompatBall(CompatState state, int size_px) {
-  const float radius = size_px * 0.42f;
-  wxColour color = CompatColor(state);
-  wxImage image(size_px, size_px);
-  image.SetAlpha();
-  unsigned char* rgb = image.GetData();
-  unsigned char* alpha = image.GetAlpha();
-  std::memset(alpha, 0, static_cast<size_t>(size_px) * size_px);
-  const float cx = size_px * 0.5f;
-  const float cy = size_px * 0.5f;
-  for (int y = 0; y < size_px; ++y) {
-    for (int x = 0; x < size_px; ++x) {
-      float dx = x + 0.5f - cx;
-      float dy = y + 0.5f - cy;
-      float d = std::sqrt(dx * dx + dy * dy);
-      float a = std::clamp(radius - d + 0.5f, 0.0f, 1.0f);
-      if (a > 0.0f) {
-        size_t pi = (static_cast<size_t>(y) * size_px + x) * 3;
-        rgb[pi + 0] = color.Red();
-        rgb[pi + 1] = color.Green();
-        rgb[pi + 2] = color.Blue();
-        alpha[y * size_px + x] = static_cast<unsigned char>(a * 255.0f + 0.5f);
-      }
-    }
-  }
-  return wxBitmap(image);
 }
 
 }  // namespace
@@ -165,10 +130,10 @@ GameListPanel::GameListPanel(wxWindow* parent, EmulatorWindow* emulator_window)
       for (size_t i = 0; i < std::size(kSortOptions); ++i) {
         if (name == kSortOptions[i].config_name) {
           sort_index = i;
+          config->Read(kSortDescendingConfigKey, &sort_descending_);
         }
       }
     }
-    config->Read(kSortDescendingConfigKey, &sort_descending_);
   }
   sort_key_ = kSortOptions[sort_index].key;
 
@@ -319,7 +284,6 @@ void GameListPanel::Reload() {
     e.version = g.version;
     e.title_name = g.name;
     e.last_run_time = g.last_played;
-    e.peak_players = g.peak_players;
     e.path = g.paths.empty() ? std::filesystem::path{} : g.default_path().path;
     e.discs.reserve(g.paths.size());
     for (const auto& p : g.paths) {
@@ -459,19 +423,9 @@ wxBitmap GameListPanel::MakeCard(const Entry& entry) const {
         xe::filesystem::ReadAllBytes(library->IconPath(entry.key())),
         card_size_.x, 1.0);
   }
-  wxBitmap card =
-      CenteredOnCard(art.IsOk() ? art.GetBitmap(art.GetDefaultSize())
-                                : not_played_placeholder_,
-                     card_size_);
-
-  wxMemoryDC dc(card);
-  const wxBitmap& ball =
-      compat_balls_[static_cast<size_t>(GetEntryCompatState(entry))];
-  const int inset = std::max(1, card_size_.x / 32);
-  dc.DrawBitmap(ball, card_size_.x - ball.GetWidth() - inset,
-                card_size_.y - ball.GetHeight() - inset, true);
-  dc.SelectObject(wxNullBitmap);
-  return card;
+  return CenteredOnCard(art.IsOk() ? art.GetBitmap(art.GetDefaultSize())
+                                   : not_played_placeholder_,
+                        card_size_);
 }
 
 void GameListPanel::SetCardLayout(bool cover_cards) {
@@ -484,11 +438,6 @@ void GameListPanel::SetCardLayout(bool cover_cards) {
       ui::MakeTextPlaceholder(_("Not\nplayed"), card_size_.x, 1.0)
           .GetBitmap(wxSize(card_size_.x, card_size_.x)),
       card_size_);
-  const int ball_size_px = std::max(FromDIP(10), card_size_.x / 5);
-  for (size_t i = 0; i < compat_balls_.size(); ++i) {
-    compat_balls_[i] =
-        MakeCompatBall(static_cast<CompatState>(i), ball_size_px);
-  }
   grid_->SetCardSize(card_size_);
   grid_->SetPlaceholder(not_played_placeholder_);
 }
@@ -603,7 +552,7 @@ void GameListPanel::RefreshInfoPane() {
   stats.achievements_total = entry->achievements_total;
   stats.gamerscore_earned = entry->gamerscore_earned;
   stats.gamerscore_total = entry->gamerscore_total;
-  info_panel_->ShowTitle(entry->key(), GetEntryCompatState(*entry), stats);
+  info_panel_->ShowTitle(entry->key(), stats);
 }
 
 void GameListPanel::ShowInfoPane(bool show) {
@@ -658,27 +607,6 @@ void GameListPanel::OnSelectionChanged(bool clicked) {
     return;
   }
   RefreshInfoPane();
-}
-
-CompatState GameListPanel::GetEntryCompatState(const Entry& e) const {
-  CompatState base = GetCompatState(e.title_id);
-  // Best of (achievements unlocked %) and (gamerscore earned %).
-  float pct = 0.0f;
-  if (e.achievements_total > 0) {
-    pct = std::max(pct, static_cast<float>(e.achievements_unlocked) /
-                            static_cast<float>(e.achievements_total));
-  }
-  if (e.gamerscore_total > 0) {
-    pct = std::max(pct, static_cast<float>(e.gamerscore_earned) /
-                            static_cast<float>(e.gamerscore_total));
-  }
-  if (pct >= 0.80f) {
-    return CompatState::kPlayable;
-  }
-  if (base == CompatState::kUnknown && pct >= 0.10f) {
-    return CompatState::kGameplay;
-  }
-  return base;
 }
 
 void GameListPanel::OnItemContextMenu(int index) {
@@ -808,9 +736,8 @@ void GameListPanel::FocusSearch() {
   }
 }
 void GameListPanel::SetOnline(
-    std::optional<std::map<uint32_t, OnlineCount>> online) {
+    std::optional<std::map<uint32_t, uint32_t>> online) {
   online_ = std::move(online);
-  RecordPeakPlayers();
   // Both orders fall back on players online.
   if (sort_key_ == SortKey::kPlayersOnline ||
       sort_key_ == SortKey::kLastPlayed) {
@@ -826,39 +753,17 @@ void GameListPanel::SetOnline(
   }
 }
 
-void GameListPanel::RecordPeakPlayers() {
-  auto* library = emulator_window_ ? emulator_window_->game_library() : nullptr;
-  if (!library || !online_) {
-    return;
-  }
-  const Entry* selected = SelectedEntry();
-  for (const auto& [title_id, online] : *online_) {
-    if (!library->RecordPeakPlayers(title_id, online.players)) {
-      continue;
-    }
-    for (auto& entry : entries_) {
-      if (entry.title_id == title_id) {
-        entry.peak_players = std::max(entry.peak_players, online.players);
-      }
-    }
-    if (selected && selected->title_id == title_id) {
-      info_panel_->RefreshPeakPlayers();
-    }
-  }
-}
-
-std::optional<OnlineCount> GameListPanel::OnlineFor(uint32_t title_id) const {
+std::optional<uint32_t> GameListPanel::OnlineFor(uint32_t title_id) const {
   if (!online_) {
     return std::nullopt;
   }
   const auto found = online_->find(title_id);
-  return found != online_->end() ? found->second : OnlineCount();
+  return found != online_->end() ? found->second : 0;
 }
 
 wxString GameListPanel::OnlineBadge(uint32_t title_id) const {
-  const auto online = OnlineFor(title_id);
-  return online && online->players ? wxString::Format("%u", online->players)
-                                   : wxString();
+  const uint32_t players = OnlineFor(title_id).value_or(0);
+  return players ? wxString::Format("%u", players) : wxString();
 }
 
 void GameListPanel::SortEntries() {
@@ -875,25 +780,12 @@ void GameListPanel::SortEntries() {
       const std::string lb = ToLower(b.title_name);
       return la == lb ? false : less_then(la < lb);
     };
-    // Players online now, then games that had players before ahead of those
-    // never seen.
     auto by_online = [&]() {
-      const auto oa = OnlineFor(a.title_id).value_or(OnlineCount());
-      const auto ob = OnlineFor(b.title_id).value_or(OnlineCount());
-      if (oa.players != ob.players) {
-        return less_then(oa.players < ob.players);
-      }
-      return a.peak_players != b.peak_players
-                 ? less_then(a.peak_players < b.peak_players)
-                 : by_title();
+      const uint32_t oa = OnlineFor(a.title_id).value_or(0);
+      const uint32_t ob = OnlineFor(b.title_id).value_or(0);
+      return oa != ob ? less_then(oa < ob) : by_title();
     };
     switch (sort_key_) {
-      case SortKey::kStatus: {
-        // Ascending puts the best (Playable) first.
-        auto sa = static_cast<uint8_t>(GetEntryCompatState(a));
-        auto sb = static_cast<uint8_t>(GetEntryCompatState(b));
-        return sa != sb ? less_then(sa > sb) : by_title();
-      }
       case SortKey::kLastPlayed:
         return a.last_run_time != b.last_run_time
                    ? less_then(a.last_run_time < b.last_run_time)
@@ -957,11 +849,10 @@ void GameListPanel::Repopulate() {
       item.sublabel = wxString::Format(_("(%zu discs)"), e.discs.size());
     }
     item.badge = OnlineBadge(e.title_id);
-    // The card shows a shortened title and a colored dot; spell both out.
+    // The card shows a shortened title; spell it out.
     const wxString version = wxString::FromUTF8(VersionToString(e.version));
-    item.tooltip = item.label + "\n" +
-                   wxString::Format(_("Version: %s"), version) + "\n" +
-                   CompatStateName(GetEntryCompatState(e));
+    item.tooltip =
+        item.label + "\n" + wxString::Format(_("Version: %s"), version);
     if (!e.path.empty()) {
       item.tooltip += "\n" + wxString::FromUTF8(xe::path_to_utf8(e.path));
     }

@@ -299,7 +299,6 @@ class EmulatorWindow {
   void ToggleContextMenu(bool use_cursor_position = true);
   // A Guide menu, which ToggleContextMenu closes while it's open.
   ui::ImGuiContextMenu* CreateGuideMenu();
-  void ShowCompatibility();
   void ShowLiveSessions();
   void ShowFAQ();
   void ShowBuildCommit();

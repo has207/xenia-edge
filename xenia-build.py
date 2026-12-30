@@ -17,13 +17,11 @@ import os
 import re
 from re import fullmatch as re_fullmatch
 import platform
-from shutil import rmtree, copy2, which as shutil_which
+from shutil import rmtree, which as shutil_which
 import subprocess
 import sys
 import stat
 import tarfile
-import time
-from urllib.parse import urlparse
 import urllib.request
 import zipfile
 import enum
@@ -508,22 +506,6 @@ def git_submodule_update():
             ])
 
 
-def download_github_release_asset(repo, tag, name, path):
-    """Downloads a release asset through the GitHub API, which redirects to a
-    freshly signed URL. GitHub's CDN can keep serving a cached error for the
-    plain release download URL for hours."""
-    with urllib.request.urlopen(
-            f"https://api.github.com/repos/{repo}/releases/tags/{tag}") as r:
-        assets = jsonloads(r.read())["assets"]
-    asset = next((a for a in assets if a["name"] == name), None)
-    if asset is None:
-        raise OSError(f"{name} is not in release {tag} of {repo}")
-    request = urllib.request.Request(
-        asset["url"], headers={"Accept": "application/octet-stream"})
-    with urllib.request.urlopen(request) as r, open(path, "wb") as f:
-        f.write(r.read())
-
-
 def parse_live_date(text):
     """Returns a date in a title storage log as a FILETIME."""
     exact = re.search(r"\(0x([0-9A-F]{16})\)$", text)
@@ -591,9 +573,8 @@ def write_xstorage_index(repo_path, raw_url, path):
 
 
 def fetch_data_repos():
-    """Fetches data repositories (game-patches, game-compat, controller db,
-    title storage index)
-    into build/data_repos/.
+    """Fetches data repositories (game-patches, controller db, title storage
+    index) into build/data_repos/.
 
     Removes and re-clones all data repos fresh each time. They are not submodules
     to avoid constant submodule updates in the main repo.
@@ -675,54 +656,6 @@ def fetch_data_repos():
     except (LookupError, OSError, TypeError, ValueError) as e:
         print_error(f"the title storage archive's logs can't be read: {e!r}")
         sys.exit(1)
-
-    # Assemble the game-compatibility bake dir. compatibility_data.json comes
-    # from the xenia-canary/game-compatibility release. master.json is vendored.
-    compat_dir = os.path.join(data_dir, "game-compatibility")
-    os.makedirs(compat_dir, exist_ok=True)
-
-    vendored_master = os.path.join("assets", "game-compatibility", "master.json")
-    if os.path.isfile(vendored_master):
-        copy2(vendored_master, os.path.join(compat_dir, "master.json"))
-    else:
-        print_warning("vendored master.json not found at " + vendored_master)
-
-    compat_repo = "xenia-canary/game-compatibility"
-    compat_tag = "game-compatibility"
-    compat_url = (
-        f"https://github.com/{compat_repo}/releases/download/{compat_tag}/"
-        "compatibility_data.json"
-    )
-    compat_url_parsed = urlparse(compat_url)
-    compat_path = os.path.join(compat_dir, "compatibility_data.json")
-    print("  - downloading compatibility_data.json...")
-    max_attempts = 3
-    if compat_url_parsed.scheme != "https":
-        print_error("compatibility_data URL is not https")
-        sys.exit(1)
-    else:
-        for attempt in range(1, max_attempts + 1):
-            tmp_path = compat_path + ".tmp"
-            try:
-                try:
-                    urllib.request.urlretrieve(compat_url, tmp_path)
-                except urllib.error.HTTPError as e:
-                    print(f"  - {e}, downloading through the GitHub API...")
-                    download_github_release_asset(compat_repo, compat_tag,
-                                                  "compatibility_data.json",
-                                                  tmp_path)
-                os.replace(tmp_path, compat_path)
-                break
-            except (urllib.error.URLError, OSError) as e:
-                if os.path.exists(tmp_path):
-                    os.remove(tmp_path)
-                if attempt < max_attempts:
-                    print(f"  - attempt {attempt}/{max_attempts} failed: {e}, retrying...")
-                    time.sleep(2 * attempt)
-                else:
-                    print_error(f"compatibility_data.json download failed after "
-                                f"{max_attempts} attempts: {e}")
-                    sys.exit(1)
 
 
 def get_cc(cc=None):
@@ -1203,7 +1136,7 @@ class FetchDataCommand(Command):
         super(FetchDataCommand, self).__init__(
             subparsers,
             name="fetchdata",
-            help_short="Fetches data repositories (game-patches, game-compat, controller db, title storage index).",
+            help_short="Fetches data repositories (game-patches, controller db, title storage index).",
             *args, **kwargs)
 
     def execute(self, args, pass_args, cwd):

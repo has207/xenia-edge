@@ -22,7 +22,6 @@
 #include <wx/panel.h>
 #include <wx/timer.h>
 
-#include "xenia/app/game_compat_db.h"
 #include "xenia/app/game_library.h"
 #include "xenia/xbox.h"
 
@@ -60,13 +59,6 @@ struct ContentLocation {
   std::string file_name_prefix;
 };
 
-// A title's Live sessions hosted over the internet now.
-struct OnlineCount {
-  uint32_t sessions = 0;
-  uint32_t players = 0;
-  bool operator==(const OnlineCount&) const = default;
-};
-
 // One row of a content section.
 struct ContentItem {
   wxString name;
@@ -74,9 +66,9 @@ struct ContentItem {
   std::filesystem::path path;
 };
 
-// Everything known about one title: art, name and play progress in a header,
-// then tabs for what identifies the release, its discs, and the content,
-// patches and config overrides found on disk.
+// Everything known about one title: art, name, title ID and play progress in a
+// header, then tabs for its discs and the content, saves, patches and config
+// overrides found on disk.
 class GameInfoPanel : public wxPanel {
  public:
   // Play progress, owned by the caller because it comes from the profile GPDs
@@ -94,14 +86,11 @@ class GameInfoPanel : public wxPanel {
   // Retargets the pane, or re-reads the release already shown. Coalesced
   // behind a short timer so arrowing through the list doesn't stat every
   // title's content directories.
-  void ShowTitle(const LibraryKey& key, CompatState compat,
-                 const TitleStats& stats);
+  void ShowTitle(const LibraryKey& key, const TitleStats& stats);
   void ShowNoSelection();
-  // The shown title's sessions over the internet, none while they aren't
-  // counted.
-  void SetOnline(std::optional<OnlineCount> online);
-  // Shows the library's peak players for the shown title again.
-  void RefreshPeakPlayers();
+  // The players in the shown title's sessions over the internet, none while
+  // they aren't counted.
+  void SetOnline(std::optional<uint32_t> players);
 
   // Fired after a disc edit changes what the game list would show.
   void SetLibraryChangedCallback(std::function<void()> cb) {
@@ -114,7 +103,6 @@ class GameInfoPanel : public wxPanel {
  private:
   // Tab order. Content is built per page, on demand.
   enum Page {
-    kPageInfo,
     kPageContent,
     kPageSaves,
     kPagePatches,
@@ -132,8 +120,6 @@ class GameInfoPanel : public wxPanel {
   void EndPage(wxScrolledWindow* page, wxBoxSizer* sizer);
 
   void BuildHeader(wxWindow* parent, wxBoxSizer* sizer);
-  void BuildDetailsSection(wxWindow* parent, wxBoxSizer* sizer);
-  void BuildCompatSection(wxWindow* parent, wxBoxSizer* sizer);
   // The release in the library, null when it has none.
   const LibraryEntry* Entry() const;
   // Whether the release is an original Xbox game, which XeFu runs.
@@ -181,7 +167,7 @@ class GameInfoPanel : public wxPanel {
   // Two-column grid of dimmed labels against their values.
   wxFlexGridSizer* AddFieldGrid(wxBoxSizer* sizer);
   // `selectable` makes the value copyable, for ids worth pasting elsewhere.
-  // Returns the value control so a caller can restyle it.
+  // Returns the value control so a caller can update it.
   wxWindow* AddField(wxWindow* parent, wxFlexGridSizer* grid,
                      const wxString& label, const wxString& value,
                      bool selectable = false);
@@ -203,9 +189,8 @@ class GameInfoPanel : public wxPanel {
 
   EmulatorWindow* emulator_window_;
   LibraryKey key_;
-  CompatState compat_ = CompatState::kUnknown;
   TitleStats stats_;
-  std::optional<OnlineCount> online_;
+  std::optional<uint32_t> online_;
   std::function<void()> library_changed_cb_;
   std::function<void()> close_cb_;
   wxTimer refresh_timer_;
@@ -216,11 +201,8 @@ class GameInfoPanel : public wxPanel {
   std::array<wxScrolledWindow*, kPageCount> pages_{};
   // Pages holding another title's content, or none yet.
   std::array<bool, kPageCount> page_stale_{};
-  // The header's, none while sessions aren't counted.
+  // The header's, none while players aren't counted.
   wxStaticText* players_online_ = nullptr;
-  wxStaticText* online_sessions_ = nullptr;
-  // None until players are seen.
-  wxStaticText* peak_players_ = nullptr;
   // All owned by a page and dropped on every Rebuild().
   wxStaticText* discs_header_ = nullptr;
   wxDataViewListCtrl* disc_list_ = nullptr;

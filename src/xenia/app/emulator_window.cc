@@ -10,7 +10,6 @@
 #include "xenia/app/emulator_window.h"
 
 #include "xenia/app/discord/discord_presence.h"
-#include "xenia/app/game_compat_db.h"
 #include "xenia/app/game_title_db.h"
 #include "xenia/app/title_update_check.h"
 #include "xenia/ui/advanced_settings_dialog_wx.h"
@@ -1471,9 +1470,6 @@ bool EmulatorWindow::Initialize() {
                              std::bind(&EmulatorWindow::ShowFAQ, this)));
       help_menu->AddChild(WxMenuItem::Create(MenuItem::Type::kSeparator));
       help_menu->AddChild(WxMenuItem::Create(
-          MenuItem::Type::kString, _("Game &compatibility..."),
-          std::bind(&EmulatorWindow::ShowCompatibility, this)));
-      help_menu->AddChild(WxMenuItem::Create(
           MenuItem::Type::kString, _("&Live sessions..."),
           std::bind(&EmulatorWindow::ShowLiveSessions, this)));
       help_menu->AddChild(WxMenuItem::Create(MenuItem::Type::kSeparator));
@@ -2670,9 +2666,9 @@ void EmulatorWindow::UpdateSessionCounts(bool library_shown) {
       std::move(config), [this, alive = library_fill_alive_,
                           generation = session_counts_generation_](
                              const net::SessionCounts::Counts& counts) {
-        std::map<uint32_t, OnlineCount> online;
+        std::map<uint32_t, uint32_t> online;
         for (const auto& [title_id, title] : counts) {
-          online[title_id] = {title.sessions, title.players};
+          online[title_id] = title.players;
         }
         app_context_.CallInUIThread([this, alive, generation,
                                      online = std::move(online)]() mutable {
@@ -2682,7 +2678,7 @@ void EmulatorWindow::UpdateSessionCounts(bool library_shown) {
           }
         });
       });
-  game_list_panel_->SetOnline(std::map<uint32_t, OnlineCount>());
+  game_list_panel_->SetOnline(std::map<uint32_t, uint32_t>());
 }
 
 void EmulatorWindow::ShowNetworkNotice() {
@@ -4252,28 +4248,13 @@ void EmulatorWindow::ToggleControllerVibration() {
   }
 }
 
-void EmulatorWindow::ShowCompatibility() {
-  const std::string_view base_url =
-      "https://github.com/xenia-canary/game-compatibility/issues";
-  std::string url;
-  // Avoid searching for a title ID of "00000000".
-  uint32_t title_id = emulator_->title_id();
-  if (!title_id) {
-    url = base_url;
-  } else {
-    url = fmt::format("{}?q=is%3Aissue+is%3Aopen+{}", base_url,
-                      CompatSearchQuery(title_id));
-  }
-  LaunchWebBrowser(url);
-}
-
 // The Live sessions hosted over the internet now, by title.
 void EmulatorWindow::ShowLiveSessions() {
   LaunchWebBrowser("https://has207.github.io/xenia-edge/sessions/");
 }
 
 void EmulatorWindow::ShowFAQ() {
-  LaunchWebBrowser("https://github.com/xenia-canary/xenia-canary/wiki/FAQ");
+  LaunchWebBrowser("https://github.com/has207/xenia-edge#faq");
 }
 
 void EmulatorWindow::ShowBuildCommit() {

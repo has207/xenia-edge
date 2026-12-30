@@ -59,7 +59,6 @@
 #include "xenia/kernel/xam/user_profile.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/patcher/patch_db.h"
-#include "xenia/ui/compat_display_wx.h"
 #include "xenia/ui/game_config_panel_wx.h"
 #include "xenia/ui/icon_decode.h"
 #include "xenia/ui/patches_panel_wx.h"
@@ -109,10 +108,6 @@ wxBitmap MakeCloseBitmap(const wxWindow* win, int size_px, int lightness) {
   image.Rescale(size_px, size_px, wxIMAGE_QUALITY_HIGH);
   return wxBitmap(image);
 }
-
-constexpr char kXboxOriginalCompatUrl[] =
-    "https://consolemods.org/wiki/"
-    "Xbox_360:Original_Xbox_Games_Compatibility_List";
 
 kernel::xam::XamState* XamStateOf(EmulatorWindow* emulator_window) {
   auto* emulator = emulator_window ? emulator_window->emulator() : nullptr;
@@ -224,7 +219,6 @@ GameInfoPanel::GameInfoPanel(wxWindow* parent, EmulatorWindow* emulator_window)
     notebook_->AddPage(page, label);
     return page;
   };
-  pages_[kPageInfo] = add_page(_("Info"));
   pages_[kPageContent] = add_page(_("Content"));
   pages_[kPageSaves] = add_page(_("Saves"));
   pages_[kPagePatches] = add_page(_("Patches"));
@@ -282,41 +276,26 @@ kernel::xam::ContentManager* GameInfoPanel::content_manager() const {
   return xam_state ? xam_state->content_manager() : nullptr;
 }
 
-void GameInfoPanel::ShowTitle(const LibraryKey& key, CompatState compat,
-                              const TitleStats& stats) {
+void GameInfoPanel::ShowTitle(const LibraryKey& key, const TitleStats& stats) {
   key_ = key;
-  compat_ = compat;
   stats_ = stats;
   refresh_timer_.StartOnce(kRefreshDelayMs);
 }
 
-void GameInfoPanel::SetOnline(std::optional<OnlineCount> online) {
-  if (online == online_) {
+void GameInfoPanel::SetOnline(std::optional<uint32_t> players) {
+  if (players == online_) {
     return;
   }
-  const bool fields_change = online.has_value() != online_.has_value();
-  online_ = online;
-  if (!players_online_ || fields_change) {
-    // The header gains or loses the fields with the next rebuild.
-    if (fields_change && key_.title_id) {
+  const bool field_changes = players.has_value() != online_.has_value();
+  online_ = players;
+  if (!players_online_ || field_changes) {
+    // The header gains or loses the field with the next rebuild.
+    if (field_changes && key_.title_id) {
       refresh_timer_.StartOnce(kRefreshDelayMs);
     }
     return;
   }
-  players_online_->SetLabel(wxString::Format("%u", online_->players));
-  online_sessions_->SetLabel(wxString::Format("%u", online_->sessions));
-}
-
-void GameInfoPanel::RefreshPeakPlayers() {
-  auto* library = emulator_window_ ? emulator_window_->game_library() : nullptr;
-  const LibraryEntry* entry = library ? library->Find(key_) : nullptr;
-  const uint32_t peak = entry ? entry->peak_players : 0;
-  if (peak_players_) {
-    peak_players_->SetLabel(wxString::Format("%u", peak));
-  } else if (peak && key_.title_id) {
-    // The header gains the field with the next rebuild.
-    refresh_timer_.StartOnce(kRefreshDelayMs);
-  }
+  players_online_->SetLabel(wxString::Format("%u", *online_));
 }
 
 void GameInfoPanel::ShowNoSelection() {
@@ -341,8 +320,6 @@ void GameInfoPanel::EndPage(wxScrolledWindow* page, wxBoxSizer* sizer) {
 void GameInfoPanel::Rebuild() {
   Freeze();
   players_online_ = nullptr;
-  online_sessions_ = nullptr;
-  peak_players_ = nullptr;
   discs_header_ = nullptr;
   disc_list_ = nullptr;
   remove_button_ = nullptr;
@@ -391,10 +368,6 @@ void GameInfoPanel::BuildPage(int page) {
   auto* sizer = BeginPage(window);
   const bool original_xbox = IsOriginalXbox();
   switch (page) {
-    case kPageInfo:
-      BuildDetailsSection(window, sizer);
-      BuildCompatSection(window, sizer);
-      break;
     case kPageContent:
       BuildDiscsSection(window, sizer);
       if (original_xbox) {
@@ -512,54 +485,20 @@ void GameInfoPanel::BuildHeader(wxWindow* parent, wxBoxSizer* sizer) {
   }
 
   auto* fields = AddFieldGrid(column);
+  // Not translated: it names a field of the console's own headers.
+  AddField(parent, fields, "Title ID", wxString::Format("%08X", key_.title_id),
+           /*selectable=*/true);
   AddField(parent, fields, _("Last Played"),
            FormatLastPlayed(stats_.last_played));
   AddField(parent, fields, _("Achievements"), achievements);
   AddField(parent, fields, _("Gamerscore"), gamerscore);
   if (online_) {
-    players_online_ = static_cast<wxStaticText*>(
-        AddField(parent, fields, _("Players Online"),
-                 wxString::Format("%u", online_->players)));
-    online_sessions_ = static_cast<wxStaticText*>(
-        AddField(parent, fields, _("Online Sessions"),
-                 wxString::Format("%u", online_->sessions)));
-  }
-  if (entry && entry->peak_players) {
-    peak_players_ = static_cast<wxStaticText*>(
-        AddField(parent, fields, _("Peak Players Seen"),
-                 wxString::Format("%u", entry->peak_players)));
+    players_online_ = static_cast<wxStaticText*>(AddField(
+        parent, fields, _("Players Online"), wxString::Format("%u", *online_)));
   }
 
   row->Add(column, 1, wxALIGN_CENTER_VERTICAL);
   sizer->Add(row, 0, wxEXPAND);
-}
-
-void GameInfoPanel::BuildDetailsSection(wxWindow* parent, wxBoxSizer* sizer) {
-  AddSectionHeader(parent, sizer, _("Details"), {});
-
-  auto* library = emulator_window_ ? emulator_window_->game_library() : nullptr;
-  const LibraryEntry* entry = library ? library->Find(key_) : nullptr;
-
-  auto* grid = AddFieldGrid(sizer);
-  // Not translated: these name a field of the console's own headers.
-  AddField(parent, grid, "Title ID", wxString::Format("%08X", key_.title_id),
-           /*selectable=*/true);
-  // The disc that launches. A set has one media id per disc, which is why the
-  // version and not this names the release. The Content tab lists them all.
-  wxString media_id = _("Unknown");
-  if (entry && !entry->paths.empty() && entry->default_path().media_id) {
-    media_id = wxString::Format("%08X", entry->default_path().media_id);
-  }
-  AddField(parent, grid, "Media ID", media_id, /*selectable=*/true);
-  AddField(parent, grid, _("Version"),
-           wxString::FromUTF8(VersionToString(key_.version)),
-           /*selectable=*/true);
-  // The compatibility database only knows Xbox 360 titles.
-  if (!IsOriginalXbox()) {
-    auto* status =
-        AddField(parent, grid, _("Status"), CompatStateName(compat_));
-    status->SetForegroundColour(CompatColor(compat_));
-  }
 }
 
 const LibraryEntry* GameInfoPanel::Entry() const {
@@ -570,46 +509,6 @@ const LibraryEntry* GameInfoPanel::Entry() const {
 bool GameInfoPanel::IsOriginalXbox() const {
   const LibraryEntry* entry = Entry();
   return entry && entry->content_type == XContentType::kXboxTitle;
-}
-
-void GameInfoPanel::BuildCompatSection(wxWindow* parent, wxBoxSizer* sizer) {
-  AddSectionHeader(parent, sizer, _("Compatibility"), {});
-
-  // The database only knows Xbox 360 titles, so an original Xbox game links
-  // to the list ConsoleMods keeps of them.
-  if (IsOriginalXbox()) {
-    auto* button = new wxButton(parent, wxID_ANY, "ConsoleMods");
-    button->Bind(wxEVT_BUTTON, [](wxCommandEvent&) {
-      xe::LaunchWebBrowser(kXboxOriginalCompatUrl);
-    });
-    sizer->Add(button, 0, wxBOTTOM, 2);
-    return;
-  }
-
-  if (GetCompatState(key_.title_id) == CompatState::kUnknown) {
-    AddNoteRow(parent, sizer,
-               _("This title is not in the compatibility database."));
-    return;
-  }
-
-  // Only a report we can link to directly earns a button. A search of the
-  // tracker is not a report, so a tracker without one is left unmentioned.
-  const CompatUrls urls = GetCompatUrls(key_.title_id);
-  if (urls.empty()) {
-    AddNoteRow(parent, sizer, _("No compatibility report is linked."));
-    return;
-  }
-  auto add_link = [&](const wxString& label, const std::string& target) {
-    if (target.empty()) {
-      return;
-    }
-    auto* button = new wxButton(parent, wxID_ANY, label);
-    button->Bind(wxEVT_BUTTON,
-                 [target](wxCommandEvent&) { xe::LaunchWebBrowser(target); });
-    sizer->Add(button, 0, wxBOTTOM, 2);
-  };
-  add_link(_("Canary"), urls.canary);
-  add_link(_("Master"), urls.master);
 }
 
 void GameInfoPanel::BuildDiscsSection(wxWindow* parent, wxBoxSizer* sizer) {
@@ -645,9 +544,14 @@ void GameInfoPanel::BuildDiscsSection(wxWindow* parent, wxBoxSizer* sizer) {
   disc_list_->AppendTextColumn(wxString(), wxDATAVIEW_CELL_INERT,
                                fit(wxString(), "[*]"), wxALIGN_CENTER, 0);
   // Each disc of a set has its own, which is why the release is not named
-  // after one of them.
+  // after one of them. Not translated: it names a field of the console's own
+  // headers.
   disc_list_->AppendTextColumn("Media ID", wxDATAVIEW_CELL_INERT,
                                fit("Media ID", "00000000"), wxALIGN_LEFT, 0);
+  disc_list_->AppendTextColumn(
+      _("Version"), wxDATAVIEW_CELL_INERT,
+      fit(_("Version"), wxString::FromUTF8(VersionToString(key_.version))),
+      wxALIGN_LEFT, 0);
   // Wider than the pane, so the list scrolls to it. The renderer still
   // ellipsizes a path longer than the column, which the tooltip below covers.
   disc_list_->AppendTextColumn(_("Path"), wxDATAVIEW_CELL_INERT, char_w_ * 40,
@@ -709,12 +613,15 @@ void GameInfoPanel::ReloadDiscs() {
     const std::filesystem::path default_path = entry->paths.empty()
                                                    ? std::filesystem::path()
                                                    : entry->default_path().path;
+    // One value for the whole release.
+    const wxString version = wxString::FromUTF8(VersionToString(key_.version));
     for (const auto& p : entry->paths) {
       wxVector<wxVariant> row;
       row.push_back(
           wxVariant(p.path == default_path ? wxString("[*]") : wxString()));
       row.push_back(wxVariant(p.media_id ? wxString::Format("%08X", p.media_id)
                                          : wxString()));
+      row.push_back(wxVariant(version));
       row.push_back(wxVariant(wxString::FromUTF8(xe::path_to_utf8(p.path))));
       disc_list_->AppendItem(row);
       disc_paths_.push_back(p.path);

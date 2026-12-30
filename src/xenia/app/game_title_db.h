@@ -33,7 +33,7 @@ const GameTitleInfo* GetGameTitleInfo(uint32_t title_id);
 // Returns every title id the game is known by (primary id first, then its
 // alternative ids), or nullptr if the id is unknown. The pointer is stable
 // for the lifetime of the process. Useful for resolving data recorded under a
-// sibling id, e.g. compat state stored under a different release's id.
+// sibling id.
 const std::vector<uint32_t>* GetTitleIdGroup(uint32_t title_id);
 
 // Where the game's box art can be downloaded, best first. For a 360 game that
