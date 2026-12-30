@@ -215,13 +215,18 @@ void UserTracker::AddTitleToPlayedList(uint64_t xuid) {
     return;
   }
 
-  if (!spa_data_->include_in_profile() || spa_data_->is_system_app()) {
-    return;
+  // Titles that aren't listed still keep their settings in a GPD.
+  const uint32_t title_id = spa_data_->title_id();
+  if (title_id != kDashboardID && !user->games_gpd_.contains(title_id)) {
+    GpdInfoTitle gpd(title_id, user->LoadGpd(title_id));
+    if (!gpd.IsValid()) {
+      gpd = GpdInfoTitle(title_id);
+    }
+    user->games_gpd_.emplace(title_id, std::move(gpd));
   }
 
-  const uint32_t title_id = spa_data_->title_id();
-  if (!user->games_gpd_.contains(title_id)) {
-    user->games_gpd_.emplace(title_id, GpdInfoTitle(title_id));
+  if (!spa_data_->include_in_profile() || spa_data_->is_system_app()) {
+    return;
   }
 
   const uint64_t current_time = Clock::QueryGuestSystemTime();
