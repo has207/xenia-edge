@@ -217,7 +217,7 @@ void SDLInputDriver::SDLEventThread(std::promise<X_STATUS> init_result) {
   init_result.set_value(X_STATUS_SUCCESS);
 
   while (!sdl_thread_should_exit_.load(std::memory_order_acquire)) {
-    SDL_PumpEvents();
+    xe::helper::sdl::SDLHelper::PumpEvents();
     xe::threading::Sleep(std::chrono::milliseconds(8));
   }
 

@@ -374,7 +374,10 @@ class EmulatorWindow {
   ui::MenuItem* file_stop_menu_item_ = nullptr;
   ui::MenuItem* profile_menu_ = nullptr;
   ui::MenuItem* controllers_menu_ = nullptr;
-  ui::MenuItem* voice_menu_ = nullptr;
+  ui::MenuItem* devices_menu_ = nullptr;
+  // What the Devices menu lists.
+  std::vector<std::vector<kernel::HostDeviceChoice>> devices_menu_choices_;
+  uint32_t devices_menu_volume_ = 0;
   ui::MenuItem* config_menu_ = nullptr;
   ui::MenuItem* tools_menu_ = nullptr;
   ui::MenuItem* audio_menu_ = nullptr;
@@ -396,12 +399,13 @@ class EmulatorWindow {
   // Sync the toolbar's audio icon (bucket) and slider value from cvars::volume.
   void RefreshAudioIcon();
   void ToggleMute();
-  // Syncs the toolbar's microphone icon and tooltip with the USB microphone
-  // selected and whether it's connected.
-  void RefreshMicrophoneIcon();
-  void ShowMicrophonePopupMenu();
-  // Rebuilds the Voice menu and syncs the toolbar's microphone icon.
-  void RefreshVoiceMenu();
+  // Syncs the toolbar's microphone and camera icons and tooltips with the
+  // devices selected and whether they're connected.
+  void RefreshHostDeviceIcons();
+  void ShowHostDevicePopupMenu(int tool_id, kernel::HostDevice device);
+  // Rebuilds the Devices menu if what it lists changed, and syncs the toolbar's
+  // host device icons.
+  void RefreshDevicesMenu();
   // Lists the host devices to select for |device|.
   void PopulateHostDeviceMenu(ui::MenuItem* parent, kernel::HostDevice device);
   // The Guide menu's voice chat menu, and the list of host devices it opens.

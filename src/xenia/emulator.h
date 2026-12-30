@@ -261,8 +261,8 @@ class Emulator {
   // Human-interface Device (HID) adapters for controllers.
   hid::InputSystem* input_system() const { return input_system_.get(); }
 
-  // Host audio devices for voice. Only for use once Setup is done, from the UI
-  // thread.
+  // Host audio devices and cameras. Only for use once Setup is done, from the
+  // UI thread.
   kernel::HostDevices* host_devices() const { return host_devices_.get(); }
 
   // Kernel function export table used to resolve exports when JITing code.
@@ -614,8 +614,8 @@ class Emulator {
   xe::Delegate<> on_gamer_picture_changed;
   // The running title's Live connection came up or went down.
   xe::Delegate<> on_live_connection_changed;
-  // A host audio device connected or disconnected. Fired on the thread that
-  // pumps SDL events.
+  // A host audio device or camera connected or disconnected. Fired on any
+  // thread.
   xe::Delegate<> on_host_devices_changed;
   // The Live session local users are in as a party, null for none, each time
   // their presence changes.

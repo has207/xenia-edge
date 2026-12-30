@@ -21,18 +21,18 @@ namespace xe {
 class Emulator;
 namespace kernel {
 
-// What a host audio device can be selected for.
+// What a host device can be selected for.
 enum class HostDevice {
   kHeadsetMicrophone,
   kHeadsetOutput,
   kUsbMicrophone,
+  kCamera,
 };
 
 // The headset output's name for the device the title's own audio plays on.
 inline constexpr char kDefaultHostDevice[] = "default";
 
-// The device a saved setting selects a host audio device for, if it's one of
-// those.
+// The device a saved setting selects a host device for, if it's one of those.
 inline std::optional<HostDevice> FindHostDevice(std::string_view setting) {
   if (setting == "headset_output") {
     return HostDevice::kHeadsetOutput;
@@ -45,11 +45,13 @@ struct HostDeviceChoice {
   std::string name;
   bool connected = false;
   bool selected = false;
+
+  bool operator==(const HostDeviceChoice&) const = default;
 };
 
-// Lists and selects the host audio devices titles use for voice. Reports
-// devices connecting and disconnecting on Emulator::on_host_devices_changed
-// once either has been asked for.
+// Lists and selects the host audio devices and cameras titles use. Reports ones
+// connecting and disconnecting on Emulator::on_host_devices_changed once
+// devices of their kind have been looked for.
 class HostDevices {
  public:
   explicit HostDevices(Emulator* emulator);
@@ -61,6 +63,8 @@ class HostDevices {
                                            const std::string& selected);
   // The same with the device selected now.
   std::vector<HostDeviceChoice> GetChoices(HostDevice device);
+  // Updates the cameras connected now. Does nothing while the selected one is.
+  void RescanCameras();
   // Changes the setting. An empty name selects none.
   void Select(HostDevice device, const std::string& name);
 
@@ -70,6 +74,7 @@ class HostDevices {
 
   Emulator* emulator_;
   bool audio_initialized_ = false;
+  bool camera_initialized_ = false;
 };
 
 }  // namespace kernel

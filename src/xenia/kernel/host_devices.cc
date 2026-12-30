@@ -16,9 +16,11 @@
 #include "xenia/emulator.h"
 #include "xenia/helper/sdl/sdl_helper.h"
 #include "xenia/kernel/kernel_state.h"
+#include "xenia/kernel/usb_camera.h"
 #include "xenia/kernel/usb_microphone.h"
 #include "xenia/kernel/voice_headset.h"
 
+DECLARE_string(camera);
 DECLARE_string(headset_microphone);
 DECLARE_string(headset_output);
 DECLARE_string(microphone);
@@ -32,6 +34,8 @@ static const std::string& GetSelectedName(HostDevice device) {
       return cvars::headset_microphone;
     case HostDevice::kHeadsetOutput:
       return cvars::headset_output;
+    case HostDevice::kCamera:
+      return cvars::camera;
     default:
       return cvars::microphone;
   }
@@ -40,15 +44,23 @@ static const std::string& GetSelectedName(HostDevice device) {
 HostDevices::HostDevices(Emulator* emulator) : emulator_(emulator) {}
 
 HostDevices::~HostDevices() {
-  if (audio_initialized_) {
+  if (audio_initialized_ || camera_initialized_) {
     // Waits for a running callback.
     SDL_RemoveEventWatch(SDLEventWatch, this);
+  }
+  if (audio_initialized_) {
     helper::sdl::SDLHelper::QuitAudio();
+  }
+  if (camera_initialized_) {
+    helper::sdl::SDLHelper::QuitCamera();
   }
 }
 
 HostDeviceChoice HostDevices::GetSelected(HostDevice device) {
   const std::string& name = GetSelectedName(device);
+  if (name.empty()) {
+    return {"", false, true};
+  }
   const auto names = GetConnectedNames(device);
   return {name, std::ranges::find(names, name) != names.end(), true};
 }
@@ -72,6 +84,12 @@ std::vector<HostDeviceChoice> HostDevices::GetChoices(HostDevice device) {
   return GetChoices(device, GetSelectedName(device));
 }
 
+void HostDevices::RescanCameras() {
+  if (!GetSelected(HostDevice::kCamera).connected) {
+    helper::sdl::SDLHelper::RescanCameras();
+  }
+}
+
 void HostDevices::Select(HostDevice device, const std::string& name) {
   auto* kernel_state = emulator_->kernel_state();
   if (!kernel_state) {
@@ -87,16 +105,27 @@ void HostDevices::Select(HostDevice device, const std::string& name) {
     case HostDevice::kUsbMicrophone:
       kernel_state->usb_microphone()->SelectDevice(name);
       break;
+    case HostDevice::kCamera:
+      kernel_state->usb_camera()->SelectDevice(name);
+      break;
   }
 }
 
 std::vector<std::string> HostDevices::GetConnectedNames(HostDevice device) {
-  if (!audio_initialized_) {
-    if (!helper::sdl::SDLHelper::InitAudio()) {
+  const bool is_camera = device == HostDevice::kCamera;
+  bool& initialized = is_camera ? camera_initialized_ : audio_initialized_;
+  if (!initialized) {
+    if (is_camera ? !helper::sdl::SDLHelper::InitCamera()
+                  : !helper::sdl::SDLHelper::InitAudio()) {
       return {};
     }
-    audio_initialized_ = true;
-    SDL_AddEventWatch(SDLEventWatch, this);
+    if (!audio_initialized_ && !camera_initialized_) {
+      SDL_AddEventWatch(SDLEventWatch, this);
+    }
+    initialized = true;
+  }
+  if (is_camera) {
+    return helper::sdl::SDLHelper::GetCameraNames();
   }
   const bool is_output = device == HostDevice::kHeadsetOutput;
   auto names = helper::sdl::SDLHelper::GetAudioDeviceNames(!is_output);
@@ -108,7 +137,9 @@ std::vector<std::string> HostDevices::GetConnectedNames(HostDevice device) {
 
 bool HostDevices::SDLEventWatch(void* userdata, SDL_Event* event) {
   if (event->type == SDL_EVENT_AUDIO_DEVICE_ADDED ||
-      event->type == SDL_EVENT_AUDIO_DEVICE_REMOVED) {
+      event->type == SDL_EVENT_AUDIO_DEVICE_REMOVED ||
+      event->type == SDL_EVENT_CAMERA_DEVICE_ADDED ||
+      event->type == SDL_EVENT_CAMERA_DEVICE_REMOVED) {
     static_cast<HostDevices*>(userdata)->emulator_->on_host_devices_changed();
   }
   return true;

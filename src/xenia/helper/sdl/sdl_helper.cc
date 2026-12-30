@@ -19,7 +19,11 @@ namespace helper {
 namespace sdl {
 bool SDLHelper::is_prepared_ = false;
 
-static std::mutex audio_subsystem_mutex;
+static std::mutex subsystem_mutex;
+
+// Locked before |subsystem_mutex|.
+static std::mutex camera_mutex;
+static uint32_t held_cameras = 0;
 
 bool SDLHelper::Prepare() {
   if (is_prepared_) {
@@ -37,19 +41,23 @@ bool SDLHelper::Prepare() {
   return is_prepared_;
 }
 
-bool SDLHelper::InitAudio() {
-  std::lock_guard lock(audio_subsystem_mutex);
-  if (!Prepare() || !SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-    XELOGE("SDLHelper: no SDL audio: {}", SDL_GetError());
+bool SDLHelper::InitSubsystem(SDL_InitFlags subsystem, const char* name) {
+  std::lock_guard lock(subsystem_mutex);
+  if (!Prepare() || !SDL_InitSubSystem(subsystem)) {
+    XELOGE("SDLHelper: no SDL {}: {}", name, SDL_GetError());
     return false;
   }
   return true;
 }
 
-void SDLHelper::QuitAudio() {
-  std::lock_guard lock(audio_subsystem_mutex);
-  SDL_QuitSubSystem(SDL_INIT_AUDIO);
+void SDLHelper::QuitSubsystem(SDL_InitFlags subsystem) {
+  std::lock_guard lock(subsystem_mutex);
+  SDL_QuitSubSystem(subsystem);
 }
+
+bool SDLHelper::InitAudio() { return InitSubsystem(SDL_INIT_AUDIO, "audio"); }
+
+void SDLHelper::QuitAudio() { QuitSubsystem(SDL_INIT_AUDIO); }
 
 std::vector<std::string> SDLHelper::GetAudioDeviceNames(bool recording) {
   std::vector<std::string> names;
@@ -79,6 +87,85 @@ SDL_AudioDeviceID SDLHelper::FindAudioDevice(bool recording,
   }
   SDL_free(devices);
   return found;
+}
+
+bool SDLHelper::InitCamera() {
+  std::lock_guard lock(camera_mutex);
+  return InitSubsystem(SDL_INIT_CAMERA, "camera");
+}
+
+void SDLHelper::QuitCamera() {
+  std::lock_guard lock(camera_mutex);
+  QuitSubsystem(SDL_INIT_CAMERA);
+}
+
+std::vector<std::string> SDLHelper::GetCameraNames() {
+  std::lock_guard lock(camera_mutex);
+  std::vector<std::string> names;
+  int count = 0;
+  SDL_CameraID* cameras = SDL_GetCameras(&count);
+  for (int i = 0; i < count; ++i) {
+    if (const char* name = SDL_GetCameraName(cameras[i])) {
+      names.emplace_back(name);
+    }
+  }
+  SDL_free(cameras);
+  return names;
+}
+
+SDL_CameraID SDLHelper::FindCamera(const std::string& device_name) {
+  std::lock_guard lock(camera_mutex);
+  SDL_CameraID found = 0;
+  int count = 0;
+  SDL_CameraID* cameras = SDL_GetCameras(&count);
+  for (int i = 0; i < count && !found; ++i) {
+    const char* name = SDL_GetCameraName(cameras[i]);
+    if (name && device_name == name) {
+      found = cameras[i];
+    }
+  }
+  SDL_free(cameras);
+  return found;
+}
+
+void SDLHelper::RescanCameras() {
+  std::lock_guard lock(camera_mutex);
+  if (held_cameras) {
+    return;
+  }
+  int count = 0;
+  SDL_CameraID* cameras = SDL_GetCameras(&count);
+  uint32_t users = 0;
+  while (SDL_WasInit(SDL_INIT_CAMERA)) {
+    QuitSubsystem(SDL_INIT_CAMERA);
+    ++users;
+  }
+  for (; users; --users) {
+    InitSubsystem(SDL_INIT_CAMERA, "camera");
+  }
+  // SDL only reports the cameras it finds.
+  for (int i = 0; i < count; ++i) {
+    SDL_Event event = {};
+    event.cdevice.type = SDL_EVENT_CAMERA_DEVICE_REMOVED;
+    event.cdevice.which = cameras[i];
+    SDL_PushEvent(&event);
+  }
+  SDL_free(cameras);
+}
+
+void SDLHelper::HoldCameras() {
+  std::lock_guard lock(camera_mutex);
+  ++held_cameras;
+}
+
+void SDLHelper::ReleaseCameras() {
+  std::lock_guard lock(camera_mutex);
+  --held_cameras;
+}
+
+void SDLHelper::PumpEvents() {
+  std::lock_guard lock(camera_mutex);
+  SDL_PumpEvents();
 }
 
 bool SDLHelper::SetHints() {

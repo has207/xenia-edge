@@ -40,7 +40,24 @@ class SDLHelper {
   static SDL_AudioDeviceID FindAudioDevice(bool recording,
                                            const std::string& device_name);
 
+  // The same for the camera subsystem.
+  static bool InitCamera();
+  static void QuitCamera();
+  static std::vector<std::string> GetCameraNames();
+  static SDL_CameraID FindCamera(const std::string& device_name);
+  // Looks for cameras again, since SDL misses most of those connected later.
+  // This restarts the camera subsystem, so it does nothing while one is held.
+  static void RescanCameras();
+  static void HoldCameras();
+  static void ReleaseCameras();
+
+  // Call this instead of SDL_PumpEvents, which reads the cameras without
+  // checking that the subsystem isn't stopping.
+  static void PumpEvents();
+
  private:
+  static bool InitSubsystem(SDL_InitFlags subsystem, const char* name);
+  static void QuitSubsystem(SDL_InitFlags subsystem);
   static bool SetHints();
   static bool RedirectLog();
 

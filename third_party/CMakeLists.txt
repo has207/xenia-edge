@@ -825,10 +825,11 @@ endif()
 # ==============================================================================
 # Build SDL3 from source on every platform using upstream's own CMake. Xenia
 # drives windowing/rendering/GPU directly, so the SDL subsystems we don't
-# consume are switched off. Only audio + joystick/gamepad/haptic + events are
-# exercised by xenia-apu-sdl / xenia-hid-sdl. Linux builds shared so the
-# runtime dlopen("libSDL3.so.0") path in system_gnulinux.cc can resolve and so
-# linuxdeploy can bundle the .so into the AppImage; Windows/macOS build static.
+# consume are switched off. Only audio + camera + joystick/gamepad/haptic +
+# events are exercised by xenia-helper-sdl / xenia-apu-sdl / xenia-hid-sdl.
+# Linux builds shared so the runtime dlopen("libSDL3.so.0") path in
+# system_gnulinux.cc can resolve and so linuxdeploy can bundle the .so into the
+# AppImage; Windows/macOS build static.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
   set(SDL_SHARED ON CACHE INTERNAL "")
   set(SDL_STATIC OFF CACHE INTERNAL "")
@@ -839,7 +840,7 @@ endif()
 set(SDL_TEST_LIBRARY OFF CACHE INTERNAL "")
 set(SDL_INSTALL OFF CACHE INTERNAL "")
 set(SDL_DISABLE_INSTALL ON CACHE INTERNAL "")
-set(SDL_CAMERA OFF CACHE INTERNAL "")
+set(SDL_CAMERA ON CACHE INTERNAL "")
 set(SDL_DIALOG OFF CACHE INTERNAL "")
 set(SDL_GPU OFF CACHE INTERNAL "")
 set(SDL_RENDER OFF CACHE INTERNAL "")
@@ -879,6 +880,28 @@ if(EXISTS "${_sdl3_cmd}")
   string(REPLACE " CONFIGURE_DEPENDS " " " _sdl3_cmd_patched "${_sdl3_cmd_content}")
   if(NOT "${_sdl3_cmd_patched}" STREQUAL "${_sdl3_cmd_content}")
     file(WRITE "${_sdl3_cmd}" "${_sdl3_cmd_patched}")
+  endif()
+endif()
+
+# SDL 3.4 lists every size in a V4L2 camera's range, which takes 20 seconds for
+# the 8192x8192 of an idle v4l2loopback device. Only list common sizes, like
+# SDL 3.5 does.
+set(_sdl3_v4l2 "${CMAKE_CURRENT_SOURCE_DIR}/SDL3/src/camera/v4l2/SDL_camera_v4l2.c")
+if(EXISTS "${_sdl3_v4l2}")
+  file(READ "${_sdl3_v4l2}" _sdl3_v4l2_content)
+  string(REPLACE [[
+                for (int w = minw; w <= maxw; w += stepw) {
+                    for (int h = minh; h <= maxh; h += steph) {
+]] [[
+                static const int sizes[][2] = { { 320, 240 }, { 640, 480 }, { 1280, 720 }, { 1920, 1080 } };
+                for (int i = 0; i < SDL_arraysize(sizes); ++i) {
+                    const int w = sizes[i][0];
+                    const int h = sizes[i][1];
+                    if (w >= minw && w <= maxw && (w - minw) % SDL_max(stepw, 1) == 0 &&
+                        h >= minh && h <= maxh && (h - minh) % SDL_max(steph, 1) == 0) {
+]] _sdl3_v4l2_patched "${_sdl3_v4l2_content}")
+  if(NOT "${_sdl3_v4l2_patched}" STREQUAL "${_sdl3_v4l2_content}")
+    file(WRITE "${_sdl3_v4l2}" "${_sdl3_v4l2_patched}")
   endif()
 endif()
 

@@ -26,6 +26,8 @@
 	<string>NSApplication</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSCameraUsageDescription</key>
+	<string>Games that support a camera show the picture from it.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Games that support a microphone record from it.</string>
 	<key>NSAppTransportSecurity</key>

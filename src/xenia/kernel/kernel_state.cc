@@ -19,6 +19,7 @@
 #include "xenia/kernel/guest_scheduler.h"
 #include "xenia/kernel/smc.h"
 #include "xenia/kernel/title_id_utils.h"
+#include "xenia/kernel/usb_camera.h"
 #include "xenia/kernel/usb_microphone.h"
 #include "xenia/kernel/user_module.h"
 #include "xenia/kernel/util/shim_utils.h"
@@ -90,6 +91,7 @@ KernelState::KernelState(Emulator* emulator)
   xenia_assert(fixed_alloc_worked);
 
   usb_microphone_ = std::make_unique<UsbMicrophone>(this);
+  usb_camera_ = std::make_unique<UsbCamera>(this);
   voice_headset_ = std::make_unique<VoiceHeadset>(this);
 }
 
@@ -106,8 +108,9 @@ KernelState::~KernelState() {
   guest_scheduler_->Shutdown();
   // Guest code may have re-armed one since.
   XTimer::CancelAll();
-  // Their recording and playback threads queue DPCs.
+  // Their capture and playback threads queue DPCs.
   usb_microphone_.reset();
+  usb_camera_.reset();
   voice_headset_.reset();
   for (auto& dpcs : processor_dpcs_) {
     dpcs.thread.reset();

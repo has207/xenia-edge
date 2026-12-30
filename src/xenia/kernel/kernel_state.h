@@ -42,6 +42,7 @@ class Processor;
 }  // namespace cpu
 namespace kernel {
 class SystemManagementController;
+class UsbCamera;
 class UsbMicrophone;
 class VoiceHeadset;
 namespace xam {
@@ -215,6 +216,8 @@ class KernelState {
   NUIController* nui() const { return nui_.get(); }
 
   UsbMicrophone* usb_microphone() const { return usb_microphone_.get(); }
+
+  UsbCamera* usb_camera() const { return usb_camera_.get(); }
 
   VoiceHeadset* voice_headset() const { return voice_headset_.get(); }
 
@@ -471,6 +474,7 @@ class KernelState {
   std::unique_ptr<XConfig> xconfig_;
   std::unique_ptr<NUIController> nui_;
   std::unique_ptr<UsbMicrophone> usb_microphone_;
+  std::unique_ptr<UsbCamera> usb_camera_;
   std::unique_ptr<VoiceHeadset> voice_headset_;
 
   KernelVersion kernel_version_;
