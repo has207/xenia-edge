@@ -75,6 +75,24 @@
   th, td { padding: 8px 14px; text-align: left; border-bottom: 1px solid var(--line); }
   tr:last-child td { border-bottom: none; }
   th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; }
+  th button {
+    position: relative;
+    padding: 0;
+    border: none;
+    background: none;
+    color: inherit;
+    font: inherit;
+    letter-spacing: inherit;
+    text-transform: inherit;
+    cursor: pointer;
+  }
+  th button:hover, th[aria-sort] button { color: var(--text); }
+  th button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  /* Out of the flow, so sorting doesn't move the columns. */
+  th[aria-sort] button::after { position: absolute; left: 100%; margin: 0 3px; font-size: 9px; line-height: 18px; }
+  th.num[aria-sort] button::after { right: 100%; left: auto; }
+  th[aria-sort="ascending"] button::after { content: "▲"; }
+  th[aria-sort="descending"] button::after { content: "▼"; }
   td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .id { color: var(--muted); font: 12px ui-monospace, SFMono-Regular, Consolas, monospace; }
   .title { display: flex; align-items: center; gap: 12px; }
@@ -136,6 +154,10 @@ let selected = addressed();
 // Every standing, by its player's key and board. Players have another key for
 // each title.
 const records = new Map();
+// The order someone chose for a table, by the address that shows it.
+const orders = new Map();
+const collator = new Intl.Collator(undefined,
+                                   { numeric: true, sensitivity: "base" });
 const scheduleRender = scheduler(render);
 // Not drawn again with the rest, so it keeps its focus while someone types.
 const search = document.getElementById("search");
@@ -358,6 +380,57 @@ function searched(rows, what, text) {
   });
 }
 
+// Compares what a column sorts by, null after everything else either way.
+function compare(a, b, descending) {
+  if (a === null || b === null) {
+    return (a === null) - (b === null);
+  }
+  const order = typeof a === "string" ? collator.compare(a, b)
+                                      : (a > b) - (a < b);
+  return descending ? -order : order;
+}
+
+// A table headed by |columns| and the |rows| to fill it with, by the column
+// someone chose or else the one with the key |initial|. Each column has the
+// value() of a row and whether it starts descending. Rows with the same value
+// keep their order.
+function sortable(columns, rows, initial) {
+  const address = location.search + location.hash;
+  const find = (key) => columns.find((column) => column.key === key);
+  const chosen = orders.get(address);
+  const sorted = find(chosen?.key) ?? find(initial);
+  const descending = sorted.key === chosen?.key ? chosen.descending
+                                                : !!sorted.descending;
+  const element = table(columns.map(({ text, className }) =>
+      [text, className]));
+  [...element.tHead.rows[0].cells].forEach((th, index) => {
+    const column = columns[index];
+    const button = document.createElement("button");
+    button.dataset.column = column.key;
+    button.textContent = column.text;
+    button.addEventListener("click", () => {
+      orders.set(address, {
+        key: column.key,
+        descending: column === sorted ? !descending : !!column.descending,
+      });
+      scheduleRender();
+    });
+    th.replaceChildren(button);
+    if (column === sorted) {
+      th.setAttribute("aria-sort", descending ? "descending" : "ascending");
+    }
+  });
+  return {
+    element,
+    rows: [...rows].sort((a, b) =>
+        compare(sorted.value(a), sorted.value(b), descending)),
+  };
+}
+
+// A column of numbers, the highest first unless |descending| is false.
+const numbers = (key, text, value, descending = true) =>
+    ({ key, text, className: "num", value, descending });
+
 // Every title with scores.
 function renderTitles(top, list, titles) {
   const rows = [...titles].map(([id, found]) => {
@@ -370,7 +443,7 @@ function renderTitles(top, list, titles) {
       scores: all.reduce((sum, board) => sum + board.players.length, 0),
       newest: Math.max(...all.map((board) => board.newest)),
     };
-  }).sort((a, b) => b.players - a.players || b.newest - a.newest);
+  }).sort((a, b) => b.newest - a.newest);
   const total = (name) => rows.reduce((sum, row) => sum + row[name], 0);
   const title = document.createElement("div");
   title.className = "heading";
@@ -385,10 +458,14 @@ function renderTitles(top, list, titles) {
     list.append(nothing(rows.length ? "No titles match." : "No scores yet."));
     return;
   }
-  const element = table([["Title"], ["Boards", "num"], ["Players", "num"],
-                         ["Newest score", "num"]]);
+  const { element, rows: sorted } = sortable([
+    { key: "title", text: "Title", value: (row) => names[row.id] ?? null },
+    numbers("boards", "Boards", (row) => row.boards),
+    numbers("players", "Players", (row) => row.players),
+    numbers("newest", "Newest score", (row) => row.newest),
+  ], shown, "newest");
   const body = element.createTBody();
-  for (const row of shown) {
+  for (const row of sorted) {
     const tr = body.insertRow();
     tr.insertCell().append(
         titleLabel(row.id, link(titleName(row.id), `?id=${row.id}`)));
@@ -409,11 +486,22 @@ function renderBoards(list, found) {
     return;
   }
   const rated = boards.some((board) => !board.ratingHidden);
-  const element = table([["Board"], ["Players", "num"], ["First place"],
-                         ...(rated ? [["Rating", "num"]] : []),
-                         ["Newest score", "num"]]);
+  const rating = (board) =>
+      board.ratingHidden ? null : board.players[0].standing.rating;
+  const { element, rows } = sortable([
+    { key: "board", text: "Board", value: (board) => board.name },
+    numbers("players", "Players", (board) => board.players.length),
+    {
+      key: "first",
+      text: "First place",
+      value: ({ players: [{ standing }] }) =>
+          standing.rating === null ? null : standing.gamertag,
+    },
+    ...(rated ? [numbers("rating", "Rating", rating)] : []),
+    numbers("newest", "Newest score", (board) => board.newest),
+  ], shown, "newest");
   const body = element.createTBody();
-  for (const board of shown) {
+  for (const board of rows) {
     const [first] = board.players;
     const tr = body.insertRow();
     tr.insertCell().append(link(board.name, `#${board.id}`));
@@ -421,8 +509,7 @@ function renderBoards(list, found) {
     const ranked = first.standing.rating !== null;
     cell(tr, ranked ? first.standing.gamertag : "–", ranked ? "" : "muted");
     if (rated) {
-      cell(tr, number(board.ratingHidden ? null : first.standing.rating),
-           "num");
+      cell(tr, number(rating(board)), "num");
     }
     cell(tr, ago(board.newest), "num");
   }
@@ -458,19 +545,28 @@ function renderBoard(list, board) {
   note.className = "note";
   note.textContent = board.ratingHidden
       ? "Ranked by a rating the game doesn't show"
-      : `${board.lowestFirst ? "Lowest" : "Highest"} rating first`;
-  const element = table([
-    ["Rank", "num"], ["Player"],
-    ...(board.ratingHidden ? [] : [["Rating", "num"]]),
-    ...ids.map((id) => [
-      common(columns.get(id).map((column) => column.name).filter(Boolean)) ||
-          `Column ${id}`,
-      "num",
+      : `Ranked by ${board.lowestFirst ? "lowest" : "highest"} rating`;
+  const { element, rows } = sortable([
+    numbers("rank", "Rank", ({ record, index }) =>
+        record.standing.rating === null ? null : index, false),
+    {
+      key: "player",
+      text: "Player",
+      value: ({ record }) => record.standing.gamertag || null,
+    },
+    ...(board.ratingHidden ? [] : [
+      numbers("rating", "Rating", ({ record }) => record.standing.rating,
+              !board.lowestFirst),
     ]),
-    ["Scored", "num"],
-  ]);
+    ...ids.map((id) => numbers(
+        `column ${id}`,
+        common(columns.get(id).map((column) => column.name).filter(Boolean)) ||
+            `Column ${id}`,
+        ({ record }) => record.standing.columns.get(id)?.value ?? null)),
+    numbers("scored", "Scored", ({ record }) => record.created_at),
+  ], shown, "rank");
   const body = element.createTBody();
-  for (const { record, index } of shown.slice(0, TOP)) {
+  for (const { record, index } of rows.slice(0, TOP)) {
     const { gamertag, rating, columns: values } = record.standing;
     const tr = body.insertRow();
     cell(tr, rating === null ? "–" : number(index + 1), "num");
@@ -520,11 +616,15 @@ function renderTitle(top, list, found) {
 
 function render() {
   const page = document.getElementById("page");
-  // Rendering again keeps the link in focus.
-  const focused = page.contains(document.activeElement)
-      ? document.activeElement.getAttribute("href") : null;
+  // Rendering again keeps the link or column heading in focus, and how far a
+  // wide table is scrolled.
+  const active = page.contains(document.activeElement)
+      ? document.activeElement : null;
+  const attribute = active?.dataset.column ? "data-column" : "href";
+  const focused = active?.getAttribute(attribute);
   const top = document.getElementById("top");
   const list = document.getElementById("list");
+  const scrolled = list.querySelector(".scroll")?.scrollLeft;
   top.replaceChildren();
   list.replaceChildren();
   const titles = boards();
@@ -539,7 +639,11 @@ function render() {
       " Scores are what each player's copy of Xenia Edge posts, in the " +
       "game's own numbers. Updates as players score.";
   if (focused) {
-    page.querySelector(`a[href="${focused}"]`)?.focus({ preventScroll: true });
+    page.querySelector(`[${attribute}="${focused}"]`)
+        ?.focus({ preventScroll: true });
+  }
+  if (scrolled) {
+    list.querySelector(".scroll")?.scrollTo(scrolled, 0);
   }
 }
 
@@ -553,6 +657,7 @@ function moved() {
     readInstead({ all: { kinds: [STANDING_KIND] } });
   }
   search.value = "";
+  document.getElementById("list").replaceChildren();
   scrollTo(0, 0);
   scheduleRender();
 }
