@@ -110,6 +110,8 @@ class RelayStore {
     nostr::PublicKey author{};
     // What anyone can read of it, unlike its data.
     std::vector<uint8_t> shown;
+    // When relays that honor NIP-40 drop it, if it names a time.
+    std::optional<int64_t> expiration;
     // How many rated it, as far as the search that found it heard.
     uint32_t ratings = 0;
   };

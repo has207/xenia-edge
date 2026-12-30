@@ -527,6 +527,40 @@ TEST_CASE("Relay stores take back what authors remove",
   REQUIRE(WaitFor([&] { return InArea(b, "message").empty(); }));
 }
 
+TEST_CASE("Relay stores ask to delete posts only until those expire",
+          "[net][title_servers]") {
+  FakeRelay relay;
+  relay.Store();
+  RelayStore::Config config = Fast(relay);
+  config.lifetimes = {{"stain", 60s}};
+  RelayStore store(std::move(config));
+  const auto post = store.Publish("player", "stain", "10", Bytes{1});
+  REQUIRE(post);
+  CHECK(store.Remove("player", *post));
+  REQUIRE(store.Publish("player", "stain", "10", Bytes{2}, {}, 30s));
+  std::vector<RelayStore::Post> found;
+  REQUIRE(WaitFor([&] {
+    found = InArea(store);
+    return found.size() == 1 && found[0].data == Bytes{2};
+  }));
+  CHECK(store.Remove("player", found[0]));
+  REQUIRE(store.Publish("player", "message", "10", Bytes{3}));
+  REQUIRE(WaitFor([&] { return relay.events().size() >= 5; }));
+  // Nothing about ratings, which don't outlast them.
+  const auto events = relay.events();
+  REQUIRE(events.size() == 5);
+  for (const size_t i : {0, 2}) {
+    CHECK(events[i].kind == kPostKind);
+    CHECK(events[i + 1].kind == kDeletionKind);
+    REQUIRE(Tag(events[i + 1], "e"));
+    CHECK(*Tag(events[i + 1], "e") == nostr::ToHex(events[i].id));
+    REQUIRE(Tag(events[i], "expiration"));
+    REQUIRE(Tag(events[i + 1], "expiration"));
+    CHECK(*Tag(events[i + 1], "expiration") == *Tag(events[i], "expiration"));
+  }
+  CHECK(events[4].kind == kPostKind);
+}
+
 TEST_CASE("Relay stores skip what authors asked relays to delete",
           "[net][title_servers]") {
   const nostr::Keys author = AuthorKeys("player");
@@ -937,6 +971,9 @@ TEST_CASE("Relay stores take back a post's ratings with it",
   CHECK(*Tag(deletion, "a") == "33536:" + nostr::ToHex(keys.public_key()) +
                                    ":" + nostr::ToHex(post->id));
   CHECK(!Ratings(b, post->id));
+  // Both for good, as the post would have lasted.
+  CHECK(!Tag(relay.events()[2], "expiration"));
+  CHECK(!Tag(deletion, "expiration"));
 }
 
 TEST_CASE("Relay stores add to a tally's total", "[net][title_servers]") {

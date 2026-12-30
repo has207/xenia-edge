@@ -272,7 +272,8 @@ struct RelayStore::State {
                 std::move(summary->area),
                 std::move(*data),
                 event.pubkey,
-                std::move(*shown)};
+                std::move(*shown),
+                summary->expiration};
   }
 
   // The notice |event| is for |to|, nullopt unless it's one of the title that
@@ -308,7 +309,7 @@ struct RelayStore::State {
     return event;
   }
 
-  // Asks the relays to delete |post|.
+  // Asks the relays to delete |post|, until it would expire anyway.
   nostr::Event Deletion(const Post& post, const nostr::Keys& keys) const {
     nostr::Event event;
     event.created_at = Now();
@@ -318,6 +319,9 @@ struct RelayStore::State {
                   {"t", title},
                   {"y", post.topic},
                   {"z", post.area}};
+    if (post.expiration) {
+      event.tags.push_back({"expiration", std::to_string(*post.expiration)});
+    }
     nostr::Sign(event, keys);
     return event;
   }
@@ -734,9 +738,10 @@ std::optional<RelayStore::Post> RelayStore::Publish(
     lifetime = std::min(lifetime.value_or(kLongestPlaying),
                         std::chrono::seconds(kLongestPlaying));
   }
+  std::optional<int64_t> expiration;
   if (lifetime) {
-    event.tags.push_back(
-        {"expiration", std::to_string(event.created_at + lifetime->count())});
+    expiration = event.created_at + lifetime->count();
+    event.tags.push_back({"expiration", std::to_string(*expiration)});
   }
   event.content = nostr::Seal(state_->key, data,
                               SealContext(kPostKind, keys->public_key()));
@@ -748,7 +753,8 @@ std::optional<RelayStore::Post> RelayStore::Publish(
             std::string(area),
             std::vector<uint8_t>(data.begin(), data.end()),
             keys->public_key(),
-            std::vector<uint8_t>(shown.begin(), shown.end())};
+            std::vector<uint8_t>(shown.begin(), shown.end()),
+            expiration};
   const auto limit = state_->config.limits.find(topic);
   if (limit == state_->config.limits.end()) {
     return post;
@@ -787,6 +793,10 @@ bool RelayStore::Remove(std::string_view author, const Post& post) {
     return false;
   }
   state_->config.relays->Publish(state_->Deletion(post, *keys));
+  // Only posts that last are rated.
+  if (post.expiration) {
+    return true;
+  }
   if (const auto rating_keys = state_->RatingKeys(post.id)) {
     state_->config.relays->Publish(
         state_->RecordDeletion(post.id, *rating_keys));
