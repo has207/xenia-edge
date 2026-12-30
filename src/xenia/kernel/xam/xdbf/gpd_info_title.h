@@ -32,6 +32,13 @@ struct AvatarAward {
   std::u16string name;
   std::u16string earned_description;
   std::u16string unearned_description;
+
+  // Titles aren't told when an award was earned offline.
+  X_FILETIME online_unlock_time() const {
+    return info.flags & static_cast<uint32_t>(AchievementFlags::kAchievedOnline)
+               ? info.unlock_time
+               : X_FILETIME();
+  }
 };
 
 class GpdInfoTitle : public GpdInfo {

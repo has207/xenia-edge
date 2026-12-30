@@ -32,6 +32,8 @@
 #include "xenia/net/live_directory.h"
 #include "xenia/net/live_presence.h"
 
+DECLARE_bool(network_live_local_only);
+
 namespace xe {
 namespace kernel {
 namespace xam {
@@ -145,6 +147,15 @@ std::vector<SessionAttribute> GamerAttributes(KernelState* kernel_state,
     attributes.push_back({kHostname, 0, std::move(name)});
   }
   return attributes;
+}
+
+std::filesystem::path StorageFolder(KernelState* kernel_state) {
+  return kernel_state->emulator()->storage_root() / "xstorage";
+}
+
+bool CanDownload(KernelState* kernel_state) {
+  return !cvars::network_live_local_only &&
+         kernel_state->emulator()->downloader();
 }
 
 std::shared_ptr<net::LiveDirectory> GetLiveDirectory(

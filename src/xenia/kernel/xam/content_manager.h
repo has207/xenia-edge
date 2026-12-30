@@ -324,6 +324,10 @@ class ContentManager {
   X_RESULT StorePackage(const uint64_t xuid,
                         const XCONTENT_AGGREGATE_DATA& data,
                         std::span<const uint8_t> package);
+  // A file at the top of a package, empty when there is none.
+  std::vector<uint8_t> ReadPackageFile(const uint64_t xuid,
+                                       const XCONTENT_AGGREGATE_DATA& data,
+                                       const std::string_view name);
   X_RESULT CreateContent(const std::string_view root_name, const uint64_t xuid,
                          const XCONTENT_AGGREGATE_DATA& data);
   // Empties the package but for its thumbnail.

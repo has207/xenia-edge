@@ -12,6 +12,7 @@
 
 #include <array>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <optional>
 #include <span>
@@ -72,6 +73,11 @@ void ReportLiveConnection(KernelState* kernel_state, bool online,
 std::vector<SessionAttribute> GamerAttributes(KernelState* kernel_state,
                                               uint32_t user_index,
                                               bool gamertag);
+
+// Where Xenia keeps the files titles keep on Live.
+std::filesystem::path StorageFolder(KernelState* kernel_state);
+// Whether files that Live had may be downloaded.
+bool CanDownload(KernelState* kernel_state);
 
 // The Live sessions on the running title's LAN, served by its XNet from first
 // use. Null without an XNet.

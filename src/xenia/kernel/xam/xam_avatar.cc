@@ -22,11 +22,13 @@
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xam/avatar_animation.h"
 #include "xenia/kernel/xam/avatar_assets.h"
+#include "xenia/kernel/xam/avatar_items.h"
 #include "xenia/kernel/xam/avatar_manifest.h"
 #include "xenia/kernel/xam/avatar_pack.h"
 #include "xenia/kernel/xam/xam_private.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xam_ui.h"
+#include "xenia/kernel/xenumerator.h"
 
 namespace xe {
 namespace kernel {
@@ -43,6 +45,7 @@ static X_SKELETON_VERSION GetTitleSkeletonVersion() {
 
 static bool IsTitleZFlipped() { return title_coordinate_mode != 1; }
 
+// Success only means that the request was queued when there is an overlapped.
 static uint32_t CompleteCall(X_HRESULT result, uint32_t overlapped_ptr) {
   if (!overlapped_ptr) {
     return result;
@@ -50,7 +53,7 @@ static uint32_t CompleteCall(X_HRESULT result, uint32_t overlapped_ptr) {
   kernel_state()->CompleteOverlappedImmediateEx(
       overlapped_ptr,
       XFAILED(result) ? X_ERROR_FUNCTION_FAILED : X_ERROR_SUCCESS, result, 0);
-  return X_ERROR_IO_PENDING;
+  return X_E_SUCCESS;
 }
 
 static void NotifyMissingAvatarPacks() {
@@ -197,6 +200,15 @@ static std::span<const uint8_t> ReadTitleAsset(uint32_t address,
   return {kernel_memory()->TranslateVirtual<const uint8_t*>(address), size};
 }
 
+static std::vector<uint8_t> ReadAssetContainer(const X_AVATAR_ASSET_ID& id) {
+  if ((id.source & 0xF) == X_AVATAR_ASSET_ID::kSourceTitle) {
+    const std::span<const uint8_t> asset =
+        ReadTitleAsset(id.origin[1], id.origin[0] & 0xFFFFFF);
+    return {asset.begin(), asset.end()};
+  }
+  return ReadAvatarItemFile(id, kAvatarItemAsset);
+}
+
 dword_result_t XamAvatarGetAssets_entry(
     pointer_t<X_AVATAR_METADATA> avatar_metadata_ptr,
     dword_t avatar_component_mask, dword_t flags, lpvoid_t result_buffer_ptr,
@@ -229,7 +241,7 @@ dword_result_t XamAvatarGetAssets_entry(
                               uint32_t& length) -> X_RESULT {
     length = 0;
     const std::optional<AvatarAssets> assets =
-        BuildAvatarAssets(*packs, request, ReadTitleAsset);
+        BuildAvatarAssets(*packs, request, ReadAssetContainer);
     if (!assets) {
       extended_error = X_E_OUTOFMEMORY;
       return X_ERROR_FUNCTION_FAILED;
@@ -415,50 +427,101 @@ dword_result_t XamAvatarGetInstrumentation_entry(qword_t unk1, lpdword_t unk2) {
 }
 DECLARE_XAM_EXPORT1(XamAvatarGetInstrumentation, kAvatars, kStub);
 
-dword_result_t XamAvatarGetAssetIcon_entry(
-    lpqword_t unk1, dword_t unk2, lpqword_t unk3, lpqword_t unk4,
-    pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
-  if (overlapped_ptr) {
-    kernel_state()->CompleteOverlappedImmediate(overlapped_ptr,
-                                                X_ERROR_SUCCESS);
-    return X_ERROR_IO_PENDING;
+// Copies a file of a stored item's package to the title. |size_ptr| has the
+// size of the buffer, then that of the file.
+static X_HRESULT CopyItemFile(const X_AVATAR_ASSET_ID* id, uint32_t flags,
+                              std::string_view name, be<uint32_t>* size_ptr,
+                              uint8_t* buffer) {
+  // Not to look in the stored items, only on Live.
+  constexpr uint32_t kSkipStored = 0x200000;
+  if (!id || !size_ptr || !buffer) {
+    return X_E_INVALIDARG;
   }
-
-  return X_STATUS_SUCCESS;
+  const uint8_t source = id->source & 0xF;
+  std::vector<uint8_t> file;
+  if (!(flags & kSkipStored) &&
+      (source == X_AVATAR_ASSET_ID::kSourceAward ||
+       source == X_AVATAR_ASSET_ID::kSourceMarketplace)) {
+    file = ReadAvatarItemFile(*id, name);
+  }
+  if (file.empty()) {
+    return X_HRESULT_FROM_WIN32(X_ERROR_FILE_NOT_FOUND);
+  }
+  if (file.size() > *size_ptr) {
+    return X_E_OUTOFMEMORY;
+  }
+  std::ranges::copy(file, buffer);
+  *size_ptr = uint32_t(file.size());
+  return X_E_SUCCESS;
 }
-DECLARE_XAM_EXPORT1(XamAvatarGetAssetIcon, kAvatars, kStub);
+
+dword_result_t XamAvatarGetAssetIcon_entry(
+    pointer_t<X_AVATAR_ASSET_ID> asset_id_ptr, dword_t flags,
+    lpdword_t size_ptr, lpvoid_t buffer_ptr,
+    pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
+  return CompleteCall(CopyItemFile(asset_id_ptr, flags, kAvatarItemIcon,
+                                   size_ptr, buffer_ptr.as<uint8_t*>()),
+                      overlapped_ptr.guest_address());
+}
+DECLARE_XAM_EXPORT1(XamAvatarGetAssetIcon, kAvatars, kSketchy);
 
 dword_result_t XamAvatarGetAssetBinary_entry(
-    lpvoid_t asset_metadata, dword_t unk2, dword_t unk3, dword_t unk4,
+    pointer_t<X_AVATAR_ASSET_ID> asset_id_ptr, dword_t flags,
+    lpdword_t size_ptr, lpvoid_t buffer_ptr,
     pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
-  if (overlapped_ptr) {
-    kernel_state()->CompleteOverlappedImmediate(overlapped_ptr,
-                                                X_ERROR_SUCCESS);
-    return X_ERROR_IO_PENDING;
-  }
-
-  return X_STATUS_SUCCESS;
+  return CompleteCall(CopyItemFile(asset_id_ptr, flags, kAvatarItemAsset,
+                                   size_ptr, buffer_ptr.as<uint8_t*>()),
+                      overlapped_ptr.guest_address());
 }
-DECLARE_XAM_EXPORT1(XamAvatarGetAssetBinary, kAvatars, kStub);
+DECLARE_XAM_EXPORT1(XamAvatarGetAssetBinary, kAvatars, kSketchy);
 
+// Leaves the device for the caller to fill in.
 void XamAvatarGetInstalledAssetPackageDescription_entry(
-    pointer_t<X_ASSET_ID> asset_id_ptr,
-    pointer_t<XCONTENT_AGGREGATE_DATA>
-        content_data_ptr  // pointer_t<XCONTENT_DATA_INTERNAL>
-) {
-  XCONTENT_AGGREGATE_DATA content_data;
-  content_data.content_type = XContentType::kAvatarItem;
-  content_data.xuid = 0;
-  content_data.title_id = asset_id_ptr->title_id;
-  std::string file_name =
-      fmt::format("{:016X}{:08X}{:08X}", asset_id_ptr->data,
-                  asset_id_ptr->data2, asset_id_ptr->title_id);
-  content_data.set_file_name(file_name);
+    pointer_t<X_AVATAR_ASSET_ID> asset_id_ptr,
+    pointer_t<XCONTENT_DATA_INTERNAL> content_data_ptr) {
+  const XCONTENT_AGGREGATE_DATA item = GetAvatarItemContent(*asset_id_ptr);
+  XCONTENT_DATA_INTERNAL content_data = {};
+  content_data.content_type = item.content_type;
+  content_data.set_file_name(item.file_name());
+  content_data.title_id = item.title_id;
   *content_data_ptr = content_data;
-  XELOGD("Looking for avatar asset: {:X}", file_name);
 }
 DECLARE_XAM_EXPORT1(XamAvatarGetInstalledAssetPackageDescription, kAvatars,
-                    kSketchy);
+                    kImplemented);
+
+dword_result_t XamUserCreateAvatarAssetEnumerator_entry(
+    dword_t user_index, dword_t title_id, qword_t xuid, dword_t flags,
+    dword_t offset, dword_t count, lpdword_t buffer_size_ptr,
+    lpdword_t handle_ptr) {
+  if (user_index >= XUserMaxUserCount || !count || !buffer_size_ptr ||
+      !handle_ptr) {
+    return X_ERROR_INVALID_PARAMETER;
+  }
+
+  *handle_ptr = X_INVALID_HANDLE_VALUE;
+  const auto user = kernel_state()->xam_state()->GetUserProfile(user_index);
+  if (!user) {
+    return X_ERROR_FUNCTION_FAILED;
+  }
+
+  const auto e = object_ref<XAvatarAwardEnumerator>(
+      new XAvatarAwardEnumerator(kernel_state(), count, offset, flags));
+  *buffer_size_ptr = uint32_t(e->item_size() * count);
+  const X_STATUS result = e->Initialize(user_index, 0xFB, 0xB0070, 0xB000B, 0);
+  if (XFAILED(result)) {
+    return result;
+  }
+  // Only Live has the awards of other players.
+  if (!xuid || xuid == user->xuid()) {
+    e->AppendItems(
+        kernel_state()->xam_state()->user_tracker()->GetUserTitleAvatarAwards(
+            user->xuid(),
+            title_id ? uint32_t(title_id) : kernel_state()->title_id()));
+  }
+  *handle_ptr = e->handle();
+  return X_ERROR_SUCCESS;
+}
+DECLARE_XAM_EXPORT1(XamUserCreateAvatarAssetEnumerator, kAvatars, kImplemented);
 
 void XamAvatarSetMocks_entry() {
   // No-op.
@@ -566,8 +629,10 @@ dword_result_t XamAvatarBeginEnumAssets_entry(
     dword_t flags, pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
   std::vector<X_AVATAR_ASSET_INFO> assets;
   if (const AvatarPacks* packs = AvatarPacks::Get()) {
-    assets =
-        packs->main->List({slots, uint8_t(gender), flags}, xeGetLanguage(true));
+    const AvatarAssetFilter filter = {slots, uint8_t(gender), flags};
+    assets = packs->main->List(filter, xeGetLanguage(true));
+    const auto items = ListAvatarItems(user_index, filter);
+    assets.insert(assets.end(), items.begin(), items.end());
   }
   {
     std::lock_guard<std::mutex> lock(asset_enumeration.mutex);

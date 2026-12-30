@@ -100,6 +100,15 @@ bool NeedsDownload(const TitleFile& live, const std::filesystem::path& path) {
 bool StorageDownloads::Start(Downloader downloader, std::string url,
                              const TitleFile& live, std::filesystem::path path,
                              std::function<void()> done) {
+  auto download = [downloader = std::move(downloader), url, live,
+                   path = std::move(path)] {
+    return !NeedsDownload(live, path) || Download(downloader, url, live, path);
+  };
+  return Start(std::move(url), std::move(download), std::move(done));
+}
+
+bool StorageDownloads::Start(std::string url, std::function<bool()> download,
+                             std::function<void()> done) {
   uint64_t id;
   {
     std::lock_guard lock(mutex_);
@@ -109,18 +118,16 @@ bool StorageDownloads::Start(Downloader downloader, std::string url,
     id = next_id_++;
     pending_.emplace(id, std::move(done));
   }
-  std::thread([self = shared_from_this(), id,
-               downloader = std::move(downloader), url = std::move(url), live,
-               path = std::move(path)] {
+  std::thread([self = shared_from_this(), id, url = std::move(url),
+               download = std::move(download)] {
     xe::threading::set_name("Live Storage Download");
-    self->Run(id, downloader, url, live, path);
+    self->Run(id, url, download);
   }).detach();
   return true;
 }
 
-void StorageDownloads::Run(uint64_t id, const Downloader& downloader,
-                           const std::string& url, const TitleFile& live,
-                           const std::filesystem::path& path) {
+void StorageDownloads::Run(uint64_t id, const std::string& url,
+                           const std::function<bool()>& download) {
   {
     std::lock_guard download_lock(download_mutex_);
     // One queued ahead may have been for the same file.
@@ -132,8 +139,7 @@ void StorageDownloads::Run(uint64_t id, const Downloader& downloader,
       }
       failed = FailedRecently(url);
     }
-    if (!failed && NeedsDownload(live, path) &&
-        !Download(downloader, url, live, path)) {
+    if (!failed && !download()) {
       std::lock_guard lock(mutex_);
       retry_at_[url] = std::chrono::steady_clock::now() + kRetryDelay;
     }

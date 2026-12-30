@@ -631,7 +631,7 @@ static void WriteOpenedContentData(uint32_t user_index,
     const auto& asset = header->content_metadata.metadata_v2.avatar_asset_data;
     auto& avatar =
         *reinterpret_cast<XCONTENT_DATA_AVATAR_ASSET*>(data->padding);
-    avatar.subcategory = asset.sub_category;
+    avatar.subcategory = asset.sub_category.get();
     avatar.colorizable = static_cast<int32_t>(asset.colorizable);
     std::memcpy(avatar.asset_id, asset.asset_id, sizeof(avatar.asset_id));
     avatar.skeleton_version_mask = asset.skeleton_version_mask;

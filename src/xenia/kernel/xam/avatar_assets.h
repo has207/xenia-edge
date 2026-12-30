@@ -47,15 +47,15 @@ struct AvatarAssets {
   std::vector<uint8_t> gpu;
 };
 
-// Reads the memory of the title.
-using AvatarMemoryReader =
-    std::function<std::span<const uint8_t>(uint32_t address, uint32_t size)>;
+// Reads the container of an asset that isn't in the packs.
+using AvatarAssetReader =
+    std::function<std::vector<uint8_t>(const X_AVATAR_ASSET_ID& id)>;
 
 // The skeleton of an avatar and the models of its parts. Nothing when they
 // don't fit in the size for the slots.
 std::optional<AvatarAssets> BuildAvatarAssets(
     const AvatarPacks& packs, const AvatarAssetsRequest& request,
-    const AvatarMemoryReader& read_memory);
+    const AvatarAssetReader& read_asset);
 
 }  // namespace xam
 }  // namespace kernel

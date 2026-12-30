@@ -447,8 +447,8 @@ namespace {
 class AssetsBuilder {
  public:
   AssetsBuilder(const AvatarPacks& packs, const AvatarAssetsRequest& request,
-                const AvatarMemoryReader& read_memory)
-      : packs_(packs), request_(request), read_memory_(read_memory) {}
+                const AvatarAssetReader& read_asset)
+      : packs_(packs), request_(request), read_asset_(read_asset) {}
 
   // False when the models don't fit.
   bool Build(AvatarAssets* assets);
@@ -459,10 +459,10 @@ class AssetsBuilder {
     AvatarAsset asset;
   };
 
-  std::optional<AvatarAsset> FindAsset(const X_AVATAR_ASSET_ID& id) const;
+  std::optional<AvatarAsset> FindAsset(const X_AVATAR_ASSET_ID& id);
   void AddPart(const X_AVATAR_COMPONENT& component);
-  std::optional<Model> BuildModel(const Part& part) const;
-  void ApplyFace(Model* model) const;
+  std::optional<Model> BuildModel(const Part& part);
+  void ApplyFace(Model* model);
   void SetColors(const Part& part, Model* model) const;
   VertexChanges GetVertexChanges(const AvatarAsset& asset) const {
     return {request_.skeleton_version == X_SKELETON_VERSION::Nxe &&
@@ -472,15 +472,16 @@ class AssetsBuilder {
 
   const AvatarPacks& packs_;
   const AvatarAssetsRequest& request_;
-  const AvatarMemoryReader& read_memory_;
+  const AvatarAssetReader& read_asset_;
+  // The containers of the assets that aren't in the packs.
+  std::vector<std::vector<uint8_t>> containers_;
   std::vector<Part> parts_;
 };
 
 std::optional<AvatarAsset> AssetsBuilder::FindAsset(
-    const X_AVATAR_ASSET_ID& id) const {
-  if ((id.source & 0xF) == X_AVATAR_ASSET_ID::kSourceTitle) {
-    return AvatarAsset::Parse(
-        read_memory_(id.origin[1], id.origin[0] & 0xFFFFFF));
+    const X_AVATAR_ASSET_ID& id) {
+  if ((id.source & 0xF) != X_AVATAR_ASSET_ID::kSourcePack) {
+    return AvatarAsset::Parse(containers_.emplace_back(read_asset_(id)));
   }
   const AvatarAsset* asset = packs_.Find(id, request_.skeleton_version);
   return asset ? std::optional(*asset) : std::nullopt;
@@ -503,7 +504,7 @@ void AssetsBuilder::AddPart(const X_AVATAR_COMPONENT& component) {
   parts_.push_back({component, *asset});
 }
 
-void AssetsBuilder::ApplyFace(Model* model) const {
+void AssetsBuilder::ApplyFace(Model* model) {
   for (const X_AVATAR_ASSET_ID& id : request_.manifest.face_shapes) {
     const std::optional<AvatarAsset> asset = FindAsset(id);
     if (!asset) {
@@ -586,7 +587,7 @@ void AssetsBuilder::SetColors(const Part& part, Model* model) const {
   }
 }
 
-std::optional<Model> AssetsBuilder::BuildModel(const Part& part) const {
+std::optional<Model> AssetsBuilder::BuildModel(const Part& part) {
   const uint32_t slots = part.component.id.slots;
   const auto blocks = part.asset.ReadBlocks(AvatarBlockType::kModel);
   if (blocks.empty()) {
@@ -721,12 +722,12 @@ static X_AVATAR_ASSETS MakeAssets(const AvatarAssetsRequest& request) {
 
 std::optional<AvatarAssets> BuildAvatarAssets(
     const AvatarPacks& packs, const AvatarAssetsRequest& request,
-    const AvatarMemoryReader& read_memory) {
+    const AvatarAssetReader& read_asset) {
   const X_AVATAR_ASSETS empty = MakeAssets(request);
   const auto* bytes = reinterpret_cast<const uint8_t*>(&empty);
   AvatarAssets assets;
   assets.result.assign(bytes, bytes + sizeof(empty));
-  if (!AssetsBuilder(packs, request, read_memory).Build(&assets)) {
+  if (!AssetsBuilder(packs, request, read_asset).Build(&assets)) {
     XELOGE("The avatar's models don't fit in what the title has for them");
     return std::nullopt;
   }

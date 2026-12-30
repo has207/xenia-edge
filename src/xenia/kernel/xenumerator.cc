@@ -136,6 +136,50 @@ uint32_t XAchievementEnumerator::WriteItems(uint8_t* buffer_data,
   return X_ERROR_SUCCESS;
 }
 
+uint32_t XAvatarAwardEnumerator::WriteItems(uint8_t* buffer_data,
+                                            uint32_t buffer_size,
+                                            uint32_t* written_count) {
+  *written_count = 0;
+  if (current_item_ >= items_.size()) {
+    return X_ERROR_NO_MORE_FILES;
+  }
+  if (buffer_size < items_per_enumerate() * item_size()) {
+    return X_ERROR_INSUFFICIENT_BUFFER;
+  }
+  const size_t count =
+      std::min(items_.size() - current_item_, items_per_enumerate());
+
+  auto* details = reinterpret_cast<xam::X_AVATAR_AWARD_DETAILS*>(buffer_data);
+  // The strings are past the room for all the items.
+  StringBuffer strings = {
+      &buffer_data[items_per_enumerate() * sizeof(*details)],
+      items_per_enumerate() * (item_size() - sizeof(*details))};
+  for (size_t i = 0; i < count; ++i) {
+    const xam::AvatarAward& award = items_[current_item_ + i];
+    details[i] = {};
+    details[i].index = award.info.asset_id.index.get();
+    details[i].asset_id = award.info.asset_id;
+    if (flags_ & 1) {
+      details[i].name_ptr = AppendString(strings, award.name);
+    }
+    if (flags_ & 2) {
+      details[i].description_ptr =
+          AppendString(strings, award.earned_description);
+    }
+    if (flags_ & 4) {
+      details[i].unearned_ptr =
+          AppendString(strings, award.unearned_description);
+    }
+    details[i].image_id = award.info.image_id;
+    details[i].unlock_time = award.online_unlock_time();
+    details[i].flags = award.info.flags;
+    details[i].subcategory = award.info.subcategory;
+  }
+  current_item_ += count;
+  *written_count = uint32_t(count);
+  return X_ERROR_SUCCESS;
+}
+
 uint32_t XTitleEnumerator::WriteItems(uint8_t* buffer_data,
                                       uint32_t buffer_size,
                                       uint32_t* written_count) {

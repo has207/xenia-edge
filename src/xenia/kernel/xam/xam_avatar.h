@@ -18,13 +18,6 @@ namespace xe {
 namespace kernel {
 namespace xam {
 
-struct X_ASSET_ID {   // X_GUID
-  uint64_t data;      // 0x0 sz:0x8
-  uint32_t data2;     // 0x8 sz:0x4
-  uint32_t title_id;  // 0xC sz:0x4
-};
-static_assert_size(X_ASSET_ID, 0x10);
-
 enum X_AVATAR_SLOT : uint32_t {
   AvatarSlotHead = 0x1,
   AvatarSlotBody = 0x2,
@@ -51,14 +44,18 @@ enum X_AVATAR_SLOT : uint32_t {
 };
 
 struct X_AVATAR_ASSET_ID {
-  // The low nibble of source for an asset in the title's memory.
+  // Where the asset is, in the low nibble of source.
+  static constexpr uint8_t kSourcePack = 0;
+  static constexpr uint8_t kSourceAward = 1;
+  static constexpr uint8_t kSourceMarketplace = 2;
   static constexpr uint8_t kSourceTitle = 0xF;
 
   be<uint32_t> slots;  // 0x0 sz:0x4
   be<uint16_t> index;  // 0x4 sz:0x2
   uint8_t source;      // 0x6 sz:0x1
   uint8_t gender;      // 0x7 sz:0x1
-  // The ID of the asset's pack. In the title's memory, 0xC0 with the asset's
+  // The ID of the asset's pack. For awards and what the marketplace has, the
+  // second is the ID of a title. In the title's memory, 0xC0 with the asset's
   // size in the low 24 bits, then its address.
   be<uint32_t> origin[2];  // 0x8 sz:0x8
 };
@@ -67,6 +64,14 @@ static_assert_size(X_AVATAR_ASSET_ID, 0x10);
 // An asset as titles list them.
 struct X_AVATAR_ASSET_INFO {
   static constexpr size_t kNameLength = 64;
+  static constexpr size_t kDescriptionLength = 100;
+
+  static constexpr uint32_t kListed = 1 << 0;
+  static constexpr uint32_t kColorizable = 1 << 3;
+  static constexpr uint32_t kAward = 1 << 8;
+  static constexpr uint32_t kEarned = 1 << 9;
+  static constexpr uint32_t kInstalled = 1 << 10;
+  static constexpr uint32_t kSecret = 1 << 11;
 
   X_AVATAR_ASSET_ID id;            // 0x0 sz:0x10
   be<uint32_t> slots;              // 0x10 sz:0x4
@@ -81,10 +86,29 @@ struct X_AVATAR_ASSET_INFO {
   be<char16_t> name[kNameLength];  // 0xE4 sz:0x80
   be<uint32_t> container_offset;   // 0x164 sz:0x4
   be<uint32_t> container_size;     // 0x168 sz:0x4
-  uint8_t unk16C[0x154];           // 0x16C sz:0x154 only for awards
-  uint8_t skeleton_versions;       // 0x2C0 sz:0x1 one bit for each
+  // The next four are only for awards.
+  be<char16_t> description[kDescriptionLength];  // 0x16C sz:0xC8
+  be<uint32_t> title_id;                         // 0x234 sz:0x4
+  be<char16_t> title_name[kNameLength];          // 0x238 sz:0x80
+  X_FILETIME unlock_time;                        // 0x2B8 sz:0x8
+  uint8_t skeleton_versions;  // 0x2C0 sz:0x1 one bit for each
 };
 static_assert_size(X_AVATAR_ASSET_INFO, 0x2C4);
+
+struct X_AVATAR_AWARD_DETAILS {
+  static constexpr size_t kStringBufferSize = 464;
+
+  be<uint32_t> index;            // 0x0 sz:0x4
+  X_AVATAR_ASSET_ID asset_id;    // 0x4 sz:0x10
+  be<uint32_t> name_ptr;         // 0x14 sz:0x4
+  be<uint32_t> description_ptr;  // 0x18 sz:0x4
+  be<uint32_t> unearned_ptr;     // 0x1C sz:0x4
+  be<uint32_t> image_id;         // 0x20 sz:0x4
+  X_FILETIME unlock_time;        // 0x24 sz:0x8
+  be<uint32_t> flags;            // 0x2C sz:0x4
+  be<uint32_t> subcategory;      // 0x30 sz:0x4
+};
+static_assert_size(X_AVATAR_AWARD_DETAILS, 0x34);
 
 struct X_AVATAR_FACE_TEXTURE {
   X_AVATAR_ASSET_ID id;  // 0x0 sz:0x10

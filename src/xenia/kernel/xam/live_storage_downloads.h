@@ -48,13 +48,17 @@ class StorageDownloads : public std::enable_shared_from_this<StorageDownloads> {
   // or not. False if the URL failed a moment ago.
   bool Start(Downloader downloader, std::string url, const TitleFile& live,
              std::filesystem::path path, std::function<void()> done);
+  // The same with |download|, which returns whether it has the file at |url|
+  // and may run after another download of it.
+  bool Start(std::string url, std::function<bool()> download,
+             std::function<void()> done);
   // Drops every download but one under way, which still saves its file. No
   // |done| runs or exists once this returns.
   void Stop();
 
  private:
-  void Run(uint64_t id, const Downloader& downloader, const std::string& url,
-           const TitleFile& live, const std::filesystem::path& path);
+  void Run(uint64_t id, const std::string& url,
+           const std::function<bool()>& download);
   // With mutex_ held.
   bool FailedRecently(const std::string& url) const;
 

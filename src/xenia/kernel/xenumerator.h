@@ -108,6 +108,26 @@ class XEnumerator : public XObject {
   size_t items_per_enumerate() const { return items_per_enumerate_; }
   size_t extra_size() const { return extra_size_; }
 
+ protected:
+  struct StringBuffer {
+    uint8_t* data;
+    size_t remaining_bytes;
+  };
+
+  uint32_t AppendString(StringBuffer& sb, const std::u16string_view string) {
+    const size_t count = string.length() + 1;
+    const size_t size = count * sizeof(char16_t);
+    if (size > sb.remaining_bytes) {
+      assert_always();
+      return 0;
+    }
+    string_util::copy_and_swap_truncating(reinterpret_cast<char16_t*>(sb.data),
+                                          string, count);
+    sb.data += size;
+    sb.remaining_bytes -= size;
+    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sb.data - size));
+  }
+
  private:
   size_t items_per_enumerate_;
   size_t item_size_;
@@ -172,29 +192,34 @@ class XAchievementEnumerator : public XEnumerator {
                       uint32_t* written_count) override;
 
  private:
-  struct StringBuffer {
-    uint8_t* data;
-    size_t remaining_bytes;
-  };
-
-  uint32_t AppendString(StringBuffer& sb, const std::u16string_view string) {
-    const size_t count = string.length() + 1;
-    const size_t size = count * sizeof(char16_t);
-    if (size > sb.remaining_bytes) {
-      assert_always();
-      return 0;
-    }
-    string_util::copy_and_swap_truncating(reinterpret_cast<char16_t*>(sb.data),
-                                          string, count);
-    sb.data += size;
-    sb.remaining_bytes -= size;
-    return static_cast<uint32_t>(reinterpret_cast<uintptr_t>(sb.data - size));
-  }
-
- private:
   uint32_t flags_;
   std::vector<xam::AchievementDetails> items_;
   size_t current_item_ = 0;
+};
+
+class XAvatarAwardEnumerator : public XEnumerator {
+ public:
+  XAvatarAwardEnumerator(KernelState* kernel_state, size_t items_per_enumerate,
+                         size_t enumeration_offset, uint32_t flags)
+      : XEnumerator(
+            kernel_state, items_per_enumerate,
+            sizeof(xam::X_AVATAR_AWARD_DETAILS) +
+                (flags & 7 ? xam::X_AVATAR_AWARD_DETAILS::kStringBufferSize
+                           : 0)),
+        flags_(flags),
+        current_item_(enumeration_offset) {}
+
+  void AppendItems(std::vector<xam::AvatarAward> items) {
+    items_ = std::move(items);
+  }
+
+  uint32_t WriteItems(uint8_t* buffer_data, uint32_t buffer_size,
+                      uint32_t* written_count) override;
+
+ private:
+  uint32_t flags_;
+  std::vector<xam::AvatarAward> items_;
+  size_t current_item_;
 };
 
 class XTitleEnumerator : public XEnumerator {

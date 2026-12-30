@@ -103,6 +103,10 @@ class UserTracker {
   std::span<const uint8_t> GetAchievementIcon(uint64_t xuid, uint32_t title_id,
                                               uint32_t achievement_id) const;
 
+  // Avatar awards
+  std::vector<AvatarAward> GetUserTitleAvatarAwards(uint64_t xuid,
+                                                    uint32_t title_id) const;
+
   // Images
   bool UpdateUserIcon(uint64_t xuid, std::span<const uint8_t> icon_data);
 

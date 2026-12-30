@@ -53,7 +53,6 @@
 #include <asio.hpp>
 
 DECLARE_bool(network_ignore_xstorage_version);
-DECLARE_bool(network_live_local_only);
 
 struct XONLINE_SERVICE_INFO {
   xe::be<uint32_t> id;
@@ -561,11 +560,6 @@ X_HRESULT XLiveBaseApp::XStorageBuildServerPath(uint32_t args_ptr) {
   return X_E_SUCCESS;
 }
 
-// Where Xenia keeps the files titles keep on Live.
-static std::filesystem::path StorageFolder(KernelState* kernel_state) {
-  return kernel_state->emulator()->storage_root() / "xstorage";
-}
-
 // The shared files Live had, none when the build had no index of them.
 static const xam::LiveFiles& LiveIndex() {
   static const xam::LiveFiles index = [] {
@@ -582,11 +576,6 @@ static const xam::LiveFiles& LiveIndex() {
     return *std::move(parsed);
   }();
   return index;
-}
-
-static bool CanDownload(KernelState* kernel_state) {
-  return !cvars::network_live_local_only &&
-         kernel_state->emulator()->downloader();
 }
 
 // The version of the running title, or nullopt if it isn't |title_id|.

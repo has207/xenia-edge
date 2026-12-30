@@ -287,8 +287,9 @@ struct XContentMediaData {
 static_assert_size(XContentMediaData, 0x24);
 
 struct XContentAvatarAssetData {
-  be<uint32_t> sub_category;
-  be<uint32_t> colorizable;
+  // Unlike the rest of the metadata.
+  le<uint32_t> sub_category;
+  le<uint32_t> colorizable;
   uint8_t asset_id[0x10];
   uint8_t skeleton_version_mask;
   uint8_t reserved[0xB];

@@ -114,6 +114,8 @@ struct AvatarAssetFilter {
   static constexpr uint32_t kSameGender = 1 << 3;
   // Compare the gender with the style.
   static constexpr uint32_t kByStyle = 1 << 4;
+  // Only the awards the user has earned.
+  static constexpr uint32_t kEarnedAwards = 1 << 5;
 
   uint32_t slots;
   uint8_t gender;

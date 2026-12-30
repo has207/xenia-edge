@@ -528,6 +528,21 @@ std::vector<Achievement> UserTracker::GetUserTitleAchievements(
   return achievements;
 };
 
+std::vector<AvatarAward> UserTracker::GetUserTitleAvatarAwards(
+    uint64_t xuid, uint32_t title_id) const {
+  const auto user = kernel_state()->xam_state()->GetUserProfile(xuid);
+  if (!user) {
+    return {};
+  }
+
+  const auto game_gpd = user->games_gpd_.find(title_id);
+  if (game_gpd == user->games_gpd_.cend()) {
+    return {};
+  }
+
+  return game_gpd->second.GetAvatarAwards();
+}
+
 std::span<const uint8_t> UserTracker::GetAchievementIcon(
     uint64_t xuid, uint32_t title_id, uint32_t achievement_id) const {
   auto user = kernel_state()->xam_state()->GetUserProfile(xuid);
