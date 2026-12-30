@@ -14,9 +14,11 @@
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/util/xfiletime.h"
+#include "xenia/kernel/xam/message_format.h"
 #include "xenia/kernel/xam/system_manifest.h"
 #include "xenia/kernel/xam/xam_private.h"
 #include "xenia/kernel/xam/xam_state.h"
+#include "xenia/kernel/xboxkrnl/xboxkrnl_strings.h"
 #include "xenia/kernel/xconfig.h"
 #include "xenia/kernel/xenumerator.h"
 #include "xenia/kernel/xthread.h"
@@ -639,6 +641,53 @@ void XamFormatTimeString_entry(dword_t user_index, qword_t filetime,
   }
 }
 DECLARE_XAM_EXPORT1(XamFormatTimeString, kNone, kImplemented);
+
+// The arguments of a message in the order of its inserts.
+class MessageArgList : public xboxkrnl::ArgList {
+ public:
+  MessageArgList(xboxkrnl::ArgList& arguments, const MessageFormat& message) {
+    uint32_t values[kMessageMaxInserts];
+    for (uint32_t& value : values) {
+      value = arguments.get32();
+    }
+    for (const size_t index : message.arguments) {
+      values_.push_back(values[index]);
+    }
+  }
+
+  uint32_t get32() override {
+    return next_ < values_.size() ? values_[next_++] : 0;
+  }
+  uint64_t get64() override { return get32(); }
+
+ private:
+  std::vector<uint32_t> values_;
+  size_t next_ = 0;
+};
+
+dword_result_t XamFormatMessage_entry(lpvoid_t buffer_ptr, dword_t buffer_size,
+                                      lpu16string_t message_ptr,
+                                      const ppc_context_t& ctx) {
+  if (!buffer_ptr || !message_ptr) {
+    return X_ERROR_INVALID_PARAMETER;
+  }
+  auto buffer = buffer_ptr.as<char16_t*>();
+  const auto message = ParseMessageFormat(message_ptr.value());
+  if (!message) {
+    *buffer = 0;
+    return X_ERROR_INVALID_PARAMETER;
+  }
+  std::u16string format(message->format.size() + 1, u'\0');
+  xe::copy_and_swap(format.data(), message->format.data(), format.size() - 1);
+  xboxkrnl::WideStringFormatData data(
+      reinterpret_cast<const uint16_t*>(format.data()));
+  xboxkrnl::StackArgList stack(ctx, 3);
+  MessageArgList arguments(stack, *message);
+  xboxkrnl::format_core(ctx, data, arguments, true);
+  xe::string_util::copy_and_swap_truncating(buffer, data.wstr(), buffer_size);
+  return X_ERROR_SUCCESS;
+}
+DECLARE_XAM_EXPORT1(XamFormatMessage, kNone, kImplemented);
 
 uint32_t xeXGetGameRegion() {
   static uint32_t constexpr table[] = {
