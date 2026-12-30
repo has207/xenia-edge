@@ -7,8 +7,8 @@
  ******************************************************************************
  */
 
-#ifndef XENIA_KERNEL_VOICE_DEVICES_H_
-#define XENIA_KERNEL_VOICE_DEVICES_H_
+#ifndef XENIA_KERNEL_HOST_DEVICES_H_
+#define XENIA_KERNEL_HOST_DEVICES_H_
 
 #include <optional>
 #include <string>
@@ -22,27 +22,27 @@ class Emulator;
 namespace kernel {
 
 // What a host audio device can be selected for.
-enum class VoiceDevice {
+enum class HostDevice {
   kHeadsetMicrophone,
   kHeadsetOutput,
   kUsbMicrophone,
 };
 
 // The device a setting selects a host audio device for, if it's one of those.
-inline std::optional<VoiceDevice> FindVoiceDevice(std::string_view setting) {
+inline std::optional<HostDevice> FindHostDevice(std::string_view setting) {
   if (setting == "headset_microphone") {
-    return VoiceDevice::kHeadsetMicrophone;
+    return HostDevice::kHeadsetMicrophone;
   }
   if (setting == "headset_output") {
-    return VoiceDevice::kHeadsetOutput;
+    return HostDevice::kHeadsetOutput;
   }
   if (setting == "microphone") {
-    return VoiceDevice::kUsbMicrophone;
+    return HostDevice::kUsbMicrophone;
   }
   return std::nullopt;
 }
 
-struct VoiceDeviceChoice {
+struct HostDeviceChoice {
   // In UTF-8, empty for none.
   std::string name;
   bool connected = false;
@@ -50,24 +50,24 @@ struct VoiceDeviceChoice {
 };
 
 // Lists and selects the host audio devices titles use for voice. Reports
-// devices connecting and disconnecting on Emulator::on_voice_devices_changed
+// devices connecting and disconnecting on Emulator::on_host_devices_changed
 // once either has been asked for.
-class VoiceDevices {
+class HostDevices {
  public:
-  explicit VoiceDevices(Emulator* emulator);
-  ~VoiceDevices();
+  explicit HostDevices(Emulator* emulator);
+  ~HostDevices();
 
-  VoiceDeviceChoice GetSelected(VoiceDevice device);
+  HostDeviceChoice GetSelected(HostDevice device);
   // None, then the devices connected now, then |selected| if it's missing.
-  std::vector<VoiceDeviceChoice> GetChoices(VoiceDevice device,
-                                            const std::string& selected);
+  std::vector<HostDeviceChoice> GetChoices(HostDevice device,
+                                           const std::string& selected);
   // The same with the device selected now.
-  std::vector<VoiceDeviceChoice> GetChoices(VoiceDevice device);
+  std::vector<HostDeviceChoice> GetChoices(HostDevice device);
   // Changes the setting. An empty name selects none.
-  void Select(VoiceDevice device, const std::string& name);
+  void Select(HostDevice device, const std::string& name);
 
  private:
-  std::vector<std::string> GetConnectedNames(VoiceDevice device);
+  std::vector<std::string> GetConnectedNames(HostDevice device);
   static bool SDLEventWatch(void* userdata, SDL_Event* event);
 
   Emulator* emulator_;
@@ -77,4 +77,4 @@ class VoiceDevices {
 }  // namespace kernel
 }  // namespace xe
 
-#endif  // XENIA_KERNEL_VOICE_DEVICES_H_
+#endif  // XENIA_KERNEL_HOST_DEVICES_H_

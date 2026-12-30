@@ -388,7 +388,7 @@ void GameConfigPanel::AddRow(const std::string& name,
   // Names are long and values are mostly short, so the row splits 80/20
   // between them. Device names are long too, so those rows split evenly. Both
   // can shrink; the button keeps its size.
-  const int label_proportion = xe::kernel::FindVoiceDevice(name) ? 1 : 4;
+  const int label_proportion = xe::kernel::FindHostDevice(name) ? 1 : 4;
   row->sizer->Add(
       label, wxSizerFlags(label_proportion).CenterVertical().Border(wxALL, 4));
   row->sizer->Add(row->editor,

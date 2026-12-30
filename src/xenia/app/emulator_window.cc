@@ -532,10 +532,10 @@ wxString SlotDeviceNames(
 }
 
 // What's selected for |device| and whether it's connected.
-wxString VoiceDeviceLabel(kernel::VoiceDevice device,
-                          const kernel::VoiceDeviceChoice& selected) {
+wxString HostDeviceLabel(kernel::HostDevice device,
+                         const kernel::HostDeviceChoice& selected) {
   const wxString name = wxString::FromUTF8(selected.name);
-  if (device == kernel::VoiceDevice::kHeadsetOutput) {
+  if (device == kernel::HostDevice::kHeadsetOutput) {
     if (name.empty()) {
       return _("Output: None");
     }
@@ -553,7 +553,7 @@ wxString VoiceDeviceLabel(kernel::VoiceDevice device,
 }
 
 // The Guide menu's name for |choice|.
-std::string GuideVoiceDeviceName(const kernel::VoiceDeviceChoice& choice) {
+std::string GuideHostDeviceName(const kernel::HostDeviceChoice& choice) {
   if (choice.name.empty()) {
     return "None";
   }
@@ -651,7 +651,7 @@ bool IsNewerRelease(const std::optional<AppRelease>& release) {
 #endif
 }  // namespace
 
-using xe::kernel::VoiceDevice;
+using xe::kernel::HostDevice;
 using xe::ui::FileDropEvent;
 using xe::ui::KeyEvent;
 using xe::ui::MenuItem;
@@ -1025,7 +1025,7 @@ void EmulatorWindow::OnEmulatorInitialized() {
   emulator_->on_gamer_picture_changed.AddListener([this]() {
     app_context_.CallInUIThreadDeferred([this]() { RefreshProfileIcon(); });
   });
-  emulator_->on_voice_devices_changed.AddListener(
+  emulator_->on_host_devices_changed.AddListener(
       [this, &app_context = app_context_, alive = library_fill_alive_]() {
         app_context.CallInUIThreadDeferred([this, alive]() {
           if (alive->load(std::memory_order_relaxed)) {
@@ -3996,14 +3996,14 @@ void EmulatorWindow::RefreshMicrophoneIcon() {
     return;
   }
   const auto selected =
-      emulator_->voice_devices()->GetSelected(VoiceDevice::kUsbMicrophone);
+      emulator_->host_devices()->GetSelected(HostDevice::kUsbMicrophone);
   auto* tb = wx_toolbar_state_->toolbar;
   tb->SetToolBitmap(kToolIdMicrophone,
                     selected.connected
                         ? wx_toolbar_state_->microphone_bundle
                         : wx_toolbar_state_->microphone_off_bundle);
   tb->SetToolShortHelp(kToolIdMicrophone,
-                       VoiceDeviceLabel(VoiceDevice::kUsbMicrophone, selected));
+                       HostDeviceLabel(HostDevice::kUsbMicrophone, selected));
   tb->Refresh();
 }
 
@@ -4014,7 +4014,7 @@ void EmulatorWindow::ShowMicrophonePopupMenu() {
   }
   // Detached menu like ShowControllersPopupMenu.
   auto popup = ui::MenuItem::Create(ui::MenuItem::Type::kPopup, "");
-  PopulateVoiceDeviceMenu(popup.get(), VoiceDevice::kUsbMicrophone);
+  PopulateHostDeviceMenu(popup.get(), HostDevice::kUsbMicrophone);
   auto* wx_popup = dynamic_cast<ui::WxMenuItem*>(popup.get());
   auto* menu = wx_popup ? wx_popup->GetMenu() : nullptr;
   if (!menu) {
@@ -4025,9 +4025,9 @@ void EmulatorWindow::ShowMicrophonePopupMenu() {
   tb->PopupMenu(menu, rect.GetLeft(), rect.GetBottom());
 }
 
-void EmulatorWindow::PopulateVoiceDeviceMenu(ui::MenuItem* parent,
-                                             VoiceDevice device) {
-  for (const auto& choice : emulator_->voice_devices()->GetChoices(device)) {
+void EmulatorWindow::PopulateHostDeviceMenu(ui::MenuItem* parent,
+                                            HostDevice device) {
+  for (const auto& choice : emulator_->host_devices()->GetChoices(device)) {
     wxString label = _("None");
     if (!choice.name.empty()) {
       label = wxControl::EscapeMnemonics(wxString::FromUTF8(choice.name));
@@ -4039,7 +4039,7 @@ void EmulatorWindow::PopulateVoiceDeviceMenu(ui::MenuItem* parent,
         ui::WxMenuItem::Create(ui::MenuItem::Type::kString,
                                choice.selected ? wxT("✓ ") + label : label, "",
                                [this, device, name = choice.name]() {
-                                 SelectVoiceDevice(device, name);
+                                 SelectHostDevice(device, name);
                                }));
   }
 }
@@ -4047,8 +4047,8 @@ void EmulatorWindow::PopulateVoiceDeviceMenu(ui::MenuItem* parent,
 std::vector<std::string> EmulatorWindow::GetSettingChoices(
     const std::string& name, const std::string& value) {
   std::vector<std::string> choices;
-  if (const auto device = kernel::FindVoiceDevice(name)) {
-    for (const auto& choice : emulator_->voice_devices()->GetChoices(
+  if (const auto device = kernel::FindHostDevice(name)) {
+    for (const auto& choice : emulator_->host_devices()->GetChoices(
              *device, ui::DisplayNameToCvarValue(name, value))) {
       choices.push_back(ui::CvarValueToDisplayName(name, choice.name));
     }
@@ -4078,16 +4078,16 @@ void EmulatorWindow::RefreshVoiceMenu() {
   }
   auto headset_entry =
       ui::WxMenuItem::Create(ui::MenuItem::Type::kPopup, _("Headset"));
-  auto add_device_menu = [this](ui::MenuItem* parent, VoiceDevice device) {
+  auto add_device_menu = [this](ui::MenuItem* parent, HostDevice device) {
     auto entry = ui::WxMenuItem::Create(
         ui::MenuItem::Type::kPopup,
-        wxControl::EscapeMnemonics(VoiceDeviceLabel(
-            device, emulator_->voice_devices()->GetSelected(device))));
-    PopulateVoiceDeviceMenu(entry.get(), device);
+        wxControl::EscapeMnemonics(HostDeviceLabel(
+            device, emulator_->host_devices()->GetSelected(device))));
+    PopulateHostDeviceMenu(entry.get(), device);
     parent->AddChild(std::move(entry));
   };
-  add_device_menu(headset_entry.get(), VoiceDevice::kHeadsetMicrophone);
-  add_device_menu(headset_entry.get(), VoiceDevice::kHeadsetOutput);
+  add_device_menu(headset_entry.get(), HostDevice::kHeadsetMicrophone);
+  add_device_menu(headset_entry.get(), HostDevice::kHeadsetOutput);
 
   const uint32_t volume = std::min(cvars::headset_volume, 100u);
   auto volume_entry = ui::WxMenuItem::Create(
@@ -4103,41 +4103,40 @@ void EmulatorWindow::RefreshVoiceMenu() {
   headset_entry->AddChild(std::move(volume_entry));
   voice_menu_->AddChild(std::move(headset_entry));
 
-  add_device_menu(voice_menu_, VoiceDevice::kUsbMicrophone);
+  add_device_menu(voice_menu_, HostDevice::kUsbMicrophone);
   window_->CompleteMainMenuItemsUpdate();
   RefreshMicrophoneIcon();
 }
 
 void EmulatorWindow::ShowVoiceChatMenu() {
   auto* menu = CreateGuideMenu();
-  auto add_device = [this, menu](const std::string& label, VoiceDevice device) {
-    menu->AddAction(
-        label + GuideVoiceDeviceName(
-                    emulator_->voice_devices()->GetSelected(device)),
-        [this, device]() { ShowVoiceChatDeviceMenu(device); });
+  auto add_device = [this, menu](const std::string& label, HostDevice device) {
+    menu->AddAction(label + GuideHostDeviceName(
+                                emulator_->host_devices()->GetSelected(device)),
+                    [this, device]() { ShowVoiceChatDeviceMenu(device); });
   };
-  add_device("Microphone: ", VoiceDevice::kHeadsetMicrophone);
-  add_device("Output: ", VoiceDevice::kHeadsetOutput);
+  add_device("Microphone: ", HostDevice::kHeadsetMicrophone);
+  add_device("Output: ", HostDevice::kHeadsetOutput);
   menu->Show();
 }
 
-void EmulatorWindow::ShowVoiceChatDeviceMenu(VoiceDevice device) {
+void EmulatorWindow::ShowVoiceChatDeviceMenu(HostDevice device) {
   auto* menu = CreateGuideMenu();
-  for (const auto& choice : emulator_->voice_devices()->GetChoices(device)) {
-    const std::string label = GuideVoiceDeviceName(choice);
+  for (const auto& choice : emulator_->host_devices()->GetChoices(device)) {
+    const std::string label = GuideHostDeviceName(choice);
     // Back to the voice chat menu, to show what's selected now.
     menu->AddAction(choice.selected ? "✓ " + label : label,
                     [this, device, name = choice.name]() {
-                      SelectVoiceDevice(device, name);
+                      SelectHostDevice(device, name);
                       ShowVoiceChatMenu();
                     });
   }
   menu->Show();
 }
 
-void EmulatorWindow::SelectVoiceDevice(VoiceDevice device,
-                                       const std::string& name) {
-  emulator_->voice_devices()->Select(device, name);
+void EmulatorWindow::SelectHostDevice(HostDevice device,
+                                      const std::string& name) {
+  emulator_->host_devices()->Select(device, name);
   config::SaveConfig();
   // Deferred, since it destroys the menu item this is called from.
   app_context_.CallInUIThreadDeferred([this]() { RefreshVoiceMenu(); });

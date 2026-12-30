@@ -7,7 +7,7 @@
  ******************************************************************************
  */
 
-#include "xenia/kernel/voice_devices.h"
+#include "xenia/kernel/host_devices.h"
 
 #include <algorithm>
 #include <utility>
@@ -26,20 +26,20 @@ DECLARE_string(microphone);
 namespace xe {
 namespace kernel {
 
-static const std::string& GetSelectedName(VoiceDevice device) {
+static const std::string& GetSelectedName(HostDevice device) {
   switch (device) {
-    case VoiceDevice::kHeadsetMicrophone:
+    case HostDevice::kHeadsetMicrophone:
       return cvars::headset_microphone;
-    case VoiceDevice::kHeadsetOutput:
+    case HostDevice::kHeadsetOutput:
       return cvars::headset_output;
     default:
       return cvars::microphone;
   }
 }
 
-VoiceDevices::VoiceDevices(Emulator* emulator) : emulator_(emulator) {}
+HostDevices::HostDevices(Emulator* emulator) : emulator_(emulator) {}
 
-VoiceDevices::~VoiceDevices() {
+HostDevices::~HostDevices() {
   if (audio_initialized_) {
     // Waits for a running callback.
     SDL_RemoveEventWatch(SDLEventWatch, this);
@@ -47,15 +47,15 @@ VoiceDevices::~VoiceDevices() {
   }
 }
 
-VoiceDeviceChoice VoiceDevices::GetSelected(VoiceDevice device) {
+HostDeviceChoice HostDevices::GetSelected(HostDevice device) {
   const std::string& name = GetSelectedName(device);
   const auto names = GetConnectedNames(device);
   return {name, std::ranges::find(names, name) != names.end(), true};
 }
 
-std::vector<VoiceDeviceChoice> VoiceDevices::GetChoices(
-    VoiceDevice device, const std::string& selected) {
-  std::vector<VoiceDeviceChoice> choices = {{"", false, selected.empty()}};
+std::vector<HostDeviceChoice> HostDevices::GetChoices(
+    HostDevice device, const std::string& selected) {
+  std::vector<HostDeviceChoice> choices = {{"", false, selected.empty()}};
   bool found = selected.empty();
   for (std::string& name : GetConnectedNames(device)) {
     const bool is_selected = name == selected;
@@ -68,29 +68,29 @@ std::vector<VoiceDeviceChoice> VoiceDevices::GetChoices(
   return choices;
 }
 
-std::vector<VoiceDeviceChoice> VoiceDevices::GetChoices(VoiceDevice device) {
+std::vector<HostDeviceChoice> HostDevices::GetChoices(HostDevice device) {
   return GetChoices(device, GetSelectedName(device));
 }
 
-void VoiceDevices::Select(VoiceDevice device, const std::string& name) {
+void HostDevices::Select(HostDevice device, const std::string& name) {
   auto* kernel_state = emulator_->kernel_state();
   if (!kernel_state) {
     return;
   }
   switch (device) {
-    case VoiceDevice::kHeadsetMicrophone:
+    case HostDevice::kHeadsetMicrophone:
       kernel_state->voice_headset()->SelectMicrophone(name);
       break;
-    case VoiceDevice::kHeadsetOutput:
+    case HostDevice::kHeadsetOutput:
       kernel_state->voice_headset()->SelectOutput(name);
       break;
-    case VoiceDevice::kUsbMicrophone:
+    case HostDevice::kUsbMicrophone:
       kernel_state->usb_microphone()->SelectDevice(name);
       break;
   }
 }
 
-std::vector<std::string> VoiceDevices::GetConnectedNames(VoiceDevice device) {
+std::vector<std::string> HostDevices::GetConnectedNames(HostDevice device) {
   if (!audio_initialized_) {
     if (!helper::sdl::SDLHelper::InitAudio()) {
       return {};
@@ -99,13 +99,13 @@ std::vector<std::string> VoiceDevices::GetConnectedNames(VoiceDevice device) {
     SDL_AddEventWatch(SDLEventWatch, this);
   }
   return helper::sdl::SDLHelper::GetAudioDeviceNames(
-      device != VoiceDevice::kHeadsetOutput);
+      device != HostDevice::kHeadsetOutput);
 }
 
-bool VoiceDevices::SDLEventWatch(void* userdata, SDL_Event* event) {
+bool HostDevices::SDLEventWatch(void* userdata, SDL_Event* event) {
   if (event->type == SDL_EVENT_AUDIO_DEVICE_ADDED ||
       event->type == SDL_EVENT_AUDIO_DEVICE_REMOVED) {
-    static_cast<VoiceDevices*>(userdata)->emulator_->on_voice_devices_changed();
+    static_cast<HostDevices*>(userdata)->emulator_->on_host_devices_changed();
   }
   return true;
 }

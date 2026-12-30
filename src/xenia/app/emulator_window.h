@@ -20,7 +20,7 @@
 #include "xenia/app/game_library.h"
 #include "xenia/emulator.h"
 #include "xenia/gpu/command_processor.h"
-#include "xenia/kernel/voice_devices.h"
+#include "xenia/kernel/host_devices.h"
 #include "xenia/kernel/xam/indie_game.h"
 #include "xenia/ui/imgui_audio_dialog.h"
 #include "xenia/ui/imgui_confirm_dialog.h"
@@ -403,13 +403,12 @@ class EmulatorWindow {
   // Rebuilds the Voice menu and syncs the toolbar's microphone icon.
   void RefreshVoiceMenu();
   // Lists the host devices to select for |device|.
-  void PopulateVoiceDeviceMenu(ui::MenuItem* parent,
-                               kernel::VoiceDevice device);
+  void PopulateHostDeviceMenu(ui::MenuItem* parent, kernel::HostDevice device);
   // The Guide menu's voice chat menu, and the list of host devices it opens.
   void ShowVoiceChatMenu();
-  void ShowVoiceChatDeviceMenu(kernel::VoiceDevice device);
+  void ShowVoiceChatDeviceMenu(kernel::HostDevice device);
   // An empty name selects none.
-  void SelectVoiceDevice(kernel::VoiceDevice device, const std::string& name);
+  void SelectHostDevice(kernel::HostDevice device, const std::string& name);
   void SelectHeadsetVolume(uint32_t percent);
   void ShowProfilePopupMenu();
   // Show or hide the icon toolbar pane and persist the preference.

@@ -56,7 +56,7 @@ class InputDriver;
 class InputSystem;
 }  // namespace hid
 namespace kernel {
-class VoiceDevices;
+class HostDevices;
 }  // namespace kernel
 namespace kernel::xam {
 class LiveFriends;
@@ -263,7 +263,7 @@ class Emulator {
 
   // Host audio devices for voice. Only for use once Setup is done, from the UI
   // thread.
-  kernel::VoiceDevices* voice_devices() const { return voice_devices_.get(); }
+  kernel::HostDevices* host_devices() const { return host_devices_.get(); }
 
   // Kernel function export table used to resolve exports when JITing code.
   cpu::ExportResolver* export_resolver() const {
@@ -616,7 +616,7 @@ class Emulator {
   xe::Delegate<> on_live_connection_changed;
   // A host audio device connected or disconnected. Fired on the thread that
   // pumps SDL events.
-  xe::Delegate<> on_voice_devices_changed;
+  xe::Delegate<> on_host_devices_changed;
   // The Live session local users are in as a party, null for none, each time
   // their presence changes.
   xe::Delegate<const kernel::xam::LiveParty*> on_live_party;
@@ -756,7 +756,7 @@ class Emulator {
   std::unique_ptr<apu::AudioMediaPlayer> audio_media_player_;
   std::unique_ptr<gpu::GraphicsSystem> graphics_system_;
   std::unique_ptr<hid::InputSystem> input_system_;
-  std::unique_ptr<kernel::VoiceDevices> voice_devices_;
+  std::unique_ptr<kernel::HostDevices> host_devices_;
 
   std::unique_ptr<cpu::ExportResolver> export_resolver_;
   std::unique_ptr<vfs::VirtualFileSystem> file_system_;
