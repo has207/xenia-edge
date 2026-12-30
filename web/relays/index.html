@@ -160,13 +160,14 @@ function show(state) {
   const relays = Object.entries(state.relays)
       .map(([url, relay]) => ({ url, ...relay }));
   const failures = (relay) => relay.checks.filter((check) => !check.ok).length;
+  const progress = (relay) => relay.checks.filter((check) => check.kept).length;
   const listed = relays.filter((relay) => relay.status === "listed");
   const problems = listed.filter((relay) => relay.problemSince)
       .sort((a, b) => a.problemSince.localeCompare(b.problemSince));
   const working = listed.filter((relay) => !relay.problemSince)
       .sort((a, b) => failures(a) - failures(b));
   const trials = relays.filter((relay) => relay.status === "trial")
-      .sort((a, b) => b.checks.length - a.checks.length);
+      .sort((a, b) => progress(b) - progress(a));
   const dropped = relays.filter((relay) => relay.status === "dropped");
   const formerly = dropped.filter((relay) => relay.wasListed);
   const nodes = [];
@@ -215,15 +216,16 @@ function show(state) {
                   make("div", "small", `since ${day(relay.problemSince)}`))))));
   }
   const trialAbout =
-      `Not in use yet. After ${policy.checks} passes in a row they're ready ` +
-      `to join when fewer than ${policy.target} relays are active. One ` +
+      `Not in use yet. Each gets a copy of the stored records and is ready ` +
+      `once it passes ${policy.checks} checks in a row without losing them. ` +
+      `It then joins when fewer than ${policy.target} relays are active. One ` +
       `failure ends a trial.`;
   section("On trial", trialAbout, trials.length
       ? table(["Relay", "Progress", "History", "Last check"],
               trials.map((relay) => row(relay,
-                  relay.checks.length >= policy.checks
+                  progress(relay) >= policy.checks
                       ? make("span", "good", "Ready")
-                      : `${relay.checks.length} of ${policy.checks}`)))
+                      : `${progress(relay)} of ${policy.checks}`)))
       : make("p", "", "None right now."));
   if (formerly.length) {
     section("Removed", "Once in use. They may be tried again after a while.",

@@ -6,8 +6,9 @@ export const TARGET = 8;
 export const MAX_LISTED = 12;
 // Relays outside the list that are checked daily, ready to join it.
 export const TRIALS = 4;
-// The checks that decide: a trial has to pass them all, and a listed relay has
-// problems once it fails MAX_FAILURES of them, until it passes them all again.
+// The checks that decide: a trial has to pass them all with the records it was
+// given, and a listed relay has problems once it fails MAX_FAILURES of them,
+// until it passes them all again.
 export const CHECKS = 7;
 export const MAX_FAILURES = 5;
 // A dropped relay may be tried again after this, doubled each time.
@@ -71,8 +72,9 @@ function drop(relay, date) {
 }
 
 // Takes the |results| of the check on |date|, by relay with {ok, reason,
-// operator}, into |state|. Returns what changed as lines of text, or null if
-// so many listed relays failed that the check itself is at fault.
+// operator, kept}, into |state|, |kept| for one that still had the records of
+// the last check. Returns what changed as lines of text, or null if so many
+// listed relays failed that the check itself is at fault.
 export function update(state, results, date) {
   const relays = state.relays;
   const listed = withStatus(state, "listed");
@@ -105,8 +107,9 @@ export function update(state, results, date) {
     }
     // Checking again on a day replaces the day's result.
     relay.checks = relay.checks.filter((check) => check.date !== date);
-    relay.checks.push(result.ok ? { date, ok: true }
-                                : { date, ok: false, reason: result.reason });
+    relay.checks.push(!result.ok ? { date, ok: false, reason: result.reason }
+                      : result.kept ? { date, ok: true, kept: true }
+                                    : { date, ok: true });
     relay.checks = relay.checks.slice(-CHECKS);
     const failures = relay.checks.filter((check) => !check.ok).length;
     if (relay.status === "trial") {
@@ -132,8 +135,9 @@ export function update(state, results, date) {
     const operators = new Set(
         current.map((url) => relays[url].operator).filter(Boolean));
     const ready = withStatus(state, "trial")
-        .filter((url) => relays[url].checks.length === CHECKS &&
-                         !operators.has(relays[url].operator))
+        .filter((url) =>
+            relays[url].checks.filter((check) => check.kept).length === CHECKS &&
+            !operators.has(relays[url].operator))
         .sort((a, b) => (relays[b].wasListed ? 1 : 0) -
                         (relays[a].wasListed ? 1 : 0));
     if (ready.length) {

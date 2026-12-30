@@ -25,16 +25,20 @@ const MAX_DELAY_MS = 5000;
 const LISTING_SIZE = 430;
 const SIGNAL_SIZE = 1500;
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-const seconds = () => Math.floor(Date.now() / 1000);
+export const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+export const seconds = () => Math.floor(Date.now() / 1000);
 
-function sign(key, event) {
-  event.pubkey = Buffer.from(schnorr.getPublicKey(key)).toString("hex");
-  const id = createHash("sha256").update(JSON.stringify([
+// The ID NIP-01 gives |event|.
+export function eventId(event) {
+  return createHash("sha256").update(JSON.stringify([
     0, event.pubkey, event.created_at, event.kind, event.tags, event.content,
-  ])).digest();
-  event.id = id.toString("hex");
-  event.sig = Buffer.from(schnorr.sign(id, key)).toString("hex");
+  ])).digest("hex");
+}
+
+export function sign(key, event) {
+  event.pubkey = Buffer.from(schnorr.getPublicKey(key)).toString("hex");
+  event.id = eventId(event);
+  event.sig = Buffer.from(schnorr.sign(event.id, key)).toString("hex");
   return event;
 }
 

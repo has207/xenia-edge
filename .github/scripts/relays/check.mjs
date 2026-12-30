@@ -1,10 +1,12 @@
-// Checks the relays Xenia Edge uses and replaces those that stopped working.
+// Checks the relays Xenia Edge uses, replaces those that stopped working and
+// copies the records on them to those that lack them.
 //   node check.mjs <directory> <first list> [--dry-run]
 // The directory holds relays.json, what Xenia Edge reads, and state.json, which
 // starts from the first list and which web/relays shows. A dry run writes
-// neither.
+// neither and copies nothing.
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { copyRecords } from "./copy.mjs";
 import { findRelays } from "./monitors.mjs";
 import * as policy from "./policy.mjs";
 import { probe } from "./probe.mjs";
@@ -26,6 +28,10 @@ const state = existsSync(statePath) ? read(statePath)
 const date = new Date().toISOString().slice(0, 10);
 const known = [...policy.withStatus(state, "listed"),
                ...policy.withStatus(state, "trial")];
+// Older versions may still use relays that were in the list.
+const formerly = policy.withStatus(state, "dropped")
+    .filter((url) => state.relays[url].wasListed);
+const copied = await copyRecords(known, formerly, state.records, dryRun);
 let candidates = [];
 if (policy.withStatus(state, "trial").length < policy.TRIALS) {
   const found = await findRelays();
@@ -39,6 +45,15 @@ for (const [url, result] of checked) {
     result.ok = false;
     result.reason = "not for general use";
   }
+  const copy = copied.results[url];
+  if (copy?.reason) {
+    result.ok = false;
+    result.reason = [result.reason, copy.reason].filter(Boolean).join("; ");
+  }
+  if (copy?.note) {
+    result.notes.push(copy.note);
+  }
+  result.kept = copy?.kept;
 }
 // The first new ones that passed get the free trials, so the busiest.
 const results = Object.fromEntries([
@@ -64,6 +79,8 @@ if (!changes) {
   lines.push(...(changes.length ? changes : ["No changes"])
                  .map((change) => `- ${text(change)}`));
 }
+// What the next check looks for.
+state.records = copied.records;
 // What the page shows besides each relay's history.
 state.policy = {
   target: policy.TARGET, maxListed: policy.MAX_LISTED, trials: policy.TRIALS,
