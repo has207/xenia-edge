@@ -32,6 +32,7 @@
 #include "xenia/base/utf8.h"
 #include "xenia/emulator.h"
 #include "xenia/kernel/user_module.h"
+#include "xenia/kernel/util/wait_for_result.h"
 #include "xenia/kernel/util/xex2_info.h"
 #include "xenia/kernel/xam/live_friends.h"
 #include "xenia/kernel/xam/live_storage.h"
@@ -42,7 +43,6 @@
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xam_xnet.h"
 #include "xenia/kernel/xenumerator.h"
-#include "xenia/kernel/xevent.h"
 #include "xenia/kernel/xthread.h"
 #include "xenia/net/live_directory.h"
 #include "xenia/net/title_servers/query_search.h"
@@ -780,18 +780,11 @@ std::optional<X_HRESULT> XLiveBaseApp::StartStorageDownload(
     }
     return X_ERROR_IO_PENDING;
   }
-  auto done = object_ref<XEvent>(new XEvent(kernel_state_, true));
-  done->Initialize(true, false);
-  auto result = std::make_shared<X_HRESULT>(X_E_FAIL);
-  if (!start([finish, done, result] {
-        *result = finish();
-        done->Set(0, false);
-      })) {
-    return std::nullopt;
-  }
   // The results may be in this thread's stack.
-  done->Wait(0, 0, 0, nullptr, false);
-  return *result;
+  return util::WaitForResult<X_HRESULT>(
+      kernel_state_, [&](std::function<void(X_HRESULT)> done) {
+        start([finish, done = std::move(done)] { done(finish()); });
+      });
 }
 
 X_HRESULT XLiveBaseApp::XStorageEnumerate(uint32_t task_ptr) {
