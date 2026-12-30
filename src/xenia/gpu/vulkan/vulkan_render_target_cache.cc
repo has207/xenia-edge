@@ -4949,6 +4949,15 @@ bool VulkanRenderTargetCache::DirectResolveRenderTargets(
     }
   }
 
+  // Make the scaled resolve buffer write visible to later reads.
+  if (copy_dest_scaled) {
+    command_processor_.PushBufferMemoryBarrier(
+        scaled_dest_buffer, 0, VK_WHOLE_SIZE,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
+        VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_ACCESS_SHADER_WRITE_BIT,
+        VK_ACCESS_SHADER_READ_BIT);
+  }
+
   command_processor_.PopDebugMarker();
   return true;
 }
