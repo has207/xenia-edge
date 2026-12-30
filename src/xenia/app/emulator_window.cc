@@ -212,6 +212,9 @@ DECLARE_string(network_transport);
 DECLARE_bool(network_live_local_only);
 DECLARE_string(network_nostr_relays);
 
+DECLARE_string(headset_microphone);
+DECLARE_string(microphone);
+
 DEFINE_transient_bool(return_to_ui, false,
                       "Return to UI process when game exits. Set automatically "
                       "when launching from UI.",
@@ -384,7 +387,8 @@ bool IsLaunchOnlyArg(std::string_view arg) {
   for (const std::string_view name :
        {"--target=", "--launch_module=", "--launch_flags=", "--launch_data=",
         "--launch_xbox_disc=", "--launch_package=", "--launch_back_uri=",
-        "--slot_bindings_passthrough=", "--boot_animation="}) {
+        "--slot_bindings_passthrough=", "--boot_animation=", "--microphone=",
+        "--headset_microphone="}) {
     if (xe::utf8::starts_with(arg, name)) {
       return true;
     }
@@ -4573,6 +4577,12 @@ bool EmulatorWindow::SpawnEmulatorProcess(
     if (!slot_bindings.empty()) {
       child_args.push_back("--slot_bindings_passthrough=" + slot_bindings);
     }
+  }
+  if (!cvars::microphone.empty()) {
+    child_args.push_back("--microphone=" + cvars::microphone);
+  }
+  if (!cvars::headset_microphone.empty()) {
+    child_args.push_back("--headset_microphone=" + cvars::headset_microphone);
   }
   if (!target.empty()) {
     child_args.push_back(target);

@@ -250,6 +250,9 @@ void ReadConfig(const std::filesystem::path& file_path,
   defaults_date_cvar->SetConfigValue(0);
   for (auto& it : *cvar::ConfigVars) {
     auto config_var = static_cast<cvar::IConfigVar*>(it.second);
+    if (config_var->is_transient()) {
+      continue;
+    }
     toml::path config_key =
         toml::path(config_var->category() + "." + config_var->name());
 
@@ -390,6 +393,9 @@ uint32_t LoadGameConfigForFile(const std::filesystem::path& game_path) {
     size_t override_count = 0;
     for (auto& it : *cvar::ConfigVars) {
       auto config_var = static_cast<cvar::IConfigVar*>(it.second);
+      if (config_var->is_transient()) {
+        continue;
+      }
       toml::path config_key =
           toml::path(config_var->category() + "." + config_var->name());
 

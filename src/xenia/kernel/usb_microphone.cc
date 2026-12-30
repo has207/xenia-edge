@@ -23,10 +23,11 @@
 #include "xenia/helper/sdl/sdl_microphone.h"
 #include "xenia/kernel/kernel_state.h"
 
-DEFINE_string(microphone, "",
-              "Name of the recording device games see as a USB microphone. "
-              "Empty for none.",
-              "HID");
+DEFINE_transient_string(
+    microphone, "",
+    "Name of the recording device games see as a USB microphone. "
+    "Empty for none.",
+    "HID");
 
 namespace xe {
 namespace kernel {

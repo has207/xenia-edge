@@ -42,8 +42,9 @@ class UsbMicrophone {
   explicit UsbMicrophone(KernelState* kernel_state);
   ~UsbMicrophone();
 
-  // Changes the |microphone| setting to another host device, or to none if
-  // |device_name| is empty. Titles see the microphone being replugged.
+  // Changes the |microphone| setting to another host device until edge closes,
+  // or to none if |device_name| is empty. Titles see the microphone being
+  // replugged.
   void SelectDevice(const std::string& device_name);
 
   bool IsPluggedIn();

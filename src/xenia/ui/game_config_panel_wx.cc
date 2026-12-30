@@ -439,6 +439,9 @@ void GameConfigPanel::LoadOverrides() {
   std::map<std::string, std::string> rows;
   for (auto& [name, var] : *cvar::ConfigVars) {
     auto* config_var = static_cast<cvar::IConfigVar*>(var);
+    if (config_var->is_transient()) {
+      continue;
+    }
     auto path = toml::path(config_var->category() + "." + config_var->name());
     auto node = table.at_path(path);
     if (!node) {

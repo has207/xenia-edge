@@ -28,16 +28,11 @@ enum class HostDevice {
   kUsbMicrophone,
 };
 
-// The device a setting selects a host audio device for, if it's one of those.
+// The device a saved setting selects a host audio device for, if it's one of
+// those.
 inline std::optional<HostDevice> FindHostDevice(std::string_view setting) {
-  if (setting == "headset_microphone") {
-    return HostDevice::kHeadsetMicrophone;
-  }
   if (setting == "headset_output") {
     return HostDevice::kHeadsetOutput;
-  }
-  if (setting == "microphone") {
-    return HostDevice::kUsbMicrophone;
   }
   return std::nullopt;
 }

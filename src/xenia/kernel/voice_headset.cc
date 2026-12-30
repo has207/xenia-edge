@@ -24,12 +24,12 @@
 #include "xenia/helper/sdl/sdl_speaker.h"
 #include "xenia/kernel/kernel_state.h"
 
-DEFINE_string(headset_microphone, "",
-              "Name of the recording device for the voice chat headset's "
-              "microphone. Other players in a game's voice chat hear what it "
-              "records. Empty for none. Games see a headset while this or "
-              "headset_output is set.",
-              "Voice Chat");
+DEFINE_transient_string(
+    headset_microphone, "",
+    "Name of the recording device for the voice chat headset's microphone. "
+    "Other players in a game's voice chat hear what it records. Empty for "
+    "none. Games see a headset while this or headset_output is set.",
+    "Voice Chat");
 DEFINE_string(headset_output, "",
               "Name of the playback device the voice chat headset plays other "
               "players on. Empty for none. Games see a headset while this or "

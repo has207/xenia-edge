@@ -46,8 +46,8 @@ class VoiceHeadset {
   ~VoiceHeadset();
 
   // These change the |headset_microphone| or |headset_output| setting to
-  // another host device, or to none if |device_name| is empty. Titles see the
-  // headset being replugged.
+  // another host device, or to none if |device_name| is empty. The microphone
+  // is only kept until edge closes. Titles see the headset being replugged.
   void SelectMicrophone(const std::string& device_name);
   void SelectOutput(const std::string& device_name);
 
