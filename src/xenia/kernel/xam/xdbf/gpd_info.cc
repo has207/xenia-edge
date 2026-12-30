@@ -306,8 +306,8 @@ void GpdInfo::ResizeEntryTable() {
   }
 
   if (header_.free_used >= header_.free_count) {
-    header_.free_used =
-        xe::round_up(header_.free_used + 1, base_entry_count, true);
+    header_.free_count =
+        xe::round_up(header_.free_count + 1, base_entry_count, true);
   }
 }
 
