@@ -17,6 +17,7 @@
 #include "xenia/base/byte_order.h"
 #include "xenia/kernel/util/xfiletime.h"
 #include "xenia/kernel/xam/user_data.h"
+#include "xenia/kernel/xam/xam_avatar.h"
 #include "xenia/kernel/xam/xdbf/xdbf_io.h"
 
 namespace xe {
@@ -31,6 +32,7 @@ enum class GpdSection : uint16_t {
   kSetting = 0x3,
   kTitle = 0x4,  // Dashboard Gpd exclusive
   kString = 0x5,
+  kAvatarAward = 0x6,           // TitleGpd exclusive
   kProtectedAchievement = 0x6,  // GFWL only
 };
 
@@ -78,6 +80,20 @@ struct X_XDBF_GPD_ACHIEVEMENT {
   }
 };
 static_assert_size(X_XDBF_GPD_ACHIEVEMENT, 0x1C);
+
+struct X_XDBF_GPD_AVATAR_AWARD {
+  xe::be<uint32_t> magic;
+  X_AVATAR_ASSET_ID asset_id;
+  xe::be<uint32_t> image_id;
+  xe::be<uint32_t> flags;  // AchievementFlags
+  X_FILETIME unlock_time;
+  xe::be<uint32_t> subcategory;
+  xe::be<uint32_t> unk28;
+  // wchar_t* name;
+  // wchar_t* earned_description;
+  // wchar_t* unearned_description;
+};
+static_assert_size(X_XDBF_GPD_AVATAR_AWARD, 0x2C);
 
 struct X_XDBF_GPD_TITLE_PLAYED {
   xe::be<uint32_t> title_id;

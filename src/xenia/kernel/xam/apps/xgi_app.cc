@@ -1029,20 +1029,21 @@ X_HRESULT XgiApp::DispatchMessageSync(uint32_t message, uint32_t buffer_ptr,
              award_avatar_assets->num_assets.get(),
              award_avatar_assets->assets_ptr.get());
 
-      const X_USER_AVATAR_ASSET* avatar_assets =
+      const std::span<const X_USER_AVATAR_ASSET> avatar_assets(
           memory_->TranslateVirtual<X_USER_AVATAR_ASSET*>(
-              award_avatar_assets->assets_ptr);
+              award_avatar_assets->assets_ptr),
+          award_avatar_assets->num_assets);
 
-      for (uint32_t i = 0; i < award_avatar_assets->num_assets; i++) {
-        const X_USER_AVATAR_ASSET& avatar_asset = avatar_assets[i];
-
-        const auto user =
-            kernel_state_->xam_state()->GetUserProfile(avatar_asset.user_index);
-
-        if (user) {
-          XELOGI("Player: {} Unlocked Avatar Award Asset ID: {}", user->name(),
-                 avatar_asset.award_id.get());
+      for (const X_USER_AVATAR_ASSET& avatar_asset : avatar_assets) {
+        if (!kernel_state_->xam_state()->IsUserSignedIn(
+                avatar_asset.user_index)) {
+          return X_E_NOTFOUND;
         }
+      }
+
+      for (const X_USER_AVATAR_ASSET& avatar_asset : avatar_assets) {
+        kernel_state_->achievement_manager()->EarnAvatarAward(
+            avatar_asset.user_index, avatar_asset.award_id);
       }
 
       return X_E_SUCCESS;

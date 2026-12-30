@@ -320,6 +320,10 @@ class ContentManager {
   // Makes the package without mounting it.
   X_RESULT CreatePackage(const uint64_t xuid,
                          const XCONTENT_AGGREGATE_DATA& data);
+  // Stores a package file unless there is a package by its name.
+  X_RESULT StorePackage(const uint64_t xuid,
+                        const XCONTENT_AGGREGATE_DATA& data,
+                        std::span<const uint8_t> package);
   X_RESULT CreateContent(const std::string_view root_name, const uint64_t xuid,
                          const XCONTENT_AGGREGATE_DATA& data);
   // Empties the package but for its thumbnail.

@@ -24,6 +24,7 @@ SpaInfo::SpaInfo(const std::span<uint8_t> buffer) : XdbfFile(buffer) {
 void SpaInfo::Load() {
   LoadLanguageData();
   LoadAchievements();
+  LoadAvatarAwards();
   LoadProperties();
   LoadContexts();
   LoadPresenceModes();
@@ -101,6 +102,26 @@ void SpaInfo::LoadAchievements() {
 
   for (uint32_t i = 0; i < section_header->count; i++) {
     achievements_.push_back(&ptr[i]);
+  }
+}
+
+void SpaInfo::LoadAvatarAwards() {
+  auto section =
+      GetEntry(static_cast<uint16_t>(SpaSection::kMetadata), kXdbfIdXgaa);
+  if (!section) {
+    return;
+  }
+
+  auto section_header =
+      reinterpret_cast<const XdbfSectionHeaderEx*>(section->data.data());
+  assert_true(section_header->magic == kXdbfSignatureXgaa);
+  assert_true(section_header->version == 1);
+
+  auto awards = reinterpret_cast<const AvatarAwardTableEntry*>(
+      section->data.data() + sizeof(XdbfSectionHeaderEx));
+
+  for (uint32_t i = 0; i < section_header->count; i++) {
+    avatar_awards_.push_back(&awards[i]);
   }
 }
 

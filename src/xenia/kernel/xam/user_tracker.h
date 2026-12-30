@@ -11,8 +11,10 @@
 #define XENIA_KERNEL_XAM_USER_TRACKER_H_
 
 #include <chrono>
+#include <optional>
 #include <set>
 #include <span>
+#include <string>
 
 #include "xenia/xbox.h"
 
@@ -58,6 +60,8 @@ class UserTracker {
 
   // User related methods
   bool UnlockAchievement(uint64_t xuid, uint32_t achievement_id);
+  // The name of the award, or nothing when the user doesn't newly earn it.
+  std::optional<std::string> EarnAvatarAward(uint64_t xuid, uint32_t award_id);
   void RefreshTitleSummary(uint64_t xuid, uint32_t title_id);
 
   // Context
@@ -109,6 +113,7 @@ class UserTracker {
 
  private:
   bool IsUserTracked(uint64_t xuid) const;
+  XLanguage GetTitleLanguage() const;
 
   void UpdateSettingValue(uint64_t xuid, uint32_t title_id,
                           UserSettingId setting_id, int32_t difference);

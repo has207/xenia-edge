@@ -202,6 +202,8 @@ class AchievementManager {
                        const uint32_t achievement_id) const;
   void EarnAchievement(const uint64_t xuid, const uint32_t title_id,
                        const uint32_t achievement_id) const;
+  void EarnAvatarAward(const uint32_t user_index,
+                       const uint32_t award_id) const;
   const std::optional<Achievement> GetAchievementInfo(
       const uint64_t xuid, const uint32_t title_id,
       const uint32_t achievement_id) const;

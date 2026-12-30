@@ -1488,6 +1488,14 @@ void KernelState::CompleteOverlappedImmediateEx(uint32_t overlapped_ptr,
                        XThread::GetCurrentThreadHandle());
 }
 
+void KernelState::RunDeferred(std::function<void()> function) {
+  {
+    std::lock_guard lock(dispatch_mutex_);
+    dispatch_queue_.push_back(std::move(function));
+  }
+  dispatch_cond_.notify_all();
+}
+
 void KernelState::CompleteOverlappedDeferred(
     std::function<void()> completion_callback, uint32_t overlapped_ptr,
     X_RESULT result, std::function<void()> pre_callback,
@@ -1531,9 +1539,8 @@ void KernelState::CompleteOverlappedDeferredEx(
     std::function<void()> post_callback) {
   PendOverlapped(overlapped_ptr);
   const X_HANDLE thread_handle = XThread::GetCurrentThreadHandle();
-  std::lock_guard lock(dispatch_mutex_);
-  dispatch_queue_.push_back([this, completion_callback, overlapped_ptr,
-                             thread_handle, pre_callback, post_callback]() {
+  RunDeferred([this, completion_callback, overlapped_ptr, thread_handle,
+               pre_callback, post_callback]() {
     if (pre_callback) {
       pre_callback();
     }
@@ -1545,7 +1552,6 @@ void KernelState::CompleteOverlappedDeferredEx(
       post_callback();
     }
   });
-  dispatch_cond_.notify_all();
 }
 
 // this only gets triggered once per ms at most, so fields other than tick count

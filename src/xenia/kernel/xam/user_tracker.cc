@@ -38,6 +38,7 @@ bool UserTracker::AddUser(uint64_t xuid) {
 
   if (spa_data_) {
     AddTitleToPlayedList(xuid);
+    UpdateTitleGpdFile();
   }
   return true;
 }
@@ -123,6 +124,64 @@ bool UserTracker::UnlockAchievement(uint64_t xuid, uint32_t achievement_id) {
   return true;
 }
 
+// Counts an award's asset, which can be for both bodies.
+static void CountAvatarAward(X_XDBF_GPD_TITLE_PLAYED* title, uint8_t gender,
+                             uint8_t X_XDBF_AVATARAWARDS_COUNTER::* counter) {
+  title->all_avatar_awards.*counter += 1;
+  title->male_avatar_awards.*counter +=
+      gender & X_AVATAR_BODY_TYPE::Male ? 1 : 0;
+  title->female_avatar_awards.*counter +=
+      gender & X_AVATAR_BODY_TYPE::Female ? 1 : 0;
+}
+
+std::optional<std::string> UserTracker::EarnAvatarAward(uint64_t xuid,
+                                                        uint32_t award_id) {
+  if (!IsUserTracked(xuid)) {
+    XELOGW("{}: User is not on tracking list!", __func__);
+    return std::nullopt;
+  }
+
+  auto user = kernel_state()->xam_state()->GetUserProfile(xuid);
+  if (!user || !spa_data_) {
+    return std::nullopt;
+  }
+
+  auto title_info = user->dashboard_gpd_.GetTitleInfo(spa_data_->title_id());
+  if (!title_info) {
+    return std::nullopt;
+  }
+
+  auto title_gpd = &user->games_gpd_[spa_data_->title_id()];
+  const XLanguage language = GetTitleLanguage();
+  std::optional<std::string> name;
+  for (const auto& award : spa_data_->GetAvatarAwards()) {
+    if (award->asset_id.index != award_id) {
+      continue;
+    }
+    if (!title_gpd->EarnAvatarAward(award->asset_id, user->IsLiveEnabled(),
+                                    Clock::QueryGuestSystemTime())) {
+      continue;
+    }
+    title_gpd->AddImage(award->image_id, spa_data_->GetIcon(award->image_id));
+    CountAvatarAward(title_info, award->asset_id.gender,
+                     &X_XDBF_AVATARAWARDS_COUNTER::earned);
+    name = spa_data_->GetStringTableEntry(language, award->label_id);
+  }
+
+  if (name) {
+    title_info->flags = title_info->flags | 0x10;
+    XELOGI("Player: {} Earned Avatar Award: {}", user->name(), *name);
+    FlushUserData(xuid);
+  }
+  return name;
+}
+
+XLanguage UserTracker::GetTitleLanguage() const {
+  return spa_data_->GetExistingLanguage(
+      static_cast<XLanguage>(kernel_state()->xconfig()->ReadSetting<uint32_t>(
+          kernel::XCONFIG_USER_CATEGORY, kernel::XCONFIG_USER_LANGUAGE)));
+}
+
 void UserTracker::FlushUserData(const uint64_t xuid) {
   auto user = kernel_state()->xam_state()->GetUserProfile(xuid);
   if (!user) {
@@ -163,7 +222,6 @@ void UserTracker::AddTitleToPlayedList(uint64_t xuid) {
   const uint32_t title_id = spa_data_->title_id();
   if (!user->games_gpd_.contains(title_id)) {
     user->games_gpd_.emplace(title_id, GpdInfoTitle(title_id));
-    UpdateTitleGpdFile();
   }
 
   const uint64_t current_time = Clock::QueryGuestSystemTime();
@@ -378,14 +436,16 @@ void UserTracker::UpdateTitleGpdFile() {
       continue;
     }
 
-    auto user_language = spa_data_->GetExistingLanguage(
-        static_cast<XLanguage>(kernel_state()->xconfig()->ReadSetting<uint32_t>(
-            kernel::XCONFIG_USER_CATEGORY, kernel::XCONFIG_USER_LANGUAGE)));
+    const XLanguage user_language = GetTitleLanguage();
 
     // First add achievements because of lowest ID
     for (const auto& entry : spa_data_->GetAchievements()) {
       AchievementDetails details(entry, spa_data_, user_language);
       game_gpd->second.AddAchievement(&details);
+    }
+
+    for (const auto& award : spa_data_->GetAvatarAwards()) {
+      game_gpd->second.AddAvatarAward(award, spa_data_, user_language);
     }
 
     // Then add game icon
@@ -422,6 +482,17 @@ void UserTracker::UpdateProfileGpd() {
       title_updated_data.gamerscore_total = spa_data_->total_gamerscore();
       user->dashboard_gpd_.UpdateTitleInfo(spa_data_->title_id(),
                                            &title_updated_data);
+    }
+
+    const auto& awards = spa_data_->GetAvatarAwards();
+    if (title_data->all_avatar_awards.possible < awards.size()) {
+      title_data->all_avatar_awards.possible = 0;
+      title_data->male_avatar_awards.possible = 0;
+      title_data->female_avatar_awards.possible = 0;
+      for (const auto& award : awards) {
+        CountAvatarAward(title_data, award->asset_id.gender,
+                         &X_XDBF_AVATARAWARDS_COUNTER::possible);
+      }
     }
 
     FlushUserData(user_xuid);

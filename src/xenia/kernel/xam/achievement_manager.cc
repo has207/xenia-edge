@@ -13,6 +13,7 @@
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/util/shim_utils.h"
 #include "xenia/kernel/xam/achievement_backends/gpd_achievement_backend.h"
+#include "xenia/kernel/xam/avatar_items.h"
 #include "xenia/kernel/xam/xam_state.h"
 #include "xenia/kernel/xam/xdbf/gpd_info.h"
 #include "xenia/ui/audio_helper.h"
@@ -146,12 +147,8 @@ bool AchievementManager::DoesAchievementExist(
       achievement_id);
 }
 
-void AchievementManager::ShowAchievementEarnedNotification(
-    const Achievement* achievement) const {
-  const std::string description =
-      fmt::format("{}G - {}", achievement->gamerscore,
-                  xe::to_utf8(achievement->achievement_name));
-
+static void ShowEarnedNotification(const std::string& title,
+                                   const std::string& description) {
   const Emulator* emulator = kernel_state()->emulator();
   ui::WindowedAppContext& app_context =
       emulator->display_window()->app_context();
@@ -162,14 +159,45 @@ void AchievementManager::ShowAchievementEarnedNotification(
                                ? kernel_state()->notification_position_
                                : 2;
 
-  app_context.CallInUIThread([imgui_drawer, description, position]() {
+  app_context.CallInUIThread([imgui_drawer, title, description, position]() {
     // Play achievement sound
     ui::AudioHelper::Instance().PlayAchievementSound();
 
     // Show notification
-    new ui::AchievementNotificationWindow(imgui_drawer, "Achievement unlocked",
-                                          description, 0, position);
+    new ui::AchievementNotificationWindow(imgui_drawer, title, description, 0,
+                                          position);
   });
+}
+
+void AchievementManager::ShowAchievementEarnedNotification(
+    const Achievement* achievement) const {
+  ShowEarnedNotification(
+      "Achievement unlocked",
+      fmt::format("{}G - {}", achievement->gamerscore,
+                  xe::to_utf8(achievement->achievement_name)));
+}
+
+void AchievementManager::EarnAvatarAward(const uint32_t user_index,
+                                         const uint32_t award_id) const {
+  const auto xam_state = kernel_state()->xam_state();
+  const auto user = xam_state->GetUserProfile(user_index);
+  if (!user || !xam_state->spa_info()) {
+    return;
+  }
+
+  const auto name =
+      xam_state->user_tracker()->EarnAvatarAward(user->xuid(), award_id);
+  if (name && cvars::show_achievement_notification) {
+    ShowEarnedNotification("Avatar award unlocked", *name);
+  }
+
+  // All users share the items, so an earned award's can still be missing.
+  for (const auto& award : xam_state->spa_info()->GetAvatarAwards()) {
+    if (award->asset_id.index == award_id) {
+      kernel_state()->RunDeferred(
+          [id = award->asset_id] { InstallAvatarAward(id); });
+    }
+  }
 }
 
 }  // namespace xam

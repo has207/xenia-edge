@@ -14,6 +14,8 @@
 #include "xenia/kernel/xam/xdbf/gpd_info.h"
 #include "xenia/kernel/xam/xdbf/xdbf_io.h"
 
+#include <initializer_list>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -24,6 +26,13 @@
 namespace xe {
 namespace kernel {
 namespace xam {
+
+struct AvatarAward {
+  X_XDBF_GPD_AVATAR_AWARD info;
+  std::u16string name;
+  std::u16string earned_description;
+  std::u16string unearned_description;
+};
 
 class GpdInfoTitle : public GpdInfo {
  public:
@@ -48,7 +57,22 @@ class GpdInfoTitle : public GpdInfo {
   uint32_t GetAchievementCount() const;
   uint32_t GetUnlockedAchievementCount() const;
 
+  std::vector<AvatarAward> GetAvatarAwards() const;
+  X_XDBF_GPD_AVATAR_AWARD* GetAvatarAwardEntry(const X_AVATAR_ASSET_ID& id);
+
+  void AddAvatarAward(const AvatarAwardTableEntry* award,
+                      const SpaInfo* spa_data, const XLanguage language);
+  // False when it's already earned or can't be.
+  bool EarnAvatarAward(const X_AVATAR_ASSET_ID& id, bool online,
+                       uint64_t unlock_time);
+
  private:
+  // Strings sit one after another past an entry's info, each one terminated.
+  static std::u16string GetEntryString(const Entry* entry, size_t info_size,
+                                       uint32_t index);
+  void AddEntry(GpdSection section, uint64_t id, std::span<const uint8_t> info,
+                std::initializer_list<std::u16string> strings);
+
   std::u16string GetAchievementString(const uint32_t id, uint32_t index);
 };
 

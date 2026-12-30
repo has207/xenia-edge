@@ -10,7 +10,8 @@
 #ifndef XENIA_KERNEL_XAM_XAM_AVATAR_H_
 #define XENIA_KERNEL_XAM_XAM_AVATAR_H_
 
-#include "xenia/kernel/kernel_state.h"
+#include "xenia/base/byte_order.h"
+#include "xenia/kernel/util/xfiletime.h"
 #include "xenia/xbox.h"
 
 namespace xe {
