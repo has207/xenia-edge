@@ -138,6 +138,24 @@ TEST_CASE("Opening handshake", "[websocket]") {
       key));
 }
 
+TEST_CASE("Reads the time from the handshake", "[websocket]") {
+  const auto date = [](std::string_view header) {
+    return ResponseDate("HTTP/1.1 101 Switching Protocols\r\nServer: x\r\n" +
+                        std::string(header) + "\r\n\r\n");
+  };
+  // RFC 9110's example.
+  CHECK(date("Date: Sun, 06 Nov 1994 08:49:37 GMT") == 784111777);
+  CHECK(date("date:Thu, 29 Feb 2024 23:59:59 GMT\r\nVia: y") == 1709251199);
+  for (const char* bad :
+       {"Via: y", "Last-Date: Sun, 06 Nov 1994 08:49:37 GMT",
+        "Date:", "Date: soon", "Date: Sun, 31 Feb 2024 08:49:37 GMT",
+        "Date: Sun, 06 Nov 1994 25:49:37 GMT",
+        "Date: Sun, 06 Nov 1994 08:49:37 PST"}) {
+    INFO(bad);
+    CHECK_FALSE(date(bad));
+  }
+}
+
 TEST_CASE("Encodes masked client frames", "[websocket]") {
   // RFC 6455 section 5.7.
   CHECK(

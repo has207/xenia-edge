@@ -394,6 +394,32 @@ TEST_CASE("Relays are tried again once one is back in reach", "[nostr]") {
   CHECK(pool.reachable() == 2);
 }
 
+TEST_CASE("The clock is compared with the relays'", "[nostr]") {
+  FakeRelay first, second, silent;
+  first.TellTime(100s);
+  second.TellTime(95s);
+  const auto connected = [](const RelayPool& pool, size_t count) {
+    return WaitFor([&] { return pool.connected() == count; });
+  };
+  // One relay alone may be wrong itself.
+  RelayPool one({first.url(), silent.url()}, Fast());
+  REQUIRE(connected(one, 2));
+  CHECK_FALSE(one.clock_offset());
+
+  RelayPool two({first.url(), second.url(), silent.url()}, Fast());
+  REQUIRE(connected(two, 3));
+  REQUIRE(two.clock_offset());
+  CHECK(std::chrono::abs(*two.clock_offset() + 95s) <= 2s);
+
+  // Another that agrees with this clock.
+  FakeRelay right;
+  right.TellTime(0s);
+  RelayPool three({first.url(), second.url(), right.url()}, Fast());
+  REQUIRE(connected(three, 3));
+  REQUIRE(three.clock_offset());
+  CHECK(std::chrono::abs(*three.clock_offset()) <= 2s);
+}
+
 TEST_CASE("Relay URLs that don't parse are left out", "[nostr]") {
   FakeRelay relay;
   RelayPool pool({"https://nos.lol", relay.url()}, Fast());

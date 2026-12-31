@@ -14,6 +14,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -73,6 +74,10 @@ class RelayPool {
   // Relays with an open connection and those that may get one soon, which
   // leaves out the ones that the last attempt to connect to failed.
   size_t reachable() const;
+  // How far this machine's clock was ahead of the relays' as they connected,
+  // negative when behind. Going by the relay it's closest to, so one relay
+  // with a wrong clock doesn't matter. None until two relays told the time.
+  std::optional<std::chrono::seconds> clock_offset() const;
 
  private:
   class Relay;

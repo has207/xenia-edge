@@ -16,6 +16,7 @@
 #include <deque>
 #include <future>
 #include <map>
+#include <mutex>
 #include <optional>
 #include <set>
 #include <thread>
@@ -178,6 +179,9 @@ struct RelayPool::State {
   std::atomic<size_t> connected{0};
   // Relays that the last attempt to connect to failed.
   std::atomic<size_t> unreachable{0};
+  std::mutex clock_mutex;
+  // By relay.
+  std::map<std::string, std::chrono::seconds> clock_offsets;
   std::thread thread;
 };
 
@@ -453,11 +457,17 @@ class RelayPool::Relay {
         }
         return;
       }
-      if (!websocket::CheckHandshakeResponse(
-              std::string_view(head_).substr(0, end + 4), key_)) {
+      const auto head = std::string_view(head_).substr(0, end + 4);
+      if (!websocket::CheckHandshakeResponse(head, key_)) {
         Fail("refused the WebSocket upgrade: " +
              head_.substr(0, head_.find("\r\n")));
         return;
+      }
+      if (const auto date = websocket::ResponseDate(head)) {
+        const auto now = std::chrono::duration_cast<std::chrono::seconds>(
+            std::chrono::system_clock::now().time_since_epoch());
+        std::lock_guard lock(pool_.clock_mutex);
+        pool_.clock_offsets[text_] = now - std::chrono::seconds(*date);
       }
       const std::string rest = head_.substr(end + 4);
       head_.clear();
@@ -920,6 +930,18 @@ size_t RelayPool::connected() const { return state_->connected; }
 
 size_t RelayPool::reachable() const {
   return state_->relays.size() - state_->unreachable;
+}
+
+std::optional<std::chrono::seconds> RelayPool::clock_offset() const {
+  std::lock_guard lock(state_->clock_mutex);
+  const auto& offsets = state_->clock_offsets;
+  if (offsets.size() < 2) {
+    return std::nullopt;
+  }
+  return std::ranges::min_element(
+             offsets, {},
+             [](const auto& entry) { return std::chrono::abs(entry.second); })
+      ->second;
 }
 
 }  // namespace xe::net::nostr

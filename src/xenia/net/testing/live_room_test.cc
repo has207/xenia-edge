@@ -388,6 +388,29 @@ struct Machine {
   std::unique_ptr<secure::PacketTransport> transport;
 };
 
+TEST_CASE("The player is told when the clock is off", "[live_room]") {
+  FakeRelay first, second;
+  const std::vector<std::string> relays{first.url(), second.url()};
+  first.TellTime(-20s);
+  second.TellTime(-20s);
+  {
+    Machine close(relays, kMacA, "room", "");
+    REQUIRE(WaitFor([&] {
+      return first.requests().size() == 1 && second.requests().size() == 1;
+    }));
+    std::this_thread::sleep_for(1s);
+    CHECK(close.warning_count() == 0);
+  }
+  first.TellTime(100s);
+  second.TellTime(100s);
+  Machine slow(relays, kMacB, "room", "");
+  REQUIRE(WaitFor([&] { return slow.warning_count() == 1; }));
+  std::this_thread::sleep_for(1s);
+  std::lock_guard lock(slow.mutex);
+  REQUIRE(slow.warnings.size() == 1);
+  CHECK(slow.warnings[0].find("slow") != std::string::npos);
+}
+
 // A room member at an address that goes nowhere.
 struct Stranger {
   Stranger(const FakeRelay& relay, std::span<const uint8_t> secret)

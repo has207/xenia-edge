@@ -13,10 +13,12 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <ctime>
 #include <deque>
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <thread>
 #include <utility>
@@ -100,6 +102,11 @@ class FakeRelay {
         Process(connection);
       }
     });
+  }
+
+  // Tells the time from now on, |ahead| of this machine's clock.
+  void TellTime(std::chrono::seconds ahead) {
+    asio::post(io_, [this, ahead] { time_ahead_ = ahead; });
   }
 
   void Reject(uint32_t kind, std::string reason) {
@@ -261,7 +268,8 @@ class FakeRelay {
       connection->upgraded = true;
       Write(connection,
             "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\n"
-            "Connection: Upgrade\r\nSec-WebSocket-Accept: " +
+            "Connection: Upgrade\r\n" +
+                DateHeader() + "Sec-WebSocket-Accept: " +
                 websocket::AcceptFor(key) + "\r\n\r\n");
     }
     std::string& in = connection->in;
@@ -316,6 +324,19 @@ class FakeRelay {
           break;
       }
     }
+  }
+
+  std::string DateHeader() const {
+    if (!time_ahead_) {
+      return {};
+    }
+    const std::time_t time = std::chrono::system_clock::to_time_t(
+        std::chrono::system_clock::now() + *time_ahead_);
+    std::array<char, 64> text;
+    const size_t size = std::strftime(text.data(), text.size(),
+                                      "Date: %a, %d %b %Y %H:%M:%S GMT\r\n",
+                                      std::gmtime(&time));
+    return {text.data(), size};
   }
 
   void HandleText(const ConnectionPtr& connection, const std::string& text) {
@@ -477,6 +498,7 @@ class FakeRelay {
   bool answering_;
   bool muted_ = false;
   std::chrono::milliseconds delay_{0};
+  std::optional<std::chrono::seconds> time_ahead_;
   std::string refusal_;
   std::vector<ConnectionPtr> connections_;
 

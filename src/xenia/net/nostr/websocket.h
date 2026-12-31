@@ -39,6 +39,8 @@ std::string AcceptFor(std::string_view key);
 std::string HandshakeRequest(const Url& url, std::string_view key);
 // |head| is the response up to and including its blank line.
 bool CheckHandshakeResponse(std::string_view head, std::string_view key);
+// The server's time from the Date header of |head|, in Unix time.
+std::optional<int64_t> ResponseDate(std::string_view head);
 
 enum class Opcode : uint8_t {
   kContinuation = 0x0,

@@ -22,6 +22,7 @@
 #include <thread>
 #include <utility>
 
+#include "third_party/fmt/include/fmt/format.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/threading.h"
 #include "xenia/net/host_interfaces.h"
@@ -65,6 +66,16 @@ struct Registry {
 Registry& registry() {
   static Registry registry;
   return registry;
+}
+
+// "95 seconds", "12 minutes" or "9 hours".
+std::string RoughTime(std::chrono::seconds time) {
+  if (time < std::chrono::minutes(2)) {
+    return fmt::format("{} seconds", time.count());
+  }
+  const auto minutes = time.count() / 60;
+  return minutes < 120 ? fmt::format("{} minutes", minutes)
+                       : fmt::format("{} hours", minutes / 60);
 }
 
 void LogNat(NatType nat) {
@@ -450,6 +461,7 @@ class InternetTransport final : public secure::PacketTransport {
         }
         WatchRelays();
         WatchNat();
+        WatchClock();
         TellWarnings();
       }
     }
@@ -498,6 +510,34 @@ class InternetTransport final : public secure::PacketTransport {
     }
     nat_warned_ = true;
     Warn("Players can't reach you, a firewall may be blocking UDP");
+  }
+
+  // Warns once when the clock is so far off that others miss sessions this
+  // machine lists, or this one theirs. On the pump thread.
+  void WatchClock() {
+    if (clock_warned_) {
+      return;
+    }
+    nostr::RelayPool* relays;
+    {
+      std::lock_guard lock(mutex_);
+      relays = relays_.get();
+    }
+    const auto offset = relays ? relays->clock_offset() : std::nullopt;
+    if (!offset || std::chrono::abs(*offset) <=
+                       config_.listings.freshness - config_.listings.refresh) {
+      return;
+    }
+    clock_warned_ = true;
+    const std::string off =
+        fmt::format("{} {}", RoughTime(std::chrono::abs(*offset)),
+                    offset->count() > 0 ? "fast" : "slow");
+    XELOGW(
+        "Nostr: this PC's clock is {}, so sessions over the internet may not "
+        "show up or connect. Syncing the clock in the system's settings should "
+        "fix it",
+        off);
+    Warn(fmt::format("This PC's clock is {}, sync it to play online", off));
   }
 
   // Logs once when rooms or listings need the relays and none is reachable,
@@ -621,6 +661,7 @@ class InternetTransport final : public secure::PacketTransport {
   bool relays_warned_ = false;
   bool relays_reached_ = false;
   bool nat_warned_ = false;
+  bool clock_warned_ = false;
   // When the player was last told each.
   std::map<std::string, Clock::time_point> warnings_told_;
 };

@@ -11,10 +11,13 @@
 
 #include <algorithm>
 #include <charconv>
+#include <locale>
+#include <sstream>
 
 #include "xenia/net/nostr/event.h"
 #include "xenia/net/xnet_secure.h"
 
+#include "third_party/date/include/date/date.h"
 #include "third_party/mbedtls/include/mbedtls/sha1.h"
 
 namespace xe::net::nostr::websocket {
@@ -169,6 +172,29 @@ bool CheckHandshakeResponse(std::string_view head, std::string_view key) {
     }
   }
   return upgrade && connection && accept;
+}
+
+std::optional<int64_t> ResponseDate(std::string_view head) {
+  size_t line_end = head.find("\r\n");
+  while (line_end != std::string_view::npos) {
+    const size_t start = line_end + 2;
+    line_end = head.find("\r\n", start);
+    const std::string_view line = head.substr(start, line_end - start);
+    const size_t colon = line.find(':');
+    if (colon == std::string_view::npos ||
+        !EqualsIgnoringCase(Trim(line.substr(0, colon)), "date")) {
+      continue;
+    }
+    std::istringstream value{std::string(Trim(line.substr(colon + 1)))};
+    value.imbue(std::locale::classic());
+    date::sys_seconds time;
+    date::from_stream(value, "%a, %d %b %Y %T GMT", time);
+    if (value.fail()) {
+      return std::nullopt;
+    }
+    return time.time_since_epoch().count();
+  }
+  return std::nullopt;
 }
 
 std::vector<uint8_t> EncodeFrame(Opcode opcode,
