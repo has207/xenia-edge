@@ -114,13 +114,14 @@ const std::vector<std::string>* Tag(const nostr::Event& event,
 
 // A listing of |id| as another instance would publish it.
 std::string ListingJson(const nostr::Keys& keys, const KeyId& id,
-                        int64_t created_at, std::span<const uint8_t> details) {
+                        int64_t created_at, std::span<const uint8_t> details,
+                        std::string_view secret = kSecret) {
   nostr::Event event;
   event.created_at = created_at;
   event.kind = 35360;
   event.tags = {{"d", nostr::ToHex(id)}, {"t", "584109DD"}};
   event.content =
-      nostr::Seal(nostr::Derive(AsBytes(kSecret), "xenia listing key"), details,
+      nostr::Seal(nostr::Derive(AsBytes(secret), "xenia listing key"), details,
                   AsBytes("35360"));
   nostr::Sign(event, keys);
   const std::string message = nostr::EventMessage(event);
@@ -154,7 +155,30 @@ TEST_CASE("Searches find the sessions listed for their title",
 
   CHECK(searcher.Search() == Details{{1, 2, 3}});
   CHECK(other_title.Search().empty());
-  CHECK(other_secret.Search().empty());
+  // An edition with a LAN key of its own.
+  CHECK(other_secret.Search() == Details{{1, 2, 3}});
+}
+
+TEST_CASE("Listings open with the LAN key alone", "[net][live][listings]") {
+  FakeRelay relay;
+  relay.Store();
+  Instance host(relay);
+  host.listings.List(kId, Listing({1, 2, 3}));
+  host.Publish(relay, 1);
+  CHECK(nostr::Open(nostr::Derive(AsBytes(kSecret), "xenia listing key"),
+                    relay.events()[0].content,
+                    AsBytes("35360")) == std::vector<uint8_t>{1, 2, 3});
+
+  // Hosts that seal with nothing else are found by copies with their key.
+  const std::vector<uint8_t> details{4}, foreign{5};
+  relay.AddStored(
+      ListingJson(nostr::Keys::Generate(), {0x80, 8}, Now(), details));
+  relay.AddStored(ListingJson(nostr::Keys::Generate(), {0x80, 9}, Now(),
+                              foreign, "another key"));
+  Instance searcher(relay);
+  auto found = searcher.Search();
+  std::ranges::sort(found);
+  CHECK(found == Details{{1, 2, 3}, {4}});
 }
 
 TEST_CASE("Listings show anyone the title's version and session's settings",

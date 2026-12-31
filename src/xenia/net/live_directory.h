@@ -10,6 +10,7 @@
 #ifndef XENIA_NET_LIVE_DIRECTORY_H_
 #define XENIA_NET_LIVE_DIRECTORY_H_
 
+#include <array>
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -23,9 +24,11 @@
 
 namespace xe::net {
 
-// Records of the Live session directory, sent with the title's broadcast keys.
-// A console searching broadcasts a query, which the consoles it reaches answer
-// with a record for each session they list.
+// Records of the Live session directory, sent with the title's broadcast keys
+// and with keys from its title ID, as editions of a title may have broadcast
+// keys of their own. A console searching broadcasts a query with each, which
+// the consoles it reaches answer in kind with a record for each session they
+// list.
 namespace directory {
 
 struct Header {
@@ -76,8 +79,9 @@ class LiveDirectory final : public XNetService {
  public:
   using Descriptions = std::vector<std::vector<uint8_t>>;
 
-  // Lists and searches with the title keys of the XNet it serves.
-  explicit LiveDirectory(const XNet& xnet);
+  // Lists and searches with the broadcast keys of the XNet it serves and those
+  // of |title_id|.
+  LiveDirectory(const XNet& xnet, uint32_t title_id);
   ~LiveDirectory() override;
 
   // Lists the Live session of online key |id|, replacing what it was listed
@@ -133,7 +137,7 @@ class LiveDirectory final : public XNetService {
   void UpdateListings(const Context& context);
   void AddBeyond(Pending& search, const Descriptions& details, uint64_t now_ms);
 
-  const secure::RegistrationKeys keys_;
+  const std::array<secure::RegistrationKeys, 2> keys_;
   const uint32_t mtu_;
   // Never held while a search's |done| runs.
   std::mutex mutex_;

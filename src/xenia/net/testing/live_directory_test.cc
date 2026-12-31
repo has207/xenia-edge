@@ -27,8 +27,8 @@ namespace {
 
 using Descriptions = LiveDirectory::Descriptions;
 
-std::shared_ptr<LiveDirectory> Serve(XNet& xnet) {
-  auto directory = std::make_shared<LiveDirectory>(xnet);
+std::shared_ptr<LiveDirectory> Serve(XNet& xnet, uint32_t title = 0x584109DD) {
+  auto directory = std::make_shared<LiveDirectory>(xnet, title);
   xnet.AddService(directory);
   return directory;
 }
@@ -197,11 +197,49 @@ TEST_CASE("Live directory lists sessions only to consoles of their title",
   other.authentication[0] ^= 1;
   pair.b = pair.Make(1, other);
   auto a = Serve(*pair.a);
-  auto b = Serve(*pair.b);
+  auto b = Serve(*pair.b, 0x584109DE);
   pair.a->SetOnline(true);
   pair.b->SetOnline(true);
   REQUIRE(b->Advertise(OnlineKey(), std::vector<uint8_t>{1}) == 0);
   CHECK(Search(*a).empty());
+}
+
+TEST_CASE("Editions of a title with other LAN keys share Live sessions",
+          "[net][live][directory]") {
+  Pair pair;
+  auto other = pair.broadcast;
+  other.authentication[0] ^= 1;
+  other.cipher[0] ^= 2;
+  pair.b = pair.Make(1, other);
+  auto a = Serve(*pair.a);
+  auto b = Serve(*pair.b);
+  pair.a->SetOnline(true);
+  pair.b->SetOnline(true);
+  KeyId id;
+  Key key;
+  XNet::CreateOnlineKey(id, key);
+  REQUIRE(pair.b->RegisterKey(id, key) == 0);
+  REQUIRE(b->Advertise(id, std::vector<uint8_t>{1}) == 0);
+  CHECK(Search(*a) == Descriptions{{1}});
+
+  REQUIRE(pair.a->RegisterKey(id, key) == 0);
+  uint32_t address;
+  REQUIRE(pair.a->Map(pair.b->online_identity(), id, address) == 0);
+  REQUIRE(pair.a->Connect(address) == 0);
+  CHECK(WaitFor([&] { return pair.a->ConnectStatus(address) == 2; }));
+}
+
+TEST_CASE("Live directory searches need only the LAN key in common",
+          "[net][live][directory]") {
+  Pair pair;
+  auto a = Serve(*pair.a);
+  auto b = Serve(*pair.b, 0);
+  pair.a->SetOnline(true);
+  pair.b->SetOnline(true);
+  REQUIRE(a->Advertise(OnlineKey(), std::vector<uint8_t>{1}) == 0);
+  CHECK(Search(*b) == Descriptions{{1}});
+  REQUIRE(b->Advertise(OnlineKey(), std::vector<uint8_t>{2}) == 0);
+  CHECK(Search(*a) == Descriptions{{1}, {2}});
 }
 
 TEST_CASE("Live directory refuses sessions it cannot list",

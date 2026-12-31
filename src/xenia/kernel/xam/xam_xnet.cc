@@ -259,7 +259,7 @@ std::unique_ptr<net::secure::PacketTransport> OpenTransport(
 
 // Adds the instances in this console's Live sessions and network_test_room to
 // |lan| unless there are no relays or the STUN server doesn't parse. Sessions
-// are listed under |title_id| for copies of the title with |lan_key|.
+// are listed under |title_id|, sealed with it and with |lan_key|.
 std::unique_ptr<net::secure::PacketTransport> AddInternet(
     KernelState* kernel_state,
     std::unique_ptr<net::secure::PacketTransport> lan, uint32_t title_id,

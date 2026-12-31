@@ -732,7 +732,7 @@ void XSession::UpdateListing() {
   }
   const auto session = Describe();
   // Searches find only matchmaking sessions with public slots. Only those are
-  // listed where anyone with the title reads them, keys included.
+  // listed where anyone can read them, keys included.
   std::optional<net::secure::SessionSlots> slots;
   net::secure::ListingAttributes attributes;
   if ((flags_ & SessionFlags::MATCHMAKING) && max_public_slots_) {

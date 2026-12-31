@@ -132,7 +132,8 @@ std::shared_ptr<net::LiveDirectory> XamModule::live_directory() {
   std::lock_guard lock(xnet_mutex_);
   // Not once XNet shut down.
   if (!live_directory_ && xnet && xnet == xnet_) {
-    live_directory_ = std::make_shared<net::LiveDirectory>(*xnet);
+    live_directory_ = std::make_shared<net::LiveDirectory>(
+        *xnet, kernel_state_->emulator()->game_title_id());
     xnet->AddService(live_directory_);
   }
   return live_directory_;

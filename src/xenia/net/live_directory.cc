@@ -213,10 +213,15 @@ constexpr secure::Mac kEveryone{0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 constexpr uint64_t kRemoteMs = 120000;
 constexpr size_t kRemoteLimit = 64;
 
+secure::RegistrationKeys BroadcastKeys(const XNet& xnet) {
+  const auto& keys = xnet.broadcast_keys();
+  return {keys.authentication, keys.cipher};
+}
+
 }  // namespace
 
-LiveDirectory::LiveDirectory(const XNet& xnet)
-    : keys_{xnet.broadcast_keys().authentication, xnet.broadcast_keys().cipher},
+LiveDirectory::LiveDirectory(const XNet& xnet, uint32_t title_id)
+    : keys_{BroadcastKeys(xnet), secure::DeriveTitle(title_id)},
       mtu_(xnet.mtu()) {}
 
 // Searches still under way end without a word.
@@ -232,7 +237,8 @@ uint32_t LiveDirectory::Advertise(const KeyId& id,
   directory::Answer answer;
   answer.id = id;
   answer.description.assign(description.begin(), description.end());
-  const auto payload = directory::EncodeAnswer(keys_, answer);
+  // As large with any keys.
+  const auto payload = directory::EncodeAnswer(keys_[0], answer);
   if (!payload || kIpUdpHeaderSize + payload->size() > mtu_) {
     return kWsaMessageSize;
   }
@@ -271,11 +277,14 @@ bool LiveDirectory::Receive(const Context& context,
   }
   std::lock_guard lock(mutex_);
   if (!header->answer) {
+    const auto keys = std::ranges::find_if(keys_, [&](const auto& keys) {
+      return directory::DecodeQuery(keys, frame.payload);
+    });
     // Only an online console lists its sessions.
-    if (context.online && directory::DecodeQuery(keys_, frame.payload)) {
+    if (context.online && keys != keys_.end()) {
       for (const auto& [id, session] : sessions_) {
         if (auto payload = directory::EncodeAnswer(
-                keys_, {header->nonce, id, session.description})) {
+                *keys, {header->nonce, id, session.description})) {
           context.outbound.push_back(
               {context.machine, frame.source, false, std::move(*payload)});
         }
@@ -285,8 +294,11 @@ bool LiveDirectory::Receive(const Context& context,
   }
   auto search = std::ranges::find(searches_, header->nonce, &Pending::nonce);
   if (search != searches_.end()) {
-    if (auto answer = directory::DecodeAnswer(keys_, frame.payload)) {
-      search->found[answer->id] = std::move(answer->description);
+    for (const auto& keys : keys_) {
+      if (auto answer = directory::DecodeAnswer(keys, frame.payload)) {
+        search->found[answer->id] = std::move(answer->description);
+        break;
+      }
     }
   }
   return true;
@@ -313,10 +325,12 @@ void LiveDirectory::Tick(const Context& context) {
       }
       if (context.online && search->queries < kQueries) {
         if (now_ms >= search->next_ms) {
-          context.outbound.push_back(
-              {context.machine, kEveryone, true,
-               directory::EncodeQuery(keys_, search->nonce,
-                                      uint8_t(search->queries))});
+          for (const auto& keys : keys_) {
+            context.outbound.push_back(
+                {context.machine, kEveryone, true,
+                 directory::EncodeQuery(keys, search->nonce,
+                                        uint8_t(search->queries))});
+          }
           ++search->queries;
           search->next_ms = now_ms + kRetryMs;
         }

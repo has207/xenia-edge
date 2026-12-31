@@ -94,6 +94,9 @@ std::optional<ProtectionKeys> DeriveBroadcast(
 // |key|.
 RegistrationKeys DeriveRegistration(const Key& broadcast_auth, const KeyId& id,
                                     const Key& key);
+// Keys every edition of a title shares, as editions may have broadcast keys of
+// their own. They come from the title ID alone, so they keep nothing secret.
+RegistrationKeys DeriveTitle(uint32_t title_id);
 TrafficKeys DeriveTraffic(const Key& registration_auth, const DhValue& shared,
                           const Block& initiator, const Block& responder);
 Block PacketIv(const Block& seed, uint32_t sequence);

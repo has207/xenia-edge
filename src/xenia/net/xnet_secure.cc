@@ -226,6 +226,15 @@ RegistrationKeys DeriveRegistration(const Key& broadcast_auth, const KeyId& id,
   return result;
 }
 
+RegistrationKeys DeriveTitle(uint32_t title_id) {
+  Key key{};
+  for (size_t i = 0; i < 4; ++i) {
+    key[i] = uint8_t(title_id >> (24 - 8 * i));
+  }
+  // An online key's come from the key alone.
+  return DeriveRegistration({}, {kOnlinePeerKeyType}, key);
+}
+
 TrafficKeys DeriveTraffic(const Key& registration_auth, const DhValue& shared,
                           const Block& initiator, const Block& responder) {
   std::array<uint8_t, 100> stream{};
