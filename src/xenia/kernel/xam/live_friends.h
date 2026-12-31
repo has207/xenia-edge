@@ -80,7 +80,8 @@ struct LiveFriend {
   net::KeyId invite_session{};
   uint64_t invite_time = 0;
   std::u16string rich_presence;
-  // The session to join, sealed by the friend's title.
+  // The session to join, sealed for every edition of the friend's title or,
+  // from consoles that don't send that, for their own.
   std::vector<uint8_t> session_info;
   // What came with the friend's invite, sealed the same way.
   uint32_t invite_title_id = 0;
@@ -109,7 +110,7 @@ struct AcceptedInvite {
   // The title reads |title_id| and the game it runs takes the invite.
   uint32_t title_id = 0;
   uint32_t game_title_id = 0;
-  // Sealed by the title unless |open|.
+  // Sealed as LiveFriend's unless |open|.
   std::vector<uint8_t> session_info;
   bool from_game_invite = false;
   // FILETIME of the accept.

@@ -17,7 +17,9 @@ namespace xe::net {
 namespace presence {
 namespace {
 
-// Records only Xenia sends: type, size, nonce, attempt, then the body.
+// Records only Xenia sends: type, size, nonce, attempt, then the body. Session
+// info for every edition of a title follows the record, beyond its size, where
+// consoles that don't know of it stop reading.
 constexpr uint16_t kBeaconType = 0x2258;
 constexpr uint16_t kInviteType = 0x2358;
 constexpr uint16_t kAnswerType = 0x2458;
@@ -64,8 +66,11 @@ class Writer {
     return true;
   }
 
+  // What is written next follows the record.
+  void EndRecord() { end_ = bytes_.size(); }
+
   std::vector<uint8_t> Finish(const secure::Block& nonce, uint8_t attempt) {
-    const size_t size = bytes_.size() - 4;
+    const size_t size = (end_ ? end_ : bytes_.size()) - 4;
     bytes_[6] = uint8_t(size);
     bytes_[7] = uint8_t(size >> 8);
     std::copy(nonce.begin(), nonce.end(), bytes_.begin() + 8);
@@ -75,6 +80,7 @@ class Writer {
 
  private:
   std::vector<uint8_t> bytes_;
+  size_t end_ = 0;
 };
 
 class Reader {
@@ -162,17 +168,27 @@ uint16_t ReadType(std::span<const uint8_t> record) {
   return uint16_t(record[0] << 8 | record[1]);
 }
 
+size_t ReadSize(std::span<const uint8_t> record) {
+  return record[2] | size_t(record[3]) << 8;
+}
+
 // The body of a record of |type|.
 std::optional<Reader> Open(std::span<const uint8_t> wire, uint16_t type) {
   if (!Peek(wire)) {
     return std::nullopt;
   }
   const auto record = wire.subspan(4);
-  const size_t size = record[2] | size_t(record[3]) << 8;
+  const size_t size = ReadSize(record);
   if (ReadType(record) != type || size < kHeaderSize || size > record.size()) {
     return std::nullopt;
   }
   return Reader(record.subspan(kHeaderSize, size - kHeaderSize));
+}
+
+// What follows the record that Open read from |wire|.
+Reader AfterRecord(std::span<const uint8_t> wire) {
+  const auto record = wire.subspan(4);
+  return Reader(record.subspan(ReadSize(record)));
 }
 
 bool WriteUser(Writer& writer, const User& user) {
@@ -236,6 +252,16 @@ std::optional<std::vector<uint8_t>> EncodeBeacon(const secure::Block& nonce,
       return std::nullopt;
     }
   }
+  if (std::ranges::any_of(users, [](const User& user) {
+        return !user.title_session_info.empty();
+      })) {
+    writer.EndRecord();
+    for (const User& user : users) {
+      if (!writer.Bytes(user.title_session_info, kSessionInfoLimit)) {
+        return std::nullopt;
+      }
+    }
+  }
   return writer.Finish(nonce, 0);
 }
 
@@ -251,7 +277,16 @@ std::optional<std::vector<User>> DecodeBeacon(std::span<const uint8_t> wire) {
       return std::nullopt;
     }
   }
-  return reader->done() ? std::optional(std::move(users)) : std::nullopt;
+  if (!reader->done()) {
+    return std::nullopt;
+  }
+  Reader after = AfterRecord(wire);
+  for (User& user : users) {
+    if (!after.Bytes(user.title_session_info, kSessionInfoLimit)) {
+      break;
+    }
+  }
+  return users;
 }
 
 std::optional<std::vector<uint8_t>> EncodeInvite(const secure::Block& nonce,
@@ -270,6 +305,12 @@ std::optional<std::vector<uint8_t>> EncodeInvite(const secure::Block& nonce,
       !writer.Bytes(invite.session_info, kSessionInfoLimit)) {
     return std::nullopt;
   }
+  if (!invite.title_session_info.empty()) {
+    writer.EndRecord();
+    if (!writer.Bytes(invite.title_session_info, kSessionInfoLimit)) {
+      return std::nullopt;
+    }
+  }
   return writer.Finish(nonce, attempt);
 }
 
@@ -287,6 +328,7 @@ std::optional<Invite> DecodeInvite(std::span<const uint8_t> wire) {
       !reader->done()) {
     return std::nullopt;
   }
+  AfterRecord(wire).Bytes(invite.title_session_info, kSessionInfoLimit);
   return invite;
 }
 

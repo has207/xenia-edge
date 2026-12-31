@@ -202,6 +202,47 @@ TEST_CASE("Live presence records read the same on every console",
   CHECK_FALSE(PeekQos(*beacon));
 }
 
+TEST_CASE("Live presence records carry session info for other editions",
+          "[net][live][presence]") {
+  const Block nonce{1, 2, 3, 4, 5, 6, 7, 8};
+  // What consoles that stop at the record's size read.
+  const auto record = [](std::span<const uint8_t> wire) {
+    return wire.first(4 + (wire[6] | size_t(wire[7]) << 8));
+  };
+
+  User alice = MakeUser(1, "Alice");
+  alice.session_info = {9, 8, 7};
+  const User bob = MakeUser(2, "Bob");
+  const std::vector<User> older{alice, bob, alice};
+  auto users = older;
+  users[0].title_session_info = {6, 5, 4, 3};
+  users[2].title_session_info = {2, 1};
+  const auto beacon = presence::EncodeBeacon(nonce, users);
+  REQUIRE(beacon);
+  CHECK(presence::DecodeBeacon(*beacon) == users);
+  CHECK(presence::DecodeBeacon(record(*beacon)) == older);
+  CHECK(std::ranges::equal(record(*beacon),
+                           *presence::EncodeBeacon(nonce, older)));
+
+  Invite invite;
+  invite.inviter = 1;
+  invite.invitee = 2;
+  invite.session_info = {1, 2, 3, 4};
+  const Invite older_invite = invite;
+  invite.title_session_info = {5, 6};
+  const auto wire = presence::EncodeInvite(nonce, 0, invite);
+  REQUIRE(wire);
+  CHECK(presence::DecodeInvite(*wire) == invite);
+  CHECK(presence::DecodeInvite(record(*wire)) == older_invite);
+  CHECK(std::ranges::equal(record(*wire),
+                           *presence::EncodeInvite(nonce, 0, older_invite)));
+
+  // Whatever else follows a record leaves it as it is.
+  auto longer = *presence::EncodeInvite(nonce, 0, older_invite);
+  longer.insert(longer.end(), 7, 0xFF);
+  CHECK(presence::DecodeInvite(longer) == older_invite);
+}
+
 TEST_CASE("Live presence records refuse fields over their limits",
           "[net][live][presence]") {
   const Block nonce{};
@@ -224,18 +265,28 @@ TEST_CASE("Live presence records refuse fields over their limits",
   CHECK(presence::EncodeBeacon(nonce, std::vector{edited}));
   edited.session_info.resize(129);
   CHECK_FALSE(presence::EncodeBeacon(nonce, std::vector{edited}));
+  edited = user;
+  edited.title_session_info.resize(128);
+  CHECK(presence::EncodeBeacon(nonce, std::vector{edited}));
+  edited.title_session_info.resize(129);
+  CHECK_FALSE(presence::EncodeBeacon(nonce, std::vector{edited}));
 
   Invite invite;
   invite.text = std::u16string(255, u'a');
   CHECK(presence::EncodeInvite(nonce, 0, invite));
   invite.text += u'a';
   CHECK_FALSE(presence::EncodeInvite(nonce, 0, invite));
+  invite.text.clear();
+  invite.title_session_info.resize(129);
+  CHECK_FALSE(presence::EncodeInvite(nonce, 0, invite));
 
   // The most a console publishes goes out in one frame.
   User largest = user;
   largest.gamertag = std::string(15, 'a');
   largest.rich_presence = std::u16string(63, u'a');
-  largest.session_info.resize(128);
+  largest.session_info =
+      presence::SealSessionInfo({}, std::vector<uint8_t>(60));
+  largest.title_session_info = largest.session_info;
   const auto beacon =
       presence::EncodeBeacon(nonce, std::vector<User>(4, largest));
   REQUIRE(beacon);
@@ -263,6 +314,12 @@ TEST_CASE("Live presence seals session info for consoles of its title",
   tampered[10] ^= 1;
   CHECK_FALSE(presence::OpenSessionInfo(keys, tampered));
   CHECK_FALSE(presence::OpenSessionInfo(keys, {}));
+
+  // Every edition of a title derives the same keys, and no other title does.
+  const auto shared = presence::SealSessionInfo(DeriveTitle(0x12345678), info);
+  CHECK(presence::OpenSessionInfo(DeriveTitle(0x12345678), shared) == info);
+  CHECK_FALSE(presence::OpenSessionInfo(DeriveTitle(0x12345679), shared));
+  CHECK_FALSE(presence::OpenSessionInfo(keys, shared));
 }
 
 TEST_CASE("Live presence reaches the other consoles", "[net][live][presence]") {

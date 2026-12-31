@@ -292,6 +292,7 @@ void PublishPresence(KernelState* kernel_state) {
     user.game_title_id = kernel_state->emulator()->game_title_id();
     user.rich_presence = local.rich_presence;
     user.session_info = local.sealed_info;
+    user.title_session_info = local.title_sealed_info;
     users.push_back(std::move(user));
   }
   xam->set_live_users(live_users);
@@ -333,15 +334,18 @@ void SetPresenceSession(KernelState* kernel_state, uint32_t user_index,
     return;
   }
   const auto keys = xam->title_keys();
+  const auto title_keys =
+      net::secure::DeriveTitle(kernel_state->emulator()->game_title_id());
   net::KeyId session;
   std::copy_n(info.begin(), session.size(), session.begin());
   xam->EditLocalPresence(user_index, [&](LocalPresence& local) {
     if (local.session_info != info) {
       local.session = session;
       local.session_info = info;
-      // Only consoles of the title can join it.
       local.sealed_info = keys ? net::presence::SealSessionInfo(*keys, info)
                                : std::vector<uint8_t>();
+      local.title_sealed_info =
+          net::presence::SealSessionInfo(title_keys, info);
     }
     local.state = state;
     local.invitable = invitable;
@@ -364,6 +368,7 @@ void LeavePresenceSession(KernelState* kernel_state, uint32_t user_index,
       local.invitable = false;
       local.session_info = {};
       local.sealed_info.clear();
+      local.title_sealed_info.clear();
       local.filled_slots = 0;
       local.max_slots = 0;
     }
@@ -489,6 +494,7 @@ void SendInvites(KernelState* kernel_state, uint32_t user_index,
   invite.session = local.session;
   invite.text = text.substr(0, net::presence::kInviteTextLimit);
   invite.session_info = local.sealed_info;
+  invite.title_session_info = local.title_sealed_info;
   auto* friends = kernel_state->emulator()->live_friends();
   for (uint64_t xuid : xuids) {
     invite.invitee = xuid;
@@ -569,13 +575,17 @@ std::optional<InviteInfo> TakeAcceptedInvite(KernelState* kernel_state,
   if (!invite) {
     return std::nullopt;
   }
-  // Only the title's XNet opens the session it's for.
+  // Some sessions only open with the keys of the title's XNet.
   xam->xnet();
   const auto keys = xam->title_keys();
-  const auto session_info =
-      invite->open ? std::optional(invite->session_info)
-      : keys       ? net::presence::OpenSessionInfo(*keys, invite->session_info)
-                   : std::nullopt;
+  auto session_info = invite->open
+                          ? std::optional(invite->session_info)
+                          : net::presence::OpenSessionInfo(
+                                net::secure::DeriveTitle(invite->game_title_id),
+                                invite->session_info);
+  if (!session_info && keys) {
+    session_info = net::presence::OpenSessionInfo(*keys, invite->session_info);
+  }
   if (!session_info || session_info->size() != std::tuple_size_v<SessionInfo>) {
     return std::nullopt;
   }

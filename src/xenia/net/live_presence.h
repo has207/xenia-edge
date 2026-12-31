@@ -48,6 +48,9 @@ struct User {
   std::u16string rich_presence;
   // The session to join, from SealSessionInfo, empty for none.
   std::vector<uint8_t> session_info;
+  // The same for every edition of the title, sealed with DeriveTitle's keys of
+  // |game_title_id|. Empty from consoles that don't send it.
+  std::vector<uint8_t> title_session_info;
   bool operator==(const User&) const = default;
 };
 
@@ -61,7 +64,9 @@ struct Invite {
   uint32_t game_title_id = 0;
   KeyId session{};
   std::u16string text;
+  // As User's.
   std::vector<uint8_t> session_info;
+  std::vector<uint8_t> title_session_info;
   bool operator==(const Invite&) const = default;
 };
 

@@ -187,6 +187,9 @@ TEST_CASE("Live friends are everyone seen on the LAN", "[live_friends]") {
   CHECK(playing->session == alice.session);
   CHECK(playing->session_info == alice.session_info);
   CHECK(playing->user_time == 400);
+  alice.title_session_info = {4, 5};
+  CHECK(friends.Update(alice, true, 400).changed);
+  CHECK(friends.Find(1)->session_info == alice.title_session_info);
 
   // Going offline keeps them listed.
   change = friends.Update(alice, false, 500);
@@ -438,6 +441,9 @@ TEST_CASE("Live friends keep the invites they send", "[live_friends]") {
   CHECK(entry->invite_title_id == kTitle);
   CHECK(entry->invite_session_info == invite.session_info);
   CHECK(entry->invite_text == u"Come");
+  invite.title_session_info = {3, 4, 5};
+  friends.ReceiveInvite(invite, 500);
+  CHECK(friends.Find(1)->invite_session_info == invite.title_session_info);
 
   // Presence keeps the invite while the inviter stays in its session.
   alice.rich_presence = u"Lobby";
@@ -456,7 +462,7 @@ TEST_CASE("Live friends keep the invites they send", "[live_friends]") {
   friends.SentInvite(2);
   const auto answered = friends.AnswerInvite(1, true);
   REQUIRE(answered);
-  CHECK(answered->invite_session_info == invite.session_info);
+  CHECK(answered->invite_session_info == invite.title_session_info);
   entry = friends.Find(1);
   CHECK_FALSE(entry->state & xam::kFriendReceivedInvite);
   CHECK(entry->invite_session == xe::net::KeyId{});

@@ -55,6 +55,14 @@ constexpr size_t kJoinTicketSize = 1 + 4 + 4 + 8 + 0x3C;
 // Discord's limit on a join secret, in base64.
 static_assert((kJoinTicketSize + 2) / 3 * 4 <= 128);
 
+// The session info of a presence::User or Invite that most copies of its title
+// open.
+template <typename Record>
+const std::vector<uint8_t>& BestSessionInfo(const Record& record) {
+  return record.title_session_info.empty() ? record.session_info
+                                           : record.title_session_info;
+}
+
 // What titles see of a friend's state and whether they see the rest of their
 // presence.
 uint32_t VisibleState(uint32_t state) {
@@ -167,7 +175,7 @@ LiveFriends::Change LiveFriends::Update(
     updated.title_id = user.title_id;
     updated.game_title_id = user.game_title_id;
     updated.rich_presence = user.rich_presence;
-    updated.session_info = user.session_info;
+    updated.session_info = BestSessionInfo(user);
   } else {
     updated.session = {};
     updated.title_id = 0;
@@ -298,7 +306,7 @@ void LiveFriends::ReceiveInvite(const net::presence::Invite& invite,
   entry.invite_time = now;
   entry.invite_title_id = invite.title_id;
   entry.invite_game_title_id = invite.game_title_id;
-  entry.invite_session_info = invite.session_info;
+  entry.invite_session_info = BestSessionInfo(invite);
   entry.invite_text = invite.text;
 }
 
