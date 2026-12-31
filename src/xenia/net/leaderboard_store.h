@@ -61,17 +61,18 @@ struct Standing {
 };
 
 // The standings of a title's players on its leaderboards, each a record on
-// Nostr relays that only its player can sign. Anyone can read them, except for
-// the XUID, which takes a copy of the title. The records of this instance's
-// players are also kept in a file, to restore those the relays lose and for
-// use without any relay. Methods are thread safe.
+// Nostr relays that only its player can sign. Anyone can read them, though the
+// XUID is sealed with the title ID. The records of this instance's players are
+// also kept in a file, to restore those the relays lose and for use without any
+// relay. Methods are thread safe.
 class LeaderboardStore {
  public:
   struct Config {
     // Shared with whatever else uses them. May have no relays.
     std::shared_ptr<nostr::RelayPool> relays;
     uint32_t title_id = 0;
-    // What every copy of the title has, which seals XUIDs.
+    // What copies of the title share, such as its LAN key, which seals XUIDs
+    // too. Records may have no other, and editions may not share it.
     std::vector<uint8_t> title_secret;
     // What only |player| has, nullopt for one who can't sign.
     std::function<std::optional<nostr::Bytes32>(std::string_view player)>

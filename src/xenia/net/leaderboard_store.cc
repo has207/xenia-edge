@@ -162,7 +162,10 @@ struct LeaderboardStore::State {
       : config(std::move(config)),
         key(nostr::Derive(this->config.title_secret,
                           "xenia leaderboards xuid")),
-        title(fmt::format("{:08X}", this->config.title_id)) {}
+        title(fmt::format("{:08X}", this->config.title_id)),
+        title_key(
+            nostr::Derive(std::vector<uint8_t>(title.begin(), title.end()),
+                          "xenia title leaderboards xuid")) {}
 
   // Null when |name| can't sign. Not under the lock.
   Player* FindPlayer(std::string_view name) {
@@ -278,6 +281,8 @@ struct LeaderboardStore::State {
     string(standing.gamertag);
     writer.Key("xuid");
     string(nostr::Seal(key, xuid, SealContext(player)));
+    writer.Key("title_xuid");
+    string(nostr::Seal(title_key, xuid, SealContext(player)));
     // Also when shown, as older records don't tell.
     writer.Key("rating_hidden");
     writer.Bool(standing.rating_hidden);
@@ -314,7 +319,7 @@ struct LeaderboardStore::State {
     return {buffer.GetString(), buffer.GetSize()};
   }
 
-  // Nullopt for an empty record or one no copy of the title made.
+  // Nullopt for a record that is empty, or whose XUID neither key opens.
   std::optional<Standing> ReadStanding(const nostr::Event& event) const {
     rapidjson::Document document;
     // Iterative, as nesting too deep would overflow the stack otherwise.
@@ -327,14 +332,20 @@ struct LeaderboardStore::State {
     using Value = rapidjson::Value;
     const Value* view = Member(document, "view", &Value::IsString);
     const Value* gamertag = Member(document, "gamertag", &Value::IsString);
-    const Value* sealed = Member(document, "xuid", &Value::IsString);
     const Value* rating = Member(document, "rating", &Value::IsString);
     const Value* columns = Member(document, "columns", &Value::IsArray);
-    if (!view || !gamertag || !sealed || !columns) {
+    if (!view || !gamertag || !columns) {
       return std::nullopt;
     }
-    const auto xuid =
-        nostr::Open(key, View(*sealed), SealContext(event.pubkey));
+    const auto open = [&](const nostr::Bytes32& key, const char* name) {
+      const Value* sealed = Member(document, name, &Value::IsString);
+      return sealed ? nostr::Open(key, View(*sealed), SealContext(event.pubkey))
+                    : std::nullopt;
+    };
+    auto xuid = open(title_key, "title_xuid");
+    if (!xuid) {
+      xuid = open(key, "xuid");
+    }
     if (!xuid || xuid->size() != 8) {
       return std::nullopt;
     }
@@ -805,6 +816,8 @@ struct LeaderboardStore::State {
   // Seals XUIDs.
   const nostr::Bytes32 key;
   const std::string title;
+  // Seals them too, as editions of a title may have secrets of their own.
+  const nostr::Bytes32 title_key;
   std::mutex mutex;
   std::map<std::string, std::unique_ptr<Player>, std::less<>> players;
   // By when they began, so writes end in order.

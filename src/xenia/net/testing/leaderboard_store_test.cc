@@ -161,11 +161,12 @@ std::string Record(const nostr::Keys& keys, int64_t created_at,
   return nostr::EventJson(event);
 }
 
-// The record of |keys|'s player, as one of the title's copies makes it.
+// The record of |keys|'s player, sealed only with the title's |secret|.
 std::string RatedRecord(const nostr::Keys& keys, int64_t created_at,
-                        uint16_t xuid, int64_t rating) {
+                        uint16_t xuid, int64_t rating,
+                        std::string_view secret = "title secret") {
   const nostr::Bytes32 key =
-      nostr::Derive(AsBytes("title secret"), "xenia leaderboards xuid");
+      nostr::Derive(AsBytes(secret), "xenia leaderboards xuid");
   const std::string kind = std::to_string(kStandingKind);
   std::vector<uint8_t> context(kind.begin(), kind.end());
   context.insert(context.end(), keys.public_key().begin(),
@@ -217,6 +218,17 @@ TEST_CASE("Leaderboards carry a standing to other instances",
                            {"d", "0000001F"}, {"t", "ABCD1234"}});
   CHECK(record.content.find("Player One") != std::string::npos);
   CHECK(record.content.find("9000000000001") == std::string::npos);
+  // Builds that only know the title's secret read the XUID too.
+  rapidjson::Document content;
+  content.Parse(record.content.c_str());
+  REQUIRE(content.IsObject());
+  REQUIRE(content.HasMember("xuid"));
+  std::vector<uint8_t> context = {'3', '3', '5', '3', '7'};
+  context.insert(context.end(), record.pubkey.begin(), record.pubkey.end());
+  CHECK(nostr::Open(
+            nostr::Derive(AsBytes("title secret"), "xenia leaderboards xuid"),
+            content["xuid"].GetString(),
+            context) == std::vector<uint8_t>{0, 9, 0, 0, 0, 0, 0, 1});
 
   const auto other_config = Fast({relay.url()}, theirs);
   Connect(other_config);
@@ -294,21 +306,38 @@ TEST_CASE("Leaderboards have one standing for an XUID", "[leaderboard_store]") {
   CHECK(read.standings[0].rating == 1);
 }
 
-TEST_CASE("Leaderboards take only records of the title's copies",
+TEST_CASE("Leaderboards share standings between editions of a title",
           "[leaderboard_store]") {
   FakeRelay relay;
   relay.Store();
   Folder mine, theirs;
-  const auto stranger_config = Fast({relay.url()}, theirs, "another secret");
-  Connect(stranger_config);
-  LeaderboardStore stranger(stranger_config);
-  REQUIRE(stranger.Write("them", kView, Adding(1)));
+  const auto edition_config = Fast({relay.url()}, theirs, "another secret");
+  Connect(edition_config);
+  LeaderboardStore edition(edition_config);
+  REQUIRE(edition.Write("me", kView, Adding(1)));
   REQUIRE(WaitFor([&] { return Records(relay).size() == 1; }));
+  // Without the title ID's seal it takes the edition's secret.
+  relay.AddStored(RatedRecord(nostr::Keys::Generate(), Now(), 1, 50));
+  relay.AddStored(
+      RatedRecord(nostr::Keys::Generate(), Now(), 2, 60, "another secret"));
 
   const auto config = Fast({relay.url()}, mine);
   Connect(config);
   LeaderboardStore store(config);
-  CHECK(ReadView(store).standings.empty());
+  const auto ratings = [](LeaderboardStore& store) {
+    std::set<int64_t> ratings;
+    for (const Standing& standing : ReadView(store).standings) {
+      ratings.insert(*standing.rating);
+    }
+    return ratings;
+  };
+  CHECK(ratings(store) == std::set<int64_t>{1, 50});
+  CHECK(ratings(edition) == std::set<int64_t>{1, 60});
+
+  // The player goes on from what they did in the other edition.
+  REQUIRE(store.Write("me", kView, Adding(2)));
+  REQUIRE(WaitFor([&] { return Records(relay).size() == 2; }));
+  CHECK(ratings(edition) == std::set<int64_t>{3, 60});
 }
 
 TEST_CASE("Leaderboards update a standing in place", "[leaderboard_store]") {
