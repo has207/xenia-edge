@@ -131,6 +131,15 @@ class TestTransport : public PacketTransport {
     std::lock_guard lock(wire_->mutex);
     sessions_.erase(id);
   }
+  void Unanswered(const KeyId& id) override {
+    std::lock_guard lock(wire_->mutex);
+    unanswered_.push_back(id);
+  }
+  // The sessions a machine didn't answer in, as often as that happened.
+  std::vector<KeyId> UnansweredIn() const {
+    std::lock_guard lock(wire_->mutex);
+    return unanswered_;
+  }
   // The sessions XNet has this side in.
   std::map<KeyId, Key> Sessions() const {
     std::lock_guard lock(wire_->mutex);
@@ -233,6 +242,7 @@ class TestTransport : public PacketTransport {
   bool hold_ = false;
   std::vector<std::vector<uint8_t>> sent_;
   std::vector<uint16_t> ports_;
+  std::vector<KeyId> unanswered_;
   std::map<KeyId, Key> sessions_;
   std::map<KeyId, SessionListing> listed_;
   std::vector<std::vector<uint8_t>> listed_elsewhere_;

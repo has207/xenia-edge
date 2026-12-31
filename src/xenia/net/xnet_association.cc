@@ -285,6 +285,9 @@ void Associations::Retired(PeerKey key, bool report) {
     return;
   }
   const uint32_t remote_spi = found->second->remote_spi;
+  const bool unanswered = found->second->initiator &&
+                          found->second->status == AssociationStatus::Pending &&
+                          found->second->attempts >= config_.retries;
   XELOGI("XNet association retired: established={}, attempts={}",
          found->second->status == AssociationStatus::Established,
          found->second->attempts);
@@ -307,8 +310,12 @@ void Associations::Retired(PeerKey key, bool report) {
   std::erase_if(events_, [&](const AssociationEvent& event) {
     return event.peer == key.first && event.id == key.second;
   });
-  events_.push_back(
-      {AssociationEvent::Type::Retired, key.first, key.second, mac, {}});
+  events_.push_back({AssociationEvent::Type::Retired,
+                     key.first,
+                     key.second,
+                     mac,
+                     {},
+                     unanswered});
 }
 
 void Associations::Receive(const Frame& frame, uint64_t now) {

@@ -43,6 +43,9 @@ struct InternetConfig {
   // On the transport's thread when the relays can first be reached, and again
   // once they can after the warning that none could.
   std::function<void()> relays_reached;
+  // On the transport's thread with a line telling the player what gets in the
+  // way of playing online. The same line comes at most every few minutes.
+  std::function<void(std::string text)> warned;
 };
 
 // Puts the Xenia instances in this console's Live sessions on |lan| as if

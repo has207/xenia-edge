@@ -1075,6 +1075,33 @@ TEST_CASE("XNet connects online peers with the session key alone",
   CHECK(peer_id == id);
 }
 
+TEST_CASE("XNet tells its transport when nobody answers in a Live session",
+          "[net][xnet][online]") {
+  Pair pair;
+  KeyId id;
+  Key key;
+  GoOnline(pair, id, key);
+  auto& transport = *pair.transports[0];
+  uint32_t address;
+  REQUIRE(pair.a->Map(pair.b->online_identity(), id, address) == 0);
+  REQUIRE(pair.a->Connect(address) == 0);
+  REQUIRE(WaitFor([&] { return pair.a->ConnectStatus(address) == 2; }));
+  // One that answered isn't told, nor is one given up on early.
+  REQUIRE(pair.a->Unmap(address) == 0);
+  REQUIRE(pair.b->UnregisterKey(id) == 0);
+  REQUIRE(pair.a->Map(pair.b->online_identity(), id, address) == 0);
+  REQUIRE(pair.a->Connect(address) == 0);
+  REQUIRE(pair.a->Unmap(address) == 0);
+  CHECK(transport.UnansweredIn().empty());
+
+  REQUIRE(pair.a->Map(pair.b->online_identity(), id, address) == 0);
+  REQUIRE(pair.a->Connect(address) == 0);
+  // Giving up takes as long as one WaitFor.
+  const auto told = [&] { return !transport.UnansweredIn().empty(); };
+  REQUIRE((WaitFor(told) || WaitFor(told)));
+  CHECK(transport.UnansweredIn() == std::vector{id});
+}
+
 TEST_CASE("XNet keeps online peers apart while offline",
           "[net][xnet][online]") {
   Pair pair;

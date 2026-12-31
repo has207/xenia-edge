@@ -887,6 +887,9 @@ struct XNet::State {
         // Discovery comes from the virtual 0.0.0.1, so it gets no mapping.
         source = 1;
       } else if (event.type == AssociationEvent::Type::Retired) {
+        if (event.unanswered && secure::OnlineKeyId(event.id)) {
+          transport->Unanswered(event.id);
+        }
         Retire(event.peer, event.id);
         continue;
       } else if (Map(event.peer, event.id, source, true) ||

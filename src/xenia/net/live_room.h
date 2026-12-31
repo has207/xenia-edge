@@ -55,6 +55,9 @@ class LiveRoom {
     std::function<void(PeerId peer)> gone;
     // The room's port was taken and it moved to another.
     std::function<void(uint16_t from, uint16_t to)> moved;
+    // |peer| couldn't connect or lost the connection, |reason| tells the player
+    // in one line. From the destructor too, on the thread it runs on.
+    std::function<void(PeerId peer, std::string_view reason)> failed;
   };
 
   LiveRoom(nostr::RelayPool& relays, std::span<const uint8_t> secret,
@@ -75,6 +78,9 @@ class LiveRoom {
   bool Send(PeerId peer, std::span<const uint8_t> data);
   void SendAll(std::span<const uint8_t> data);
   std::vector<PeerId> connected() const;
+  // Whether no other member was heard or all of them left, none of which
+  // |failed| told of.
+  bool alone() const;
 
  private:
   struct State;

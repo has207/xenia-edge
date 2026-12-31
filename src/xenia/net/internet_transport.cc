@@ -42,6 +42,8 @@ constexpr uint32_t kPumpWaitMs = 250;
 constexpr auto kListingsTick = std::chrono::milliseconds(100);
 // How long no relay may be reachable while one is needed before it's logged.
 constexpr auto kRelaysDownWarning = std::chrono::seconds(15);
+// How long before the player is told the same again.
+constexpr auto kWarningGap = std::chrono::minutes(5);
 // How long going away waits for the relays to take what it said last.
 constexpr auto kFlushTimeout = std::chrono::milliseconds(1000);
 // Instances heard on the LAN this recently are reached there, not through the
@@ -259,6 +261,21 @@ class InternetTransport final : public secure::PacketTransport {
     // take.
   }
 
+  void Unanswered(const KeyId& id) override {
+    bool alone;
+    {
+      std::lock_guard lock(mutex_);
+      const auto found = rooms_.find(id);
+      // Nobody is heard without a relay, which is told by itself.
+      alone = found != rooms_.end() && found->second->alone() &&
+              relays_->connected();
+    }
+    // A room that heard someone tells why they don't connect itself.
+    if (alone) {
+      Warn("Nobody in the session answered, the host may have left");
+    }
+  }
+
   void ListSession(const KeyId& id,
                    const secure::SessionListing& listing) override {
     if (auto listings = Listings(true)) {
@@ -347,6 +364,11 @@ class InternetTransport final : public secure::PacketTransport {
                 mapper_->Unmap(from);
                 Forward(id, to);
               }
+            },
+            [this](PeerId peer, std::string_view reason) {
+              if (!InReach(peer)) {
+                Warn(reason);
+              }
             }});
     if (config_.upnp && !mapper_) {
       mapper_ = std::make_unique<PortMapper>();
@@ -395,6 +417,15 @@ class InternetTransport final : public secure::PacketTransport {
     });
   }
 
+  // Whether |peer| is connected in any room.
+  bool InReach(PeerId peer) {
+    std::lock_guard lock(mutex_);
+    return std::ranges::any_of(rooms_, [&](const auto& room) {
+      const auto connected = room.second->connected();
+      return std::ranges::find(connected, peer) != connected.end();
+    });
+  }
+
   std::vector<std::shared_ptr<LiveRoom>> Rooms() {
     std::lock_guard lock(mutex_);
     std::vector<std::shared_ptr<LiveRoom>> rooms;
@@ -418,8 +449,55 @@ class InternetTransport final : public secure::PacketTransport {
           listings->Tick();
         }
         WatchRelays();
+        WatchNat();
+        TellWarnings();
       }
     }
+  }
+
+  // Tells the player |text| from the pump thread, as a room's thread may be
+  // waited for under locks that |warned| would take.
+  void Warn(std::string_view text) {
+    std::lock_guard lock(mutex_);
+    // Leaving closes every room, which is no news to a player who quits.
+    if (!left_) {
+      warnings_.emplace_back(text);
+    }
+  }
+
+  void TellWarnings() {
+    std::vector<std::string> warnings;
+    {
+      std::lock_guard lock(mutex_);
+      warnings.swap(warnings_);
+    }
+    const auto now = Clock::now();
+    for (const auto& text : warnings) {
+      const auto [told, first] = warnings_told_.try_emplace(text, now);
+      if (!first && now - told->second < kWarningGap) {
+        continue;
+      }
+      told->second = now;
+      if (config_.warned) {
+        config_.warned(text);
+      }
+    }
+  }
+
+  // Warns once when nothing gets in over UDP though the internet is in reach.
+  // On the pump thread.
+  void WatchNat() {
+    if (nat_warned_) {
+      return;
+    }
+    {
+      std::lock_guard lock(mutex_);
+      if (nat_ != NatType::kNoUdp || !relays_->connected()) {
+        return;
+      }
+    }
+    nat_warned_ = true;
+    Warn("Players can't reach you, a firewall may be blocking UDP");
   }
 
   // Logs once when rooms or listings need the relays and none is reachable,
@@ -456,6 +534,7 @@ class InternetTransport final : public secure::PacketTransport {
           "Nostr: no relay can be reached, so sessions over the internet "
           "can't be listed, found or joined. Check the internet connection or "
           "network_nostr_relays.");
+      Warn("No relay can be reached, so online sessions won't work");
       relays_warned_ = true;
       // Reaching them again is told as at first.
       relays_reached_ = false;
@@ -532,6 +611,8 @@ class InternetTransport final : public secure::PacketTransport {
   std::thread nat_probe_;
   // By LeaveInternet, after which nothing is joined or listed.
   bool left_ = false;
+  // What the pump has yet to tell the player.
+  std::vector<std::string> warnings_;
 
   std::atomic<bool> stopping_{false};
   std::thread pump_;
@@ -539,6 +620,9 @@ class InternetTransport final : public secure::PacketTransport {
   std::optional<Clock::time_point> relays_unreachable_since_;
   bool relays_warned_ = false;
   bool relays_reached_ = false;
+  bool nat_warned_ = false;
+  // When the player was last told each.
+  std::map<std::string, Clock::time_point> warnings_told_;
 };
 
 }  // namespace

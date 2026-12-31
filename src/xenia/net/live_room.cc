@@ -230,47 +230,68 @@ struct LiveRoom::State {
     bool remote_internet = false;
   };
 
+  // Why a peer isn't connected.
+  struct Reason {
+    std::string_view detail;
+    // For the player, empty when nothing went wrong.
+    std::string_view brief = {};
+  };
+
   // Why |peer| didn't connect, as far as the two sides' details and NATs
   // tell. On the room's thread.
-  std::string Unreachable(PeerId id, const Peer& peer) const {
+  Reason Unreachable(PeerId id, const Peer& peer) const {
     if (!peer.described) {
-      return "didn't answer and may have left the session";
+      return {"didn't answer and may have left the session"};
     }
     if (!peer.local_internet) {
-      return config.stun_host.empty()
-                 ? "couldn't connect: no STUN server is set "
-                   "(network_stun_servers), so only players on this network "
-                   "can reach this PC"
-                 : "couldn't connect: this PC got no internet address from "
-                   "the STUN server, so players on other networks can't "
-                   "reach this PC. A firewall may be blocking UDP";
+      if (config.stun_host.empty()) {
+        return {
+            "couldn't connect: no STUN server is set (network_stun_servers), "
+            "so only players on this network can reach this PC",
+            "Can't reach a player, no STUN server is set"};
+      }
+      return {
+          "couldn't connect: this PC got no internet address from the STUN "
+          "server, so players on other networks can't reach this PC. A "
+          "firewall may be blocking UDP",
+          "Can't reach a player, a firewall may be blocking UDP"};
     }
     if (!peer.remote_internet) {
-      return "couldn't connect: their network gave Xenia no internet "
-             "address, so they can't be reached from other networks";
+      return {
+          "couldn't connect: their network gave Xenia no internet address, so "
+          "they can't be reached from other networks",
+          "Can't reach a player, their network may be blocking UDP"};
     }
     const bool local_symmetric = nat == NatType::kSymmetric;
     const auto remote = peer_nats.find(id);
     const bool remote_symmetric =
         remote != peer_nats.end() && remote->second == NatType::kSymmetric;
     if (local_symmetric && remote_symmetric) {
-      return "couldn't connect: both networks give each destination its own "
-             "internet port (symmetric NAT), so neither can aim at the other. "
-             "UPnP or a forwarded port on either side should fix it";
+      return {
+          "couldn't connect: both networks give each destination its own "
+          "internet port (symmetric NAT), so neither can aim at the other. "
+          "UPnP or a forwarded port on either side should fix it",
+          "Can't reach a player, one of you needs UPnP or a forwarded port"};
     }
     if (local_symmetric) {
-      return "couldn't connect: this PC's network gives each destination its "
-             "own internet port (symmetric NAT), which their network doesn't "
-             "let in. UPnP or a forwarded port on this side should fix it";
+      return {
+          "couldn't connect: this PC's network gives each destination its own "
+          "internet port (symmetric NAT), which their network doesn't let in. "
+          "UPnP or a forwarded port on this side should fix it",
+          "Can't reach a player, you need UPnP or a forwarded port"};
     }
     if (remote_symmetric) {
-      return "couldn't connect: their network gives each destination its own "
-             "internet port (symmetric NAT), which this PC's network doesn't "
-             "let in. UPnP or a forwarded port on their side should fix it";
+      return {
+          "couldn't connect: their network gives each destination its own "
+          "internet port (symmetric NAT), which this PC's network doesn't let "
+          "in. UPnP or a forwarded port on their side should fix it",
+          "Can't reach a player, they need UPnP or a forwarded port"};
     }
-    return "couldn't connect: neither network lets a direct connection in. "
-           "Turning on UPnP on either player's router, or forwarding a port, "
-           "should fix it";
+    return {
+        "couldn't connect: neither network lets a direct connection in. "
+        "Turning on UPnP on either player's router, or forwarding a port, "
+        "should fix it",
+        "Can't reach a player, one of you needs UPnP or a forwarded port"};
   }
 
   State(nostr::RelayPool& relays, std::span<const uint8_t> secret,
@@ -328,21 +349,19 @@ struct LiveRoom::State {
     }
     struct Stalled {
       PeerId id;
-      std::string reason;
-      // A peer that never answered most likely left.
-      bool answered;
+      Reason reason;
     };
     std::vector<Stalled> stalled;
     {
       std::lock_guard lock(peers_mutex);
       for (const auto& [id, peer] : peers) {
         if (!peer.connected && now - peer.started > config.connect_timeout) {
-          stalled.push_back({id, Unreachable(id, peer), peer.described});
+          stalled.push_back({id, Unreachable(id, peer)});
         }
       }
     }
     for (const auto& peer : stalled) {
-      Drop(peer.id, peer.reason, peer.answered);
+      Drop(peer.id, peer.reason);
     }
   }
 
@@ -381,7 +400,7 @@ struct LiveRoom::State {
     } else if (signal->type == "answer") {
       Answer(signal->from, signal->description);
     } else if (signal->type == "bye") {
-      Drop(signal->from, "left");
+      Drop(signal->from, {"left"});
     }
   }
 
@@ -419,7 +438,7 @@ struct LiveRoom::State {
       }
     }
     if (restart) {
-      Drop(from, "started over");
+      Drop(from, {"started over"});
     }
     Start(from, false, description);
   }
@@ -438,7 +457,7 @@ struct LiveRoom::State {
     }
     // Only this thread destroys agents.
     if (juice_set_remote_description(agent, description.c_str()) < 0) {
-      Drop(from, "sent an answer that doesn't parse");
+      Drop(from, {"sent an answer that doesn't parse"});
       return;
     }
     juice_set_remote_gathering_done(agent);
@@ -502,6 +521,7 @@ struct LiveRoom::State {
       return;
     }
     XELOGW("ICE: no UDP port for peer {}", PeerName(peer));
+    Failed(peer, "Can't reach a player, no UDP port is free");
   }
 
   // The agent of |peer| that |session| was made for, if it's still there.
@@ -521,7 +541,7 @@ struct LiveRoom::State {
     std::array<char, JUICE_MAX_SDP_STRING_LEN> description;
     if (juice_get_local_description(agent, description.data(),
                                     description.size()) < 0) {
-      Drop(peer, "has no local description");
+      Drop(peer, {"has no local description"});
       return;
     }
     std::string sent = description.data();
@@ -547,15 +567,17 @@ struct LiveRoom::State {
       return;
     }
     if (juice_state == JUICE_STATE_FAILED) {
-      std::string reason;
+      Reason reason;
       {
         std::lock_guard lock(peers_mutex);
         const Peer& entry = peers[peer];
-        reason = entry.connected ? "lost the connection, they may have quit "
-                                   "or lost their network"
-                                 : Unreachable(peer, entry);
+        reason = entry.connected
+                     ? Reason{"lost the connection, they may have quit or lost "
+                              "their network",
+                              "Lost the connection to a player"}
+                     : Unreachable(peer, entry);
       }
-      Drop(peer, reason, true);
+      Drop(peer, reason);
       return;
     }
     if (juice_state != JUICE_STATE_CONNECTED &&
@@ -581,8 +603,14 @@ struct LiveRoom::State {
     }
   }
 
-  // A |failure| is a connection that should have worked, worth a warning.
-  void Drop(PeerId peer, std::string_view reason, bool failure = false) {
+  void Failed(PeerId peer, std::string_view reason) {
+    told_failure = true;
+    if (handlers.failed) {
+      handlers.failed(peer, reason);
+    }
+  }
+
+  void Drop(PeerId peer, Reason reason) {
     Peer dropped;
     {
       std::lock_guard lock(peers_mutex);
@@ -595,10 +623,11 @@ struct LiveRoom::State {
     }
     // No callback runs once this returns.
     juice_destroy(dropped.agent);
-    if (failure) {
-      XELOGW("ICE: peer {} {}", PeerName(peer), reason);
+    if (reason.brief.empty()) {
+      XELOGI("ICE: peer {} {}", PeerName(peer), reason.detail);
     } else {
-      XELOGI("ICE: peer {} {}", PeerName(peer), reason);
+      XELOGW("ICE: peer {} {}", PeerName(peer), reason.detail);
+      Failed(peer, reason.brief);
     }
     if (dropped.connected && handlers.gone) {
       handlers.gone(peer);
@@ -663,6 +692,8 @@ struct LiveRoom::State {
   // Changed on the room's thread only and read under the lock elsewhere.
   mutable std::mutex peers_mutex;
   std::map<PeerId, Peer> peers;
+  // Whether |failed| was called.
+  std::atomic<bool> told_failure{false};
 
   std::thread thread;
 };
@@ -706,6 +737,13 @@ LiveRoom::~LiveRoom() {
   }
   for (auto& [id, peer] : peers) {
     juice_destroy(peer.agent);
+    // One that never answered may have left before.
+    if (!peer.connected && peer.described) {
+      XELOGW("ICE: peer {} was still connecting when the session closed",
+             PeerName(id));
+      state.Failed(id,
+                   "The session closed while a player was still connecting");
+    }
   }
   ReleasePort(state.port);
 }
@@ -767,6 +805,11 @@ std::vector<LiveRoom::PeerId> LiveRoom::connected() const {
     }
   }
   return ids;
+}
+
+bool LiveRoom::alone() const {
+  std::lock_guard lock(state_->peers_mutex);
+  return state_->peers.empty() && !state_->told_failure;
 }
 
 }  // namespace xe::net

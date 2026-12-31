@@ -304,6 +304,9 @@ std::unique_ptr<net::secure::PacketTransport> AddInternet(
   config.relays_reached = [kernel_state] {
     ShowLiveToast(kernel_state, "Relay Connected");
   };
+  config.warned = [kernel_state](std::string text) {
+    ShowLiveToast(kernel_state, std::move(text));
+  };
   return net::OpenInternetTransport(std::move(lan), std::move(config));
 }
 

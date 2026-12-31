@@ -455,6 +455,28 @@ TEST_CASE(
   CHECK(pair.right->TakeEvents().size() == 1);
 }
 
+TEST_CASE("Only the console that connects counts as unanswered",
+          "[net][secure][association]") {
+  Pair pair;
+  REQUIRE(pair.left->Connect(pair.ba, pair.id, 100));
+  pair.Transfer(*pair.left, *pair.right, 100);
+  // Neither hears the other from here on.
+  for (uint64_t now = 100; now < 10000; now += 1000) {
+    for (auto* side : {pair.left.get(), pair.right.get()}) {
+      side->TakeOutbound();
+      side->Tick(now);
+    }
+  }
+  const auto connecting = pair.left->TakeEvents();
+  const auto answering = pair.right->TakeEvents();
+  REQUIRE(connecting.size() == 1);
+  REQUIRE(answering.size() == 1);
+  CHECK(connecting[0].type == AssociationEvent::Type::Retired);
+  CHECK(answering[0].type == AssociationEvent::Type::Retired);
+  CHECK(connecting[0].unanswered);
+  CHECK_FALSE(answering[0].unanswered);
+}
+
 TEST_CASE(
     "Simultaneous secure connect rejects invalid DH before retiring the losing "
     "pending state",

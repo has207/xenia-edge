@@ -64,6 +64,9 @@ class PacketTransport {
   // members an internet transport reaches.
   virtual void JoinSession(const KeyId& id, const Key& key) {}
   virtual void LeaveSession(const KeyId& id) {}
+  // A machine this console tried to connect to in a Live session it takes part
+  // in never answered.
+  virtual void Unanswered(const KeyId& id) {}
   // Lists a Live session this console hosts beyond the LAN, replacing what it
   // was listed with, until it's unlisted.
   virtual void ListSession(const KeyId& id, const SessionListing& listing) {}

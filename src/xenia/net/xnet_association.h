@@ -51,6 +51,8 @@ struct AssociationEvent {
   KeyId id{};
   Mac source{};
   Packet packet;
+  // Retired after every attempt to connect went without an answer.
+  bool unanswered = false;
 };
 
 // The owner serializes calls. State changes only after a packet authenticates.

@@ -328,17 +328,31 @@ struct Machine {
   // |title_secret| when it isn't empty.
   Machine(const FakeRelay& relay, const Mac& mac,
           std::string_view test_room = "room",
-          std::string_view title_secret = "") {
+          std::string_view title_secret = "")
+      : Machine(std::vector{relay.url()}, mac, test_room, title_secret) {}
+  Machine(std::vector<std::string> relays, const Mac& mac,
+          std::string_view test_room, std::string_view title_secret,
+          LiveRoom::Config room = Fast(), std::vector<StunServer> stun = {}) {
     auto owned = std::make_unique<FakeLan>(mac);
     lan = owned.get();
     InternetConfig config;
-    config.relays = {relay.url()};
-    config.room = Fast();
+    config.relays = std::move(relays);
+    config.room = room;
+    config.stun_servers = std::move(stun);
     config.test_room.assign(test_room.begin(), test_room.end());
     config.listings.title_id = 0x584109DD;
     config.listings.title_secret.assign(title_secret.begin(),
                                         title_secret.end());
+    config.warned = [this](std::string text) {
+      std::lock_guard lock(mutex);
+      warnings.push_back(std::move(text));
+    };
     transport = OpenInternetTransport(std::move(owned), std::move(config));
+  }
+
+  size_t warning_count() {
+    std::lock_guard lock(mutex);
+    return warnings.size();
   }
 
   // Broadcasts |payload| until |other| hears it.
@@ -368,9 +382,78 @@ struct Machine {
     return std::nullopt;
   }
 
+  std::mutex mutex;
+  std::vector<std::string> warnings;
   FakeLan* lan;
   std::unique_ptr<secure::PacketTransport> transport;
 };
+
+// A room member at an address that goes nowhere.
+struct Stranger {
+  Stranger(const FakeRelay& relay, std::span<const uint8_t> secret)
+      : relays({relay.url()}, FastRelays()),
+        tag(nostr::ToHex(nostr::Derive(secret, "xenia room tag"))),
+        key(nostr::Derive(secret, "xenia room key")) {}
+
+  void Hello(std::string_view from) {
+    Send(R"({"t":"hello","from":")" + std::string(from) + R"("})");
+  }
+
+  void Offer(std::string_view from) {
+    Send(R"({"t":"offer","from":")" + std::string(from) +
+         R"(","sdp":"a=ice-ufrag:abcd\r\n)"
+         R"(a=ice-pwd:0123456789012345678901\r\n)"
+         R"(a=candidate:1 1 UDP 2122317823 192.0.2.1 50000 typ host\r\n)"
+         R"(a=end-of-candidates\r\n"})");
+  }
+
+  void Send(const std::string& signal) {
+    nostr::Event event;
+    event.created_at = std::chrono::duration_cast<std::chrono::seconds>(
+                           std::chrono::system_clock::now().time_since_epoch())
+                           .count();
+    event.kind = 23360;
+    event.tags = {{"x", tag}};
+    event.content = nostr::Seal(key, AsBytes(signal), AsBytes("23360"));
+    nostr::Sign(event, keys);
+    relays.Publish(event);
+  }
+
+  nostr::RelayPool relays;
+  const nostr::Keys keys = nostr::Keys::Generate();
+  const std::string tag;
+  const nostr::Bytes32 key;
+};
+
+TEST_CASE("The player is told once of peers that can't connect",
+          "[live_room]") {
+  FakeRelay relay;
+  LiveRoom::Config room = Fast();
+  room.connect_timeout = 500ms;
+  room.hello_interval = 1h;
+  Machine machine({relay.url()}, kMacA, "room", "", room);
+  REQUIRE(WaitFor([&] { return relay.events().size() == 1; }));
+  Stranger stranger(relay, AsBytes("room"));
+  stranger.Offer("00000000000000a1");
+  stranger.Offer("00000000000000a2");
+  // The hello and an answer to each offer.
+  REQUIRE(WaitFor([&] { return relay.events().size() == 5; }));
+  REQUIRE(WaitFor([&] { return machine.warning_count() == 1; }));
+  std::this_thread::sleep_for(2s);
+  CHECK(machine.warning_count() == 1);
+}
+
+TEST_CASE("The player is told of blocked UDP unless the PC is offline",
+          "[live_room]") {
+  FakeRelay relay;
+  const std::vector<StunServer> nowhere{{"127.0.0.1", 1}};
+  Machine offline({"ws://127.0.0.1:1"}, kMacB, "room", "", Fast(), nowhere);
+  Machine online({relay.url()}, kMacA, "room", "", Fast(), nowhere);
+  REQUIRE(WaitFor([&] { return online.warning_count() == 1; }));
+  std::this_thread::sleep_for(1s);
+  CHECK(online.warning_count() == 1);
+  CHECK(offline.warning_count() == 0);
+}
 
 TEST_CASE("Room members join the LAN", "[live_room]") {
   FakeRelay relay;
@@ -442,6 +525,13 @@ KeyId SessionId(uint8_t n) { return {0x80, n, 0, 0, 0, 0, 0, 0}; }
 constexpr Key kSessionKey = {1, 2,  3,  4,  5,  6,  7,  8,
                              9, 10, 11, 12, 13, 14, 15, 16};
 
+// What the room of a Live session shares.
+std::vector<uint8_t> SessionSecret(const KeyId& id) {
+  std::vector<uint8_t> secret(id.begin(), id.end());
+  secret.insert(secret.end(), kSessionKey.begin(), kSessionKey.end());
+  return secret;
+}
+
 TEST_CASE("Machines in the same Live session reach each other", "[live_room]") {
   FakeRelay relay;
   Machine a(relay, kMacA, ""), b(relay, kMacB, "");
@@ -468,6 +558,103 @@ TEST_CASE("Machines in the same Live session reach each other", "[live_room]") {
   b.lan->Deliver(Frame(kMacB, kMacA, "lan"));
   REQUIRE(b.Next("lan", 1000));
   CHECK(b.transport->OnLan(kMacA));
+}
+
+TEST_CASE("The player is told when a session closes on someone connecting",
+          "[live_room]") {
+  FakeRelay relay;
+  LiveRoom::Config room = Fast();
+  room.hello_interval = 1h;
+  Machine machine({relay.url()}, kMacA, "", "", room);
+  const KeyId id = SessionId(1);
+  machine.transport->JoinSession(id, kSessionKey);
+  REQUIRE(WaitFor([&] { return relay.events().size() == 1; }));
+  Stranger stranger(relay, SessionSecret(id));
+  stranger.Offer("00000000000000a1");
+  // The hello, the offer and the answer.
+  REQUIRE(WaitFor([&] { return relay.events().size() == 3; }));
+  // The room tells why someone it heard doesn't connect.
+  machine.transport->Unanswered(id);
+  std::this_thread::sleep_for(1s);
+  CHECK(machine.warning_count() == 0);
+  machine.transport->LeaveSession(id);
+  CHECK(WaitFor([&] { return machine.warning_count() == 1; }));
+}
+
+TEST_CASE("Sessions close quietly on members that never answered",
+          "[live_room]") {
+  FakeRelay relay;
+  LiveRoom::Config room = Fast();
+  room.hello_interval = 1h;
+  // The larger ID offers.
+  room.id = 0xB1;
+  Machine machine({relay.url()}, kMacA, "", "", room);
+  machine.transport->JoinSession(SessionId(1), kSessionKey);
+  REQUIRE(WaitFor([&] { return relay.events().size() == 1; }));
+  Stranger stranger(relay, SessionSecret(SessionId(1)));
+  stranger.Hello("00000000000000a1");
+  // Both hellos and the offer.
+  REQUIRE(WaitFor([&] { return relay.events().size() == 3; }));
+  machine.transport->LeaveSession(SessionId(1));
+  std::this_thread::sleep_for(1s);
+  CHECK(machine.warning_count() == 0);
+}
+
+TEST_CASE("Sessions close quietly on members that another one reaches",
+          "[live_room]") {
+  FakeRelay relay;
+  LiveRoom::Config room = Fast();
+  room.hello_interval = 1h;
+  Machine a({relay.url()}, kMacA, "", "", room);
+  room.id = 0xB1;
+  Machine b({relay.url()}, kMacB, "", "", room);
+  a.transport->JoinSession(SessionId(1), kSessionKey);
+  REQUIRE(WaitFor([&] { return relay.events().size() == 1; }));
+  b.transport->JoinSession(SessionId(1), kSessionKey);
+  REQUIRE(a.Reaches(b, "hello"));
+
+  Stranger again(relay, SessionSecret(SessionId(2)));
+  const auto signals = [&] {
+    return std::ranges::count_if(relay.events(), [&](const auto& event) {
+      return event.tags[0][1] == again.tag;
+    });
+  };
+  a.transport->JoinSession(SessionId(2), kSessionKey);
+  REQUIRE(WaitFor([&] { return signals() == 1; }));
+  again.Offer("00000000000000b1");
+  REQUIRE(WaitFor([&] { return signals() == 3; }));
+  a.transport->LeaveSession(SessionId(2));
+  std::this_thread::sleep_for(1s);
+  CHECK(a.warning_count() == 0);
+}
+
+TEST_CASE("The player is told when nobody in a session answers",
+          "[live_room]") {
+  FakeRelay relay;
+  Machine a(relay, kMacA, ""), b(relay, kMacB, "");
+  Machine offline({"ws://127.0.0.1:1"}, {0x00, 0x22, 0x48, 0x00, 0x00, 0x0C},
+                  "", "", Fast());
+  offline.transport->JoinSession(SessionId(1), kSessionKey);
+  offline.transport->Unanswered(SessionId(1));
+  a.transport->Unanswered(SessionId(1));
+  a.transport->JoinSession(SessionId(1), kSessionKey);
+  b.transport->JoinSession(SessionId(1), kSessionKey);
+  REQUIRE(a.Reaches(b, "hello"));
+  // Another member is there, so only that machine left.
+  a.transport->Unanswered(SessionId(1));
+  std::this_thread::sleep_for(1s);
+  CHECK(a.warning_count() == 0);
+  CHECK(offline.warning_count() == 0);
+
+  b.transport->JoinSession(SessionId(2), kSessionKey);
+  b.transport->Unanswered(SessionId(2));
+  CHECK(WaitFor([&] { return b.warning_count() == 1; }));
+  // Leaving sessions whose members connected, or that had none, is no news.
+  a.transport->LeaveSession(SessionId(1));
+  b.transport->LeaveSession(SessionId(2));
+  std::this_thread::sleep_for(1s);
+  CHECK(a.warning_count() == 0);
+  CHECK(b.warning_count() == 1);
 }
 
 TEST_CASE("Different Live sessions stay apart", "[live_room]") {
