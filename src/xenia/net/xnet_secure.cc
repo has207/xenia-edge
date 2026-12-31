@@ -545,6 +545,15 @@ std::optional<Packet> Decode(const ProtectionKeys& keys, uint32_t spi,
   return packet;
 }
 
+bool DatagramWithGameData(std::span<const uint8_t> wire) {
+  if (wire.size() < 16 || !ValidSpi(Read(wire.subspan(1, 3)))) {
+    return false;
+  }
+  const uint8_t kind = wire[0] & 15;
+  // 10 to 12 are VDP that carries nothing but voice.
+  return (kind >= 4 && kind <= 9) || kind >= 13;
+}
+
 std::optional<Packet> FromGuestVdp(uint16_t source, uint16_t destination,
                                    std::span<const uint8_t> guest) {
   if (guest.size() < 2 || guest.size() > kMaxDatagramSize) {

@@ -117,6 +117,35 @@ TEST_CASE("Two room members connect and exchange data", "[live_room]") {
   CHECK(WaitFor([&] { return a.Heard(b.room->id(), "to all"); }));
 }
 
+TEST_CASE("Room members hear what others send once they connect",
+          "[live_room]") {
+  FakeRelay relay;
+  // One side connects before the other gets its answer.
+  relay.Delay(200ms);
+  Member a(relay, "room"), b(relay, "room");
+  std::vector<Member*> waiting{&a, &b};
+  REQUIRE(WaitFor(
+      [&] {
+        std::erase_if(waiting, [](Member* member) {
+          const auto peers = member->room->connected();
+          if (peers.empty()) {
+            return false;
+          }
+          member->room->SendAll(AsBytes("once"));
+          return member->room->Send(peers[0], AsBytes("confirmed"), true);
+        });
+        return waiting.empty();
+      },
+      15s));
+  std::this_thread::sleep_for(1s);
+  for (const auto [member, peer] : {std::pair(&a, &b), std::pair(&b, &a)}) {
+    std::lock_guard lock(member->mutex);
+    const PeerId id = peer->room->id();
+    CHECK(member->received == std::vector<std::pair<PeerId, std::string>>{
+                                  {id, "once"}, {id, "confirmed"}});
+  }
+}
+
 TEST_CASE("Three room members connect to each other", "[live_room]") {
   FakeRelay relay;
   Member a(relay, "room"), b(relay, "room"), c(relay, "room");

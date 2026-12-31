@@ -199,6 +199,10 @@ std::optional<Packet> Decode(const ProtectionKeys& keys, uint32_t spi,
                              uint32_t sequence, std::span<const uint8_t> wire,
                              bool discovery = false);
 
+// Whether |wire| is a title's UDP or VDP datagram to one machine and carries
+// more than voice, going by its header alone.
+bool DatagramWithGameData(std::span<const uint8_t> wire);
+
 // Guest VDP datagrams start with the big endian size of the encrypted part,
 // the rest is sent in the clear.
 std::optional<Packet> FromGuestVdp(uint16_t source, uint16_t destination,

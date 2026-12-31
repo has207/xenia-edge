@@ -62,6 +62,13 @@ constexpr KeyId kTestRoom = {};
 
 class InternetTransport;
 
+// Whether |frame| is worth sending again. TCP does that itself, and voice alone
+// is of no use late.
+bool WantsConfirmation(std::span<const uint8_t> frame) {
+  const auto decoded = secure::DecodeFrame(frame);
+  return decoded && secure::DatagramWithGameData(decoded->payload);
+}
+
 // Every internet transport alive, for LeaveInternet.
 struct Registry {
   std::mutex mutex;
@@ -218,8 +225,9 @@ class InternetTransport final : public secure::PacketTransport {
     }
     // A peer that just left takes the frame nowhere, as a LAN without the
     // machine would.
+    const bool confirm = WantsConfirmation(frame);
     for (const auto& room : Rooms()) {
-      if (room->Send(*peer, frame)) {
+      if (room->Send(*peer, frame, confirm)) {
         break;
       }
     }

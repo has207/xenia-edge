@@ -425,6 +425,26 @@ TEST_CASE("XNet delivers a frame that arrives twice once", "[net][xnet]") {
   CHECK(error == kWsaTimedOut);
 }
 
+TEST_CASE("XNet ports keep what every peer sends again at once",
+          "[net][xnet]") {
+  Pair pair;
+  auto tx = Bind(*pair.a, 1001, false);
+  auto rx = Bind(*pair.b, 1001, false);
+  REQUIRE(tx);
+  REQUIRE(rx);
+  std::atomic<int> arrived{0};
+  rx->SetReadyCallback([&] { ++arrived; });
+  const std::array<uint8_t, 3> data{1, 3, 5};
+  uint32_t error = 0;
+  // As many as 32 peers have unconfirmed on their links.
+  constexpr int kCount = 32 * 32;
+  for (int i = 0; i < kCount; ++i) {
+    REQUIRE(tx->Send({0xFFFFFFFF, 1001}, data, error) == 3);
+  }
+  CHECK(WaitFor([&] { return arrived.load() == kCount; }));
+  rx->SetReadyCallback(nullptr);
+}
+
 TEST_CASE("XNet sends without waiting for a frame to arrive", "[net][xnet]") {
   Pair pair;
   auto tx = Bind(*pair.a, 1001, false);

@@ -115,6 +115,35 @@ Packet Data() {
 
 }  // namespace
 
+TEST_CASE("Datagrams with game data are told by their header", "[xnet]") {
+  const auto wanted = [](Kind kind, std::vector<uint8_t> encrypted,
+                         std::vector<uint8_t> clear, uint16_t port = 1000) {
+    Packet packet;
+    packet.kind = kind;
+    packet.source_port = packet.destination_port = port;
+    packet.encrypted = std::move(encrypted);
+    packet.clear = std::move(clear);
+    if (kind == Kind::Control) {
+      packet.control_type = 0x0153;
+    }
+    std::vector<uint8_t> wire;
+    REQUIRE(Encode({}, kind == Kind::Discovery ? 0 : 1, 1, packet, wire));
+    return DatagramWithGameData(wire);
+  };
+  for (uint16_t port : {1000, 1001, 5000}) {
+    CHECK(wanted(Kind::Udp, {1, 2, 3}, {}, port));
+    CHECK(wanted(Kind::Vdp, {1, 2, 3}, {}, port));
+    CHECK(wanted(Kind::Vdp, {1, 2, 3}, {4, 5}, port));
+    CHECK_FALSE(wanted(Kind::Vdp, {}, {4, 5}, port));
+    CHECK_FALSE(wanted(Kind::Tcp, {1, 2, 3}, {}, port));
+    CHECK_FALSE(wanted(Kind::Discovery, {1, 2, 3}, {}, port));
+  }
+  CHECK_FALSE(wanted(Kind::Control, {}, {}));
+  // Exchanges have no association yet.
+  CHECK_FALSE(DatagramWithGameData(std::vector<uint8_t>(256)));
+  CHECK_FALSE(DatagramWithGameData(std::vector<uint8_t>{4, 0, 0, 1}));
+}
+
 TEST_CASE("Secure association zero counter policy is explicit per generation",
           "[net][secure][association]") {
   for (bool accept_zero : {false, true}) {

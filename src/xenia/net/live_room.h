@@ -45,10 +45,13 @@ class LiveRoom {
     // A peer that hasn't connected by then is dropped until it says hello
     // again.
     std::chrono::milliseconds connect_timeout{30000};
+    // Has what peers sent to be confirmed wait a moment for what they sent
+    // before it.
+    bool ordered = false;
   };
 
   struct Handlers {
-    // On libjuice's thread.
+    // On libjuice's thread, or the room's for what waited.
     std::function<void(PeerId peer, std::span<const uint8_t> data)> received;
     // The rest on the room's thread.
     std::function<void(PeerId peer)> connected;
@@ -74,8 +77,9 @@ class LiveRoom {
   // Tells peers what NAT this machine is behind, which tells either side why
   // they don't connect.
   void SetNat(NatType nat);
-  // False unless |peer| is connected.
-  bool Send(PeerId peer, std::span<const uint8_t> data);
+  // False unless |peer| is connected. With |confirm| it's sent again until the
+  // peer confirms it, which older versions of Xenia don't.
+  bool Send(PeerId peer, std::span<const uint8_t> data, bool confirm = false);
   void SendAll(std::span<const uint8_t> data);
   std::vector<PeerId> connected() const;
   // Whether no other member was heard or all of them left, none of which

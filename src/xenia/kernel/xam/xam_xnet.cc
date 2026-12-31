@@ -126,6 +126,17 @@ DEFINE_bool(network_upnp, true,
             "use from the internet while they last, so players behind "
             "stricter NATs can reach this one.",
             "Network");
+DEFINE_bool(network_ordered_delivery, false,
+            "When a packet from another player over the internet gets lost, "
+            "keeps the ones after it for up to half a second until it is sent "
+            "again, so the title gets them in order. It helps slow titles, "
+            "such as turn-based ones, that stop when packets come out of "
+            "order, and can add lag to fast ones. Packets with nothing but "
+            "voice aren't sent again and never wait. TCP connections never "
+            "wait either. It only affects what this PC receives, so each "
+            "player should turn it on. Players with an older version of Xenia "
+            "don't send lost packets again. Set it in the game's config.",
+            "Network");
 DEFINE_string(network_stun_servers,
               "stun.cloudflare.com:3478,stun.l.google.com:19302",
               "STUN servers, as host:port separated by commas, that tell "
@@ -295,6 +306,7 @@ std::unique_ptr<net::secure::PacketTransport> AddInternet(
   }
   XELOGI("XNet: Live sessions reach the internet through {} Nostr relays",
          config.relays.size());
+  config.room.ordered = cvars::network_ordered_delivery;
   const std::string& room = cvars::network_test_room;
   config.test_room.assign(room.begin(), room.end());
   config.listings.title_id = title_id;

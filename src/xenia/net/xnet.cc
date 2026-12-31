@@ -51,7 +51,9 @@ constexpr size_t kMachineIdOffset = 24, kPlatformOffset = 32;
 constexpr uint8_t kXbox360Platform = 1;
 
 constexpr size_t kKeyLimit = 8, kPeerLimit = 32;
-constexpr size_t kInboxLimit = 64, kPortLimit = 128;
+// Room for the 32 packets each peer may send again at once.
+constexpr size_t kInboxLimit = 32 * kPeerLimit;
+constexpr size_t kPortLimit = 128;
 constexpr size_t kOutgoingFrameLimit = 64;
 constexpr size_t kEthernetHeaderSize = 14;
 constexpr uint64_t kRepeatWindowMs = 500;
