@@ -46,6 +46,13 @@ std::span<const uint8_t> AsBytes(std::string_view text) {
   return {reinterpret_cast<const uint8_t*>(text.data()), text.size()};
 }
 
+// Digits and dots, as it's shown to the player and anyone can publish one.
+bool ValidVersion(std::string_view version) {
+  return version.size() <= 16 && std::ranges::all_of(version, [](char c) {
+           return (c >= '0' && c <= '9') || c == '.';
+         });
+}
+
 // The first value of the tag |name|.
 const std::string* FindTag(const nostr::Event& event, std::string_view name) {
   for (const auto& tag : event.tags) {
@@ -114,6 +121,7 @@ struct SessionListings::State {
     nostr::EventId id{};
     // Empty once the session closed, which doesn't open.
     std::string content;
+    std::string version;
   };
   // Follows the title's listings from the first search on, on one
   // subscription that the relays keep sending new listings to.
@@ -186,7 +194,9 @@ struct SessionListings::State {
          (event.created_at == kept.created_at && event.id > kept.id))) {
       return;
     }
-    kept = {event.created_at, event.id, event.content};
+    const std::string* version = FindTag(event, "version");
+    kept = {event.created_at, event.id, event.content,
+            version && ValidVersion(*version) ? *version : ""};
   }
 
   nostr::RelayPool& relays;
@@ -280,6 +290,19 @@ void SessionListings::Search(std::function<void(Details details)> done) {
   };
   handlers.closed = handlers.end_of_stored;
   watch.subscription = state->relays.Subscribe({filter}, std::move(handlers));
+}
+
+std::string SessionListings::HostVersion(const KeyId& id) const {
+  const std::string session = nostr::ToHex(id);
+  std::lock_guard lock(state_->mutex);
+  if (state_->watch) {
+    for (const auto& [owner, found] : state_->watch->found) {
+      if (owner.second == session && !found.content.empty()) {
+        return found.version;
+      }
+    }
+  }
+  return {};
 }
 
 void SessionListings::Tick() {

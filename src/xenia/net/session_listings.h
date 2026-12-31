@@ -80,6 +80,9 @@ class SessionListings {
   // title's listings, which relays then keep sending so later ones end on the
   // next Tick.
   void Search(std::function<void(Details details)> done);
+  // Which of the title's versions the host of |id| runs, empty unless searches
+  // have found the session.
+  std::string HostVersion(const KeyId& id) const;
   // Publishes the listings that are due and ends the searches that are done.
   void Tick();
 

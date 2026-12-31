@@ -43,6 +43,11 @@ constexpr uint32_t kPumpWaitMs = 250;
 constexpr auto kListingsTick = std::chrono::milliseconds(100);
 // How long no relay may be reachable while one is needed before it's logged.
 constexpr auto kRelaysDownWarning = std::chrono::seconds(15);
+// A session left this soon after someone connected may be one the title
+// refused.
+constexpr auto kRefusalWindow = std::chrono::seconds(15);
+// One left this long after plays with the host's version.
+constexpr auto kAcceptedAfter = std::chrono::minutes(2);
 // How long before the player is told the same again.
 constexpr auto kWarningGap = std::chrono::minutes(5);
 // How long going away waits for the relays to take what it said last.
@@ -251,11 +256,23 @@ class InternetTransport final : public secure::PacketTransport {
   void JoinSession(const KeyId& id, const Key& key) override {
     std::vector<uint8_t> secret(id.begin(), id.end());
     secret.insert(secret.end(), key.begin(), key.end());
+    const auto listings = Listings(false);
+    const std::string host = listings ? listings->HostVersion(id) : "";
+    const std::string& own = config_.listings.title_version;
+    if (!host.empty() && !own.empty() && host != own) {
+      XELOGI(
+          "XNet: the session's host runs version {} of the title and this "
+          "console {}, which not every title lets play together",
+          host, own);
+      std::lock_guard lock(mutex_);
+      other_versions_[id] = {host, {}};
+    }
     Join(id, secret);
   }
 
   void LeaveSession(const KeyId& id) override {
     std::shared_ptr<LiveRoom> room;
+    std::string refused;
     {
       std::lock_guard lock(mutex_);
       const auto found = rooms_.find(id);
@@ -267,6 +284,22 @@ class InternetTransport final : public secure::PacketTransport {
       if (mapper_) {
         mapper_->Unmap(room->port());
       }
+      const auto other = other_versions_.extract(id);
+      if (other && other.mapped().connected) {
+        const auto& [version, connected] = other.mapped();
+        const auto stayed = Clock::now() - *connected;
+        if (stayed >= kAcceptedAfter) {
+          accepted_versions_.insert(version);
+        } else if (stayed < kRefusalWindow &&
+                   !accepted_versions_.contains(version)) {
+          refused = version;
+        }
+      }
+    }
+    if (!refused.empty()) {
+      Warn(fmt::format(
+          "If you couldn't join, the host has version {} and you have {}",
+          refused, config_.listings.title_version));
     }
     // Gone here unless a Send still holds it, outside the lock its threads
     // take.
@@ -367,7 +400,13 @@ class InternetTransport final : public secure::PacketTransport {
             [this, id](PeerId peer, std::span<const uint8_t> frame) {
               Arrived(frame, peer, id == kTestRoom);
             },
-            {},
+            [this, id](PeerId) {
+              std::lock_guard lock(mutex_);
+              const auto other = other_versions_.find(id);
+              if (other != other_versions_.end() && !other->second.connected) {
+                other->second.connected = Clock::now();
+              }
+            },
             [this](PeerId peer) { Forget(peer); },
             [this, id](uint16_t from, uint16_t to) {
               std::lock_guard lock(mutex_);
@@ -644,6 +683,15 @@ class InternetTransport final : public secure::PacketTransport {
   std::shared_ptr<nostr::RelayPool> relays_;
   std::map<KeyId, std::shared_ptr<LiveRoom>> rooms_;
   std::shared_ptr<SessionListings> listings_;
+  // The sessions whose host runs another version of the title.
+  struct OtherVersion {
+    std::string version;
+    // When the first member connected.
+    std::optional<Clock::time_point> connected;
+  };
+  std::map<KeyId, OtherVersion> other_versions_;
+  // Those the title stayed in a session with.
+  std::set<std::string> accepted_versions_;
   // Made with the first room when UPnP is on.
   std::unique_ptr<PortMapper> mapper_;
   // Unknown until the probe the first room starts is done.

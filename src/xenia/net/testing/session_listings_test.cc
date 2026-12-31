@@ -189,6 +189,32 @@ TEST_CASE("Listings show anyone the title's version and session's settings",
   CHECK_FALSE(Tag(event, "attr"));
 }
 
+TEST_CASE("Searches tell which version a session's host runs",
+          "[net][live][listings]") {
+  constexpr KeyId kOther = {0x80, 9};
+  FakeRelay relay;
+  relay.Store();
+  auto config = Fast();
+  config.title_version = "1.0.0.5";
+  Instance host(relay, config);
+  // Not one to show anyone.
+  config.title_version = "at example.com";
+  Instance joker(relay, config);
+  Instance searcher(relay);
+  host.listings.List(kId, Listing({1}));
+  host.Publish(relay, 1);
+  joker.listings.List(kOther, Listing({2}));
+  joker.Publish(relay, 2);
+  CHECK(searcher.listings.HostVersion(kId).empty());
+  CHECK(searcher.Search().size() == 2);
+  CHECK(searcher.listings.HostVersion(kId) == "1.0.0.5");
+  CHECK(searcher.listings.HostVersion(kOther).empty());
+  CHECK(searcher.listings.HostVersion({0x80, 10}).empty());
+
+  host.listings.Unlist(kId);
+  CHECK(WaitFor([&] { return searcher.listings.HostVersion(kId).empty(); }));
+}
+
 TEST_CASE("Listings tell when the session was first listed",
           "[net][live][listings]") {
   FakeRelay relay;

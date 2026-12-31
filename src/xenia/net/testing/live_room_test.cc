@@ -332,7 +332,8 @@ struct Machine {
       : Machine(std::vector{relay.url()}, mac, test_room, title_secret) {}
   Machine(std::vector<std::string> relays, const Mac& mac,
           std::string_view test_room, std::string_view title_secret,
-          LiveRoom::Config room = Fast(), std::vector<StunServer> stun = {}) {
+          LiveRoom::Config room = Fast(), std::vector<StunServer> stun = {},
+          std::string version = "") {
     auto owned = std::make_unique<FakeLan>(mac);
     lan = owned.get();
     InternetConfig config;
@@ -341,6 +342,7 @@ struct Machine {
     config.stun_servers = std::move(stun);
     config.test_room.assign(test_room.begin(), test_room.end());
     config.listings.title_id = 0x584109DD;
+    config.listings.title_version = std::move(version);
     config.listings.title_secret.assign(title_secret.begin(),
                                         title_secret.end());
     config.warned = [this](std::string text) {
@@ -732,6 +734,54 @@ TEST_CASE("Machines find the sessions others list", "[live_room]") {
   CHECK(searched);
   std::this_thread::sleep_for(500ms);
   CHECK(relay.events().size() == 1);
+}
+
+TEST_CASE("The player is told of another version once a session is left early",
+          "[live_room]") {
+  FakeRelay relay;
+  relay.Store();
+  const std::vector<std::string> relays{relay.url()};
+  Machine host(relays, kMacA, "", "secret", Fast(), {}, "1.0.0.5");
+  for (uint8_t n : {1, 2}) {
+    host.transport->ListSession(SessionId(n), {{1, 0, 1, 0}, {n}});
+  }
+  host.transport->JoinSession(SessionId(1), kSessionKey);
+  const auto find = [](Machine& machine) {
+    std::atomic<size_t> found{0};
+    REQUIRE(WaitFor([&] {
+      std::atomic<bool> done{false};
+      machine.transport->SearchSessions([&](auto details) {
+        found = details.size();
+        done = true;
+      });
+      return WaitFor([&] { return done.load(); }) && found == 2;
+    }));
+  };
+
+  Machine same(relays, kMacB, "", "secret", Fast(), {}, "1.0.0.5");
+  find(same);
+  same.transport->JoinSession(SessionId(1), kSessionKey);
+  REQUIRE(same.Reaches(host, "same"));
+  same.transport->LeaveSession(SessionId(1));
+
+  Machine older(relays, {0x00, 0x22, 0x48, 0x00, 0x00, 0x0C}, "", "secret",
+                Fast(), {}, "1.0.0.4");
+  find(older);
+  // Versions are no reason not to connect at all.
+  older.transport->JoinSession(SessionId(2), kSessionKey);
+  older.transport->LeaveSession(SessionId(2));
+  older.transport->JoinSession(SessionId(1), kSessionKey);
+  REQUIRE(older.Reaches(host, "older"));
+  std::this_thread::sleep_for(1s);
+  CHECK(older.warning_count() == 0);
+  older.transport->LeaveSession(SessionId(1));
+  REQUIRE(WaitFor([&] { return older.warning_count() == 1; }));
+  {
+    std::lock_guard lock(older.mutex);
+    CHECK(older.warnings[0].find("1.0.0.5") != std::string::npos);
+    CHECK(older.warnings[0].find("1.0.0.4") != std::string::npos);
+  }
+  CHECK(same.warning_count() == 0);
 }
 
 TEST_CASE("A machine that goes closes its listings at once", "[live_room]") {
