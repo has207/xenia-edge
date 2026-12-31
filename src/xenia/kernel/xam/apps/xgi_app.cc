@@ -9,10 +9,13 @@
 
 #include "xenia/kernel/xam/apps/xgi_app.h"
 
+#include <algorithm>
 #include <cstring>
 #include <functional>
+#include <map>
 #include <memory>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "xenia/emulator.h"
@@ -313,6 +316,8 @@ X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
     // None looks for the session |id|.
     std::optional<util::MatchmakingQuery> query;
     net::KeyId id{};
+    // The title's words for what the query filters by.
+    std::map<uint32_t, std::string> names;
     std::vector<SessionAttribute> parameters;
     uint32_t users = 0;
     uint32_t max_results = 0;
@@ -356,6 +361,12 @@ X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
     if (const auto* database =
             kernel_state_->emulator()->game_info_database()) {
       search->query = database->GetMatchmakingQuery(procedure);
+      if (search->query) {
+        for (const auto& filter : search->query->filters) {
+          search->names[filter.attribute] =
+              database->GetAttributeName(filter.attribute);
+        }
+      }
     }
     if (!search->query) {
       XELOGW("XSessionSearch: the title has no matchmaking query {}",
@@ -402,6 +413,7 @@ X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
                             ? xam->GetUserProfile(user_index)
                             : nullptr;
   std::shared_ptr<net::LiveDirectory> directory;
+  std::shared_ptr<net::XNet> xnet;
   X_HRESULT error = X_E_SUCCESS;
   if (!search->results_ptr) {
     error = X_E_INVALIDARG;
@@ -412,7 +424,8 @@ X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
     error = 0x80155209;  // X_ONLINE_E_SESSION_NOT_LOGGED_ON
   } else {
     directory = GetLiveDirectory(kernel_state_);
-    if (!directory || !LiveConnected(kernel_state_)) {
+    xnet = GetXNet(kernel_state_);
+    if (!directory || !xnet || !LiveConnected(kernel_state_)) {
       // Live isn't connected.
       error = 0x80150005;
     }
@@ -428,7 +441,7 @@ X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
     return X_ERROR_IO_PENDING;
   }
 
-  auto write = [memory = memory_,
+  auto write = [memory = memory_, identity = xnet->online_identity(),
                 search](std::vector<std::vector<uint8_t>> descriptions) {
     std::vector<SessionDescription> sessions;
     for (const auto& description : descriptions) {
@@ -439,9 +452,32 @@ X_HRESULT XgiApp::SearchSessions(uint32_t message, uint32_t buffer_ptr,
     const size_t described = sessions.size();
     std::vector<SessionDescription> found;
     if (search->query) {
-      found =
-          FindSessions(*search->query, std::move(sessions), search->parameters,
-                       search->users, search->max_results);
+      found = FindSessions(*search->query, sessions, search->parameters,
+                           search->users, search->max_results);
+      // By the MAC in the host's XNADDR. The title can't join these, so they
+      // don't count.
+      const auto is_own = [&](const SessionDescription& session) {
+        return std::equal(identity.begin() + 10, identity.begin() + 16,
+                          session.info.begin() + 0x12);
+      };
+      std::erase_if(sessions, is_own);
+      const auto reasons =
+          HeldBack(*search->query, sessions, search->parameters, search->users,
+                   [&](uint32_t id) {
+                     const std::string& name = search->names[id];
+                     return name.empty() ? fmt::format("{:08X}", id) : name;
+                   });
+      std::string text;
+      for (const auto& [reason, count] : reasons) {
+        text +=
+            fmt::format("{}{} x{}", text.empty() ? "" : ", ", reason, count);
+      }
+      if (!text.empty() && std::ranges::all_of(found, is_own)) {
+        XELOGI("XSessionSearch: the title's search left out every session: {}",
+               text);
+      } else if (!text.empty()) {
+        XELOGD("XSessionSearch: left out {}", text);
+      }
     } else {
       for (auto& session : sessions) {
         if (std::equal(search->id.begin(), search->id.end(),

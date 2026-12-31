@@ -27,6 +27,7 @@ namespace {
 using xe::kernel::util::MatchmakingQuery;
 using xe::kernel::util::ReadMatchmakingQuery;
 using xe::kernel::xam::FindSessions;
+using xe::kernel::xam::HeldBack;
 using xe::kernel::xam::ParseSession;
 using xe::kernel::xam::PublicAttributes;
 using xe::kernel::xam::SerializeSession;
@@ -289,6 +290,54 @@ TEST_CASE("Session searches keep what the query lets through",
   sessions[2].flags = 0;
   CHECK(Tags(FindSessions(query, sessions, parameters, 2, 10)) ==
         std::vector<uint8_t>{6});
+}
+
+TEST_CASE("Session searches tell what holds sessions back", "[live_sessions]") {
+  constexpr uint32_t kOwner = 0x20000011, kFriend = 0x20000012;
+  MatchmakingQuery query;
+  query.filters = {
+      {kGameMode, MatchmakingQuery::Comparison::kEqual, kGameMode, 0},
+      {kLevel, MatchmakingQuery::Comparison::kGreaterOrEqual, std::nullopt, 30},
+      {kOwner, MatchmakingQuery::Comparison::kEqual, std::nullopt, 0},
+      {kFriend, MatchmakingQuery::Comparison::kEqual, kFriend, 0},
+  };
+  std::vector<SessionDescription> sessions{
+      Session(1, {{kGameMode, 1, {}}, {kLevel, 40, {}}}),
+      Session(2, {{kGameMode, 77, {}}}),
+      Session(3, {{kGameMode, 77, {}}, {kLevel, 20, {}}}),
+      Session(4, {{kLevel, 20, {}}}),
+      Session(5, {{kOwner, 0x0009000000ABCDEF, {}}}),
+      Session(6, {}),
+      Session(7, {}),
+      Session(8, {{kFriend, 0, {}}}),
+  };
+  sessions[5].open_public_slots = 1;
+  sessions[6].flags = 0;
+  const std::vector<SessionAttribute> parameters{
+      {kGameMode, 1, {}}, {kFriend, 0x0009000000ABCDEF, {}}};
+  const auto reasons =
+      HeldBack(query, sessions, parameters, 2, [](uint32_t id) {
+        return id == kGameMode ? "mode" : id == kLevel ? "level" : "player";
+      });
+  // Each held back session counts once, for the first filter it fails.
+  uint32_t held_back = 0;
+  for (const auto& [reason, count] : reasons) {
+    held_back += count;
+    CHECK(count ==
+          (reason.starts_with("mode") || reason.starts_with("player") ? 2 : 1));
+    if (reason.starts_with("mode")) {
+      CHECK(reason.find("77") != std::string::npos);
+    }
+    if (reason.starts_with("level")) {
+      CHECK(reason.find("20") != std::string::npos);
+      CHECK(reason.find(">= 30") != std::string::npos);
+    }
+    // A player's XUID stays out of the log, the title's own too.
+    CHECK(reason.find(std::to_string(0x0009000000ABCDEF)) == std::string::npos);
+  }
+  CHECK(reasons.size() == 5);
+  CHECK(held_back + FindSessions(query, sessions, parameters, 2, 10).size() ==
+        sessions.size());
 }
 
 TEST_CASE("Session searches order, trim and return what the query asks for",

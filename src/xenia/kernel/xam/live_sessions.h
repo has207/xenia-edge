@@ -13,6 +13,7 @@
 #include <array>
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -73,6 +74,14 @@ std::vector<SessionDescription> FindSessions(
     std::vector<SessionDescription> sessions,
     std::span<const SessionAttribute> parameters, uint32_t users,
     uint32_t max_results);
+
+// Why FindSessions leaves out each of |sessions| that it does, to log, with how
+// many it leaves out for that. |name| words an attribute.
+std::map<std::string, uint32_t> HeldBack(
+    const util::MatchmakingQuery& query,
+    std::span<const SessionDescription> sessions,
+    std::span<const SessionAttribute> parameters, uint32_t users,
+    const std::function<std::string(uint32_t id)>& name);
 
 // Lays |sessions| out as an XSESSION_SEARCHRESULT_HEADER at the start of
 // |buffer|, which the guest sees at |guest_address|, with the results and

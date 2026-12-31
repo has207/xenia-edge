@@ -172,6 +172,40 @@ bool Passes(const util::MatchmakingQuery::Filter& filter,
   return true;
 }
 
+// The first filter of |query| that holds |session| back, if any does.
+const util::MatchmakingQuery::Filter* FailedFilter(
+    const util::MatchmakingQuery& query, const SessionDescription& session,
+    std::span<const SessionAttribute> parameters) {
+  const auto failed = std::ranges::find_if(query.filters, [&](const auto& f) {
+    return !Passes(f, session, parameters);
+  });
+  return failed != query.filters.end() ? &*failed : nullptr;
+}
+
+std::string_view Sign(util::MatchmakingQuery::Comparison comparison) {
+  using Comparison = util::MatchmakingQuery::Comparison;
+  switch (comparison) {
+    case Comparison::kEqual:
+      return "=";
+    case Comparison::kNotEqual:
+      return "!=";
+    case Comparison::kLess:
+      return "<";
+    case Comparison::kLessOrEqual:
+      return "<=";
+    case Comparison::kGreater:
+      return ">";
+    case Comparison::kGreaterOrEqual:
+      return ">=";
+  }
+  return "?";
+}
+
+std::string Text(const Number& number) {
+  return std::visit([](auto value) { return fmt::format("{}", value); },
+                    number);
+}
+
 // What a session sorts by, none to sort it last.
 std::optional<Number> SortKey(const util::MatchmakingQuery::Sort& sort,
                               const SessionDescription& session,
@@ -363,12 +397,9 @@ std::vector<SessionDescription> FindSessions(
     std::span<const SessionAttribute> parameters, uint32_t users,
     uint32_t max_results) {
   const auto held_back = [&](const SessionDescription& session) {
-    const auto passes = [&](const util::MatchmakingQuery::Filter& filter) {
-      return Passes(filter, session, parameters);
-    };
     return !(session.flags & kMatchmaking) ||
            session.open_public_slots < users ||
-           !std::ranges::all_of(query.filters, passes);
+           FailedFilter(query, session, parameters);
   };
   std::erase_if(sessions, held_back);
   const auto before = [&](const SessionDescription& a,
@@ -420,6 +451,38 @@ std::vector<SessionDescription> FindSessions(
     session.attributes = std::move(returned);
   }
   return sessions;
+}
+
+std::map<std::string, uint32_t> HeldBack(
+    const util::MatchmakingQuery& query,
+    std::span<const SessionDescription> sessions,
+    std::span<const SessionAttribute> parameters, uint32_t users,
+    const std::function<std::string(uint32_t id)>& name) {
+  std::map<std::string, uint32_t> reasons;
+  for (const auto& session : sessions) {
+    if (!(session.flags & kMatchmaking)) {
+      ++reasons["not open to matchmaking"];
+    } else if (session.open_public_slots < users) {
+      ++reasons["full"];
+    } else if (const auto* filter = FailedFilter(query, session, parameters)) {
+      const uint32_t id = filter->attribute;
+      const auto host = *Value(session.attributes, id);
+      const auto wanted = filter->parameter
+                              ? *Value(parameters, *filter->parameter)
+                              : Number(filter->value);
+      // Some titles keep a player's XUID in a property.
+      const auto is_xuid = [id](const Number& number) {
+        const auto* value = std::get_if<int64_t>(&number);
+        return TypeOf(id) == kInt64 && value && IsValidXUID(uint64_t(*value));
+      };
+      ++reasons[is_xuid(host) || is_xuid(wanted)
+                    ? fmt::format("{} doesn't match", name(id))
+                    : fmt::format("{} is {} (wants {} {})", name(id),
+                                  Text(host), Sign(filter->comparison),
+                                  Text(wanted))];
+    }
+  }
+  return reasons;
 }
 
 uint32_t WriteSearchResults(std::span<const SessionDescription> sessions,
