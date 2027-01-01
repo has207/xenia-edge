@@ -28,6 +28,7 @@
 #include "xenia/base/math.h"
 #include "xenia/base/ring_buffer.h"
 #include "xenia/gpu/register_file.h"
+#include "xenia/gpu/strip_merge.h"
 #include "xenia/gpu/trace_writer.h"
 #include "xenia/gpu/xenos.h"
 #include "xenia/gpu/xenos_zpd_report.h"
@@ -112,6 +113,8 @@ enum class GammaRampType {
 };
 
 class CommandProcessor {
+  friend class StripMerge;
+
  public:
   using ReportHandle = uint32_t;
   static constexpr ReportHandle kInvalidReportHandle = 0;
@@ -795,6 +798,7 @@ class CommandProcessor {
   bool viz_enabled_ = false;
 
   TraceWriter trace_writer_;
+  StripMerge strip_merge_;
   enum class TraceState {
     kDisabled,
     kStreaming,

@@ -468,6 +468,7 @@ bool VulkanCommandProcessor::SetupContext() {
     XELOGE("Failed to initialize the render target cache");
     return false;
   }
+  strip_merge_.SetRenderTargetCache(render_target_cache_.get());
 
   // Shared memory and ZPD counter descriptor set layout.
   zpd_hybrid_supported_ =
@@ -1526,6 +1527,7 @@ void VulkanCommandProcessor::ShutdownContext() {
 
   pipeline_cache_.reset();
 
+  strip_merge_.SetRenderTargetCache(nullptr);
   render_target_cache_.reset();
 
   primitive_processor_.reset();

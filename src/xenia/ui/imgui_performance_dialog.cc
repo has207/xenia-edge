@@ -63,6 +63,12 @@ void ImGuiPerformanceDialog::LoadCurrentSettings() {
   memexport_await_pixel_exports_ = cvars::memexport_await_pixel_exports;
   memexport_await_vertex_exports_ = cvars::memexport_await_vertex_exports;
 
+  // Only Vulkan can draw tiled frames once
+  auto emulator = emulator_window_->emulator();
+  auto graphics_system = emulator ? emulator->graphics_system() : nullptr;
+  is_vulkan_ = graphics_system && graphics_system->name() == "Vulkan";
+  draw_tiled_frames_once_ = cvars::draw_tiled_frames_once;
+
   // Load Frame Rate Limit (FPS, 0 = unlimited)
   framerate_limit_ = static_cast<int>(cvars::framerate_limit);
 }
@@ -95,6 +101,13 @@ void ImGuiPerformanceDialog::OnMemexportAwaitVertexExportsChanged(
                                 "memexport_await_vertex_exports", enabled);
   ShowNotification("Memexport Vertex Export Wait",
                    enabled ? "Enabled" : "Disabled");
+}
+
+void ImGuiPerformanceDialog::OnDrawTiledFramesOnceChanged(bool enabled) {
+  SetDrawTiledFramesOnce(enabled);
+  config::SaveGameConfigSetting(emulator_window_->emulator(), "GPU",
+                                "draw_tiled_frames_once", enabled);
+  ShowNotification("Draw Tiled Frames Once", enabled ? "Enabled" : "Disabled");
 }
 
 void ImGuiPerformanceDialog::OnEmulatedDisplayUncappedChanged(bool uncapped) {
@@ -263,6 +276,22 @@ void ImGuiPerformanceDialog::OnDraw(ImGuiIO& io) {
     ImGui::Spacing();
     ImGui::Separator();
     ImGui::Spacing();
+
+    if (is_vulkan_) {
+      ImGui::PushStyleColor(ImGuiCol_Text, xbox_green);
+      ImGui::Text("Tiled Rendering");
+      ImGui::PopStyleColor();
+
+      ImGui::Indent(10);
+      if (ImGui::Checkbox("Draw tiled frames once", &draw_tiled_frames_once_)) {
+        OnDrawTiledFramesOnceChanged(draw_tiled_frames_once_);
+      }
+      ImGui::Unindent(10);
+
+      ImGui::Spacing();
+      ImGui::Separator();
+      ImGui::Spacing();
+    }
 
     // Display section
     ImGui::PushStyleColor(ImGuiCol_Text, xbox_green);

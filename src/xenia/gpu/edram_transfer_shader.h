@@ -178,6 +178,9 @@ union EdramTransferShaderKey {
     // size and conversion between the scale spaces.
     uint32_t dest_scale_native : 1;
     uint32_t source_scale_native : 1;
+    // Where the side by side strip starts in the source or the destination.
+    uint32_t strip_x_pixels_div_8 : 9;
+    uint32_t is_strip_in_dest : 1;
 
     // Last bits because this affects the pipeline layout - after sorting,
     // only change it as fewer times as possible. Depth buffers have an

@@ -50,6 +50,7 @@ class ImGuiPerformanceDialog : public ImGuiGamepadDialog {
   void OnMemexportEnableChanged(bool enabled);
   void OnMemexportAwaitPixelExportsChanged(bool enabled);
   void OnMemexportAwaitVertexExportsChanged(bool enabled);
+  void OnDrawTiledFramesOnceChanged(bool enabled);
   void OnOcclusionQueryChanged(int value);
   void OnEmulatedDisplayUncappedChanged(bool uncapped);
   void OnFramerateLimitChanged(int value);
@@ -61,6 +62,8 @@ class ImGuiPerformanceDialog : public ImGuiGamepadDialog {
   bool memexport_enable_ = true;
   bool memexport_await_pixel_exports_ = true;
   bool memexport_await_vertex_exports_ = false;
+  bool is_vulkan_ = false;
+  bool draw_tiled_frames_once_ = true;
   int occlusion_query_mode_ = 0;  // 0=Fake, 1=Fast, 2=Fast-Alt, 3=Strict
   bool display_uncapped_ = false;
   int framerate_limit_ = 0;  // FPS, 0 = unlimited

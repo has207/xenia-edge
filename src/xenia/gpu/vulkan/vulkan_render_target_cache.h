@@ -260,6 +260,15 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   void RenderTargetReused(RenderTarget& render_target,
                           RenderTargetKey old_key) override;
 
+  bool BeginStripCopies() override;
+  void TransferAndClearRenderTargets(
+      uint32_t render_target_count, RenderTarget* const* render_targets,
+      const std::vector<Transfer>* transfers, const uint64_t* clear_values,
+      const Transfer::Rectangle* clear_rectangle) override {
+    PerformTransfersAndResolveClears(render_target_count, render_targets,
+                                     transfers, clear_values, clear_rectangle);
+  }
+
   bool IsHostDepthEncodingDifferent(
       xenos::DepthRenderTargetFormat format) const override;
   bool IsDepthFloat24ConversionSupported() const override {
@@ -572,6 +581,7 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
     uint32_t color_3_base_tiles : xenos::kEdramBaseTilesBits;  // 90
     // IsScaleNativeForPitch, which a learned class changes for a pitch.
     uint32_t scale_native : 1;  // 91
+    uint32_t strip_merged : 1;  // 92
 
     // Including all the padding, for a stable hash.
     FramebufferKey() { Reset(); }
@@ -720,6 +730,16 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   static VkClearAttachment GetClearAttachment(RenderTargetKey key,
                                               uint64_t clear_value);
 
+  // For copies between depth render targets that differ only in size and place,
+  // where shaders can't write stencil and a draw for each bit would be needed.
+  bool GetDepthImageCopies(const VulkanRenderTarget& dest,
+                           const Transfer& transfer,
+                           const Transfer::Rectangle* cutout,
+                           std::vector<VkImageCopy>* copies_out) const;
+  void CopyDepthImages(VulkanRenderTarget& dest,
+                       const std::vector<Transfer>& transfers,
+                       const Transfer::Rectangle* cutout);
+
   // Do ownership transfers for render targets - each render target / vector may
   // be null / empty in case there's nothing to do for them. Transfers from
   // cleared EDRAM become clears to the same value.
@@ -842,6 +862,7 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
 
   // Temporary storage for PerformTransfersAndResolveClears.
   std::vector<TransferInvocation> current_transfer_invocations_;
+  std::vector<VkImageCopy> depth_image_copies_;
 
   // Temporary storage for DumpRenderTargets.
   std::vector<ResolveCopyDumpRectangle> dump_rectangles_;

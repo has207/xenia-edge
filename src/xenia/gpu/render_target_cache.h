@@ -10,6 +10,7 @@
 #ifndef XENIA_GPU_RENDER_TARGET_CACHE_H_
 #define XENIA_GPU_RENDER_TARGET_CACHE_H_
 
+#include <array>
 #include <cmath>
 #include <cstdint>
 #include <filesystem>
@@ -27,6 +28,7 @@
 #include "xenia/gpu/register_file.h"
 #include "xenia/gpu/registers.h"
 #include "xenia/gpu/shader.h"
+#include "xenia/gpu/strip_merge.h"
 #include "xenia/gpu/xenos.h"
 
 DECLARE_bool(debug_msaa_2x_as_4x);
@@ -149,6 +151,21 @@ class RenderTargetCache {
   // here), don't call from destructors (does work not needed for shutdown
   // also).
   virtual void ClearCache();
+
+  // For StripMerge. While strips are merged, draws go to images as big as the
+  // frame, and resolves read each strip from there.
+  void SetStripMerge(StripMerge* strip_merge) { strip_merge_ = strip_merge; }
+  // Returns false if the frame is too big for an image.
+  bool BeginStripMerge(const std::vector<StripMerge::Rectangle>& strips);
+  void EndStripMerge(uint32_t strip, bool has_failed = false);
+  // Uses the EDRAM as this strip has it.
+  void SelectStrip(uint32_t strip);
+  // Does the clears of the resolves before, those of all strips together. The
+  // last strip often relies on the clear done by the one before, so at the end
+  // it's cleared like that for the next pass.
+  void ClearStrips(bool is_end = false, bool is_delayed = false);
+  // Whether each strip has its own contents there.
+  bool HasStrips(uint32_t base_tiles) const;
 
   virtual void BeginFrame();
   // Call once per frame. Render targets used in the last few frames aren't
@@ -276,6 +293,8 @@ class RenderTargetCache {
       // its base, 64bpp color rows span two. The rows in the first period at
       // the same base are another render target.
       uint32_t next_period : 1;  // 30
+      // An image of the whole frame for StripMerge. Never owns EDRAM tiles.
+      uint32_t strip_merged : 1;  // 31
     };
 
     RenderTargetKey() : key(0) { static_assert_size(*this, sizeof(key)); }
@@ -328,6 +347,18 @@ class RenderTargetCache {
       return tile_index + (tile_index < base_tiles ? edram_tile_count : 0) +
              uint32_t(next_period) * edram_tile_count;
     }
+    uint32_t GetTiles(uint32_t rows) const {
+      return (rows + GetTileHeight() - 1) / GetTileHeight() * GetPitchTiles();
+    }
+    uint32_t GetTileWidth() const {
+      return xenos::kEdramTileWidthSamples >>
+             (uint32_t(msaa_samples >= xenos::MsaaSamples::k4X) +
+              uint32_t(Is64bpp()));
+    }
+    uint32_t GetTileHeight() const {
+      return xenos::kEdramTileHeightSamples >>
+             uint32_t(msaa_samples >= xenos::MsaaSamples::k2X);
+    }
     static constexpr uint32_t GetWidth(uint32_t pitch_tiles_at_32bpp,
                                        xenos::MsaaSamples msaa_samples) {
       return pitch_tiles_at_32bpp *
@@ -339,10 +370,11 @@ class RenderTargetCache {
     }
 
     std::string GetDebugName() const {
-      return fmt::format("RT @ {}t, <{}t>, {}xMSAA, {}{}{}", base_tiles,
+      return fmt::format("RT @ {}t, <{}t>, {}xMSAA, {}{}{}{}", base_tiles,
                          GetPitchTiles(), uint32_t(1) << uint32_t(msaa_samples),
                          GetFormatName(), scale_native ? ", native" : "",
-                         next_period ? ", next period" : "");
+                         next_period ? ", next period" : "",
+                         strip_merged ? ", strips merged" : "");
     }
   };
 
@@ -432,12 +464,38 @@ class RenderTargetCache {
   };
 
   struct Transfer {
+    struct Rectangle {
+      uint32_t x_pixels;
+      uint32_t y_pixels;
+      uint32_t width_pixels;
+      uint32_t height_pixels;
+      bool operator==(const Rectangle& other) const = default;
+    };
     uint32_t start_tiles;
     uint32_t end_tiles;
     RenderTarget* source;
     RenderTarget* host_depth_source;
     // Of the source range.
     EdramContents source_contents;
+    // For strip images taller than the EDRAM, the rows past its size.
+    bool is_next_period = false;
+    // The same for the source, and how many tiles earlier the transferred ones
+    // are there. Strips start at other tiles in images with other samples.
+    bool is_source_next_period = false;
+    uint32_t source_offset_tiles = 0;
+    bool is_host_depth_next_period = false;
+    uint32_t host_depth_offset_tiles = 0;
+    // A side by side strip in the source or the destination, whose tiles are
+    // those of the strip's surface rather than of the wider strip image.
+    struct Strip {
+      uint32_t x_pixels = 0;
+      uint32_t width_pixels = 0;
+      // 0 if there's none.
+      uint32_t pitch_tiles_at_32bpp = 0;
+      bool is_in_dest = false;
+      bool operator==(const Strip& other) const = default;
+    };
+    Strip strip;
     Transfer(uint32_t start_tiles, uint32_t end_tiles, RenderTarget* source,
              RenderTarget* host_depth_source, EdramContents source_contents)
         : start_tiles(start_tiles),
@@ -447,12 +505,6 @@ class RenderTargetCache {
           source_contents(source_contents) {
       assert_true(start_tiles < end_tiles);
     }
-    struct Rectangle {
-      uint32_t x_pixels;
-      uint32_t y_pixels;
-      uint32_t width_pixels;
-      uint32_t height_pixels;
-    };
     static constexpr uint32_t kMaxRectanglesWithoutCutout = 3;
     static constexpr uint32_t kMaxCutoutBorderRectangles = 4;
     static constexpr uint32_t kMaxRectanglesWithCutout =
@@ -476,21 +528,46 @@ class RenderTargetCache {
     uint32_t GetRectangles(RenderTargetKey key, uint32_t edram_tile_count,
                            Rectangle* rectangles_out,
                            const Rectangle* cutout = nullptr) const {
+      key.next_period |= uint32_t(is_next_period);
+      if (strip.pitch_tiles_at_32bpp && strip.is_in_dest) {
+        return GetStripRectangles(key, edram_tile_count, rectangles_out,
+                                  cutout);
+      }
       return GetRangeRectangles(start_tiles, end_tiles, key, edram_tile_count,
                                 rectangles_out, cutout);
     }
     uint32_t GetRectangles(RenderTargetKey key, bool is_64bpp,
                            uint32_t edram_tile_count, Rectangle* rectangles_out,
                            const Rectangle* cutout = nullptr) const {
+      key.next_period |= uint32_t(is_next_period);
       return GetRangeRectangles(start_tiles, end_tiles, key, is_64bpp,
                                 edram_tile_count, rectangles_out, cutout);
     }
+    // Of the source or the destination with the key.
+    uint32_t GetPitchTiles(RenderTargetKey key, bool is_dest) const {
+      if (strip.pitch_tiles_at_32bpp && strip.is_in_dest == is_dest) {
+        key.pitch_tiles_at_32bpp = strip.pitch_tiles_at_32bpp;
+      }
+      return key.GetPitchTiles();
+    }
     bool AreSourcesSame(const Transfer& other_transfer) const {
       return source == other_transfer.source &&
-             host_depth_source == other_transfer.host_depth_source;
+             host_depth_source == other_transfer.host_depth_source &&
+             is_next_period == other_transfer.is_next_period &&
+             is_source_next_period == other_transfer.is_source_next_period &&
+             source_offset_tiles == other_transfer.source_offset_tiles &&
+             is_host_depth_next_period ==
+                 other_transfer.is_host_depth_next_period &&
+             host_depth_offset_tiles ==
+                 other_transfer.host_depth_offset_tiles &&
+             strip == other_transfer.strip;
     }
 
    private:
+    // Without the padding of the surface, where the next strip is.
+    uint32_t GetStripRectangles(RenderTargetKey key, uint32_t edram_tile_count,
+                                Rectangle* rectangles_out,
+                                const Rectangle* cutout) const;
     static uint32_t AddRectangle(const Rectangle& rectangle,
                                  Rectangle* rectangles_out,
                                  const Rectangle* cutout = nullptr);
@@ -547,6 +624,11 @@ class RenderTargetCache {
     uint32_t rows;
     uint32_t row_first_start;
     uint32_t row_last_end;
+    // Of the surface if the render target is a strip image, and where the strip
+    // starts there.
+    uint32_t source_pitch_tiles;
+    uint32_t strip_x_pixels = 0;
+    uint32_t strip_tiles = 0;
     ResolveCopyDumpRectangle(RenderTarget* render_target, uint32_t row_first,
                              uint32_t rows, uint32_t row_first_start,
                              uint32_t row_last_end)
@@ -554,7 +636,8 @@ class RenderTargetCache {
           row_first(row_first),
           rows(rows),
           row_first_start(row_first_start),
-          row_last_end(row_last_end) {}
+          row_last_end(row_last_end),
+          source_pitch_tiles(render_target->key().GetPitchTiles()) {}
     struct Dispatch {
       // Base plus offset may exceed the EDRAM tile count in case of EDRAM
       // addressing wrapping.
@@ -663,6 +746,21 @@ class RenderTargetCache {
   // target given a new one by ReuseRenderTarget.
   virtual void RenderTargetReused(RenderTarget& render_target,
                                   RenderTargetKey old_key) {}
+
+  virtual void TransferAndClearRenderTargets(
+      uint32_t render_target_count, RenderTarget* const* render_targets,
+      const std::vector<Transfer>* transfers,
+      const uint64_t* clear_values = nullptr,
+      const Transfer::Rectangle* clear_rectangle = nullptr) {}
+  // Returns whether copies can be recorded now.
+  virtual bool BeginStripCopies() { return false; }
+  // Whether the strip that the resolve is for will be drawn again.
+  bool IsResolvedAgain() const {
+    return strip_merge_ && strip_merge_->is_resolved_again();
+  }
+  // Call before a resolve reads the EDRAM.
+  void PrepareStripsToResolve(uint32_t base, uint32_t row_length, uint32_t rows,
+                              uint32_t pitch);
 
   // Whether depth buffer is encoded differently on the host, thus after
   // aliasing naively, precision may be lost - host depth must only be
@@ -838,6 +936,20 @@ class RenderTargetCache {
           const_cast<const OwnershipRange*>(this)->GetHostDepthRenderTarget(
               resource_format));
     }
+    void ReplaceOwner(RenderTargetKey key, RenderTargetKey new_key) {
+      for (RenderTargetKey* owner : {&render_target, &depth_bits_target,
+                                     &host_depth_render_target_unorm24,
+                                     &host_depth_render_target_float24}) {
+        if (*owner == key) {
+          *owner = new_key;
+        }
+      }
+    }
+    bool Uses(RenderTargetKey key) const {
+      return render_target == key || depth_bits_target == key ||
+             host_depth_render_target_unorm24 == key ||
+             host_depth_render_target_float24 == key;
+    }
     bool IsOwnedBy(RenderTargetKey key,
                    bool host_depth_encoding_different) const {
       if (render_target != key) {
@@ -882,6 +994,145 @@ class RenderTargetCache {
   // tall, that holds no EDRAM data and hasn't been used in the last few frames.
   // Returns nullptr if there's none.
   RenderTarget* ReuseRenderTarget(RenderTargetKey key, uint32_t minimum_height);
+
+  struct StripImage {
+    RenderTarget* render_target = nullptr;
+    uint32_t strip_height = 0;
+    // Without the rows that a smaller last strip doesn't have.
+    uint32_t height = 0;
+    bool is_in_pass = false;
+    // All strips draw the same there, so the EDRAM render target is used.
+    bool is_same_for_all = false;
+    // What the later strips start with isn't known yet.
+    bool is_start_unknown = false;
+    // Values of the strips to clear before the next use, in its render pass.
+    std::map<uint32_t, uint32_t> clears;
+
+    EdramContents GetContents(uint32_t strip) const {
+      auto it = clears.find(strip);
+      return it != clears.end() ? EdramContents::Cleared(it->second)
+                                : EdramContents::Written();
+    }
+  };
+  struct StripLayout {
+    std::vector<StripMerge::Rectangle> strips;
+    // Of the biggest strip.
+    uint32_t strip_width = 0;
+    uint32_t strip_height = 0;
+    uint32_t width = 0;
+    // If all strips were as high as the biggest, and as they are.
+    uint32_t height = 0;
+    uint32_t frame_height = 0;
+    std::unordered_map<RenderTargetKey, StripImage, RenderTargetKey::Hasher>
+        images;
+    // By strip. What the later ones start with is from the last pass. That of
+    // the selected strip is in ownership_ranges_.
+    std::vector<std::map<uint32_t, OwnershipRange>> ownership_ranges;
+    std::vector<
+        std::array<std::vector<Transfer>, 1 + xenos::kMaxColorRenderTargets>>
+        transfers;
+  };
+  struct StripClear {
+    uint32_t strip;
+    StripImage* images[2];
+    uint64_t values[2];
+    Transfer::Rectangle rectangle;
+    // The clear can wait for the next use of the images.
+    bool is_whole_strip;
+    bool operator==(const StripClear& other) const = default;
+  };
+
+  uint32_t GetSurfacePitch() const;
+  bool HasStrips(RenderTargetKey key) const;
+  // The rows of the strip that aren't shared with the next one. The first has
+  // all of its rows if the later ones are drawn again.
+  uint32_t GetOwnRows(const StripImage& image, uint32_t strip) const;
+  // The first tiles of the strip that are among those of the first strip.
+  uint32_t GetOverlapTiles(RenderTargetKey key, const StripImage& image,
+                           uint32_t strip) const;
+  // None if the strips aren't side by side. The key is that of the surface.
+  Transfer::Strip GetStrip(RenderTargetKey key, uint32_t strip,
+                           bool is_in_dest) const;
+  // Tiles are counted from the base of each render target here.
+  void AddTransfers(RenderTargetKey dest, uint32_t dest_start,
+                    RenderTarget& source, uint32_t source_start,
+                    uint32_t length_tiles, EdramContents contents,
+                    const Transfer::Strip& strip,
+                    std::vector<Transfer>& transfers) const;
+  // Between tiles of the render target and those of the strip in the image,
+  // from the image if is_load.
+  void AddStripCopy(RenderTarget& render_target, const StripImage& image,
+                    uint32_t strip, bool is_load, uint32_t start_tiles,
+                    uint32_t end_tiles, EdramContents contents,
+                    std::vector<Transfer>& transfers) const;
+  // Adds the parts of the transfers to the tiles.
+  static void AddOverlaps(const std::vector<Transfer>& transfers,
+                          uint32_t start_tiles, uint32_t end_tiles,
+                          std::vector<Transfer>& overlaps);
+  // For one render target.
+  void TransferTo(RenderTarget& render_target, std::vector<Transfer> transfers);
+  void LoadStrip(RenderTarget& render_target, StripImage& image, uint32_t strip,
+                 bool is_delayed = false);
+  // Makes the strip image own what the EDRAM render target does, to copy it
+  // only when needed. Returns false if that owns more than the copy has.
+  bool DelayLoad(RenderTargetKey key, RenderTargetKey image_key,
+                 std::vector<Transfer>& transfers);
+  // Does the delayed copy from the image, for what isn't replaced yet.
+  void DoDelayedLoad(RenderTargetKey image_key);
+  // For the EDRAM render target.
+  void DoDelayedLoadsTo(RenderTargetKey key);
+  void DoAllDelayedLoads();
+  // Finds where in the images the sources of new transfers are.
+  void FindDelayedLoads(std::vector<Transfer>& transfers);
+  void ResolveFromStripImages(
+      std::vector<ResolveCopyDumpRectangle>& rectangles) const;
+  // Moves the rectangle to the strip in the image, without the rows shared with
+  // the next strip. Returns false if nothing is left.
+  bool MoveClearToStrip(const StripImage& image, uint32_t strip,
+                        Transfer::Rectangle& rectangle) const;
+  // ChangeOwnership and SetEdramContents for the other strips of the draw. The
+  // transfers are added for the render target at the index.
+  void ChangeStripOwnership(RenderTargetKey key,
+                            uint32_t start_tiles_base_relative,
+                            uint32_t length_tiles, bool is_merged,
+                            uint32_t render_target_index,
+                            bool keep_depth_bits = false);
+  // Returns the EDRAM render target if it has the depth of all strips.
+  RenderTarget* GetDepthOfFrame(RenderTargetKey key);
+  StripImage* GetStripImage(RenderTargetKey key, uint32_t strip_height,
+                            bool& is_new_out);
+  // Whether the image has the contents of the strip. Later strips start with
+  // what the pass before left there.
+  bool HasStripImage(RenderTargetKey key, uint32_t strip) const;
+  // Whether a later strip starts with what no strip has drawn. Games normally
+  // clear or replace that.
+  bool IsStartUnused(const Transfer& transfer, uint32_t strip) const;
+  // Replaces the source with its strip image if it has one, and finds where in
+  // it the tiles of a strip in the destination are, and how many it has.
+  bool FindInStripImage(RenderTargetKey dest, uint32_t strip,
+                        uint32_t start_tiles, uint32_t& length_tiles,
+                        RenderTarget*& source, uint32_t& image_start_out) const;
+  // Gets the transfers of all strips to the image instead of the EDRAM render
+  // target, and the bits of the strips replaced by them, completely or not.
+  // Returns false if the layouts differ.
+  bool GetStripImageTransfers(RenderTarget& render_target,
+                              const StripImage& image,
+                              uint32_t render_target_index,
+                              std::vector<Transfer>& transfers_out,
+                              uint32_t& replaced_strips_out,
+                              uint32_t& partial_strips_out) const;
+  // Replaces the render targets with their strip images and does the transfers.
+  bool MergeStrips(uint32_t strip_height, uint32_t render_target_count,
+                   RenderTarget** render_targets,
+                   std::vector<Transfer>* transfers);
+  void UseForAllStrips(uint32_t render_target_count,
+                       RenderTarget* const* render_targets,
+                       const std::vector<Transfer>& transfers);
+  // The clear is done in ClearStrips.
+  void PrepareStripResolveClear(const draw_util::ResolveInfo& resolve_info,
+                                Transfer::Rectangle clear_rectangle,
+                                RenderTarget** render_targets,
+                                std::vector<Transfer>* transfers);
 
   bool IsHostDepthCurrent(RenderTargetKey depth_target,
                           uint32_t start_tiles_base_relative,
@@ -928,6 +1179,9 @@ class RenderTargetCache {
         }
       }
     }
+    for (const auto& load_pair : delayed_loads_) {
+      function(load_pair.second.key);
+    }
   }
 
   // If failed to create, may contain nullptr to prevent attempting to create a
@@ -952,6 +1206,22 @@ class RenderTargetCache {
   // since standard containers use dynamic allocation for elements, though
   // changes to this throughout a frame are pretty rare.
   std::map<uint32_t, OwnershipRange> ownership_ranges_;
+  StripMerge* strip_merge_ = nullptr;
+  std::vector<StripLayout> strip_layouts_;
+  struct DelayedLoad {
+    RenderTargetKey key;
+    std::vector<Transfer> transfers;
+  };
+  // By the key of the strip image, which owns the ranges until then.
+  std::unordered_map<RenderTargetKey, DelayedLoad, RenderTargetKey::Hasher>
+      delayed_loads_;
+  // Null when not merging.
+  StripLayout* strip_layout_ = nullptr;
+  uint32_t selected_strip_ = 0;
+  std::vector<StripClear> strip_clears_;
+  // Those of the strip before the last, for the last one.
+  std::vector<StripClear> last_strip_clears_;
+
   // Tiles with the window offset kept in the viewport, the offset with the
   // surface pitch and MSAA, with the last frame a draw was at them.
   struct WindowOffsetKeptInViewport {

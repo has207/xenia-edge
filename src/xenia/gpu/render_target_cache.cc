@@ -409,6 +409,29 @@ uint32_t RenderTargetCache::Transfer::GetRangeRectangles(
   return rectangle_count;
 }
 
+uint32_t RenderTargetCache::Transfer::GetStripRectangles(
+    RenderTargetKey key, uint32_t edram_tile_count, Rectangle* rectangles_out,
+    const Rectangle* cutout) const {
+  key.pitch_tiles_at_32bpp = strip.pitch_tiles_at_32bpp;
+  Rectangle rectangles[kMaxRectanglesWithoutCutout];
+  const uint32_t count = GetRangeRectangles(start_tiles, end_tiles, key,
+                                            edram_tile_count, rectangles);
+  uint32_t count_out = 0;
+  for (uint32_t i = 0; i < count; ++i) {
+    Rectangle& rectangle = rectangles[i];
+    if (rectangle.x_pixels >= strip.width_pixels) {
+      continue;
+    }
+    rectangle.width_pixels = std::min(rectangle.width_pixels,
+                                      strip.width_pixels - rectangle.x_pixels);
+    rectangle.x_pixels += strip.x_pixels;
+    count_out += AddRectangle(
+        rectangle, rectangles_out ? rectangles_out + count_out : nullptr,
+        cutout);
+  }
+  return count_out;
+}
+
 uint32_t RenderTargetCache::Transfer::AddRectangle(const Rectangle& rectangle,
                                                    Rectangle* rectangles_out,
                                                    const Rectangle* cutout) {
@@ -509,6 +532,10 @@ void RenderTargetCache::InitializeCommon() {
 }
 
 void RenderTargetCache::DestroyAllRenderTargets(bool shutting_down) {
+  strip_layout_ = nullptr;
+  selected_strip_ = 0;
+  strip_layouts_.clear();
+  delayed_loads_.clear();
   ownership_ranges_.clear();
   if (!shutting_down) {
     ownership_ranges_.emplace(
@@ -528,6 +555,11 @@ void RenderTargetCache::DestroyAllRenderTargets(bool shutting_down) {
 void RenderTargetCache::ShutdownCommon() { DestroyAllRenderTargets(true); }
 
 void RenderTargetCache::ClearCache() {
+  if (strip_layout_) {
+    // Copies from the images may be recorded already.
+    return;
+  }
+  strip_layouts_.clear();
   // Keep only render targets currently owning any EDRAM data.
   if (!render_targets_.empty()) {
     std::unordered_set<RenderTargetKey, RenderTargetKey::Hasher>
@@ -707,10 +739,9 @@ bool RenderTargetCache::IsDrawScaleNative() const {
   // Same pitch normalization as in Update.
   uint32_t msaa_samples_x_log2 =
       uint32_t(rb_surface_info.msaa_samples >= xenos::MsaaSamples::k4X);
-  uint32_t pitch_tiles_at_32bpp =
-      ((rb_surface_info.surface_pitch << msaa_samples_x_log2) +
-       (xenos::kEdramTileWidthSamples - 1)) /
-      xenos::kEdramTileWidthSamples;
+  uint32_t pitch_tiles_at_32bpp = ((GetSurfacePitch() << msaa_samples_x_log2) +
+                                   (xenos::kEdramTileWidthSamples - 1)) /
+                                  xenos::kEdramTileWidthSamples;
   return IsScaleNativeForPitch(pitch_tiles_at_32bpp,
                                rb_surface_info.msaa_samples);
 }
@@ -753,7 +784,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
   }
   uint32_t msaa_samples_x_log2 =
       uint32_t(msaa_samples >= xenos::MsaaSamples::k4X);
-  uint32_t pitch_pixels = rb_surface_info.surface_pitch;
+  uint32_t pitch_pixels = GetSurfacePitch();
   if (normalized_color_mask) {
     widest_color_surface_pitch_ =
         std::max(widest_color_surface_pitch_, pitch_pixels);
@@ -998,9 +1029,15 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
   RenderTargetKey rt_keys[1 + xenos::kMaxColorRenderTargets] = {};
   RenderTarget* rts[1 + xenos::kMaxColorRenderTargets] = {};
 
-  // Read-only aliased depth doesn't participate in the ownership layout.
+  const bool strip_merged = strip_merge_ && strip_merge_->is_drawing_merged();
+  const bool has_depth_of_frame = strip_merged &&
+                                  (depth_and_color_rts_used_bits & 1) &&
+                                  strip_merge_->is_depth_of_frame();
+
+  // Read-only aliased depth doesn't participate in the ownership layout. Nor
+  // does that of the frame, the strips have no images of it.
   uint32_t ownership_rts_used_bits = depth_and_color_rts_used_bits;
-  if (keep_aliased_depth) {
+  if (keep_aliased_depth || has_depth_of_frame) {
     ownership_rts_used_bits &= ~uint32_t(1);
     RenderTargetKey& depth_key = rt_keys[0];
     depth_key.base_tiles = edram_bases[0];
@@ -1074,7 +1111,19 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
   uint32_t minimum_height = height_used;
   draw_util::Scissor scissor;
   draw_util::GetScissor(regs, scissor, true, window_offset_tiles != 0);
-  bool ranges_from_scissor = window_offset_tiles || scissor.offset[1];
+  bool ranges_from_scissor =
+      !strip_merged && (window_offset_tiles || scissor.offset[1]);
+  if (strip_merged) {
+    // Every strip starts at the same tiles.
+    minimum_height = strip_layout_->strip_height;
+    if (minimum_height == strip_layout_->height) {
+      minimum_height = std::max(minimum_height, height_used);
+    }
+    length_used_tiles_at_32bpp =
+        ((minimum_height << uint32_t(msaa_samples >= xenos::MsaaSamples::k2X)) +
+         (xenos::kEdramTileHeightSamples - 1)) /
+        xenos::kEdramTileHeightSamples * pitch_tiles_at_32bpp;
+  }
   if (ranges_from_scissor) {
     uint32_t msaa_samples_x_log2 =
         uint32_t(msaa_samples >= xenos::MsaaSamples::k4X);
@@ -1166,6 +1215,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
         break;
       }
     }
+    DoDelayedLoadsTo(rt_keys[0]);
     if (IsHostDepthCurrent(rt_keys[0], alias_start_tiles, alias_length_tiles)) {
       rts[0] = GetOrCreateRenderTarget(rt_keys[0], minimum_height);
       if (!rts[0]) {
@@ -1176,6 +1226,14 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
       depth_and_color_rts_used_bits &= ~uint32_t(1);
       // Don't leave stale accumulated depth bound.
       are_accumulated_render_targets_valid_ = false;
+    }
+  }
+
+  if (has_depth_of_frame) {
+    rts[0] = GetDepthOfFrame(rt_keys[0]);
+    if (!rts[0]) {
+      strip_merge_->Fail("no depth of the frame");
+      return false;
     }
   }
 
@@ -1197,6 +1255,14 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
     ChangeOwnership(rt_keys[rt_bit_index], rt_starts_tiles[i],
                     rt_lengths_tiles[i], &last_update_transfers_[rt_bit_index],
                     nullptr, rts_keep_depth_bits[rt_bit_index]);
+  }
+  if (strip_layout_) {
+    for (uint32_t i = 0; i < edram_bases_sorted_count; ++i) {
+      uint32_t rt_bit_index = edram_bases_sorted[i].second;
+      ChangeStripOwnership(rt_keys[rt_bit_index], rt_starts_tiles[i],
+                           rt_lengths_tiles[i], strip_merged, rt_bit_index,
+                           rts_keep_depth_bits[rt_bit_index]);
+    }
   }
   // After the transfers, which take the EDRAM contents from before the draw.
   for (uint32_t i = 0; i < edram_bases_sorted_count; ++i) {
@@ -1260,6 +1326,32 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
     break;
   }
 
+  if (strip_merged) {
+    last_strip_clears_.clear();
+    RenderTarget* const depth_of_frame =
+        has_depth_of_frame ? std::exchange(rts[0], nullptr) : nullptr;
+    if (!MergeStrips(minimum_height, uint32_t(xe::countof(rts)), rts,
+                     last_update_transfers_)) {
+      return false;
+    }
+    auto strip_image_it =
+        std::find_if(std::cbegin(rts), std::cend(rts),
+                     [](const RenderTarget* rt) { return rt != nullptr; });
+    if (strip_image_it != std::cend(rts)) {
+      pitch_tiles_at_32bpp = (*strip_image_it)->key().pitch_tiles_at_32bpp;
+      minimum_height = (*strip_image_it)->height();
+    } else {
+      minimum_height = strip_layout_->frame_height;
+    }
+    if (depth_of_frame) {
+      rts[0] = depth_of_frame;
+    }
+  } else if (strip_layout_) {
+    for (const std::vector<Transfer>& transfers : last_update_transfers_) {
+      UseForAllStrips(uint32_t(xe::countof(rts)), rts, transfers);
+    }
+  }
+
   // If everything succeeded, update the used render targets.
   for (uint32_t i = 0; i < 1 + xenos::kMaxColorRenderTargets; ++i) {
     last_update_used_render_targets_[i] =
@@ -1296,6 +1388,7 @@ bool RenderTargetCache::Update(bool is_rasterization_done,
         RenderTargetKey accumulated_rt_key = accumulated_rt->key();
         if (accumulated_rt_key.pitch_tiles_at_32bpp != pitch_tiles_at_32bpp ||
             accumulated_rt_key.msaa_samples != msaa_samples ||
+            accumulated_rt_key.strip_merged != uint32_t(strip_merged) ||
             accumulated_rt->height() < minimum_height) {
           // The previously bound render target is incompatible with the
           // current surface info or would clip the draw or the transfers
@@ -1585,6 +1678,9 @@ void RenderTargetCache::GetResolveCopyRectanglesToDump(
         0, std::min(resolve_area_end & (edram_tile_count_ - 1), base),
         edram_tile_count_);
   }
+  if (strip_layout_) {
+    ResolveFromStripImages(rectangles_out);
+  }
 }
 
 bool RenderTargetCache::IsResolveSourceNativeOnly(uint32_t base,
@@ -1867,13 +1963,19 @@ bool RenderTargetCache::PrepareHostRenderTargetsResolveClear(
     return false;
   }
 
+  // The clear is only for one strip.
+  const bool is_strip_clear =
+      strip_layout_ && strip_merge_->is_resolving_strip();
+  const Transfer::Rectangle* cutout =
+      is_strip_clear ? nullptr : &clear_rectangle;
+
   clear_rectangle_out = clear_rectangle;
   depth_render_target_out = depth_render_target;
   depth_transfers_out.clear();
   if (depth_render_target) {
-    ChangeOwnership(
-        depth_render_target_key, depth_clear_start_tiles_base_relative,
-        depth_clear_length_tiles, &depth_transfers_out, &clear_rectangle);
+    ChangeOwnership(depth_render_target_key,
+                    depth_clear_start_tiles_base_relative,
+                    depth_clear_length_tiles, &depth_transfers_out, cutout);
     SetEdramContents(
         depth_render_target_key, depth_clear_start_tiles_base_relative,
         depth_clear_length_tiles,
@@ -1886,9 +1988,9 @@ bool RenderTargetCache::PrepareHostRenderTargetsResolveClear(
   color_render_target_out = color_render_target;
   color_transfers_out.clear();
   if (color_render_target) {
-    ChangeOwnership(
-        color_render_target_key, color_clear_start_tiles_base_relative,
-        color_clear_length_tiles, &color_transfers_out, &clear_rectangle);
+    ChangeOwnership(color_render_target_key,
+                    color_clear_start_tiles_base_relative,
+                    color_clear_length_tiles, &color_transfers_out, cutout);
     // Samples of 64bpp formats hold one value only if both halves are the
     // same.
     SetEdramContents(
@@ -1900,6 +2002,32 @@ bool RenderTargetCache::PrepareHostRenderTargetsResolveClear(
             : EdramContents::Written(),
         &clear_rectangle);
   }
+  if (strip_layout_) {
+    RenderTarget* render_targets[] = {depth_render_target, color_render_target};
+    std::vector<Transfer> transfers[2];
+    if (!is_strip_clear) {
+      if (depth_render_target) {
+        ChangeStripOwnership(depth_render_target_key,
+                             depth_clear_start_tiles_base_relative,
+                             depth_clear_length_tiles, false, 0);
+      }
+      if (color_render_target) {
+        ChangeStripOwnership(color_render_target_key,
+                             color_clear_start_tiles_base_relative,
+                             color_clear_length_tiles, false, 1);
+      }
+      for (const std::vector<Transfer>* clear_transfers :
+           {&depth_transfers_out, &color_transfers_out}) {
+        UseForAllStrips(2, render_targets, *clear_transfers);
+      }
+      return true;
+    }
+    std::swap(transfers[0], depth_transfers_out);
+    std::swap(transfers[1], color_transfers_out);
+    PrepareStripResolveClear(resolve_info, clear_rectangle_out, render_targets,
+                             transfers);
+    return false;
+  }
   return true;
 }
 
@@ -1908,6 +2036,7 @@ bool RenderTargetCache::InitializeTraceSubmitDownloads() {
     // Scaled EDRAM has no 1:1 mapping to a guest snapshot.
     return false;
   }
+  DoAllDelayedLoads();
   DumpAllRenderTargetsToEdram();
   return BeginEdramSnapshotReadback();
 }
@@ -1982,6 +2111,7 @@ RenderTargetCache::PrepareFullEdram1280xRenderTargetForSnapshotRestoration(
   }
   // Change ownership, but don't transfer the contents - they will be replaced
   // anyway.
+  delayed_loads_.clear();
   ownership_ranges_.clear();
   ownership_ranges_.emplace(
       std::piecewise_construct, std::forward_as_tuple(uint32_t(0)),
@@ -1994,7 +2124,9 @@ RenderTargetCache::PrepareFullEdram1280xRenderTargetForSnapshotRestoration(
 RenderTargetCache::RenderTarget* RenderTargetCache::GetOrCreateRenderTarget(
     RenderTargetKey key, uint32_t minimum_height) {
   uint32_t max_height =
-      GetRenderTargetHeight(key.pitch_tiles_at_32bpp, key.msaa_samples);
+      key.strip_merged
+          ? minimum_height
+          : GetRenderTargetHeight(key.pitch_tiles_at_32bpp, key.msaa_samples);
   minimum_height = std::min(minimum_height, max_height);
   uint32_t tile_height = xenos::kEdramTileHeightSamples >>
                          uint32_t(key.msaa_samples >= xenos::MsaaSamples::k2X);
@@ -2602,6 +2734,9 @@ void RenderTargetCache::ChangeOwnership(
     // The ownership change extent goes to the next EDRAM addressing period.
     change_ownership_in_extent(
         0, std::min(end_tiles & (edram_tile_count_ - 1), start_tiles));
+  }
+  if (transfers_append_out && !delayed_loads_.empty() && !selected_strip_) {
+    FindDelayedLoads(*transfers_append_out);
   }
 }
 

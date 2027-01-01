@@ -21,8 +21,11 @@ DECLARE_bool(guest_display_refresh_cap);
 
 DECLARE_uint32(framerate_limit);
 
+DECLARE_bool(draw_tiled_frames_once);
+
 void SetGuestDisplayRefreshCap(bool value);
 void SetFramerateLimit(uint32_t value);
+void SetDrawTiledFramesOnce(bool value);
 
 DECLARE_bool(gpu_allow_invalid_fetch_constants);
 
