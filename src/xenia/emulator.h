@@ -161,12 +161,20 @@ class Emulator {
   bool KeepsXboxGame(const std::filesystem::path& path) const;
   // The title the running title's per-game config is kept under. XeFu's is the
   // original Xbox game it runs or none without one. The XNA title launcher's
-  // is the indie game it runs.
+  // is the indie game it runs. Until the title has loaded, it's the one being
+  // launched.
   uint32_t game_config_title_id() const {
+    if (!is_title_open()) {
+      return launching_title_id_;
+    }
     if (title_id() == kXeFuTitleId) {
       return xbox_game_ ? xbox_game_->title_id : 0;
     }
     return game_title_id();
+  }
+  // Set by a launch that applied the title's per-game config.
+  void set_launching_title_id(uint32_t title_id) {
+    launching_title_id_ = title_id;
   }
   // The game other players see the running title as: the indie game the XNA
   // title launcher runs, otherwise the title itself.
@@ -769,6 +777,8 @@ class Emulator {
   kernel::object_ref<kernel::XThread> main_thread_;
   kernel::object_ref<kernel::XHostThread> plugin_loader_thread_;
   std::optional<uint32_t> title_id_;  // Currently running title ID
+  // Zero once title_id_ is set.
+  std::atomic<uint32_t> launching_title_id_{0};
   uint8_t current_disc_number_ = 0;
   std::unique_ptr<kernel::util::GameInfoDatabase> game_info_database_;
   std::unique_ptr<kernel::xam::LiveFriends> live_friends_;

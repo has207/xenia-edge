@@ -4932,7 +4932,7 @@ xe::X_STATUS EmulatorWindow::RunTitle(const std::filesystem::path& path_to_file,
   if (emulator_->is_title_open()) {
     auto abs_path = std::filesystem::absolute(path_to_file);
     config::ReloadConfig();
-    config::LoadGameConfigForFile(abs_path);
+    const uint32_t title_id = config::LoadGameConfigForFile(abs_path);
     OfferTitleUpdate(abs_path);
     {
       auto res = xe::gpu::GraphicsSystem::GetInternalDisplayResolution();
@@ -4943,6 +4943,7 @@ xe::X_STATUS EmulatorWindow::RunTitle(const std::filesystem::path& path_to_file,
     }
     auto host_path = xe::path_to_utf8(abs_path);
     if (Emulator::CanRelaunchInProcess()) {
+      emulator_->set_launching_title_id(title_id);
       // Detached non-guest thread: RelaunchTitle terminates all guest threads.
       auto* emulator = emulator_;
       std::thread([emulator, host_path = std::move(host_path),
@@ -5028,7 +5029,7 @@ xe::X_STATUS EmulatorWindow::RunTitle(const std::filesystem::path& path_to_file,
   ShutdownGraphicsSystemPresenterPainting();
   emulator_->ShutdownSubsystems();
   config::ReloadConfig();
-  config::LoadGameConfigForFile(abs_path);
+  const uint32_t title_id = config::LoadGameConfigForFile(abs_path);
   OfferTitleUpdate(abs_path);
   // Backend switches in-process leave residual driver/loader state behind, so
   // when the gpu/apu cvar (after per-game overrides) doesn't match the live
@@ -5068,6 +5069,7 @@ xe::X_STATUS EmulatorWindow::RunTitle(const std::filesystem::path& path_to_file,
   // toolbar/render transition paints immediately. Post-launch work goes
   // back to the UI thread via CallAfter.
   auto* emulator = emulator_;
+  emulator->set_launching_title_id(title_id);
   if (boot_animation) {
     emulator->RequestBootAnimation();
   }

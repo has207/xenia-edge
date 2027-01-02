@@ -1791,6 +1791,7 @@ void Emulator::ResetTitle() {
   // Nothing is left for the next launch.
   EjectXboxGame();
   set_back_uri({});
+  set_launching_title_id(0);
   SetupAgain();
 
   relaunching_ = false;
@@ -2761,6 +2762,7 @@ X_STATUS Emulator::PrepareLaunch(const std::filesystem::path& path,
       title_version_ = format_version(title_version);
     }
   }
+  launching_title_id_ = 0;
 
   // XMountUtilityDrive creates \Device\cacheN on Harddisk0\CacheN and links
   // cache: to it. Each game XeFu runs gets its own folder.

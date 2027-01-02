@@ -734,7 +734,8 @@ void EmulatorApp::EmulatorThread() {
 
     // Apply per-game cvar overrides before bringing up subsystems so the
     // graphics/audio backends pick up the right values.
-    config::LoadGameConfigForFile(GameConfigFile(abs_path));
+    emulator_->set_launching_title_id(
+        config::LoadGameConfigForFile(GameConfigFile(abs_path)));
     if (XFAILED(result = emulator_->SetupSubsystems())) {
       xe::FatalError(fmt::format("Failed to setup subsystems: {:08X}", result));
       app_context().RequestDeferredQuit();
