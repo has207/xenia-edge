@@ -1206,83 +1206,124 @@ dword_result_t XamReadTileToTexture_entry(dword_t tile_type, dword_t title_id,
 }
 DECLARE_XAM_EXPORT1(XamReadTileToTexture, kUserProfiles, kStub);
 
+using GuestPng = std::span<const uint8_t>;
+
+static std::u16string MakeGamerPictureKey(uint32_t title_id,
+                                          uint32_t big_tile_id,
+                                          uint32_t small_tile_id) {
+  std::u16string key = xe::to_utf16(
+      fmt::format("{:08x}{:08x}{:08x}", title_id, big_tile_id, small_tile_id));
+  // Settings keep strings in the byte order of the guest.
+  for (char16_t& character : key) {
+    character = xe::byte_swap(character);
+  }
+  return key;
+}
+
+static void SetGamerPictureKey(uint64_t xuid, UserSettingId id,
+                               const std::u16string& key) {
+  const UserSetting setting(id, key);
+  kernel_state()->xam_state()->user_tracker()->UpsertSetting(xuid, kDashboardID,
+                                                             &setting);
+}
+
+static void NotifyGamerPictureChanged(uint32_t user_index) {
+  kernel_state()->BroadcastNotification(
+      kXNotificationSystemProfileSettingChanged, 1 << user_index);
+  kernel_state()->emulator()->on_gamer_picture_changed();
+}
+
 // Alias XUserAwardGamerPicture
 dword_result_t XamWriteGamerTile_entry(
     dword_t user_index, dword_t title_id, dword_t big_tile_id,
-    dword_t small_tile_id, dword_t for_enumerate,
+    dword_t small_tile_id, dword_t is_award,
     pointer_t<XAM_OVERLAPPED> overlapped_ptr) {
-  if (user_index >= XUserMaxUserCount) {
-    return X_ERROR_FUNCTION_FAILED;
-  }
-
-  auto write_gamer_tile = [=](uint32_t& extended_error,
-                              uint32_t& length) -> X_RESULT {
-    extended_error = X_ERROR_SUCCESS;
+  auto run = [=](uint32_t& extended_error, uint32_t& length) -> X_RESULT {
     length = 0;
-
-    const auto user = kernel_state()->xam_state()->GetUserProfile(user_index);
+    auto* xam_state = kernel_state()->xam_state();
+    auto user = user_index < XUserMaxUserCount
+                    ? xam_state->GetUserProfile(user_index)
+                    : nullptr;
     if (!user) {
-      extended_error = X_E_INVALIDARG;
+      extended_error = X_E_NOTFOUND;
       return X_ERROR_FUNCTION_FAILED;
     }
 
     const uint32_t content_title_id =
         title_id ? title_id.value() : kernel_state()->title_id();
-
-    const std::string gamerpic_key =
-        fmt::format("{:08x}{:08x}{:08x}", content_title_id, big_tile_id.value(),
-                    small_tile_id.value());
-
-    // Gamer pictures are common content owned by the dashboard.
-    const std::filesystem::path storage_path =
+    // Awarded pictures are common content owned by the dashboard.
+    const std::filesystem::path award_path =
         kernel_state()->emulator()->content_root() / fmt::format("{:016X}", 0) /
         kDashboardStringID /
         fmt::format("{:08X}", uint32_t(XContentType::kGamerPicture)) /
         fmt::format("{:08x}", content_title_id);
-
-    if (xe::filesystem::CreateFolder(storage_path)) {
-      extended_error = X_E_FUNCTION_FAILED;
-      return X_ERROR_FUNCTION_FAILED;
-    }
-
-    const auto write_tile = [&](uint32_t tile_id, uint32_t size) {
-      const std::span<const uint8_t> png =
-          kernel_state()->xam_state()->spa_info()->GetIcon(tile_id);
-
-      FILE* file = xe::filesystem::OpenFile(
-          storage_path / fmt::format("{}_{}.png", size, gamerpic_key), "wb");
-
-      if (!file) {
-        return false;
-      }
-
-      fwrite(png.data(), 1, png.size(), file);
-      fclose(file);
-
-      return true;
+    const auto tile_path = [&](XTileType tile_type) {
+      return award_path /
+             fmt::format(fmt::runtime(kTileFileNames.at(tile_type)),
+                         content_title_id, big_tile_id.value(),
+                         small_tile_id.value());
     };
+    const std::filesystem::path big_path =
+        tile_path(XTileType::kAwardedGamerTile);
+    const std::filesystem::path small_path =
+        tile_path(XTileType::kAwardedGamerTileSmall);
 
-    if (!write_tile(big_tile_id, 64) || !write_tile(small_tile_id, 32)) {
-      extended_error = X_E_FUNCTION_FAILED;
+    // An award comes from the title. Without one, the user's picture is set to
+    // one awarded before.
+    const auto read_tile = [&](uint32_t tile_id,
+                               const std::filesystem::path& path) {
+      if (!is_award) {
+        return xe::filesystem::ReadAllBytes(path);
+      }
+      const SpaInfo* spa_info = xam_state->spa_info();
+      const GuestPng png = spa_info ? spa_info->GetIcon(tile_id) : GuestPng();
+      return std::vector<uint8_t>(png.begin(), png.end());
+    };
+    const std::vector<uint8_t> big_png = read_tile(big_tile_id, big_path);
+    const std::vector<uint8_t> small_png = read_tile(small_tile_id, small_path);
+    if (big_png.empty() || small_png.empty()) {
+      extended_error = X_HRESULT_FROM_WIN32(X_ERROR_FILE_NOT_FOUND);
       return X_ERROR_FUNCTION_FAILED;
     }
 
-    XELOGI("{} unlocked gamerpic: {}", user->name(), gamerpic_key);
+    if (is_award) {
+      std::error_code error;
+      const bool is_new = !std::filesystem::exists(small_path, error);
+      if (xe::filesystem::CreateFolder(award_path) ||
+          !xe::filesystem::WriteAllBytes(big_path, big_png) ||
+          !xe::filesystem::WriteAllBytes(small_path, small_png)) {
+        extended_error = X_E_FUNCTION_FAILED;
+        return X_ERROR_FUNCTION_FAILED;
+      }
+      XELOGI("{} unlocked gamerpic {:08X} of title {:08X}", user->name(),
+             big_tile_id.value(), content_title_id);
+      if (is_new) {
+        xam_state->achievement_manager()->ShowGamerPictureEarnedNotification();
+      }
+    } else {
+      auto* user_tracker = xam_state->user_tracker();
+      user_tracker->WriteIcon(user->xuid(), content_title_id,
+                              XTileType::kGamerTile, big_png);
+      user_tracker->WriteIcon(user->xuid(), content_title_id,
+                              XTileType::kGamerTileSmall, small_png);
+      SetGamerPictureKey(
+          user->xuid(), UserSettingId::XPROFILE_GAMERCARD_PICTURE_KEY,
+          MakeGamerPictureKey(content_title_id, big_tile_id, small_tile_id));
+      NotifyGamerPictureChanged(user_index);
+    }
+    extended_error = X_E_SUCCESS;
     return X_ERROR_SUCCESS;
   };
 
   if (!overlapped_ptr) {
     uint32_t extended_error, length;
-    return write_gamer_tile(extended_error, length);
+    return run(extended_error, length);
   }
 
-  kernel_state()->CompleteOverlappedDeferredEx(write_gamer_tile,
-                                               overlapped_ptr);
+  kernel_state()->CompleteOverlappedDeferredEx(run, overlapped_ptr);
   return X_ERROR_IO_PENDING;
 }
 DECLARE_XAM_EXPORT1(XamWriteGamerTile, kUserProfiles, kSketchy);
-
-using GuestPng = std::span<const uint8_t>;
 
 dword_result_t XamWriteTile_entry(dword_t tile_type, dword_t title_id,
                                   qword_t item_id, dword_t user_index,
@@ -1322,14 +1363,8 @@ DECLARE_XAM_EXPORT1(XamWriteTile, kUserProfiles, kSketchy);
 // Every picture of the avatar gets a new gamer picture key.
 static std::u16string MakeAvatarPictureKey() {
   const uint32_t id = std::random_device()();
-  std::u16string key =
-      xe::to_utf16(fmt::format("{:08x}{:08x}{:08x}", kAvatarGamerPictureID,
-                               0x10000 | id >> 16, 0x10000 | (id & 0xFFFF)));
-  // Settings keep strings in the byte order of the guest.
-  for (char16_t& character : key) {
-    character = xe::byte_swap(character);
-  }
-  return key;
+  return MakeGamerPictureKey(kAvatarGamerPictureID, 0x10000 | id >> 16,
+                             0x10000 | (id & 0xFFFF));
 }
 
 dword_result_t XamWriteGamerTileEx_entry(
@@ -1364,29 +1399,26 @@ dword_result_t XamWriteGamerTileEx_entry(
                  user->xuid(), title_id, small_type,
                  GuestPng(small_png_ptr.as<const uint8_t*>(), small_png_size));
     };
-    const auto set_key = [&](UserSettingId id, const std::u16string& key) {
-      const UserSetting setting(id, key);
-      user_tracker->UpsertSetting(user->xuid(), kDashboardID, &setting);
-    };
     const std::u16string key = MakeAvatarPictureKey();
     bool is_written =
         write(XTileType::kAvatarGamerTile, XTileType::kAvatarGamerTileSmall);
     if (is_written && flags & kMakeGamerPicture) {
       is_written = write(XTileType::kGamerTile, XTileType::kGamerTileSmall);
-      set_key(UserSettingId::XPROFILE_GAMERCARD_PICTURE_KEY, key);
+      SetGamerPictureKey(user->xuid(),
+                         UserSettingId::XPROFILE_GAMERCARD_PICTURE_KEY, key);
     }
     if (is_written && flags & kMakePersonalPicture) {
       is_written = write(XTileType::kPersonalGamerTile,
                          XTileType::kPersonalGamerTileSmall);
-      set_key(UserSettingId::XPROFILE_GAMERCARD_PERSONAL_PICTURE, key);
+      SetGamerPictureKey(user->xuid(),
+                         UserSettingId::XPROFILE_GAMERCARD_PERSONAL_PICTURE,
+                         key);
     }
     if (!is_written) {
       extended_error = X_E_FAIL;
       return X_ERROR_FUNCTION_FAILED;
     }
-    kernel_state()->BroadcastNotification(
-        kXNotificationSystemProfileSettingChanged, 1 << user_index);
-    kernel_state()->emulator()->on_gamer_picture_changed();
+    NotifyGamerPictureChanged(user_index);
     extended_error = X_E_SUCCESS;
     return X_ERROR_SUCCESS;
   };

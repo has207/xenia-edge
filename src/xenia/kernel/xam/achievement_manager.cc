@@ -177,6 +177,12 @@ void AchievementManager::ShowAchievementEarnedNotification(
                   xe::to_utf8(achievement->achievement_name)));
 }
 
+void AchievementManager::ShowGamerPictureEarnedNotification() const {
+  if (cvars::show_achievement_notification) {
+    ShowEarnedNotification("Gamer picture unlocked", "");
+  }
+}
+
 void AchievementManager::EarnAvatarAward(const uint32_t user_index,
                                          const uint32_t award_id) const {
   const auto xam_state = kernel_state()->xam_state();
