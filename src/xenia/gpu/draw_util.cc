@@ -1636,6 +1636,8 @@ ShaderValueRange GetAluScalarResultRange(const RegisterFile& regs,
                                   NegateShaderValueRange(operand(0, 1)));
     case ucode::AluScalarOpcode::kMuls:
       return MultiplyShaderValueRanges(operand(0, 0), operand(0, 1));
+    case ucode::AluScalarOpcode::kMulsPrev:
+      return MultiplyShaderValueRanges(operand(0, 0), state.ps);
     case ucode::AluScalarOpcode::kMaxs:
       return MapShaderValueRanges(
           operand(0, 0), operand(0, 1),
@@ -1743,7 +1745,7 @@ void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
   if (is_range_fully_written_out) {
     *is_range_fully_written_out = false;
   }
-  bool is_only_range = ranges_out.empty();
+  bool is_fully_written = is_range_fully_written_out && ranges_out.empty();
   uint32_t eM_written = shader.memexport_eM_written();
   if (!eM_written) {
     // The shader has eA writes, but no real exports.
@@ -1772,10 +1774,12 @@ void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
   if (is_every_vertex_index_drawn) {
     SetShaderValueRangeLinear(state.registers[0][0], 1.0, 0.0);
   }
-  // eM# is written to the element # after the one at the index.
-  uint32_t eM_first;
-  xe::bit_scan_forward(eM_written, &eM_first);
-  uint32_t eM_last = xe::log2_floor(eM_written);
+  bool is_unconditional = shader.is_memexport_unconditional();
+  // The bytes written for the lowest vertex index by the exports so far and
+  // how far from them those for the next index are.
+  uint32_t export_count = 0;
+  bool is_any_export_cut = false;
+  double vertex_start = 0.0, vertex_end = 0.0, vertex_stride = 0.0;
   for (const Shader::MemExportAddressStep& step : steps) {
     if (!step.is_alu) {
       int32_t unknown_register_first = int32_t(step.unknown_register);
@@ -1852,51 +1856,69 @@ void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
         first_value = std::max(std::ceil(index_value.low), first_value);
         last_value = std::min(std::floor(index_value.high), last_value);
       }
+      // eM# is written to the element # after the one at the index.
+      uint32_t export_eM = is_unconditional ? step.eM_written : eM_written;
+      uint32_t eM_first;
+      xe::bit_scan_forward(export_eM, &eM_first);
+      uint32_t eM_last = xe::log2_floor(export_eM);
+      uint32_t stream_constant_index =
+          float_constants_base + step.stream_constant;
+      uint32_t element_size_bytes = 0;
       if (first_value <= last_value) {
-        uint32_t stream_constant_index =
-            float_constants_base + step.stream_constant;
-        uint32_t element_size_bytes = AddMemExportStreamRange(
+        element_size_bytes = AddMemExportStreamRange(
             regs, stream_constant_index,
             uint32_t(first_value) - (UINT32_C(1) << 23) + eM_first,
             uint32_t(last_value) - (UINT32_C(1) << 23) + eM_last, ranges_out);
-        // Every byte of the range is written if this is the only export, each
-        // vertex index does it for the stream as it is in the constant and the
-        // elements of one index reach those of the next. The elements also
-        // have to be whole dwords, as smaller ones are stored into the dwords
-        // read around them. The shader wraps addresses past the end of the
-        // physical memory.
-        uint32_t eM_count = eM_last - eM_first + 1;
-        auto is_range_in_physical_memory = [&]() {
-          const MemExportRange& range = ranges_out.back();
-          uint32_t range_last =
-              (range.base_address_dwords << 2) + range.size_bytes - 1;
-          return xenos::CpuToGpu(range_last) == range_last;
-        };
-        auto is_stream_component = [&](uint32_t component) {
-          const ShaderValueRange& value = vector_values[component];
-          return value.low == value.high &&
-                 value.low ==
-                     regs.Get<float>(XE_GPU_REG_SHADER_CONSTANT_000_X +
-                                     stream_constant_index * 4 + component);
-        };
-        // The ends of the range may be beyond what the linear function has.
-        double index_at_min = index_value.index_factor * vertex_index_min +
-                              index_value.index_offset;
-        double index_at_max = index_value.index_factor * vertex_index_max +
-                              index_value.index_offset;
-        if (is_range_fully_written_out && is_only_range &&
-            shader.is_memexport_unconditional() && element_size_bytes &&
-            !(element_size_bytes & 3) && is_range_in_physical_memory() &&
-            eM_written == ((UINT32_C(1) << eM_count) - 1) << eM_first &&
-            index_value.is_index_linear &&
-            std::abs(index_value.index_factor) <= double(eM_count) &&
-            double(index_value.low) == std::min(index_at_min, index_at_max) &&
-            double(index_value.high) == std::max(index_at_min, index_at_max) &&
-            index_value.low >= 0x1p23f && index_value.high < 0x1p24f &&
-            is_stream_component(0) && is_stream_component(2) &&
-            is_stream_component(3)) {
-          *is_range_fully_written_out = true;
+      }
+      // Every byte of the range is written if each vertex index does all the
+      // exports for the streams as they are in the constants, the elements of
+      // one index have no gaps between them and they reach those of the next.
+      // The elements also have to be whole dwords, as smaller ones are stored
+      // into the dwords read around them.
+      uint32_t eM_count = eM_last - eM_first + 1;
+      auto is_stream_component = [&](uint32_t component) {
+        const ShaderValueRange& value = vector_values[component];
+        return value.low == value.high &&
+               value.low ==
+                   regs.Get<float>(XE_GPU_REG_SHADER_CONSTANT_000_X +
+                                   stream_constant_index * 4 + component);
+      };
+      // The ends of the range may be beyond what the linear function has.
+      double index_at_min = index_value.index_factor * vertex_index_min +
+                            index_value.index_offset;
+      double index_at_max = index_value.index_factor * vertex_index_max +
+                            index_value.index_offset;
+      if (!is_fully_written || !is_unconditional || !element_size_bytes ||
+          (element_size_bytes & 3) ||
+          export_eM != ((UINT32_C(1) << eM_count) - 1) << eM_first ||
+          !index_value.is_index_linear ||
+          double(index_value.low) != std::min(index_at_min, index_at_max) ||
+          double(index_value.high) != std::max(index_at_min, index_at_max) ||
+          index_value.low < 0x1p23f || index_value.high >= 0x1p24f ||
+          !is_stream_component(0) || !is_stream_component(2) ||
+          !is_stream_component(3)) {
+        is_fully_written = false;
+      } else {
+        xenos::xe_gpu_memexport_stream_t stream =
+            regs.GetMemExportStream(stream_constant_index);
+        double export_start =
+            double(xenos::CpuToGpu(uint32_t(stream.base_address) << 2)) +
+            (index_at_min - 0x1p23 + eM_first) * element_size_bytes;
+        double export_end = export_start + eM_count * element_size_bytes;
+        double export_stride = index_value.index_factor * element_size_bytes;
+        if (!export_count) {
+          vertex_start = export_start;
+          vertex_end = export_end;
+          vertex_stride = export_stride;
+        } else if (export_start > vertex_end || export_end < vertex_start ||
+                   export_stride != vertex_stride) {
+          is_fully_written = false;
         }
+        vertex_start = std::min(vertex_start, export_start);
+        vertex_end = std::max(vertex_end, export_end);
+        ++export_count;
+        is_any_export_cut |= double(index_value.high) - 0x1p23 + eM_last >=
+                             double(stream.index_count);
       }
     } else if (vector_result.storage_target ==
                InstructionStorageTarget::kRegister) {
@@ -1923,6 +1945,16 @@ void AddMemExportRanges(const RegisterFile& regs, const Shader& shader,
         }
       }
     }
+  }
+
+  // Cutting exports off at the end of their streams leaves gaps if the others
+  // go further. The shader wraps addresses past the end of the physical memory.
+  if (is_fully_written && export_count && ranges_out.size() == 1 &&
+      std::abs(vertex_stride) <= vertex_end - vertex_start &&
+      (export_count == 1 || !is_any_export_cut)) {
+    uint32_t range_last = (ranges_out.front().base_address_dwords << 2) +
+                          ranges_out.front().size_bytes - 1;
+    *is_range_fully_written_out = xenos::CpuToGpu(range_last) == range_last;
   }
 }
 

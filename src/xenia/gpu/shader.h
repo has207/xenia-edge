@@ -969,6 +969,8 @@ class Shader {
     bool alu_scalar = false;
     // For an eA write, the c# register with the stream, UINT32_MAX otherwise.
     uint32_t stream_constant = UINT32_MAX;
+    // For an eA write, if is_memexport_unconditional, the eM# written after it.
+    uint8_t eM_written = 0b00000;
   };
   // For a vertex shader that executes the eA writes and what they depend on
   // once in the stored order, those instructions in that order so the export
@@ -976,9 +978,9 @@ class Shader {
   const std::vector<MemExportAddressStep>& memexport_address_steps() const {
     return memexport_address_steps_;
   }
-  // Whether the steps follow all four components of the one eA write of the
-  // shader and every invocation writes each eM# of memexport_eM_written after
-  // that write.
+  // Whether the steps follow all four components of every eA write of the
+  // shader and every invocation does each of those exports with the same eM#,
+  // which are in eM_written of the step.
   bool is_memexport_unconditional() const {
     return is_memexport_unconditional_;
   }

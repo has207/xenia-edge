@@ -1824,7 +1824,7 @@ void Shader::GatherMemExportAddressSteps() {
       }
       if (is_scalar_needed) {
         if (is_ps_written) {
-          ps_needed = false;
+          ps_needed = alu.scalar_opcode == AluScalarOpcode::kMulsPrev;
           for (uint32_t j = 0; j < alu.scalar_operand_count; ++j) {
             const InstructionOperand& operand = alu.scalar_operands[j];
             for (uint32_t k = 0; k < operand.component_count; ++k) {
@@ -1860,9 +1860,10 @@ void Shader::GatherMemExportAddressSteps() {
     return;
   }
 
-  // The eA writes run once each as they have steps. An export allocation
-  // resets the address.
-  uint32_t eA_write_count = 0;
+  // The eA writes run once each as they have steps, which are in the same
+  // order. An export allocation resets the address.
+  MemExportAddressStep* eA_step = nullptr;
+  auto next_step = memexport_address_steps_.begin();
   uint32_t eA_memexport_alloc_count = 0;
   uint8_t eM_written_after_eA = 0;
   for (const Instruction& instruction : instructions) {
@@ -1876,20 +1877,33 @@ void Shader::GatherMemExportAddressSteps() {
         continue;
       }
       if (result->storage_target == InstructionStorageTarget::kExportAddress) {
-        ++eA_write_count;
+        if (eA_step &&
+            (!eA_step->eM_written ||
+             instruction.memexport_alloc_count == eA_memexport_alloc_count)) {
+          return;
+        }
+        next_step = std::find_if(next_step, memexport_address_steps_.end(),
+                                 [](const MemExportAddressStep& step) {
+                                   return step.stream_constant != UINT32_MAX;
+                                 });
+        if (next_step == memexport_address_steps_.end()) {
+          return;
+        }
+        eA_step = &*next_step++;
         eA_memexport_alloc_count = instruction.memexport_alloc_count;
       } else if (result->storage_target ==
                  InstructionStorageTarget::kExportData) {
-        if (!eA_write_count || alu.is_predicated || instruction.is_in_loop ||
+        if (!eA_step || alu.is_predicated || instruction.is_in_loop ||
             instruction.memexport_alloc_count != eA_memexport_alloc_count) {
           return;
         }
+        eA_step->eM_written |= uint8_t(1) << result->storage_index;
         eM_written_after_eA |= uint8_t(1) << result->storage_index;
       }
     }
   }
-  is_memexport_unconditional_ =
-      eA_write_count == 1 && eM_written_after_eA == memexport_eM_written_;
+  is_memexport_unconditional_ = eA_step && eA_step->eM_written &&
+                                eM_written_after_eA == memexport_eM_written_;
 }
 
 void Shader::GatherTextureFetchCoordinateSources() {
