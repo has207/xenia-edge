@@ -461,6 +461,18 @@ bool EmulatorApp::OnInitialize() {
 
   config::SetupConfig(storage_root);
 
+  // The config file can set storage_root too. It stays in the folder found
+  // above.
+  if (!cvars::storage_root.empty()) {
+    const auto config_storage_root =
+        std::filesystem::absolute(cvars::storage_root);
+    if (config_storage_root != storage_root) {
+      storage_root = config_storage_root;
+      XELOGI("Storage root from config: {}",
+             xe::strip_pii(xe::path_to_utf8(storage_root)));
+    }
+  }
+
   // Must follow SetupConfig so cvars::ui_locale from the TOML is visible.
   xe::ui::InitializeWxLocale();
 

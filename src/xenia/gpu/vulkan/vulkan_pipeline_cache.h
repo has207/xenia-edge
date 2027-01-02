@@ -538,6 +538,9 @@ class VulkanPipelineCache : public GuestSpirvShaderCache::Host {
     return render_target_cache_.last_update_alpha_7e3_companions();
   }
 
+  static bool UsesPerCornerControlPoints(
+      const PipelineDescription& description);
+
   // Get the appropriate tessellation control shader (hull shader) module.
   VkShaderModule GetTessellationControlShader(
       PipelineTessellationMode mode, PipelineTessellationPatchType patch_type,

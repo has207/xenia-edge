@@ -757,14 +757,9 @@ bool VulkanPipelineCache::ConfigurePipeline(
   if (description.tessellation_mode != PipelineTessellationMode::kNone) {
     tessellation_vertex_shader =
         GetTessellationVertexShader(description.tessellation_mode);
-    // Determine if we should use multi-control-point hull shaders.
-    // For adaptive mode, we always use multi-control-point (per-edge factors).
-    // For discrete/continuous, the host vertex shader type determines this.
-    bool use_control_point_count =
-        (description.tessellation_mode == PipelineTessellationMode::kAdaptive);
     tessellation_control_shader = GetTessellationControlShader(
         description.tessellation_mode, description.tessellation_patch,
-        use_control_point_count);
+        UsesPerCornerControlPoints(description));
     if (tessellation_vertex_shader == VK_NULL_HANDLE ||
         tessellation_control_shader == VK_NULL_HANDLE) {
       XELOGE(
@@ -1866,6 +1861,21 @@ VkShaderModule VulkanPipelineCache::GetGeometryShader(GeometryShaderKey key) {
   return shader_module;
 }
 
+bool VulkanPipelineCache::UsesPerCornerControlPoints(
+    const PipelineDescription& description) {
+  if (description.tessellation_mode == PipelineTessellationMode::kAdaptive) {
+    return true;
+  }
+  Shader::HostVertexShaderType host_vertex_shader_type =
+      SpirvShaderTranslator::Modification(
+          description.vertex_shader_modification)
+          .vertex.host_vertex_shader_type;
+  return host_vertex_shader_type ==
+             Shader::HostVertexShaderType::kTriangleDomainCPIndexed ||
+         host_vertex_shader_type ==
+             Shader::HostVertexShaderType::kQuadDomainCPIndexed;
+}
+
 VkShaderModule VulkanPipelineCache::GetTessellationControlShader(
     PipelineTessellationMode mode, PipelineTessellationPatchType patch_type,
     bool use_control_point_count) const {
@@ -2594,12 +2604,9 @@ bool VulkanPipelineCache::EnsurePipelineCreated(
   tessellation_state.sType =
       VK_STRUCTURE_TYPE_PIPELINE_TESSELLATION_STATE_CREATE_INFO;
   if (is_tessellated) {
-    // Determine patch control point count based on mode and patch type.
-    // For adaptive mode, we use the actual patch corner count (3 for triangles,
-    // 4 for quads) since each control point has its own edge factor.
-    // For discrete/continuous modes, we use 1 control point (the Xenos vertex
-    // shader receives the patch index and computes all corners internally).
-    if (description.tessellation_mode == PipelineTessellationMode::kAdaptive) {
+    // Triangle and quad lists take a vertex index per corner and adaptive
+    // patches an edge factor per corner. Other patches take one patch index.
+    if (UsesPerCornerControlPoints(description)) {
       tessellation_state.patchControlPoints =
           (description.tessellation_patch ==
            PipelineTessellationPatchType::kTriangle)
@@ -3098,11 +3105,10 @@ const char* VulkanPipelineCache::QueueStoredPipeline(
       PipelineTessellationMode::kNone) {
     tessellation_vertex_shader =
         GetTessellationVertexShader(pipeline_description.tessellation_mode);
-    bool use_control_point_count = (pipeline_description.tessellation_mode ==
-                                    PipelineTessellationMode::kAdaptive);
     tessellation_control_shader = GetTessellationControlShader(
         pipeline_description.tessellation_mode,
-        pipeline_description.tessellation_patch, use_control_point_count);
+        pipeline_description.tessellation_patch,
+        UsesPerCornerControlPoints(pipeline_description));
     if (tessellation_vertex_shader == VK_NULL_HANDLE ||
         tessellation_control_shader == VK_NULL_HANDLE) {
       return "tessellation shaders failed";

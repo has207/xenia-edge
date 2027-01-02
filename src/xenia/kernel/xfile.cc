@@ -11,6 +11,8 @@
 #include "xenia/vfs/virtual_file_system.h"
 
 #include <algorithm>
+#include <cstring>
+#include <memory>
 
 #include "xenia/base/clock.h"
 #include "xenia/base/filesystem.h"
@@ -449,21 +451,38 @@ X_STATUS XFile::Write(uint32_t buffer_guest_address, uint32_t buffer_length,
                       uint32_t apc_context, bool notify_completion) {
   X_STATUS result = X_STATUS_SUCCESS;
   RunSynchronousIo([&]() {
-    result = WriteInternal(buffer_guest_address, buffer_length, byte_offset,
-                           out_bytes_written, apc_context, notify_completion);
+    result = WriteInternal(
+        {PrepareWriteBuffer(buffer_guest_address, buffer_length),
+         buffer_length},
+        byte_offset, out_bytes_written, apc_context, notify_completion);
   });
   return result;
 }
 
-X_STATUS XFile::WriteInternal(uint32_t buffer_guest_address,
-                              uint32_t buffer_length, uint64_t byte_offset,
-                              uint32_t* out_bytes_written, uint32_t apc_context,
-                              bool notify_completion) {
+X_STATUS XFile::WriteGather(std::span<const uint32_t> segments, uint32_t length,
+                            uint64_t byte_offset, uint32_t* out_bytes_written) {
+  X_STATUS result = X_STATUS_SUCCESS;
+  RunSynchronousIo([&]() {
+    auto buffer = std::make_unique_for_overwrite<uint8_t[]>(length);
+    uint32_t gathered = 0;
+    for (uint32_t segment : segments) {
+      const uint32_t segment_length = std::min(length - gathered, kSegmentSize);
+      std::memcpy(buffer.get() + gathered,
+                  PrepareWriteBuffer(segment, segment_length), segment_length);
+      gathered += segment_length;
+    }
+    result = WriteInternal({buffer.get(), length}, byte_offset,
+                           out_bytes_written, 0, false);
+  });
+  return result;
+}
+
+const uint8_t* XFile::PrepareWriteBuffer(uint32_t buffer_guest_address,
+                                         uint32_t buffer_length) {
   // Physical memory is read through the unprotected physical view, as a host
   // write from a watched page would fail rather than fault into its callbacks.
   // Those are triggered first as for a guest read, which brings in resolve
-  // output guest RAM doesn't have yet. Outside the file lock, as this takes the
-  // global one.
+  // output guest RAM doesn't have yet.
   uint8_t* buffer = memory()->TranslateVirtual(buffer_guest_address);
   if (buffer_length && UINT32_MAX - buffer_guest_address >= buffer_length) {
     xe::BaseHeap* buffer_heap = memory()->LookupHeap(buffer_guest_address);
@@ -478,7 +497,12 @@ X_STATUS XFile::WriteInternal(uint32_t buffer_guest_address,
           buffer_physical_heap->GetPhysicalAddress(buffer_guest_address));
     }
   }
+  return buffer;
+}
 
+X_STATUS XFile::WriteInternal(std::span<const uint8_t> buffer,
+                              uint64_t byte_offset, uint32_t* out_bytes_written,
+                              uint32_t apc_context, bool notify_completion) {
   std::lock_guard<std::mutex> lock(file_lock_);
   if (byte_offset == uint64_t(-1)) {
     // Write from current position.
@@ -490,10 +514,10 @@ X_STATUS XFile::WriteInternal(uint32_t buffer_guest_address,
   }
 
   size_t bytes_written = 0;
-  X_STATUS result = file_->WriteSync(std::span<uint8_t>(buffer, buffer_length),
-                                     size_t(byte_offset), &bytes_written);
+  X_STATUS result =
+      file_->WriteSync(buffer, size_t(byte_offset), &bytes_written);
   // A zero-length write leaves the position alone.
-  if (XSUCCEEDED(result) && buffer_length) {
+  if (XSUCCEEDED(result) && !buffer.empty()) {
     position_.store(byte_offset + bytes_written);
   }
 

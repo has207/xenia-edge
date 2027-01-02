@@ -11,6 +11,7 @@
 #include <charconv>
 #include <functional>
 #include <mutex>
+#include <vector>
 
 #include "xenia/base/logging.h"
 #include "xenia/base/string.h"
@@ -89,6 +90,11 @@ static X_STATUS ValidateRequest(XFile* file, uint32_t apc_routine,
   }
   *out_byte_offset = uint64_t(byte_offset);
   return X_STATUS_SUCCESS;
+}
+
+// Scatter and gather requests need an unbuffered handle. STFS takes none.
+static bool TakesSegments(const XFile* file) {
+  return !file->is_buffered() && file->device()->name() != "STFS";
 }
 
 // Without a file system that queues every request, a zero-length transfer, a
@@ -535,9 +541,7 @@ dword_result_t NtReadFileScatter_entry(
   uint64_t byte_offset = 0;
   if (!file) {
     result = X_STATUS_INVALID_HANDLE;
-  } else if (XSUCCEEDED(result) &&
-             (file->is_buffered() || file->device()->name() == "STFS")) {
-    // Scatter reads need an unbuffered handle. STFS takes none.
+  } else if (XSUCCEEDED(result) && !TakesSegments(file.get())) {
     result = X_STATUS_INVALID_PARAMETER;
   } else if (XSUCCEEDED(result)) {
     result = ValidateRequest(file.get(), static_cast<uint32_t>(apc_routine_ptr),
@@ -606,6 +610,50 @@ dword_result_t NtWriteFile_entry(dword_t file_handle, dword_t event_handle,
   return result;
 }
 DECLARE_XBOXKRNL_EXPORT1(NtWriteFile, kFileSystem, kImplemented);
+
+dword_result_t NtWriteFileGather_entry(
+    dword_t file_handle, dword_t event_handle, function_t apc_routine,
+    lpvoid_t apc_context, pointer_t<X_IO_STATUS_BLOCK> io_status_block,
+    lpdword_t segment_array, dword_t length, lpqword_t byte_offset_ptr) {
+  X_STATUS result = X_STATUS_SUCCESS;
+
+  auto ev = kernel_state()->object_table()->LookupObject<XEvent>(event_handle);
+  if (event_handle && !ev) {
+    result = X_STATUS_INVALID_HANDLE;
+  }
+
+  auto file = kernel_state()->object_table()->LookupObject<XFile>(file_handle);
+  uint64_t byte_offset = 0;
+  if (!file) {
+    result = X_STATUS_INVALID_HANDLE;
+  } else if (XSUCCEEDED(result) && !TakesSegments(file.get())) {
+    result = X_STATUS_INVALID_PARAMETER;
+  } else if (XSUCCEEDED(result)) {
+    result = ValidateRequest(file.get(), apc_routine, byte_offset_ptr, true,
+                             &byte_offset);
+  }
+
+  if (XSUCCEEDED(result)) {
+    uint32_t write_length = length;
+    // Copied, as the caller can reuse the array while the write is pending.
+    const xe::be<uint32_t>* first_segment = segment_array;
+    std::vector<uint32_t> segments(
+        first_segment, first_segment + write_length / XFile::kSegmentSize +
+                           (write_length % XFile::kSegmentSize != 0));
+    result = SubmitRequest(
+        file, ev, apc_routine, apc_context.guest_address(), io_status_block,
+        io_status_block.guest_address(),
+        CompletesAsync(file.get(), write_length, byte_offset, true), 0,
+        [file = file.get(), segments = std::move(segments), write_length,
+         byte_offset](uint32_t* bytes_written) {
+          return file->WriteGather(segments, write_length, byte_offset,
+                                   bytes_written);
+        });
+  }
+
+  return result;
+}
+DECLARE_XBOXKRNL_EXPORT1(NtWriteFileGather, kFileSystem, kImplemented);
 
 dword_result_t NtCreateIoCompletion_entry(
     lpdword_t out_handle, dword_t desired_access,

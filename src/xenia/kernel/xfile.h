@@ -14,6 +14,7 @@
 #include <deque>
 #include <functional>
 #include <mutex>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -194,6 +195,13 @@ class XFile : public XObject {
                  uint64_t byte_offset, uint32_t* out_bytes_written,
                  uint32_t apc_context, bool notify_completion = true);
 
+  // Each segment of a gather write is the guest address of this many bytes, of
+  // which the last may be partly used.
+  static constexpr uint32_t kSegmentSize = 4096;
+  // Leaves reporting the completion to the caller.
+  X_STATUS WriteGather(std::span<const uint32_t> segments, uint32_t length,
+                       uint64_t byte_offset, uint32_t* out_bytes_written);
+
   X_STATUS SetLength(size_t length);
   // Sets the FILETIMEs that aren't 0.
   X_STATUS SetTimes(uint64_t create_timestamp, uint64_t access_timestamp,
@@ -230,6 +238,11 @@ class XFile : public XObject {
   // Holds the request open until |deadline_ms| by parking the calling fiber.
   void AwaitDriveTime(uint64_t deadline_ms);
 
+  // Brings guest memory up to date for a write to the file and returns where to
+  // read it. Not under file_lock_, as this takes the global one.
+  const uint8_t* PrepareWriteBuffer(uint32_t buffer_guest_address,
+                                    uint32_t buffer_length);
+
   // Bodies run on an I/O worker via RunSynchronousIo. All take file_lock_
   // themselves except ReadInternal, which runs under one its caller holds.
   X_STATUS ReadInternal(uint32_t buffer_guest_address, uint32_t buffer_length,
@@ -242,9 +255,9 @@ class XFile : public XObject {
   X_STATUS ReadScatterInternal(uint32_t segments_guest_address, uint32_t length,
                                uint64_t byte_offset, uint32_t* out_bytes_read,
                                uint32_t apc_context, bool notify_completion);
-  X_STATUS WriteInternal(uint32_t buffer_guest_address, uint32_t buffer_length,
-                         uint64_t byte_offset, uint32_t* out_bytes_written,
-                         uint32_t apc_context, bool notify_completion);
+  X_STATUS WriteInternal(std::span<const uint8_t> buffer, uint64_t byte_offset,
+                         uint32_t* out_bytes_written, uint32_t apc_context,
+                         bool notify_completion);
 
   vfs::File* file_ = nullptr;
   // The handle's wait state. Manual reset like NT's file object event, so every

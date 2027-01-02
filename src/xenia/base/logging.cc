@@ -149,6 +149,7 @@ std::string strip_pii(const std::string_view text) {
 
 FileLogSink::~FileLogSink() {
   if (file_) {
+    WriteBuffer();
     fflush(file_);
     if (owns_file_) {
       fclose(file_);
@@ -157,15 +158,31 @@ FileLogSink::~FileLogSink() {
 }
 
 void FileLogSink::Write(const char* buf, size_t size) {
-  if (file_) {
-    fwrite(buf, 1, size, file_);
+  if (!file_) {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(buffer_mutex_);
+  buffer_.append(buf, size);
+  if (buffer_.size() >= kBufferSize) {
+    WriteBuffer();
   }
 }
 
 void FileLogSink::Flush() {
-  if (file_) {
-    fflush(file_);
+  if (!file_) {
+    return;
   }
+  std::lock_guard<std::mutex> lock(buffer_mutex_);
+  WriteBuffer();
+  fflush(file_);
+}
+
+void FileLogSink::WriteBuffer() {
+  if (buffer_.empty()) {
+    return;
+  }
+  fwrite(buffer_.data(), 1, buffer_.size(), file_);
+  buffer_.clear();
 }
 
 void DebugPrintLogSink::Write(const char* buf, size_t size) {
@@ -325,6 +342,7 @@ class Logger {
   static constexpr size_t kBlockIndexMask = kBlockCount - 1;
 
   static constexpr size_t kMaxLineLength = kBufferSize / 2 - sizeof(LogLine);
+  static constexpr size_t kMaxBatchBlockCount = kBlockCount / 2;
 
   static const size_t kClaimStrategyFootprint =
       sizeof(std::atomic<dp::sequence_t>[kBlockCount]);
@@ -368,11 +386,15 @@ class Logger {
       // many blocks needed for at least one log line.
       auto next_range = dp::sequence_range(next_sequence, desired_count);
 
-      claim_strategy_.wait_until_published(next_range.last(), last_sequence);
+      const dp::sequence_t published = claim_strategy_.wait_until_published(
+          next_range.last(), last_sequence);
+
+      const size_t available_count = std::min(
+          static_cast<size_t>(dp::difference(published, next_sequence) + 1),
+          kMaxBatchBlockCount);
+      auto available_range = dp::sequence_range(next_sequence, available_count);
 
       size_t read_count = 0;
-      auto available_range = next_range;
-      auto available_count = available_range.size();
 
       rb.set_write_offset(BlockOffset(available_range.end()));
 

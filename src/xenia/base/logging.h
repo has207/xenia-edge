@@ -12,7 +12,9 @@
 
 #include <cstdarg>
 #include <cstdint>
+#include <cstdio>
 #include <filesystem>
+#include <mutex>
 #include <string>
 #include <type_traits>
 
@@ -61,8 +63,14 @@ class FileLogSink final : public LogSink {
   void Flush() override;
 
  private:
+  static constexpr size_t kBufferSize = 64 * 1024;
+
+  void WriteBuffer();
+
   FILE* file_;
   bool owns_file_;
+  std::mutex buffer_mutex_;
+  std::string buffer_;
 };
 
 class DebugPrintLogSink final : public LogSink {
