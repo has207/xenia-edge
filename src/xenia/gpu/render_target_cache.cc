@@ -561,6 +561,8 @@ void RenderTargetCache::ClearCache() {
     return;
   }
   strip_layouts_.clear();
+  // May include the render targets deleted below.
+  ResetAccumulatedRenderTargets();
   // Keep only render targets currently owning any EDRAM data.
   if (!render_targets_.empty()) {
     std::unordered_set<RenderTargetKey, RenderTargetKey::Hasher>
