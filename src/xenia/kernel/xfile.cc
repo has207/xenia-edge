@@ -379,22 +379,21 @@ void XFile::AwaitDriveTime(uint64_t deadline_ms) {
   self->clear_cooperative_wait_shape();
 }
 
-X_STATUS XFile::ReadScatter(uint32_t segments_guest_address, uint32_t length,
+X_STATUS XFile::ReadScatter(std::span<const uint32_t> segments, uint32_t length,
                             uint64_t byte_offset, uint32_t* out_bytes_read,
                             uint32_t apc_context, bool notify_completion) {
   // The whole loop as one request, so the fiber waits once.
   const uint64_t deadline_ms = ReserveDriveTime(byte_offset, length);
   X_STATUS result = X_STATUS_SUCCESS;
   RunSynchronousIo([&]() {
-    result =
-        ReadScatterInternal(segments_guest_address, length, byte_offset,
-                            out_bytes_read, apc_context, notify_completion);
+    result = ReadScatterInternal(segments, length, byte_offset, out_bytes_read,
+                                 apc_context, notify_completion);
   });
   AwaitDriveTime(deadline_ms);
   return result;
 }
 
-X_STATUS XFile::ReadScatterInternal(uint32_t segments_guest_address,
+X_STATUS XFile::ReadScatterInternal(std::span<const uint32_t> segments,
                                     uint32_t length, uint64_t byte_offset,
                                     uint32_t* out_bytes_read,
                                     uint32_t apc_context,
@@ -402,28 +401,13 @@ X_STATUS XFile::ReadScatterInternal(uint32_t segments_guest_address,
   std::lock_guard<std::mutex> lock(file_lock_);
   X_STATUS result = X_STATUS_SUCCESS;
 
-  // segments points to an array of buffer pointers of type
-  // "FILE_SEGMENT_ELEMENT", but they can just be treated as normal pointers
-  xe::be<uint32_t>* segments = reinterpret_cast<xe::be<uint32_t>*>(
-      memory()->TranslateVirtual(segments_guest_address));
-
-  // TODO: not sure if this is meant to change depending on buffer address?
-  // (only game seen using this always seems to use 4096-byte buffers)
-  uint32_t page_size = 4096;
-
   uint32_t read_total = 0;
   uint32_t read_remain = length;
-  while (read_remain) {
-    uint32_t read_length = read_remain;
-    uint32_t read_buffer = *segments;
-    if (read_length > page_size) {
-      read_length = page_size;
-      segments++;
-    }
-
+  for (uint32_t segment : segments) {
+    const uint32_t read_length = std::min(read_remain, kSegmentSize);
     uint32_t bytes_read = 0;
     result = ReadInternal(
-        read_buffer, read_length,
+        segment, read_length,
         byte_offset != uint64_t(-1) ? byte_offset + read_total : byte_offset,
         &bytes_read, apc_context, false);
 

@@ -97,6 +97,15 @@ static bool TakesSegments(const XFile* file) {
   return !file->is_buffered() && file->device()->name() != "STFS";
 }
 
+// Copied as a request is issued, as the caller can reuse the array while it is
+// pending.
+static std::vector<uint32_t> CopySegments(const xe::be<uint32_t>* segments,
+                                          uint32_t length) {
+  return std::vector<uint32_t>(segments,
+                               segments + length / XFile::kSegmentSize +
+                                   (length % XFile::kSegmentSize != 0));
+}
+
 // Without a file system that queues every request, a zero-length transfer, a
 // read at or past EOF, a write that extends the file and a buffered transfer
 // complete inline.
@@ -549,7 +558,6 @@ dword_result_t NtReadFileScatter_entry(
   }
 
   if (XSUCCEEDED(result)) {
-    uint32_t segments_address = segment_array.guest_address();
     uint32_t read_length = length;
     uint32_t apc_context_address = apc_context.guest_address();
     const bool pends =
@@ -558,9 +566,9 @@ dword_result_t NtReadFileScatter_entry(
         file, ev, static_cast<uint32_t>(apc_routine_ptr), apc_context_address,
         io_status_block, io_status_block.guest_address(), pends,
         pends ? file->ReserveDriveTime(byte_offset, read_length) : 0,
-        [file = file.get(), segments_address, read_length, byte_offset,
-         apc_context_address](uint32_t* bytes_read) {
-          return file->ReadScatter(segments_address, read_length, byte_offset,
+        [file = file.get(), segments = CopySegments(segment_array, read_length),
+         read_length, byte_offset, apc_context_address](uint32_t* bytes_read) {
+          return file->ReadScatter(segments, read_length, byte_offset,
                                    bytes_read, apc_context_address, false);
         });
   }
@@ -635,16 +643,12 @@ dword_result_t NtWriteFileGather_entry(
 
   if (XSUCCEEDED(result)) {
     uint32_t write_length = length;
-    // Copied, as the caller can reuse the array while the write is pending.
-    const xe::be<uint32_t>* first_segment = segment_array;
-    std::vector<uint32_t> segments(
-        first_segment, first_segment + write_length / XFile::kSegmentSize +
-                           (write_length % XFile::kSegmentSize != 0));
     result = SubmitRequest(
         file, ev, apc_routine, apc_context.guest_address(), io_status_block,
         io_status_block.guest_address(),
         CompletesAsync(file.get(), write_length, byte_offset, true), 0,
-        [file = file.get(), segments = std::move(segments), write_length,
+        [file = file.get(),
+         segments = CopySegments(segment_array, write_length), write_length,
          byte_offset](uint32_t* bytes_written) {
           return file->WriteGather(segments, write_length, byte_offset,
                                    bytes_written);

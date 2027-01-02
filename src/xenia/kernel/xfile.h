@@ -165,7 +165,10 @@ class XFile : public XObject {
                 uint64_t byte_offset, uint32_t* out_bytes_read,
                 uint32_t apc_context, bool notify_completion = true);
 
-  X_STATUS ReadScatter(uint32_t segments_guest_address, uint32_t length,
+  // Each segment of a scatter read or gather write is the guest address of this
+  // many bytes, of which the last may be partly used.
+  static constexpr uint32_t kSegmentSize = 4096;
+  X_STATUS ReadScatter(std::span<const uint32_t> segments, uint32_t length,
                        uint64_t byte_offset, uint32_t* out_bytes_read,
                        uint32_t apc_context, bool notify_completion = true);
 
@@ -195,9 +198,6 @@ class XFile : public XObject {
                  uint64_t byte_offset, uint32_t* out_bytes_written,
                  uint32_t apc_context, bool notify_completion = true);
 
-  // Each segment of a gather write is the guest address of this many bytes, of
-  // which the last may be partly used.
-  static constexpr uint32_t kSegmentSize = 4096;
   // Leaves reporting the completion to the caller.
   X_STATUS WriteGather(std::span<const uint32_t> segments, uint32_t length,
                        uint64_t byte_offset, uint32_t* out_bytes_written);
@@ -252,9 +252,10 @@ class XFile : public XObject {
                                   size_t length,
                                   const std::string_view file_name,
                                   bool restart);
-  X_STATUS ReadScatterInternal(uint32_t segments_guest_address, uint32_t length,
-                               uint64_t byte_offset, uint32_t* out_bytes_read,
-                               uint32_t apc_context, bool notify_completion);
+  X_STATUS ReadScatterInternal(std::span<const uint32_t> segments,
+                               uint32_t length, uint64_t byte_offset,
+                               uint32_t* out_bytes_read, uint32_t apc_context,
+                               bool notify_completion);
   X_STATUS WriteInternal(std::span<const uint8_t> buffer, uint64_t byte_offset,
                          uint32_t* out_bytes_written, uint32_t apc_context,
                          bool notify_completion);
