@@ -789,9 +789,11 @@ void WxWindow::OnPanelKeyUp(wxKeyEvent& event) {
 }
 
 void WxWindow::OnPanelChar(wxKeyEvent& event) {
+  // GTK moves the focus to another control with skipped arrows and Tab, and the
+  // release of the key goes there.
+  event.Skip(!event.IsKeyInCategory(WXK_CATEGORY_ARROW | WXK_CATEGORY_TAB));
   int uc = event.GetUnicodeKey();
   if (uc == WXK_NONE) {
-    event.Skip();
     return;
   }
   // VirtualKey here carries the unicode codepoint, matching the WM_CHAR
@@ -801,8 +803,8 @@ void WxWindow::OnPanelChar(wxKeyEvent& event) {
                      false);
   WindowDestructionReceiver destruction_receiver(this);
   OnKeyChar(key_event, destruction_receiver);
-  if (!key_event.is_handled()) {
-    event.Skip();
+  if (key_event.is_handled()) {
+    event.Skip(false);
   }
 }
 
