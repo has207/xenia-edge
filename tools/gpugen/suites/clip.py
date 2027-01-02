@@ -60,6 +60,9 @@ window X only so every row should read the same:
   user plane cutting rows 0 to 10 (each of the 6); the guard band cutting
   outside columns 24 to 40 or rows 8 to 24; all 6 user planes cutting
   (columns 19 to 44, rows 11 to 21 and two diagonal corners).
+- User clip planes on triangles and a rectangle list at NDC Z 0.5, clipping
+  and with ucp_cull_only_ena: none cutting, one cutting rows 0 to 10, all 6
+  cutting and every vertex outside one.
 - Last since an unknown bit may hang the GPU: each PA_CL_CLIP_CNTL bit outside
   the user clip plane and clip space fields on 'both ramp' (bits 26 and 27
   disable near and far Z clipping on later AMD GPUs).
@@ -83,6 +86,7 @@ import zdepth  # noqa: E402
 f2w, w2f = gpugen.f2w, gpugen.w2f
 CLIP_CNTL = 1 << 19  # dx_clip_space_def
 CLIP_DISABLE = 1 << 16
+UCP_CULL_ONLY = 1 << 17
 VTE_CNTL = 0x43F  # viewport scale and offset, vtx_w0_fmt (W not reciprocal)
 VTE_W_RECIPROCAL = VTE_CNTL & ~(1 << 10)
 VTE_Z_DIVIDED = VTE_CNTL | (1 << 9)  # vtx_z_fmt
@@ -424,14 +428,28 @@ def build(suite):
                              ('Y', (WIDE_GUARD_BAND, NARROW_GUARD_BAND_Y))):
         test(f'all planes guard band {name}', both, clip_cntl=clip_all,
              guard_band=guard_band, user_clip_planes=[uncut] * 6)
+    cutting = [(1.0, 0.0, 0.0, 107 / 256),  # Window X >= 18.625.
+               (-1.0, 0.0, 0.0, 99 / 256),  # Window X <= 44.375.
+               from_row_11,
+               (0.0, 1.0, 0.0, 43 / 128),  # Window Y <= 21.375.
+               (2.0, -1.0, 0.0, 117 / 128),  # Window X + Y >= 33.375.
+               (-2.0, 1.0, 0.0, 109 / 128)]  # Window X + Y <= 61.625.
     test('all planes 6 user planes cutting', both, clip_cntl=clip_all,
-         guard_band=wide, user_clip_planes=[
-             (1.0, 0.0, 0.0, 107 / 256),  # Window X >= 18.625.
-             (-1.0, 0.0, 0.0, 99 / 256),  # Window X <= 44.375.
-             from_row_11,
-             (0.0, 1.0, 0.0, 43 / 128),  # Window Y <= 21.375.
-             (2.0, -1.0, 0.0, 117 / 128),  # Window X + Y >= 33.375.
-             (-2.0, 1.0, 0.0, 109 / 128)])  # Window X + Y <= 61.625.
+         guard_band=wide, user_clip_planes=cutting)
+    outside = (0.0, 0.0, 0.0, -1.0)
+    for prefix, corners, primitive in (
+            ('', TRIANGLES, pm4.PRIM_TRIANGLE_LIST),
+            ('rectangle ', RECTANGLE, pm4.PRIM_RECTANGLE_LIST)):
+        key = add(f'{prefix}user planes', quad(constant(0.5), corners=corners),
+                  primitive)
+        for name, planes in (('uncut', [uncut] * 6),
+                             ('plane 0', [from_row_11] + [uncut] * 5),
+                             ('6 cutting', cutting),
+                             ('outside plane 0', [outside] + [uncut] * 5)):
+            for mode, bits in (('', 0), (' cull only', UCP_CULL_ONLY)):
+                test(f'{prefix}user planes {name}{mode}', key,
+                     clip_cntl=clip_all | bits, guard_band=wide,
+                     user_clip_planes=planes)
 
     for bit in CLIP_BITS:
         test(f'both ramp clip bit {bit}', both,
