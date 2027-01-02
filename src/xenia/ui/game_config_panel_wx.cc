@@ -520,16 +520,9 @@ bool GameConfigPanel::SaveOverrides() {
       return false;
     }
   }
-  try {
-    config::SaveGameConfig(title_id_, out);
-  } catch (const std::exception& e) {
-    // No dialog: this runs on every edit, so a modal per keystroke would be
-    // worse than the status line saying it didn't take.
-    XELOGE("GameConfigPanel: failed to save config: {}",
-           xe::strip_pii(e.what()));
-    return false;
-  }
-  return true;
+  // No dialog: this runs on every edit, so a modal per keystroke would be
+  // worse than the status line saying it didn't take.
+  return config::SaveGameConfig(title_id_, out);
 }
 
 void GameConfigPanel::OnAdd() {

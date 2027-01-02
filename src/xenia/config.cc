@@ -10,6 +10,7 @@
 #include "config.h"
 
 #include <algorithm>
+#include <mutex>
 #include <optional>
 #include <sstream>
 #include <string_view>
@@ -49,6 +50,9 @@ std::filesystem::path config_folder;
 std::filesystem::path config_path;
 std::string game_config_suffix = ".config.toml";
 std::function<void()> config_saved_callback;
+// Saves also come from off the UI thread, and saves of the same file use the
+// same temporary file.
+std::mutex save_mutex;
 
 // Empty for none, and for XeFu's, which every original Xbox game would
 // otherwise share.
@@ -433,36 +437,66 @@ uint32_t LoadGameConfigForFile(const std::filesystem::path& game_path) {
   return title_id;
 }
 
-void SaveGameConfig(uint32_t title_id, const toml::table& config_table) {
+// Writes a temporary file first, so a failed save keeps the old config.
+bool ReplaceConfigFile(const std::filesystem::path& path,
+                       std::string_view contents) {
+  std::error_code ec;
+  std::filesystem::create_directories(path.parent_path(), ec);
+
+  // Links are resolved, since the rename would replace the link itself.
+  auto final_path = std::filesystem::weakly_canonical(path, ec);
+  if (ec) {
+    final_path = path;
+  }
+  auto tmp_path = final_path;
+  tmp_path += ".tmp";
+
+  auto handle = xe::filesystem::OpenFile(tmp_path, "wb");
+  if (!handle) {
+    XELOGE("Failed to open '{}' for writing.",
+           xe::strip_pii(xe::path_to_utf8(tmp_path)));
+    return false;
+  }
+  bool written =
+      fwrite(contents.data(), 1, contents.size(), handle) == contents.size();
+  // Buffered data may only fail to be written here.
+  written &= fclose(handle) == 0;
+  if (written) {
+    std::filesystem::rename(tmp_path, final_path, ec);
+  } else {
+    ec = std::make_error_code(std::errc::io_error);
+  }
+  if (ec) {
+    XELOGE("Failed to save '{}': {}", xe::strip_pii(xe::path_to_utf8(path)),
+           ec.message());
+    std::filesystem::remove(tmp_path, ec);
+    return false;
+  }
+  return true;
+}
+
+bool SaveGameConfig(uint32_t title_id, const toml::table& config_table) {
   const auto game_config_path = GetGameConfigPath(title_id);
   if (game_config_path.empty()) {
     XELOGW("Not saving a game config for title {:08X}", title_id);
-    return;
+    return false;
   }
 
-  try {
-    xe::filesystem::CreateParentFolder(game_config_path);
-    std::ofstream file(game_config_path);
-    if (!file.is_open()) {
-      throw std::runtime_error("Failed to open file for writing");
-    }
+  std::ostringstream contents;
+  contents << "# Game-specific config overrides\n";
+  contents << "# Title ID: " << fmt::format("{:08X}", title_id) << "\n\n";
+  // Double quotes, like the main config.
+  contents << toml::toml_formatter(
+                  config_table, toml::toml_formatter::default_flags &
+                                    ~toml::format_flags::allow_literal_strings)
+           << "\n";
 
-    file << "# Game-specific config overrides\n";
-    file << "# Title ID: " << fmt::format("{:08X}", title_id) << "\n\n";
-    // Double quotes, like the main config.
-    file << toml::toml_formatter(config_table,
-                                 toml::toml_formatter::default_flags &
-                                     ~toml::format_flags::allow_literal_strings)
-         << "\n";
-    file.close();
-
-    XELOGI("Saved game config for title {:08X}", title_id);
-  } catch (const std::exception& e) {
-    XELOGE("Failed to save game config {}: {}",
-           xe::strip_pii(xe::path_to_utf8(game_config_path)),
-           xe::strip_pii(e.what()));
-    throw;
+  std::lock_guard<std::mutex> lock(save_mutex);
+  if (!ReplaceConfigFile(game_config_path, contents.str())) {
+    return false;
   }
+  XELOGI("Saved game config for title {:08X}", title_id);
+  return true;
 }
 
 // Resolves a possibly dotted category ("GPU.Debug") to a nested table, creating
@@ -607,6 +641,8 @@ void SaveConfig() {
     return;
   }
 
+  std::lock_guard<std::mutex> lock(save_mutex);
+
   // All cvar defaults have been updated on loading - store the current date.
   auto defaults_date_cvar =
       dynamic_cast<cvar::ConfigVar<uint32_t>*>(cv::cv_defaults_date);
@@ -703,16 +739,7 @@ void SaveConfig() {
   }
 
   // save the config file
-  xe::filesystem::CreateParentFolder(config_path);
-
-  auto handle = xe::filesystem::OpenFile(config_path, "wb");
-  if (!handle) {
-    XELOGE("Failed to open '{}' for writing.",
-           xe::strip_pii(xe::path_to_utf8(config_path)));
-  } else {
-    fwrite(sb.buffer(), 1, sb.length(), handle);
-    fclose(handle);
-  }
+  ReplaceConfigFile(config_path, {sb.buffer(), sb.length()});
 
   // Notify that config was saved
   if (config_saved_callback) {
