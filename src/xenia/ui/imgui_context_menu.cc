@@ -187,12 +187,11 @@ void ImGuiContextMenu::OnDraw(ImGuiIO& io) {
   float gap = item_spacing * 3.0f;  // Gap between text and shortcut
   float min_width = max_text_width + gap + max_shortcut_width + padding * 2;
 
-  // The menu navigates on its own, ImGui would show a second selection.
   bool is_open = true;
-  if (ImGui::BeginPopupModal(
-          "##ContextMenu", &is_open,
-          ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
-              ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoNavInputs)) {
+  if (ImGui::BeginPopupModal("##ContextMenu", &is_open,
+                             ImGuiWindowFlags_NoTitleBar |
+                                 ImGuiWindowFlags_AlwaysAutoResize |
+                                 ImGuiWindowFlags_NoMove)) {
     // Handle keyboard and D-pad input
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
       ImGui::CloseCurrentPopup();
@@ -211,6 +210,9 @@ void ImGuiContextMenu::OnDraw(ImGuiIO& io) {
         ImGui::IsKeyPressed(ImGuiKey_Space)) {
       ActivateItem(focused_index_);
     }
+
+    // The menu navigates on its own, ImGui would show a second selection.
+    ImGui::PushItemFlag(ImGuiItemFlags_NoNav, true);
 
     // Draw menu items
     for (int i = 0; i < static_cast<int>(items_.size()); i++) {
@@ -275,6 +277,13 @@ void ImGuiContextMenu::OnDraw(ImGuiIO& io) {
 
       ImGui::PopID();
       ImGui::PopStyleColor(4);
+    }
+
+    ImGui::PopItemFlag();
+
+    // Otherwise a dialog the item opens can't take the focus from the menu.
+    if (activation_pending_) {
+      ImGui::CloseCurrentPopup();
     }
 
     ImGui::EndPopup();
