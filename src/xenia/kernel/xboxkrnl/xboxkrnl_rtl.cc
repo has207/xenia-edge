@@ -654,7 +654,8 @@ void xeRtlEnterCriticalSection(X_RTL_CRITICAL_SECTION* cs) {
 
   if (CriticalSectionAddLockCount(cs, 1) != 0) {
     // Create a full waiter.
-    xeKeWaitForSingleObject(reinterpret_cast<void*>(cs), 8, 0, 0, nullptr);
+    xeKeWaitForSingleObject(reinterpret_cast<void*>(cs), 8,
+                            X_KPROCESSOR_MODE::KernelMode, 0, nullptr);
   }
 
   assert_true(cs->owning_thread == 0);

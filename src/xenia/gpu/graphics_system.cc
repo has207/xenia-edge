@@ -298,7 +298,8 @@ void GraphicsSystem::Shutdown() {
 void GraphicsSystem::StopFrameLimiter() {
   if (frame_limiter_worker_thread_) {
     frame_limiter_worker_running_ = false;
-    frame_limiter_worker_thread_->Wait(0, 0, 0, nullptr);
+    frame_limiter_worker_thread_->Wait(0, kernel::X_KPROCESSOR_MODE::KernelMode,
+                                       0, nullptr);
     frame_limiter_worker_thread_.reset();
   }
 }

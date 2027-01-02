@@ -560,8 +560,9 @@ dword_result_t NetDll_WSAWaitForMultipleEvents_entry(dword_t num_events,
   do {
     result = xboxkrnl::xeNtWaitForMultipleObjectsEx(
         num_events, events,
-        wait_all ? X_KWAIT_REASON::WaitAll : X_KWAIT_REASON::WaitAny, 1,
-        alertable, timeout != -1 ? &timeout_wait : nullptr);
+        wait_all ? X_KWAIT_REASON::WaitAll : X_KWAIT_REASON::WaitAny,
+        X_KPROCESSOR_MODE::UserMode, alertable,
+        timeout != -1 ? &timeout_wait : nullptr);
   } while (result == X_STATUS_ALERTED);
 
   if (XFAILED(result)) {
