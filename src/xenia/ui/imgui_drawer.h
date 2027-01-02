@@ -192,11 +192,6 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
   uint16_t gamepad_buttons_held_ = 0;
   bool gamepad_buttons_held_pending_ = true;
 
-  // Dialogs force the cursor visible since it auto-hides during gameplay
-  Window::CursorVisibility cursor_visibility_before_dialogs_ =
-      Window::CursorVisibility::kVisible;
-  bool cursor_visibility_overridden_ = false;
-
   double frame_time_tick_frequency_;
   uint64_t last_frame_time_ticks_;
 

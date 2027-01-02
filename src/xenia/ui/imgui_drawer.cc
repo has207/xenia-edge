@@ -103,15 +103,12 @@ void ImGuiDrawer::AddDialog(ImGuiDialog* dialog) {
     // ImGui being drawn multiple times in the current frame.
     window_->AddInputListener(this, z_order_);
     is_input_listener_added_ = true;
-    // No events arrive while detached, so seed the pointer position
+    // No events arrive while detached, so seed the pointer position. A hidden
+    // cursor doesn't hover over anything until it's moved.
     int32_t mouse_x, mouse_y;
-    if (window_->GetMousePosition(mouse_x, mouse_y)) {
+    if (!window_->IsCursorAutoHidden() &&
+        window_->GetMousePosition(mouse_x, mouse_y)) {
       UpdateMousePosition(float(mouse_x), float(mouse_y));
-    }
-    if (!cursor_visibility_overridden_) {
-      cursor_visibility_before_dialogs_ = window_->GetCursorVisibility();
-      cursor_visibility_overridden_ = true;
-      window_->SetCursorVisibility(Window::CursorVisibility::kVisible);
     }
     if (presenter_) {
       presenter_->AddUIDrawerFromUIThread(this, z_order_);
@@ -1073,10 +1070,6 @@ void ImGuiDrawer::DetachIfLastWindowRemoved() {
   if (is_input_listener_added_) {
     window_->RemoveInputListener(this);
     is_input_listener_added_ = false;
-    if (cursor_visibility_overridden_) {
-      cursor_visibility_overridden_ = false;
-      window_->SetCursorVisibility(cursor_visibility_before_dialogs_);
-    }
     // Clear all input since no input will be received anymore, and when the
     // drawer becomes active again, it'd have an outdated input state otherwise
     // which will be persistent until new events actualize individual input

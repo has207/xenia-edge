@@ -64,6 +64,10 @@ class WxWindow : public Window {
 
   bool GetMousePosition(int32_t& x, int32_t& y) const override;
 
+  bool IsCursorAutoHidden() const override {
+    return cursor_currently_auto_hidden_;
+  }
+
  protected:
   bool OpenImpl() override;
   void RequestCloseImpl() override;

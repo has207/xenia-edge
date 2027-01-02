@@ -114,14 +114,6 @@ void ImGuiContextMenu::PollGamepad() {
       uint16_t buttons = state.gamepad.buttons;
       uint16_t pressed = buttons & ~prev_buttons_;
 
-      // D-pad navigation
-      if (pressed & 0x0001) {  // D-pad up
-        focused_index_ = GetNextSelectableItem(focused_index_, -1);
-      }
-      if (pressed & 0x0002) {  // D-pad down
-        focused_index_ = GetNextSelectableItem(focused_index_, 1);
-      }
-
       // A button to activate focused item
       if (pressed & 0x1000) {
         ActivateItem(focused_index_);
@@ -195,20 +187,23 @@ void ImGuiContextMenu::OnDraw(ImGuiIO& io) {
   float gap = item_spacing * 3.0f;  // Gap between text and shortcut
   float min_width = max_text_width + gap + max_shortcut_width + padding * 2;
 
+  // The menu navigates on its own, ImGui would show a second selection.
   bool is_open = true;
-  if (ImGui::BeginPopupModal("##ContextMenu", &is_open,
-                             ImGuiWindowFlags_NoTitleBar |
-                                 ImGuiWindowFlags_AlwaysAutoResize |
-                                 ImGuiWindowFlags_NoMove)) {
-    // Handle keyboard input
+  if (ImGui::BeginPopupModal(
+          "##ContextMenu", &is_open,
+          ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_AlwaysAutoResize |
+              ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoNavInputs)) {
+    // Handle keyboard and D-pad input
     if (ImGui::IsKeyPressed(ImGuiKey_Escape)) {
       ImGui::CloseCurrentPopup();
       Close();
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow)) {
+    if (ImGui::IsKeyPressed(ImGuiKey_UpArrow) ||
+        ImGui::IsKeyPressed(ImGuiKey_GamepadDpadUp)) {
       focused_index_ = GetNextSelectableItem(focused_index_, -1);
     }
-    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow)) {
+    if (ImGui::IsKeyPressed(ImGuiKey_DownArrow) ||
+        ImGui::IsKeyPressed(ImGuiKey_GamepadDpadDown)) {
       focused_index_ = GetNextSelectableItem(focused_index_, 1);
     }
     if (ImGui::IsKeyPressed(ImGuiKey_Enter) ||
@@ -240,7 +235,7 @@ void ImGuiContextMenu::OnDraw(ImGuiIO& io) {
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
       } else {
         ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0, 0, 0, 0));
-        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, xbox_green);
+        ImGui::PushStyleColor(ImGuiCol_HeaderHovered, ImVec4(0, 0, 0, 0));
         ImGui::PushStyleColor(ImGuiCol_HeaderActive, xbox_green);
         ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.0f, 0.0f, 0.0f, 1.0f));
       }
@@ -253,8 +248,10 @@ void ImGuiContextMenu::OnDraw(ImGuiIO& io) {
         ActivateItem(i);
       }
 
-      // Update focus on hover
-      if (ImGui::IsItemHovered()) {
+      // Update focus on hover, only while the mouse moves so that it doesn't
+      // undo keyboard and gamepad navigation.
+      if ((io.MouseDelta.x != 0.0f || io.MouseDelta.y != 0.0f) &&
+          ImGui::IsItemHovered()) {
         focused_index_ = i;
       }
 
