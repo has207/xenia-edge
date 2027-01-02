@@ -193,6 +193,7 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
   bool ext_1_3_EXT_subgroup_size_control = false;
   bool ext_KHR_fragment_shader_barycentric = false;
   bool ext_NV_fragment_shader_barycentric = false;
+  bool ext_KHR_maintenance8 = false;
   if (with_gpu_emulation) {
     // #15.
     XE_UI_VULKAN_LOCAL_PROMOTED_EXTENSION(KHR_sampler_mirror_clamp_to_edge, 1,
@@ -238,6 +239,8 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
     if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 1, 0)) {
       // #237.
       XE_UI_VULKAN_STRUCT_PROMOTED_EXTENSION(KHR_spirv_1_4, 1, 2)
+      // #575. Copying between color and stencil.
+      XE_UI_VULKAN_LOCAL_EXTENSION(KHR_maintenance8)
     }
     // #342. Driver-side fault description after VK_ERROR_DEVICE_LOST.
     if (get_physical_device_properties2_supported) {
@@ -401,6 +404,9 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
       VkPhysicalDeviceDepthBiasControlFeaturesEXT,
       VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_BIAS_CONTROL_FEATURES_EXT>
       features_EXT_depth_bias_control;
+  VulkanFeatures<VkPhysicalDeviceMaintenance8FeaturesKHR,
+                 VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MAINTENANCE_8_FEATURES_KHR>
+      features_KHR_maintenance8;
 
   if (get_physical_device_properties2_supported) {
     if (properties.apiVersion >= VK_MAKE_API_VERSION(0, 1, 1, 0)) {
@@ -490,6 +496,9 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
     if (device->extensions_.ext_EXT_depth_bias_control) {
       features_EXT_depth_bias_control.Link(supported_features_2,
                                            device_create_info);
+    }
+    if (ext_KHR_maintenance8) {
+      features_KHR_maintenance8.Link(supported_features_2, device_create_info);
     }
     ifn.vkGetPhysicalDeviceProperties2(physical_device, &properties_2);
     ifn.vkGetPhysicalDeviceFeatures2(physical_device, &supported_features_2);
@@ -1001,6 +1010,12 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
     if (with_gpu_emulation) {
       XE_UI_VULKAN_FEATURE_2(features_EXT_conditional_rendering,
                              conditionalRendering)
+    }
+  }
+
+  if (ext_KHR_maintenance8) {
+    if (with_gpu_emulation) {
+      XE_UI_VULKAN_FEATURE_2(features_KHR_maintenance8, maintenance8)
     }
   }
 

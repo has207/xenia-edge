@@ -92,6 +92,11 @@ extern const EdramTransferPipelineLayoutInfo
         EdramTransferPipelineLayoutIndex::kCount)];
 
 enum class EdramTransferMode : uint32_t {
+  // First, as the stencil is copied from what these write before the depth is
+  // drawn.
+  kColorToStencilValue,
+  kDepthToStencilValue,
+
   kColorToDepth,
   kColorToColor,
 
@@ -127,6 +132,9 @@ enum class EdramTransferOutput {
   kColor,
   kDepth,
   kStencilBit,
+  // The stencil as an unsigned integer color, for copying it to the stencil of
+  // the destination.
+  kStencilValue,
 };
 
 struct EdramTransferModeInfo {

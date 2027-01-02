@@ -68,6 +68,12 @@ const EdramTransferPipelineLayoutInfo kEdramTransferPipelineLayoutInfos[size_t(
 
 const EdramTransferModeInfo
     kEdramTransferModes[size_t(EdramTransferMode::kCount)] = {
+        // kColorToStencilValue
+        {EdramTransferOutput::kStencilValue,
+         EdramTransferPipelineLayoutIndex::kColor},
+        // kDepthToStencilValue
+        {EdramTransferOutput::kStencilValue,
+         EdramTransferPipelineLayoutIndex::kDepth},
         // kColorToDepth
         {EdramTransferOutput::kDepth, EdramTransferPipelineLayoutIndex::kColor},
         // kColorToColor
@@ -170,9 +176,11 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
   const EdramTransferPipelineLayoutInfo& pipeline_layout_info =
       kEdramTransferPipelineLayoutInfos[size_t(mode.pipeline_layout)];
 
-  // If not dest_is_color, it's depth, or stencil bit - 40-sample columns are
+  // If not dest_is_color, it's depth or stencil - 40-sample columns are
   // swapped as opposed to color source.
   bool dest_is_color = (mode.output == EdramTransferOutput::kColor);
+  bool dest_is_stencil = mode.output == EdramTransferOutput::kStencilBit ||
+                         mode.output == EdramTransferOutput::kStencilValue;
   xenos::ColorRenderTargetFormat dest_color_format =
       xenos::ColorRenderTargetFormat(key.dest_resource_format);
   xenos::DepthRenderTargetFormat dest_depth_format =
@@ -200,7 +208,7 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
         xenos::IsColorRenderTargetFormat64bpp(source_color_format);
     source_color_format_component_count =
         xenos::GetColorRenderTargetFormatComponentCount(source_color_format);
-    if (mode.output == EdramTransferOutput::kStencilBit) {
+    if (dest_is_stencil) {
       if (source_is_64bpp && !dest_is_64bpp) {
         // Need one component, but choosing from the two 32bpp halves of the
         // 64bpp sample.
@@ -275,6 +283,13 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
         main_interface.push_back(output_fragment_stencil_ref);
       }
       break;
+    case EdramTransferOutput::kStencilValue:
+      output_fragment_data =
+          builder.createVariable(spv::NoPrecision, spv::StorageClassOutput,
+                                 type_uint, "xe_transfer_fragment_data");
+      builder.addDecoration(output_fragment_data, spv::DecorationLocation, 0);
+      main_interface.push_back(output_fragment_data);
+      break;
     default:
       break;
   }
@@ -311,7 +326,7 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
     // Using `depth == false` in makeImageType because comparisons are not
     // required, and other values of `depth` are causing issues in drivers.
     // https://github.com/microsoft/DirectXShaderCompiler/issues/1107
-    if (mode.output != EdramTransferOutput::kStencilBit) {
+    if (!dest_is_stencil) {
       source_depth_texture = builder.createVariable(
           spv::NoPrecision, spv::StorageClassUniformConstant,
           builder.makeImageType(type_float, spv::Dim2D, false, false,
@@ -935,7 +950,7 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
     spv::Id source_color_is_second_half =
         builder.createBinOp(spv::OpINotEqual, type_bool, source_color_half,
                             builder.makeUintConstant(0));
-    if (mode.output == EdramTransferOutput::kStencilBit) {
+    if (dest_is_stencil) {
       source_color[0][0] = builder.createTriOp(
           spv::OpSelect, source_color_component_type,
           source_color_is_second_half,
@@ -1302,7 +1317,7 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
                         spv::OpFMul, type_float,
                         source_color[0][packed_component_offset], unorm_scale),
                     unorm_round_offset));
-            if (mode.output != EdramTransferOutput::kStencilBit) {
+            if (!dest_is_stencil) {
               spv::Id component_width = builder.makeUintConstant(8);
               for (uint32_t i = 1; i < 4 - packed_component_offset; ++i) {
                 packed = builder.createQuadOp(
@@ -1345,7 +1360,7 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
                     builder.createBinOp(spv::OpFMul, type_float,
                                         source_color[0][0], unorm_scale_rgb),
                     unorm_round_offset));
-            if (mode.output != EdramTransferOutput::kStencilBit) {
+            if (!dest_is_stencil) {
               spv::Id width_rgb = builder.makeUintConstant(10);
               spv::Id unorm_scale_a = builder.makeFloatConstant(3.0f);
               spv::Id width_a = builder.makeUintConstant(2);
@@ -1386,8 +1401,7 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
             // clamp and convert. A stencil bit only takes the red, the only
             // component loaded then.
             packed = SpirvShaderTranslator::ColorTo7e3Packed(
-                builder, source_color[0],
-                mode.output == EdramTransferOutput::kStencilBit ? 1 : 4,
+                builder, source_color[0], dest_is_stencil ? 1 : 4,
                 source_color_format == xenos::ColorRenderTargetFormat::
                                            k_2_10_10_10_FLOAT_AS_16_16_16_16,
                 ext_inst_glsl_std_450);
@@ -1417,7 +1431,7 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
                                 output_fragment_data);
           } else {
             packed = source_color[0][0];
-            if (mode.output != EdramTransferOutput::kStencilBit) {
+            if (!dest_is_stencil) {
               spv::Id component_offset_width = builder.makeUintConstant(16);
               packed = builder.createQuadOp(
                   spv::OpBitFieldInsert, type_uint, packed, source_color[0][1],
@@ -1471,9 +1485,8 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
         }
       }
     }
-    // For stencil bit output, use stencil directly for the discard check.
-    if (packed == spv::NoResult &&
-        mode.output == EdramTransferOutput::kStencilBit) {
+    // For stencil output, use stencil directly.
+    if (packed == spv::NoResult && dest_is_stencil) {
       packed = source_stencil[0];
     }
     switch (mode.output) {
@@ -1911,6 +1924,13 @@ std::vector<uint32_t> BuildEdramTransferShaderSpirv(
           // OpKill terminates the block.
           stencil_kill_if.makeEndIf(false);
         }
+      } break;
+      case EdramTransferOutput::kStencilValue: {
+        // The red of some color formats has more than 8 bits.
+        builder.createStore(
+            builder.createBinOp(spv::OpBitwiseAnd, type_uint, packed,
+                                builder.makeUintConstant(UINT8_MAX)),
+            output_fragment_data);
       } break;
     }
   }

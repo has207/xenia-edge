@@ -211,6 +211,10 @@ class VulkanDevice {
     bool depthBiasControl = false;
     bool leastRepresentableValueForceUnormRepresentation = false;
     bool depthBiasExact = false;
+
+    // VK_KHR_maintenance8 (#575)
+
+    bool maintenance8 = false;
   };
 
   // Properties of the core API and enabled extensions, and enabled features.

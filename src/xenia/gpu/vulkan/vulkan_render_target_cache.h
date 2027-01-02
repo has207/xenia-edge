@@ -495,6 +495,17 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
     Alpha7e3Newer alpha_7e3_newer() const { return alpha_7e3_newer_; }
     void SetAlpha7e3Newer(Alpha7e3Newer newer) { alpha_7e3_newer_ = newer; }
 
+    // Where transfers to a depth render target write the stencil to copy it
+    // from there, if shaders can't write it directly. Created on first use.
+    struct StencilValueImage {
+      VkImage image = VK_NULL_HANDLE;
+      VkDeviceMemory memory = VK_NULL_HANDLE;
+      VkImageView view = VK_NULL_HANDLE;
+      // For dynamic rendering, without a framebuffer object.
+      Framebuffer framebuffer;
+    };
+    StencilValueImage& stencil_value() { return stencil_value_; }
+
    private:
     VulkanRenderTargetCache& render_target_cache_;
 
@@ -522,6 +533,8 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
 
     Alpha7e3Companion alpha_7e3_;
     Alpha7e3Newer alpha_7e3_newer_ = Alpha7e3Newer::kFloat16;
+
+    StencilValueImage stencil_value_;
   };
 
   // Render targets replaced by grown ones, with the submission last using them.
@@ -739,6 +752,14 @@ class VulkanRenderTargetCache final : public RenderTargetCache {
   void CopyDepthImages(VulkanRenderTarget& dest,
                        const std::vector<Transfer>& transfers,
                        const Transfer::Rectangle* cutout);
+
+  // For other transfers to depth render targets where shaders can't write
+  // stencil.
+  bool CanCopyStencilValues(RenderTargetKey dest_key) const;
+  bool EnsureStencilValueImage(VulkanRenderTarget& render_target);
+  // Copies the stencil that the current transfer invocations have written.
+  void CopyStencilValues(VulkanRenderTarget& dest,
+                         const Transfer::Rectangle* cutout);
 
   // Do ownership transfers for render targets - each render target / vector may
   // be null / empty in case there's nothing to do for them. Transfers from
