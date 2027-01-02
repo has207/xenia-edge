@@ -67,7 +67,7 @@ uint64_t GuestSpirvShaderCache::GetVertexShaderModification(
   // User clip planes.
   auto pa_cl_clip_cntl = regs.Get<reg::PA_CL_CLIP_CNTL>();
   uint32_t user_clip_planes =
-      pa_cl_clip_cntl.clip_disable ? 0 : pa_cl_clip_cntl.ucp_ena;
+      draw_util::ArePrimitivesClipped(regs) ? pa_cl_clip_cntl.ucp_ena : 0;
   modification.vertex.user_clip_plane_count = xe::bit_count(user_clip_planes);
   modification.vertex.user_clip_plane_cull =
       uint32_t(user_clip_planes && pa_cl_clip_cntl.ucp_cull_only_ena);
