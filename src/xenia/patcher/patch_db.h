@@ -10,20 +10,17 @@
 #ifndef XENIA_PATCH_DB_H_
 #define XENIA_PATCH_DB_H_
 
+#include <cstdint>
 #include <cstring>
 #include <filesystem>
 #include <map>
 #include <optional>
+#include <string>
 #include <string_view>
+#include <utility>
+#include <vector>
 
-#if defined(__clang__)
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wabsolute-value"
-#endif
-#include "third_party/tomlplusplus/toml.hpp"
-#if defined(__clang__)
-#pragma clang diagnostic pop
-#endif
+#include "xenia/base/toml_fwd.h"
 
 namespace xe {
 namespace patcher {

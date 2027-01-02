@@ -745,9 +745,9 @@ dword_result_t XamShowDeviceSelectorUI_entry(
   kernel_state()->xam_state()->is_xam_dialog_present_.store(true);
 
   std::string title = "Select storage device";
-  std::string desc = "";
+  std::string desc = "Choose a storage device for this game's content.";
 
-  cxxopts::OptionNames buttons;
+  std::vector<std::string> buttons;
   for (auto& device_info : devices) {
     buttons.push_back(to_utf8(device_info->name));
   }
@@ -883,7 +883,7 @@ dword_result_t XamShowMarketplaceUIEx_entry(dword_t user_index, dword_t ui_type,
 
   std::string title = "Xbox Marketplace";
   std::string desc = "";
-  cxxopts::OptionNames buttons;
+  std::vector<std::string> buttons;
 
   switch (ui_type) {
     case X_MARKETPLACE_ENTRYPOINT::ContentList:
@@ -1022,7 +1022,7 @@ dword_result_t XamShowMarketplaceDownloadItemsUI_entry(
 
   std::string title = "Xbox Marketplace";
   std::string desc = "";
-  cxxopts::OptionNames buttons = {"OK"};
+  std::vector<std::string> buttons = {"OK"};
 
   switch (ui_type) {
     case X_MARKETPLACE_DOWNLOAD_ITEMS_ENTRYPOINTS::FREEITEMS:

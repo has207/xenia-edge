@@ -12,7 +12,9 @@
 
 #include "xenia/kernel/xboxkrnl/xboxkrnl_rtl.h"
 
+#include "third_party/date/include/date/date.h"
 #include "xenia/base/atomic.h"
+#include "xenia/base/chrono.h"
 #include "xenia/base/pe_image.h"
 #include "xenia/kernel/kernel_state.h"
 #include "xenia/kernel/user_module.h"

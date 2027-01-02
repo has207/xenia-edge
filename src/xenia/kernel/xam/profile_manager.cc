@@ -500,7 +500,7 @@ std::vector<uint64_t> ProfileManager::FindProfiles() const {
   auto profiles_directory = xe::filesystem::FilterByName(
       xe::filesystem::ListDirectories(
           kernel_state_->emulator()->content_root()),
-      std::regex("[0-9A-F]{16}"));
+      "[0-9A-F]{16}");
 
   for (const auto& profile : profiles_directory) {
     const std::string profile_xuid = xe::path_to_utf8(profile.name);
@@ -842,8 +842,7 @@ std::vector<ScannedTitleInfo> ProfileManager::ScanAllProfilesForTitles() const {
 
   auto content_root = kernel_state_->emulator()->content_root();
   auto profiles_directory = xe::filesystem::FilterByName(
-      xe::filesystem::ListDirectories(content_root),
-      std::regex("[0-9A-F]{16}"));
+      xe::filesystem::ListDirectories(content_root), "[0-9A-F]{16}");
 
   for (const auto& profile_dir : profiles_directory) {
     const std::string profile_xuid = xe::path_to_utf8(profile_dir.name);

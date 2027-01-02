@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <fstream>
 #include <ios>
+#include <regex>
 #include <utility>
 
 #include "xenia/base/string_util.h"
@@ -127,13 +128,15 @@ std::vector<FileInfo> ListDirectories(const std::filesystem::path& path) {
 }
 
 std::vector<FileInfo> FilterByName(const std::vector<FileInfo>& files,
-                                   const std::regex pattern) {
+                                   std::string_view pattern) {
+  const std::regex name_regex(pattern.begin(), pattern.end());
   std::vector<FileInfo> filtered_entries = {};
 
   std::ranges::copy_if(files, std::back_inserter(filtered_entries),
-                       [pattern](const FileInfo& file) {
+                       [&name_regex](const FileInfo& file) {
                          return std::regex_match(
-                             xe::path_to_utf8(file.name.filename()), pattern);
+                             xe::path_to_utf8(file.name.filename()),
+                             name_regex);
                        });
   return filtered_entries;
 }
@@ -149,7 +152,7 @@ std::vector<FileInfo> FindFileWithName(const std::filesystem::path& path,
   }
 
   if (!recursive) {
-    return FilterByName(ListFiles(path), std::regex(std::string(name)));
+    return FilterByName(ListFiles(path), name);
   }
 
   const std::string file_name = xe::utf8::lower_ascii(name);

@@ -18,6 +18,7 @@
 #include <string_view>
 #include <variant>
 
+#include "third_party/date/include/date/date.h"
 #include "third_party/fmt/include/fmt/format.h"
 #include "xenia/base/chrono.h"
 #include "xenia/base/string.h"

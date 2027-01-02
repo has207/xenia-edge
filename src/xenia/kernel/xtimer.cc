@@ -13,6 +13,8 @@
 #include <mutex>
 #include <vector>
 
+#include "third_party/date/include/date/tz.h"
+#include "xenia/base/chrono.h"
 #include "xenia/base/logging.h"
 #include "xenia/base/mutex.h"
 #include "xenia/kernel/xboxkrnl/xboxkrnl_threading.h"

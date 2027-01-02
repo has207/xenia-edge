@@ -388,7 +388,7 @@ std::unordered_set<uint32_t> ContentManager::FindPublisherTitleIds(
   auto publisher_entries = xe::filesystem::FilterByName(
       xe::filesystem::ListDirectories(root_path_ /
                                       fmt::format("{:016X}", xuid)),
-      std::regex(publisher_id_regex));
+      publisher_id_regex);
 
   for (const auto& entry : publisher_entries) {
     std::filesystem::path path_to_publisher_dir =

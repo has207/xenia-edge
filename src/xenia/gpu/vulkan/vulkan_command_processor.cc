@@ -12,6 +12,7 @@
 #include <cstdarg>
 #include <cstdint>
 #include <cstring>
+#include <sstream>
 
 #include "xenia/base/assert.h"
 #include "xenia/base/byte_order.h"

@@ -1265,7 +1265,7 @@ X_STATUS Emulator::LaunchDefaultModule(const std::filesystem::path& path) {
 static std::vector<xe::filesystem::FileInfo> ListTitlesToMigrate(
     const std::filesystem::path& content_root) {
   auto titles = xe::filesystem::FilterByName(
-      xe::filesystem::ListDirectories(content_root), std::regex("[A-F0-9]{8}"));
+      xe::filesystem::ListDirectories(content_root), "[A-F0-9]{8}");
   std::erase_if(titles, [](const xe::filesystem::FileInfo& title) {
     const std::string name = xe::path_to_utf8(title.name);
     return name == "FFFE07D1" || name == "00000000";
@@ -1288,7 +1288,7 @@ uint32_t Emulator::DataMigration(const uint64_t xuid) {
   for (const auto& title : ListTitlesToMigrate(content_root_)) {
     const auto content_type_dirs = xe::filesystem::FilterByName(
         xe::filesystem::ListDirectories(title.path / title.name),
-        std::regex("[A-F0-9]{8}"));
+        "[A-F0-9]{8}");
 
     for (const auto& content_type : content_type_dirs) {
       const std::string used_xuid =

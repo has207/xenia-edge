@@ -11,7 +11,6 @@
 
 #include <algorithm>
 #include <fstream>
-#include <regex>
 
 #include "third_party/fmt/include/fmt/format.h"
 #include "third_party/tomlplusplus/toml.hpp"
@@ -482,7 +481,7 @@ void GameLibrary::Load() {
   }
 
   const auto title_dirs = xe::filesystem::FilterByName(
-      xe::filesystem::ListDirectories(root_), std::regex("[0-9A-Fa-f]{8}"));
+      xe::filesystem::ListDirectories(root_), "[0-9A-Fa-f]{8}");
 
   for (const auto& title_dir : title_dirs) {
     // XeFu runs original Xbox games, which are listed as themselves.
@@ -535,9 +534,8 @@ void GameLibrary::MigrateTitle(const std::filesystem::path& title_dir) {
   std::vector<std::filesystem::path> obsolete;
   LibraryEntry merged;
   bool found = false;
-  for (const auto& sub :
-       xe::filesystem::FilterByName(xe::filesystem::ListDirectories(title_dir),
-                                    std::regex("[0-9A-Fa-f]{8}"))) {
+  for (const auto& sub : xe::filesystem::FilterByName(
+           xe::filesystem::ListDirectories(title_dir), "[0-9A-Fa-f]{8}")) {
     const auto sub_dir = sub.path / sub.name;
     LibraryEntry entry;
     if (!ReadEntry(sub_dir / "game.toml", entry)) {

@@ -14,7 +14,6 @@
 #include <iterator>
 #include <memory>
 #include <optional>
-#include <regex>
 #include <span>
 #include <string>
 #include <string_view>
@@ -168,8 +167,9 @@ std::vector<FileInfo> ListFilesUnsorted(const std::filesystem::path& path);
 
 std::vector<FileInfo> ListFiles(const std::filesystem::path& path);
 std::vector<FileInfo> ListDirectories(const std::filesystem::path& path);
+// Keeps the files whose whole name matches the ECMAScript regular expression.
 std::vector<FileInfo> FilterByName(const std::vector<FileInfo>& files,
-                                   const std::regex pattern);
+                                   std::string_view pattern);
 std::vector<FileInfo> FindFileWithName(const std::filesystem::path& path,
                                        std::string_view name,
                                        bool recursive = false);
