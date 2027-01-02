@@ -551,18 +551,6 @@ struct TransferClearDepthConstants {
 
 }  // namespace
 
-bool MetalRenderTargetCache::IsKey64bpp(RenderTargetKey key) const {
-  // For host texture storage and transfers, gamma-as-unorm16 uses RGBA16Unorm
-  // which is 64bpp. This is needed for correct transfer calculations.
-  // NOTE: EDRAM dump path needs special handling - the EDRAM buffer is still
-  // 32bpp even when host storage is 64bpp. See DumpRenderTargets.
-  return key.Is64bpp() ||
-         (!key.is_depth &&
-          key.GetColorFormat() ==
-              xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA &&
-          gamma_render_target_as_unorm16_);
-}
-
 // MetalRenderTarget implementation
 MetalRenderTargetCache::MetalRenderTarget::~MetalRenderTarget() {
   if (stencil_view_) {
@@ -1171,7 +1159,6 @@ bool MetalRenderTargetCache::Update(
           is_rasterization_done, normalized_depth_control,
           normalized_color_mask, color_targets_written_on_every_path,
           vertex_shader, window_offset_tiles)) {
-    XELOGE("MetalRenderTargetCache::Update - Base class Update failed");
     return false;
   }
 
@@ -1374,8 +1361,7 @@ bool MetalRenderTargetCache::BuildTransferRectanglePlans(
     TransferRectanglePlan plan;
     plan.transfer_index = transfer_index;
     plan.rectangle_count = transfer.GetRectangles(
-        dest_key, IsKey64bpp(dest_key), edram_tile_count(),
-        plan.rectangles.data(), cutout);
+        dest_key, edram_tile_count(), plan.rectangles.data(), cutout);
     if (!plan.rectangle_count) {
       if (require_all_rectangles) {
         transfer_rectangles_out.clear();
@@ -1446,6 +1432,10 @@ bool MetalRenderTargetCache::CanQueueDrawPassTransfers(
   for (const Transfer& transfer : transfers) {
     if (!transfer.source) {
       return false;
+    }
+    if (transfer.source_contents.IsCleared()) {
+      // Cleared to the same value without reading the source.
+      continue;
     }
     auto* source_rt = static_cast<MetalRenderTarget*>(transfer.source);
     if (source_rt == dest_metal_rt) {
@@ -1629,7 +1619,7 @@ bool MetalRenderTargetCache::PreflightPendingDrawPassTransfers(
       // draws, which may fall back to the per-bit states at encode time.
       if (i != 0 || attachment_formats.depth_attachment_format != dest_format ||
           !GetTransferDepthStencilState(true) ||
-          !GetTransferStencilClearState() ||
+          !GetTransferDepthClearState() || !GetTransferStencilClearState() ||
           !GetOrCreateTransferClearPipeline(
               dest_format, false, true, dest_sample_count, 0,
               &attachment_formats.color_attachment_formats,
@@ -1667,6 +1657,19 @@ bool MetalRenderTargetCache::PreflightPendingDrawPassTransfers(
       if (!source_rt) {
         return false;
       }
+      if (transfer.source_contents.IsCleared()) {
+        // The pipeline for depth is checked above.
+        if (!dest_key.is_depth &&
+            !GetOrCreateTransferClearPipeline(
+                dest_format, false, false, dest_sample_count,
+                color_attachment_index,
+                &attachment_formats.color_attachment_formats,
+                attachment_formats.depth_attachment_format,
+                attachment_formats.stencil_attachment_format)) {
+          return false;
+        }
+        continue;
+      }
       RenderTargetKey source_key = source_rt->key();
       if (source_key.is_depth && !GetStencilTextureView(source_rt)) {
         return false;
@@ -1690,7 +1693,7 @@ bool MetalRenderTargetCache::PreflightPendingDrawPassTransfers(
         EdramTransferShaderKey shader_key = GetTransferShaderKey(
             source_key, dest_key,
             (has_host_depth && !stencil_bit) ? &host_depth_key : nullptr, false,
-            stencil_bit != 0, color_attachment_index);
+            stencil_bit != 0, color_attachment_index, transfer.strip);
         if (!GetOrCreateTransferPipelines(
                 shader_key, dest_format, dest_is_uint,
                 native_stencil_output && !stencil_bit, color_attachment_index,
@@ -1874,6 +1877,12 @@ RenderTargetCache::RenderTarget* MetalRenderTargetCache::GrowRenderTarget(
   // The command buffers that used the source retain its textures.
   delete source_metal_rt;
   return dest;
+}
+
+bool MetalRenderTargetCache::BeginStripCopies() {
+  // Queued transfers may use the same render targets.
+  return FlushPendingDrawPassTransfers() &&
+         command_processor_.EnsureCommandBuffer() != nullptr;
 }
 
 bool MetalRenderTargetCache::IsHostDepthEncodingDifferent(
@@ -2902,7 +2911,8 @@ bool MetalRenderTargetCache::DirectResolveRenderTargets(
     encoder->setTexture(sources[rectangle_index].stencil_texture,
                         kEdramDumpStencilTextureIndex);
 
-    pitches.source_pitch = rt_key.GetPitchTiles();
+    pitches.source_pitch = rect.source_pitch_tiles;
+    pitches.source_x_pixels_div_8 = rect.strip_x_pixels >> 3;
     push_constants[kEdramDumpShaderPushConstantPitches] = pitches.pitches;
 
     // Tiles cover this many destination pixels, which is what the dispatch is
@@ -2926,7 +2936,8 @@ bool MetalRenderTargetCache::DirectResolveRenderTargets(
       EdramDumpShaderOffsets offsets;
       offsets.dispatch_first_tile = rt_key.GetNonWrappedTileIndex(
           dispatch_first_tile, edram_tile_count());
-      offsets.source_base_tiles = rt_key.base_tiles;
+      offsets.source_base_tiles =
+          int32_t(rt_key.base_tiles) - int32_t(rect.strip_tiles);
       push_constants[kEdramDumpShaderPushConstantOffsets] = offsets.offsets;
 
       // Where the dispatch starts in the resolve's tile grid, which the
@@ -3116,7 +3127,8 @@ void MetalRenderTargetCache::DumpRenderTargets(
     encoder->setTexture(source_texture, kEdramDumpSourceTextureIndex);
     encoder->setTexture(stencil_texture, kEdramDumpStencilTextureIndex);
 
-    pitches.source_pitch = rt_key.GetPitchTiles();
+    pitches.source_pitch = rect.source_pitch_tiles;
+    pitches.source_x_pixels_div_8 = rect.strip_x_pixels >> 3;
 
     ResolveCopyDumpRectangle::Dispatch
         dispatches[ResolveCopyDumpRectangle::kMaxDispatches];
@@ -3127,7 +3139,8 @@ void MetalRenderTargetCache::DumpRenderTargets(
       EdramDumpShaderOffsets offsets;
       offsets.dispatch_first_tile = rt_key.GetNonWrappedTileIndex(
           dump_base + dispatch.offset, edram_tile_count());
-      offsets.source_base_tiles = rt_key.base_tiles;
+      offsets.source_base_tiles =
+          int32_t(rt_key.base_tiles) - int32_t(rect.strip_tiles);
 
       // The direct resolve push constants are unreferenced in a dump.
       uint32_t push_constants[kEdramDumpShaderPushConstantCount] = {};
@@ -3489,7 +3502,34 @@ bool MetalRenderTargetCache::Resolve(Memory& memory, uint32_t& written_address,
     resolve_info.copy_dest_extent_length = 0;
   }
 
+  if (IsResolvedAgain()) {
+    // Skip the copy, as the strip may still read what it would replace.
+    resolve_info.copy_dest_extent_length = 0;
+  }
+
+  auto clear_render_targets = [&]() {
+    bool clear_depth = resolve_info.IsClearingDepth();
+    bool clear_color = resolve_info.IsClearingColor();
+    if (clear_depth || clear_color) {
+      Transfer::Rectangle clear_rectangle;
+      RenderTarget* clear_targets[2] = {};
+      std::vector<Transfer> clear_transfers[2];
+      if (PrepareHostRenderTargetsResolveClear(
+              resolve_info, clear_rectangle, clear_targets[0],
+              clear_transfers[0], clear_targets[1], clear_transfers[1])) {
+        uint64_t clear_values[2];
+        clear_values[0] = resolve_info.rb_depth_clear;
+        clear_values[1] = resolve_info.rb_color_clear |
+                          (uint64_t(resolve_info.rb_color_clear_lo) << 32);
+        PerformTransfersAndResolveClears(2, clear_targets, clear_transfers,
+                                         clear_values, &clear_rectangle,
+                                         command_buffer);
+      }
+    }
+  };
+
   if (!resolve_info.copy_dest_extent_length) {
+    clear_render_targets();
     return true;
   }
 
@@ -3503,6 +3543,8 @@ bool MetalRenderTargetCache::Resolve(Memory& memory, uint32_t& written_address,
   uint32_t dump_base, dump_row_length_used, dump_rows, dump_pitch;
   resolve_info.GetCopyEdramTileSpan(dump_base, dump_row_length_used, dump_rows,
                                     dump_pitch);
+  PrepareStripsToResolve(dump_base, dump_row_length_used, dump_rows,
+                         dump_pitch);
 
   draw_util::ResolveCopyShaderConstants copy_constants;
   uint32_t group_count_x = 0, group_count_y = 0;
@@ -3558,24 +3600,7 @@ bool MetalRenderTargetCache::Resolve(Memory& memory, uint32_t& written_address,
               resolve_info.copy_dest_info));
     }
 
-    bool clear_depth = resolve_info.IsClearingDepth();
-    bool clear_color = resolve_info.IsClearingColor();
-    if (clear_depth || clear_color) {
-      Transfer::Rectangle clear_rectangle;
-      RenderTarget* clear_targets[2] = {};
-      std::vector<Transfer> clear_transfers[2];
-      if (PrepareHostRenderTargetsResolveClear(
-              resolve_info, clear_rectangle, clear_targets[0],
-              clear_transfers[0], clear_targets[1], clear_transfers[1])) {
-        uint64_t clear_values[2];
-        clear_values[0] = resolve_info.rb_depth_clear;
-        clear_values[1] = resolve_info.rb_color_clear |
-                          (uint64_t(resolve_info.rb_color_clear_lo) << 32);
-        PerformTransfersAndResolveClears(2, clear_targets, clear_transfers,
-                                         clear_values, &clear_rectangle,
-                                         command_buffer);
-      }
-    }
+    clear_render_targets();
     return true;
   };
 
@@ -3804,7 +3829,7 @@ EdramTransferShaderKey MetalRenderTargetCache::GetTransferShaderKey(
     RenderTargetKey source_key, RenderTargetKey dest_key,
     const RenderTargetKey* host_depth_source_key,
     bool host_depth_source_is_copy, bool stencil_bit,
-    uint32_t dest_color_rt_index) const {
+    uint32_t dest_color_rt_index, const Transfer::Strip& strip) const {
   EdramTransferShaderKey shader_key;
   shader_key.source_msaa_samples = source_key.msaa_samples;
   shader_key.dest_msaa_samples = dest_key.msaa_samples;
@@ -3812,6 +3837,8 @@ EdramTransferShaderKey MetalRenderTargetCache::GetTransferShaderKey(
   shader_key.dest_resource_format = dest_key.resource_format;
   shader_key.host_depth_source_msaa_samples = xenos::MsaaSamples::k1X;
   shader_key.dest_color_rt_index = dest_color_rt_index;
+  shader_key.strip_x_pixels_div_8 = strip.x_pixels >> 3;
+  shader_key.is_strip_in_dest = strip.x_pixels && strip.is_in_dest;
 
   if (stencil_bit) {
     shader_key.mode = source_key.is_depth
@@ -3903,7 +3930,8 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
       continue;
     }
     for (const Transfer& transfer : transfers) {
-      if (transfer.host_depth_source == dest_rt) {
+      if (transfer.host_depth_source == dest_rt &&
+          !transfer.source_contents.IsCleared()) {
         host_depth_store_needed = true;
         break;
       }
@@ -3958,7 +3986,8 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
       }
       const std::vector<Transfer>& depth_transfers = render_target_transfers[i];
       for (const Transfer& transfer : depth_transfers) {
-        if (transfer.host_depth_source != dest_rt) {
+        if (transfer.host_depth_source != dest_rt ||
+            transfer.source_contents.IsCleared()) {
           continue;
         }
         auto* dest_metal_rt = static_cast<MetalRenderTarget*>(dest_rt);
@@ -4305,6 +4334,15 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
       return true;
     };
 
+    // Transfers from cleared EDRAM are clears to the same value.
+    std::vector<Transfer> cleared_transfers;
+    std::vector<Transfer> copied_transfers;
+    for (const Transfer& transfer : transfers) {
+      (transfer.source_contents.IsCleared() ? cleared_transfers
+                                            : copied_transfers)
+          .push_back(transfer);
+    }
+
     std::vector<Transfer> filtered_transfers;
     bool used_blit = false;
     MTL::BlitCommandEncoder* blit_encoder = nullptr;
@@ -4318,10 +4356,16 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
     // Fast path: when source/dest share compatible EDRAM layout and format,
     // use a blit instead of shader-based transfers. A blit needs an encoder of
     // its own, which is exactly the split the draw-pass path exists to avoid.
-    if (!use_active_render_encoder && !transfers.empty()) {
+    if (!use_active_render_encoder && !copied_transfers.empty()) {
       auto try_blit_transfer = [&](const Transfer& transfer) -> bool {
         auto* source_rt = static_cast<MetalRenderTarget*>(transfer.source);
         if (!source_rt || transfer.host_depth_source) {
+          return false;
+        }
+        // The tiles of a later strip are elsewhere in its image.
+        if (transfer.is_next_period || transfer.is_source_next_period ||
+            transfer.source_offset_tiles ||
+            transfer.strip.pitch_tiles_at_32bpp) {
           return false;
         }
 
@@ -4363,8 +4407,7 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
 
         Transfer::Rectangle rectangles[Transfer::kMaxRectanglesWithCutout];
         uint32_t rectangle_count = transfer.GetRectangles(
-            dest_key, IsKey64bpp(dest_key), edram_tile_count(), rectangles,
-            resolve_clear_rectangle);
+            dest_key, edram_tile_count(), rectangles, resolve_clear_rectangle);
         if (!rectangle_count) {
           return false;
         }
@@ -4398,7 +4441,7 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
           }
           uint32_t tile_width_pixels =
               tile_width_samples >>
-              ((IsKey64bpp(dest_key) ? 1u : 0u) +
+              (uint32_t(dest_key.Is64bpp()) +
                uint32_t(dest_key.msaa_samples >= xenos::MsaaSamples::k4X));
           uint32_t tile_height_pixels =
               tile_height_samples >>
@@ -4526,7 +4569,7 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
         return true;
       };
 
-      for (const Transfer& transfer : transfers) {
+      for (const Transfer& transfer : copied_transfers) {
         if (!try_blit_transfer(transfer)) {
           filtered_transfers.push_back(transfer);
         }
@@ -4539,7 +4582,7 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
 
     const bool disable_transfer_shaders = false;
     const std::vector<Transfer>& transfers_for_shaders =
-        used_blit ? filtered_transfers : transfers;
+        used_blit ? filtered_transfers : copied_transfers;
 
     auto is_full_target_rectangle =
         [&](const Transfer::Rectangle& rect) -> bool {
@@ -4556,16 +4599,22 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
     };
 
     auto transfers_fully_overwrite_target = [&]() -> bool {
-      if (transfers_for_shaders.empty()) {
+      if (transfers_for_shaders.empty() && cleared_transfers.empty()) {
         return false;
       }
-      for (const Transfer& transfer : transfers_for_shaders) {
-        Transfer::Rectangle rectangles[Transfer::kMaxRectanglesWithCutout];
-        uint32_t rectangle_count = transfer.GetRectangles(
-            dest_key, IsKey64bpp(dest_key), edram_tile_count(), rectangles,
-            resolve_clear_rectangle);
-        if (rectangle_count != 1 || !is_full_target_rectangle(rectangles[0])) {
-          return false;
+      const std::vector<Transfer>* const drawn_transfer_lists[] = {
+          &transfers_for_shaders, &cleared_transfers};
+      for (const std::vector<Transfer>* drawn_transfers :
+           drawn_transfer_lists) {
+        for (const Transfer& transfer : *drawn_transfers) {
+          Transfer::Rectangle rectangles[Transfer::kMaxRectanglesWithCutout];
+          uint32_t rectangle_count =
+              transfer.GetRectangles(dest_key, edram_tile_count(), rectangles,
+                                     resolve_clear_rectangle);
+          if (rectangle_count != 1 ||
+              !is_full_target_rectangle(rectangles[0])) {
+            return false;
+          }
         }
       }
       return true;
@@ -4748,6 +4797,224 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
       return transfer_encoder;
     };
 
+    auto draw_clear = [&](uint64_t clear_value,
+                          const Transfer::Rectangle* rectangles,
+                          uint32_t rectangle_count) {
+      if (dest_is_depth) {
+        uint32_t depth_guest_clear_value =
+            (uint32_t(clear_value) >> 8) & 0xFFFFFF;
+        float depth_host_clear_value = 0.0f;
+        switch (dest_key.GetDepthFormat()) {
+          case xenos::DepthRenderTargetFormat::kD24S8:
+            depth_host_clear_value =
+                xenos::UNorm24To32(depth_guest_clear_value);
+            break;
+          case xenos::DepthRenderTargetFormat::kD24FS8:
+            depth_host_clear_value =
+                xenos::Float20e4To32(depth_guest_clear_value) * 0.5f;
+            break;
+        }
+        MTL::RenderPipelineState* clear_pipeline =
+            GetOrCreateTransferClearPipeline(
+                dest_pixel_format, false, true, dest_sample_count, 0,
+                active_color_formats, active_depth_format,
+                active_stencil_format);
+        MTL::DepthStencilState* clear_state = GetTransferDepthClearState();
+        if (clear_pipeline && clear_state) {
+          MTL::RenderCommandEncoder* clear_encoder = ensure_transfer_encoder();
+          if (clear_encoder) {
+            TransferClearDepthConstants constants = {};
+            constants.depth = depth_host_clear_value;
+            clear_encoder->setRenderPipelineState(clear_pipeline);
+            clear_encoder->setDepthStencilState(clear_state);
+            clear_encoder->setStencilReferenceValue(uint32_t(clear_value) &
+                                                    0xFF);
+            clear_encoder->setFragmentBytes(&constants, sizeof(constants), 0);
+            mark_encoder_mutation(
+                kDrawPassTransferEncoderMutationPipeline |
+                kDrawPassTransferEncoderMutationDepthStencil |
+                kDrawPassTransferEncoderMutationStencilReference |
+                kDrawPassTransferEncoderMutationFragmentSlot0);
+            for (uint32_t j = 0; j < rectangle_count; ++j) {
+              if (set_rect_viewport(clear_encoder, rectangles[j])) {
+                clear_encoder->drawPrimitives(MTL::PrimitiveTypeTriangle,
+                                              NS::UInteger(0), NS::UInteger(3));
+              }
+            }
+          }
+        }
+      } else {
+        TransferClearColorFloatConstants float_constants = {};
+        TransferClearColorUintConstants uint_constants = {};
+        bool clear_via_drawing = false;
+        switch (dest_key.GetColorFormat()) {
+          case xenos::ColorRenderTargetFormat::k_8_8_8_8: {
+            for (uint32_t j = 0; j < 4; ++j) {
+              float_constants.color[j] =
+                  ((clear_value >> (j * 8)) & 0xFF) * (1.0f / 0xFF);
+            }
+          } break;
+          case xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA: {
+            for (uint32_t j = 0; j < 4; ++j) {
+              float_constants.color[j] =
+                  ((clear_value >> (j * 8)) & 0xFF) * (1.0f / 0xFF);
+            }
+            if (gamma_render_target_as_unorm16_) {
+              for (uint32_t j = 0; j < 3; ++j) {
+                float_constants.color[j] =
+                    xenos::PWLGammaToLinear(float_constants.color[j]);
+              }
+            }
+          } break;
+          case xenos::ColorRenderTargetFormat::k_2_10_10_10:
+          case xenos::ColorRenderTargetFormat::k_2_10_10_10_AS_10_10_10_10: {
+            for (uint32_t j = 0; j < 3; ++j) {
+              float_constants.color[j] =
+                  ((clear_value >> (j * 10)) & 0x3FF) * (1.0f / 0x3FF);
+            }
+            float_constants.color[3] =
+                ((clear_value >> 30) & 0x3) * (1.0f / 0x3);
+          } break;
+          case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT:
+          case xenos::ColorRenderTargetFormat::
+              k_2_10_10_10_FLOAT_AS_16_16_16_16: {
+            for (uint32_t j = 0; j < 3; ++j) {
+              float_constants.color[j] =
+                  xenos::Float7e3To32((clear_value >> (j * 10)) & 0x3FF);
+            }
+            float_constants.color[3] =
+                ((clear_value >> 30) & 0x3) * (1.0f / 0x3);
+          } break;
+          case xenos::ColorRenderTargetFormat::k_16_16:
+          case xenos::ColorRenderTargetFormat::k_16_16_FLOAT: {
+            for (uint32_t j = 0; j < 2; ++j) {
+              float_constants.color[j] =
+                  float((clear_value >> (j * 16)) & 0xFFFF);
+            }
+          } break;
+          case xenos::ColorRenderTargetFormat::k_16_16_16_16:
+          case xenos::ColorRenderTargetFormat::k_16_16_16_16_FLOAT: {
+            for (uint32_t j = 0; j < 4; ++j) {
+              float_constants.color[j] =
+                  float((clear_value >> (j * 16)) & 0xFFFF);
+            }
+          } break;
+          case xenos::ColorRenderTargetFormat::k_32_FLOAT: {
+            float_constants.color[0] = float(uint32_t(clear_value));
+            if (uint64_t(float_constants.color[0]) != uint32_t(clear_value)) {
+              clear_via_drawing = true;
+            }
+          } break;
+          case xenos::ColorRenderTargetFormat::k_32_32_FLOAT: {
+            float_constants.color[0] = float(uint32_t(clear_value));
+            float_constants.color[1] = float(uint32_t(clear_value >> 32));
+            if (uint64_t(float_constants.color[0]) != uint32_t(clear_value) ||
+                uint64_t(float_constants.color[1]) !=
+                    uint32_t(clear_value >> 32)) {
+              clear_via_drawing = true;
+            }
+          } break;
+        }
+
+        bool clear_is_uint = false;
+        MTL::PixelFormat clear_format = GetColorOwnershipTransferPixelFormat(
+            dest_key.GetColorFormat(), &clear_is_uint);
+        MTL::Texture* clear_texture = dest_metal_rt->transfer_texture();
+        bool clear_use_uint = clear_is_uint;
+
+        if (clear_use_uint) {
+          switch (dest_key.GetColorFormat()) {
+            case xenos::ColorRenderTargetFormat::k_16_16:
+            case xenos::ColorRenderTargetFormat::k_16_16_FLOAT:
+              uint_constants.color[0] = uint32_t(clear_value) & 0xFFFF;
+              uint_constants.color[1] = (uint32_t(clear_value) >> 16) & 0xFFFF;
+              uint_constants.color[2] = 0;
+              uint_constants.color[3] = 0;
+              break;
+            case xenos::ColorRenderTargetFormat::k_16_16_16_16:
+            case xenos::ColorRenderTargetFormat::k_16_16_16_16_FLOAT:
+              uint_constants.color[0] = uint32_t(clear_value) & 0xFFFF;
+              uint_constants.color[1] = (uint32_t(clear_value) >> 16) & 0xFFFF;
+              uint_constants.color[2] = (uint32_t(clear_value >> 32)) & 0xFFFF;
+              uint_constants.color[3] =
+                  (uint32_t(clear_value >> 32) >> 16) & 0xFFFF;
+              break;
+            case xenos::ColorRenderTargetFormat::k_32_FLOAT:
+              uint_constants.color[0] = uint32_t(clear_value);
+              uint_constants.color[1] = 0;
+              uint_constants.color[2] = 0;
+              uint_constants.color[3] = 0;
+              break;
+            case xenos::ColorRenderTargetFormat::k_32_32_FLOAT:
+              uint_constants.color[0] = uint32_t(clear_value);
+              uint_constants.color[1] = uint32_t(clear_value >> 32);
+              uint_constants.color[2] = 0;
+              uint_constants.color[3] = 0;
+              break;
+            default:
+              break;
+          }
+        }
+
+        if (clear_via_drawing && clear_use_uint) {
+          uint_constants.color[0] = uint32_t(clear_value);
+          uint_constants.color[1] = uint32_t(clear_value >> 32);
+          uint_constants.color[2] = 0;
+          uint_constants.color[3] = 0;
+        }
+
+        if (clear_texture) {
+          MTL::RenderPipelineState* clear_pipeline =
+              GetOrCreateTransferClearPipeline(
+                  clear_format, clear_use_uint, false, dest_sample_count,
+                  active_color_attachment_index, active_color_formats,
+                  active_depth_format, active_stencil_format);
+          if (clear_pipeline) {
+            MTL::RenderCommandEncoder* clear_encoder =
+                ensure_transfer_encoder();
+            if (clear_encoder) {
+              MTL::DepthStencilState* no_depth_state =
+                  GetTransferNoDepthStencilState();
+              if (!no_depth_state) {
+                return;
+              }
+              clear_encoder->setRenderPipelineState(clear_pipeline);
+              clear_encoder->setDepthStencilState(no_depth_state);
+              if (clear_use_uint) {
+                clear_encoder->setFragmentBytes(&uint_constants,
+                                                sizeof(uint_constants), 0);
+              } else {
+                clear_encoder->setFragmentBytes(&float_constants,
+                                                sizeof(float_constants), 0);
+              }
+              mark_encoder_mutation(
+                  kDrawPassTransferEncoderMutationPipeline |
+                  kDrawPassTransferEncoderMutationDepthStencil |
+                  kDrawPassTransferEncoderMutationFragmentSlot0);
+              for (uint32_t j = 0; j < rectangle_count; ++j) {
+                if (set_rect_viewport(clear_encoder, rectangles[j])) {
+                  clear_encoder->drawPrimitives(MTL::PrimitiveTypeTriangle,
+                                                NS::UInteger(0),
+                                                NS::UInteger(3));
+                }
+              }
+            }
+          }
+        }
+      }
+    };
+
+    for (const Transfer& transfer : cleared_transfers) {
+      Transfer::Rectangle rectangles[Transfer::kMaxRectanglesWithCutout];
+      uint32_t rectangle_count = transfer.GetRectangles(
+          dest_key, edram_tile_count(), rectangles, resolve_clear_rectangle);
+      if (rectangle_count) {
+        uint32_t clear_value = transfer.source_contents.value;
+        draw_clear(clear_value | (uint64_t(clear_value) << 32), rectangles,
+                   rectangle_count);
+      }
+    }
+
     if (!transfers_for_shaders.empty() && disable_transfer_shaders) {
       static uint32_t transfer_shader_skip_log_count = 0;
       if (transfer_shader_skip_log_count < 8) {
@@ -4810,7 +5077,7 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
           EdramTransferShaderKey shader_key = GetTransferShaderKey(
               source_key, dest_key, host_depth_rt ? &host_depth_key : nullptr,
               host_depth_rt == dest_metal_rt, pass != 0,
-              active_color_attachment_index);
+              active_color_attachment_index, transfer.strip);
 
           transfer_invocations_.emplace_back(transfer, shader_key);
           if (pass) {
@@ -4846,9 +5113,9 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
             for (const Transfer& transfer : transfers_for_shaders) {
               Transfer::Rectangle
                   rectangles[Transfer::kMaxRectanglesWithCutout];
-              uint32_t rectangle_count = transfer.GetRectangles(
-                  dest_key, IsKey64bpp(dest_key), edram_tile_count(),
-                  rectangles, resolve_clear_rectangle);
+              uint32_t rectangle_count =
+                  transfer.GetRectangles(dest_key, edram_tile_count(),
+                                         rectangles, resolve_clear_rectangle);
               for (uint32_t rect_index = 0; rect_index < rectangle_count;
                    ++rect_index) {
                 if (!set_rect_viewport(encoder, rectangles[rect_index])) {
@@ -5113,8 +5380,8 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
             Transfer::Rectangle rectangles[Transfer::kMaxRectanglesWithCutout];
             uint32_t rectangle_count =
                 transfer_invocations_[merged_index].transfer.GetRectangles(
-                    dest_key, IsKey64bpp(dest_key), edram_tile_count(),
-                    rectangles, resolve_clear_rectangle);
+                    dest_key, edram_tile_count(), rectangles,
+                    resolve_clear_rectangle);
             for (uint32_t rect_index = 0; rect_index < rectangle_count;
                  ++rect_index) {
               merged_transfer_rectangles.push_back(rectangles[rect_index]);
@@ -5223,12 +5490,15 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
           // counts, tile dimensions - the emitter bakes into the shader, so
           // only the addressing is left to pass.
           EdramTransferAddressConstant address_constant;
-          address_constant.dest_pitch = dest_key.GetPitchTiles();
-          address_constant.source_pitch = source_key.GetPitchTiles();
-          address_constant.source_to_dest = (uint32_t(dest_key.base_tiles) -
-                                             uint32_t(source_key.base_tiles)) &
-                                            (edram_tile_count() - 1);
-          address_constant.source_next_period = source_key.next_period;
+          address_constant.dest_pitch = transfer.GetPitchTiles(dest_key, true);
+          address_constant.source_pitch =
+              transfer.GetPitchTiles(source_key, false);
+          address_constant.source_to_dest =
+              (uint32_t(dest_key.base_tiles) - uint32_t(source_key.base_tiles) -
+               transfer.source_offset_tiles) &
+              (edram_tile_count() - 1);
+          address_constant.source_next_period =
+              source_key.next_period | uint32_t(transfer.is_source_next_period);
           EdramTransferAddressConstant host_depth_address_constant;
           if (EdramTransferUsesHostDepth(shader_key.mode) &&
               !EdramTransferHostDepthIsCopy(shader_key.mode)) {
@@ -5236,13 +5506,18 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
                 static_cast<MetalRenderTarget*>(transfer.host_depth_source);
             if (host_depth_rt) {
               RenderTargetKey host_depth_key = host_depth_rt->key();
-              host_depth_address_constant.dest_pitch = dest_key.GetPitchTiles();
+              host_depth_address_constant.dest_pitch =
+                  transfer.GetPitchTiles(dest_key, true);
               host_depth_address_constant.source_pitch =
                   host_depth_key.GetPitchTiles();
               host_depth_address_constant.source_to_dest =
                   (uint32_t(dest_key.base_tiles) -
-                   uint32_t(host_depth_key.base_tiles)) &
+                   uint32_t(host_depth_key.base_tiles) -
+                   transfer.host_depth_offset_tiles) &
                   (edram_tile_count() - 1);
+              host_depth_address_constant.source_next_period =
+                  host_depth_key.next_period |
+                  uint32_t(transfer.is_host_depth_next_period);
             }
           }
           TransferVertexConstants vertex_constants;
@@ -5374,206 +5649,8 @@ bool MetalRenderTargetCache::PerformTransfersAndResolveClears(
     }
 
     if (resolve_clear_needed && !resolve_clear_via_load_action) {
-      uint64_t clear_value = render_target_resolve_clear_values[i];
-      if (dest_is_depth) {
-        uint32_t depth_guest_clear_value =
-            (uint32_t(clear_value) >> 8) & 0xFFFFFF;
-        float depth_host_clear_value = 0.0f;
-        switch (dest_key.GetDepthFormat()) {
-          case xenos::DepthRenderTargetFormat::kD24S8:
-            depth_host_clear_value =
-                xenos::UNorm24To32(depth_guest_clear_value);
-            break;
-          case xenos::DepthRenderTargetFormat::kD24FS8:
-            depth_host_clear_value =
-                xenos::Float20e4To32(depth_guest_clear_value) * 0.5f;
-            break;
-        }
-        MTL::RenderPipelineState* clear_pipeline =
-            GetOrCreateTransferClearPipeline(
-                dest_pixel_format, false, true, dest_sample_count, 0,
-                active_color_formats, active_depth_format,
-                active_stencil_format);
-        MTL::DepthStencilState* clear_state = GetTransferDepthClearState();
-        if (clear_pipeline && clear_state) {
-          MTL::RenderCommandEncoder* clear_encoder = ensure_transfer_encoder();
-          if (clear_encoder) {
-            TransferClearDepthConstants constants = {};
-            constants.depth = depth_host_clear_value;
-            clear_encoder->setRenderPipelineState(clear_pipeline);
-            clear_encoder->setDepthStencilState(clear_state);
-            clear_encoder->setStencilReferenceValue(uint32_t(clear_value) &
-                                                    0xFF);
-            clear_encoder->setFragmentBytes(&constants, sizeof(constants), 0);
-            mark_encoder_mutation(
-                kDrawPassTransferEncoderMutationPipeline |
-                kDrawPassTransferEncoderMutationDepthStencil |
-                kDrawPassTransferEncoderMutationStencilReference |
-                kDrawPassTransferEncoderMutationFragmentSlot0);
-            Transfer::Rectangle clear_rect = *resolve_clear_rectangle;
-            if (set_rect_viewport(clear_encoder, clear_rect)) {
-              clear_encoder->drawPrimitives(MTL::PrimitiveTypeTriangle,
-                                            NS::UInteger(0), NS::UInteger(3));
-            }
-          }
-        }
-      } else {
-        TransferClearColorFloatConstants float_constants = {};
-        TransferClearColorUintConstants uint_constants = {};
-        bool clear_via_drawing = false;
-        switch (dest_key.GetColorFormat()) {
-          case xenos::ColorRenderTargetFormat::k_8_8_8_8: {
-            for (uint32_t j = 0; j < 4; ++j) {
-              float_constants.color[j] =
-                  ((clear_value >> (j * 8)) & 0xFF) * (1.0f / 0xFF);
-            }
-          } break;
-          case xenos::ColorRenderTargetFormat::k_8_8_8_8_GAMMA: {
-            for (uint32_t j = 0; j < 4; ++j) {
-              float_constants.color[j] =
-                  ((clear_value >> (j * 8)) & 0xFF) * (1.0f / 0xFF);
-            }
-            if (gamma_render_target_as_unorm16_) {
-              for (uint32_t j = 0; j < 3; ++j) {
-                float_constants.color[j] =
-                    xenos::PWLGammaToLinear(float_constants.color[j]);
-              }
-            }
-          } break;
-          case xenos::ColorRenderTargetFormat::k_2_10_10_10:
-          case xenos::ColorRenderTargetFormat::k_2_10_10_10_AS_10_10_10_10: {
-            for (uint32_t j = 0; j < 3; ++j) {
-              float_constants.color[j] =
-                  ((clear_value >> (j * 10)) & 0x3FF) * (1.0f / 0x3FF);
-            }
-            float_constants.color[3] =
-                ((clear_value >> 30) & 0x3) * (1.0f / 0x3);
-          } break;
-          case xenos::ColorRenderTargetFormat::k_2_10_10_10_FLOAT:
-          case xenos::ColorRenderTargetFormat::
-              k_2_10_10_10_FLOAT_AS_16_16_16_16: {
-            for (uint32_t j = 0; j < 3; ++j) {
-              float_constants.color[j] =
-                  xenos::Float7e3To32((clear_value >> (j * 10)) & 0x3FF);
-            }
-            float_constants.color[3] =
-                ((clear_value >> 30) & 0x3) * (1.0f / 0x3);
-          } break;
-          case xenos::ColorRenderTargetFormat::k_16_16:
-          case xenos::ColorRenderTargetFormat::k_16_16_FLOAT: {
-            for (uint32_t j = 0; j < 2; ++j) {
-              float_constants.color[j] =
-                  float((clear_value >> (j * 16)) & 0xFFFF);
-            }
-          } break;
-          case xenos::ColorRenderTargetFormat::k_16_16_16_16:
-          case xenos::ColorRenderTargetFormat::k_16_16_16_16_FLOAT: {
-            for (uint32_t j = 0; j < 4; ++j) {
-              float_constants.color[j] =
-                  float((clear_value >> (j * 16)) & 0xFFFF);
-            }
-          } break;
-          case xenos::ColorRenderTargetFormat::k_32_FLOAT: {
-            float_constants.color[0] = float(uint32_t(clear_value));
-            if (uint64_t(float_constants.color[0]) != uint32_t(clear_value)) {
-              clear_via_drawing = true;
-            }
-          } break;
-          case xenos::ColorRenderTargetFormat::k_32_32_FLOAT: {
-            float_constants.color[0] = float(uint32_t(clear_value));
-            float_constants.color[1] = float(uint32_t(clear_value >> 32));
-            if (uint64_t(float_constants.color[0]) != uint32_t(clear_value) ||
-                uint64_t(float_constants.color[1]) !=
-                    uint32_t(clear_value >> 32)) {
-              clear_via_drawing = true;
-            }
-          } break;
-        }
-
-        bool clear_is_uint = false;
-        MTL::PixelFormat clear_format = GetColorOwnershipTransferPixelFormat(
-            dest_key.GetColorFormat(), &clear_is_uint);
-        MTL::Texture* clear_texture = dest_metal_rt->transfer_texture();
-        bool clear_use_uint = clear_is_uint;
-
-        if (clear_use_uint) {
-          switch (dest_key.GetColorFormat()) {
-            case xenos::ColorRenderTargetFormat::k_16_16:
-            case xenos::ColorRenderTargetFormat::k_16_16_FLOAT:
-              uint_constants.color[0] = uint32_t(clear_value) & 0xFFFF;
-              uint_constants.color[1] = (uint32_t(clear_value) >> 16) & 0xFFFF;
-              uint_constants.color[2] = 0;
-              uint_constants.color[3] = 0;
-              break;
-            case xenos::ColorRenderTargetFormat::k_16_16_16_16:
-            case xenos::ColorRenderTargetFormat::k_16_16_16_16_FLOAT:
-              uint_constants.color[0] = uint32_t(clear_value) & 0xFFFF;
-              uint_constants.color[1] = (uint32_t(clear_value) >> 16) & 0xFFFF;
-              uint_constants.color[2] = (uint32_t(clear_value >> 32)) & 0xFFFF;
-              uint_constants.color[3] =
-                  (uint32_t(clear_value >> 32) >> 16) & 0xFFFF;
-              break;
-            case xenos::ColorRenderTargetFormat::k_32_FLOAT:
-              uint_constants.color[0] = uint32_t(clear_value);
-              uint_constants.color[1] = 0;
-              uint_constants.color[2] = 0;
-              uint_constants.color[3] = 0;
-              break;
-            case xenos::ColorRenderTargetFormat::k_32_32_FLOAT:
-              uint_constants.color[0] = uint32_t(clear_value);
-              uint_constants.color[1] = uint32_t(clear_value >> 32);
-              uint_constants.color[2] = 0;
-              uint_constants.color[3] = 0;
-              break;
-            default:
-              break;
-          }
-        }
-
-        if (clear_via_drawing && clear_use_uint) {
-          uint_constants.color[0] = uint32_t(clear_value);
-          uint_constants.color[1] = uint32_t(clear_value >> 32);
-          uint_constants.color[2] = 0;
-          uint_constants.color[3] = 0;
-        }
-
-        if (clear_texture) {
-          MTL::RenderPipelineState* clear_pipeline =
-              GetOrCreateTransferClearPipeline(
-                  clear_format, clear_use_uint, false, dest_sample_count,
-                  active_color_attachment_index, active_color_formats,
-                  active_depth_format, active_stencil_format);
-          if (clear_pipeline) {
-            MTL::RenderCommandEncoder* clear_encoder =
-                ensure_transfer_encoder();
-            if (clear_encoder) {
-              MTL::DepthStencilState* no_depth_state =
-                  GetTransferNoDepthStencilState();
-              if (!no_depth_state) {
-                continue;
-              }
-              clear_encoder->setRenderPipelineState(clear_pipeline);
-              clear_encoder->setDepthStencilState(no_depth_state);
-              if (clear_use_uint) {
-                clear_encoder->setFragmentBytes(&uint_constants,
-                                                sizeof(uint_constants), 0);
-              } else {
-                clear_encoder->setFragmentBytes(&float_constants,
-                                                sizeof(float_constants), 0);
-              }
-              mark_encoder_mutation(
-                  kDrawPassTransferEncoderMutationPipeline |
-                  kDrawPassTransferEncoderMutationDepthStencil |
-                  kDrawPassTransferEncoderMutationFragmentSlot0);
-              Transfer::Rectangle clear_rect = *resolve_clear_rectangle;
-              if (set_rect_viewport(clear_encoder, clear_rect)) {
-                clear_encoder->drawPrimitives(MTL::PrimitiveTypeTriangle,
-                                              NS::UInteger(0), NS::UInteger(3));
-              }
-            }
-          }
-        }
-      }
+      draw_clear(render_target_resolve_clear_values[i], resolve_clear_rectangle,
+                 1);
     }
 
     if (transfer_encoder && !use_active_render_encoder) {

@@ -536,13 +536,6 @@ class RenderTargetCache {
       return GetRangeRectangles(start_tiles, end_tiles, key, edram_tile_count,
                                 rectangles_out, cutout);
     }
-    uint32_t GetRectangles(RenderTargetKey key, bool is_64bpp,
-                           uint32_t edram_tile_count, Rectangle* rectangles_out,
-                           const Rectangle* cutout = nullptr) const {
-      key.next_period |= uint32_t(is_next_period);
-      return GetRangeRectangles(start_tiles, end_tiles, key, is_64bpp,
-                                edram_tile_count, rectangles_out, cutout);
-    }
     // Of the source or the destination with the key.
     uint32_t GetPitchTiles(RenderTargetKey key, bool is_dest) const {
       if (strip.pitch_tiles_at_32bpp && strip.is_in_dest == is_dest) {

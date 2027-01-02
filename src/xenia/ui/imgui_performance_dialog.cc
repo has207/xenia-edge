@@ -63,10 +63,6 @@ void ImGuiPerformanceDialog::LoadCurrentSettings() {
   memexport_await_pixel_exports_ = cvars::memexport_await_pixel_exports;
   memexport_await_vertex_exports_ = cvars::memexport_await_vertex_exports;
 
-  // Only Vulkan can draw tiled frames once
-  auto emulator = emulator_window_->emulator();
-  auto graphics_system = emulator ? emulator->graphics_system() : nullptr;
-  is_vulkan_ = graphics_system && graphics_system->name() == "Vulkan";
   draw_tiled_frames_once_ = cvars::draw_tiled_frames_once;
 
   // Load Frame Rate Limit (FPS, 0 = unlimited)
@@ -277,21 +273,19 @@ void ImGuiPerformanceDialog::OnDraw(ImGuiIO& io) {
     ImGui::Separator();
     ImGui::Spacing();
 
-    if (is_vulkan_) {
-      ImGui::PushStyleColor(ImGuiCol_Text, xbox_green);
-      ImGui::Text("Tiled Rendering");
-      ImGui::PopStyleColor();
+    ImGui::PushStyleColor(ImGuiCol_Text, xbox_green);
+    ImGui::Text("Tiled Rendering");
+    ImGui::PopStyleColor();
 
-      ImGui::Indent(10);
-      if (ImGui::Checkbox("Draw tiled frames once", &draw_tiled_frames_once_)) {
-        OnDrawTiledFramesOnceChanged(draw_tiled_frames_once_);
-      }
-      ImGui::Unindent(10);
-
-      ImGui::Spacing();
-      ImGui::Separator();
-      ImGui::Spacing();
+    ImGui::Indent(10);
+    if (ImGui::Checkbox("Draw tiled frames once", &draw_tiled_frames_once_)) {
+      OnDrawTiledFramesOnceChanged(draw_tiled_frames_once_);
     }
+    ImGui::Unindent(10);
+
+    ImGui::Spacing();
+    ImGui::Separator();
+    ImGui::Spacing();
 
     // Display section
     ImGui::PushStyleColor(ImGuiCol_Text, xbox_green);

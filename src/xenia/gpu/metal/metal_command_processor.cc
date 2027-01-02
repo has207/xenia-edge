@@ -1607,6 +1607,7 @@ bool MetalCommandProcessor::SetupContext() {
     XELOGE("Failed to initialize Metal render target cache");
     return false;
   }
+  strip_merge_.SetRenderTargetCache(render_target_cache_.get());
 
   // Fallback for query segment normalization when no draw pinned a scale.
   zpd_draw_resolution_scale_x_ = texture_cache_->draw_resolution_scale_x();
@@ -1941,6 +1942,8 @@ void MetalCommandProcessor::ShutdownContext() {
 
   ShutdownQueryResources();
   zpd_visibility_pool_.reset();
+
+  strip_merge_.SetRenderTargetCache(nullptr);
 
   if (texture_cache_) {
     texture_cache_->Shutdown();
@@ -2818,9 +2821,6 @@ bool MetalCommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
             pixel_shader ? pixel_shader->writes_color_targets_on_every_path()
                          : 0,
             *vertex_shader, 0)) {
-      XELOGE(
-          "MetalCommandProcessor::IssueDraw - RenderTargetCache::Update "
-          "failed");
       return false;
     }
   }

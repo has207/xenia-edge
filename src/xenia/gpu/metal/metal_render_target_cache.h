@@ -120,9 +120,6 @@ class MetalRenderTargetCache final : public gpu::RenderTargetCache {
 
   bool IsGammaFormatHostStorageSeparate() const override;
 
-  // Check if the render target key uses a 64bpp format.
-  bool IsKey64bpp(RenderTargetKey key) const;
-
   void ClearCache() override;
   void BeginFrame() override;
 
@@ -236,6 +233,15 @@ class MetalRenderTargetCache final : public gpu::RenderTargetCache {
   bool CanReuseRenderTarget(const RenderTarget& render_target) const override;
   void RenderTargetReused(RenderTarget& render_target,
                           RenderTargetKey old_key) override;
+
+  bool BeginStripCopies() override;
+  void TransferAndClearRenderTargets(
+      uint32_t render_target_count, RenderTarget* const* render_targets,
+      const std::vector<Transfer>* transfers, const uint64_t* clear_values,
+      const Transfer::Rectangle* clear_rectangle) override {
+    PerformTransfersAndResolveClears(render_target_count, render_targets,
+                                     transfers, clear_values, clear_rectangle);
+  }
 
   bool IsHostDepthEncodingDifferent(
       xenos::DepthRenderTargetFormat format) const override;
@@ -593,7 +599,7 @@ class MetalRenderTargetCache final : public gpu::RenderTargetCache {
       RenderTargetKey source_key, RenderTargetKey dest_key,
       const RenderTargetKey* host_depth_source_key,
       bool host_depth_source_is_copy, bool stencil_bit,
-      uint32_t dest_color_rt_index) const;
+      uint32_t dest_color_rt_index, const Transfer::Strip& strip) const;
   bool BuildTransferRectanglePlans(
       RenderTargetKey dest_key, const std::vector<Transfer>& transfers,
       const Transfer::Rectangle* cutout, bool require_all_rectangles,

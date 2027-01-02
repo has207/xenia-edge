@@ -23,8 +23,8 @@
 DEFINE_bool(
     draw_tiled_frames_once, true,
     "Draw frames too big for the EDRAM once, instead of once for every strip "
-    "the game splits them into. Faster, but uses more video memory. Vulkan "
-    "only, and not used while recording a GPU trace.",
+    "the game splits them into. Faster, but uses more video memory. Not used "
+    "while recording a GPU trace.",
     "GPU");
 
 void SetDrawTiledFramesOnce(bool value) {
