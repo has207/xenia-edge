@@ -220,14 +220,15 @@ uint64_t GuestSpirvShaderCache::GetPixelShaderModification(
     modification.pixel.param_gen_enable = 0;
     modification.pixel.param_gen_interpolator = 0;
     modification.pixel.param_gen_point = 0;
-    // Filtered fetches of resolution-scaled 2D draws need the bounds of their
-    // coordinates.
+    // Point sampled fetches in rectangles need to know which texel to take at a
+    // boundary between two and filtered fetches of resolution-scaled 2D draws
+    // need the bounds of their coordinates.
     uint32_t bounds_interpolator;
     if ((geometry_shader == PipelineGeometryShader::kRectangleList ||
-         geometry_shader == PipelineGeometryShader::kQuadList ||
-         geometry_shader == PipelineGeometryShader::kSnappedTriangles) &&
-        (render_target_cache_.GetDrawScaleX() > 1 ||
-         render_target_cache_.GetDrawScaleY() > 1) &&
+         ((geometry_shader == PipelineGeometryShader::kQuadList ||
+           geometry_shader == PipelineGeometryShader::kSnappedTriangles) &&
+          (render_target_cache_.GetDrawScaleX() > 1 ||
+           render_target_cache_.GetDrawScaleY() > 1))) &&
         uint32_t(xe::bit_count(interpolator_mask)) <=
             translator_->features().max_bounds_interpolators &&
         xe::bit_scan_forward(

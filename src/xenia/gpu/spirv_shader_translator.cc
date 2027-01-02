@@ -3641,7 +3641,7 @@ void SpirvShaderTranslator::StartFragmentShaderBeforeMain() {
     for (uint32_t i = 0; i < 2; ++i) {
       spv::Id interpolator_bound = builder_->createVariable(
           spv::NoPrecision, spv::StorageClassInput, type_float4_,
-          i ? "xe_in_interpolator_max" : "xe_in_interpolator_min");
+          fmt::format("xe_in_interpolator_bound_{}", i).c_str());
       input_interpolator_bounds_[i] = interpolator_bound;
       builder_->addDecoration(interpolator_bound, spv::DecorationLocation,
                               int(input_location));
@@ -4267,8 +4267,11 @@ void SpirvShaderTranslator::StartFragmentShaderInMain() {
                   "xe_var_interpolator_guest_center_delta");
           builder_->createStore(guest_center_delta,
                                 var_main_interpolator_guest_center_deltas_[i]);
-          main_interpolators_unmodified_ |= UINT64_C(0b1111) << (i * 4);
         }
+      }
+      if (guest_center_fetch_coordinates ||
+          i == GetBoundsInterpolator(shader_modification)) {
+        main_interpolators_unmodified_ |= UINT64_C(0b1111) << (i * 4);
       }
     } else {
       interpolated_value = const_float4_0_;

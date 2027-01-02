@@ -688,7 +688,9 @@ class SpirvShaderTranslator : public ShaderTranslator {
   }
 
   // The interpolator the geometry shader passes the lowest and the highest
-  // values of in the primitive, or UINT32_MAX.
+  // values of in the primitive, or UINT32_MAX. The highest value of a component
+  // is first if point sampled fetches at it take the lower of two texels at the
+  // boundary between them, not the higher.
   static uint32_t GetBoundsInterpolator(Modification pixel_modification) {
     return !pixel_modification.pixel.param_gen_enable &&
                    pixel_modification.pixel.param_gen_interpolator
@@ -1436,8 +1438,8 @@ class SpirvShaderTranslator : public ShaderTranslator {
       input_interpolators_first_vertex_;
   spv::Id input_interpolators_equal_;
 
-  // PS, the lowest and the highest values (float4) of the interpolator from
-  // GetBoundsInterpolator in the primitive.
+  // PS, the bounds (float4) of the interpolator from GetBoundsInterpolator in
+  // the primitive, in the order described there.
   std::array<spv::Id, 2> input_interpolator_bounds_;
 
   // The specialization constant for each dword of TextureStateSpecialization,

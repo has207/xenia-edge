@@ -197,9 +197,10 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
         int(offsetof(SpirvShaderTranslator::SystemConstants,
                      point_screen_diameter_to_ndc_radius)));
   }
-  // For rectangles, quads and snapped triangles, the guest pixel mapping for
-  // snapping (see snap_to_guest_pixels).
+  // For rectangles, quads and snapped triangles, the NDC size of a guest pixel
+  // and the guest pixel mapping for snapping (see snap_to_guest_pixels).
   enum RectSnapConstant : uint32_t {
+    kRectSnapConstantScreenDiameterToNdcRadius,
     kRectSnapConstantNdcToGuestScale,
     kRectSnapConstantNdcToGuestOffset,
     kRectSnapConstantQuantization,
@@ -215,6 +216,9 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
       size_t offset;
     };
     const RectSnapMember rect_snap_members[kRectSnapConstantCount] = {
+        {type_float2, "point_screen_diameter_to_ndc_radius",
+         offsetof(SpirvShaderTranslator::SystemConstants,
+                  point_screen_diameter_to_ndc_radius)},
         {type_float2, "rect_snap_ndc_to_guest_scale",
          offsetof(SpirvShaderTranslator::SystemConstants,
                   rect_snap_ndc_to_guest_scale)},
@@ -381,7 +385,7 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
   }
 
   // The lowest and the highest values of an interpolator in the input
-  // primitive.
+  // primitive, or the highest first (see GetBoundsInterpolator).
   std::array<spv::Id, 2> out_interpolator_bounds = {};
   if (bounds_interpolator_location != UINT32_MAX) {
     assert_true(type == BuiltinGeometryShaderType::kRectangleList ||
@@ -391,7 +395,7 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
     for (uint32_t i = 0; i < 2; ++i) {
       out_interpolator_bounds[i] = builder.createVariable(
           spv::NoPrecision, spv::StorageClassOutput, type_float4,
-          i ? "xe_out_interpolator_max" : "xe_out_interpolator_min");
+          fmt::format("xe_out_interpolator_bound_{}", i).c_str());
       builder.addDecoration(out_interpolator_bounds[i], spv::DecorationLocation,
                             int(output_location));
       main_interface.push_back(out_interpolator_bounds[i]);
@@ -1041,6 +1045,7 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
   // Before snapping, which moves the vertices out of the image. The fourth
   // vertex of a screen-aligned rectangle is within the bounds of the others.
   if (bounds_interpolator_location != UINT32_MAX) {
+    spv::Id first_vertex_interpolator = spv::NoResult;
     for (uint32_t i = 0; i < input_primitive_vertex_count; ++i) {
       spv::Id vertex_interpolator =
           builder.createLoad(builder.createAccessChain(
@@ -1056,6 +1061,83 @@ std::vector<unsigned int> BuildGuestPrimitiveGeometryShaderSpirv(
                     vertex_interpolator)
               : vertex_interpolator;
       }
+      if (!i) {
+        first_vertex_interpolator = vertex_interpolator;
+      }
+    }
+    if (type == BuiltinGeometryShaderType::kRectangleList) {
+      // The Xenos truncates the weights of the vertices 1 and 2 of a rectangle
+      // and they're only exact if its area is a power of two. Otherwise, a
+      // component increasing from the vertex 0 is slightly below its exact
+      // value so at a boundary between two texels, it's in the lower one.
+      // The edges from the vertex 0 in 1/16 of a guest pixel, which the
+      // vertices are quantized to.
+      id_vector_temp.clear();
+      id_vector_temp.push_back(builder.makeIntConstant(
+          int32_t(kRectSnapConstantScreenDiameterToNdcRadius)));
+      spv::Id guest_pixel_ndc_radius = builder.createLoad(
+          builder.createAccessChain(spv::StorageClassUniform,
+                                    uniform_system_constants, id_vector_temp),
+          spv::NoPrecision);
+      uint_vector_temp.clear();
+      uint_vector_temp.push_back(0);
+      uint_vector_temp.push_back(1);
+      std::array<spv::Id, 3> ndc;
+      for (uint32_t i = 0; i < 3; ++i) {
+        spv::Id position =
+            load_vertex_position(builder.makeIntConstant(int32_t(i)));
+        ndc[i] = builder.createNoContractionBinOp(
+            spv::OpFDiv, type_float2,
+            builder.createRvalueSwizzle(spv::NoPrecision, type_float2, position,
+                                        uint_vector_temp),
+            builder.smearScalar(
+                spv::NoPrecision,
+                builder.createCompositeExtract(position, type_float, 3),
+                type_float2));
+      }
+      std::array<spv::Id, 2> edges;
+      for (uint32_t i = 0; i < 2; ++i) {
+        edges[i] = builder.createUnaryBuiltinCall(
+            type_float2, ext_inst_glsl_std_450, GLSLstd450RoundEven,
+            builder.createNoContractionBinOp(
+                spv::OpFDiv, type_float2,
+                builder.createNoContractionBinOp(
+                    spv::OpFMul, type_float2,
+                    builder.createNoContractionBinOp(spv::OpFSub, type_float2,
+                                                     ndc[1 + i], ndc[0]),
+                    builder.smearScalar(spv::NoPrecision,
+                                        builder.makeFloatConstant(8.0f),
+                                        type_float2)),
+                guest_pixel_ndc_radius));
+      }
+      std::array<spv::Id, 2> area_terms;
+      for (uint32_t i = 0; i < 2; ++i) {
+        area_terms[i] = builder.createNoContractionBinOp(
+            spv::OpFMul, type_float,
+            builder.createCompositeExtract(edges[0], type_float, i),
+            builder.createCompositeExtract(edges[1], type_float, i ^ 1));
+      }
+      spv::Id area = builder.createNoContractionBinOp(
+          spv::OpFSub, type_float, area_terms[0], area_terms[1]);
+      // No mantissa bits set in a power of two.
+      spv::Id is_truncated = builder.createBinOp(
+          spv::OpINotEqual, type_bool,
+          builder.createBinOp(
+              spv::OpBitwiseAnd, type_uint,
+              builder.createUnaryOp(spv::OpBitcast, type_uint, area),
+              builder.makeUintConstant((UINT32_C(1) << 23) - 1)),
+          builder.makeUintConstant(0));
+      spv::Id highest_first = builder.createBinOp(
+          spv::OpLogicalAnd, type_bool4,
+          builder.smearScalar(spv::NoPrecision, is_truncated, type_bool4),
+          builder.createBinOp(spv::OpFOrdEqual, type_bool4,
+                              first_vertex_interpolator,
+                              interpolator_bounds[0]));
+      interpolator_bounds = {
+          builder.createTriOp(spv::OpSelect, type_float4, highest_first,
+                              interpolator_bounds[1], interpolator_bounds[0]),
+          builder.createTriOp(spv::OpSelect, type_float4, highest_first,
+                              interpolator_bounds[0], interpolator_bounds[1])};
     }
   }
 

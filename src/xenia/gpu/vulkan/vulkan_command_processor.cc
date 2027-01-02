@@ -7092,12 +7092,8 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
     system_constants_.vertex_index_min_max[1] = tess_vmax;
   }
 
-  // Point size, and the NDC size of a guest pixel, which the line geometry
-  // shader also uses to expand resolution-scaled lines to 1 guest pixel wide.
-  if (vgt_draw_initiator.prim_type == xenos::PrimitiveType::kPointList ||
-      vgt_draw_initiator.prim_type == xenos::PrimitiveType::kLineList ||
-      vgt_draw_initiator.prim_type == xenos::PrimitiveType::kLineStrip ||
-      vgt_draw_initiator.prim_type == xenos::PrimitiveType::kLineLoop) {
+  // Point size.
+  if (vgt_draw_initiator.prim_type == xenos::PrimitiveType::kPointList) {
     auto pa_su_point_minmax = regs.Get<reg::PA_SU_POINT_MINMAX>();
     auto pa_su_point_size = regs.Get<reg::PA_SU_POINT_SIZE>();
     float point_vertex_diameter_min =
@@ -7120,6 +7116,15 @@ void VulkanCommandProcessor::UpdateSystemConstantValues(
     system_constants_.point_vertex_diameter_max = point_vertex_diameter_max;
     system_constants_.point_constant_diameter[0] = point_constant_diameter_x;
     system_constants_.point_constant_diameter[1] = point_constant_diameter_y;
+  }
+
+  // The NDC size of a guest pixel, for points, for expanding resolution-scaled
+  // lines to 1 guest pixel wide, and for the size of rectangles.
+  if (vgt_draw_initiator.prim_type == xenos::PrimitiveType::kPointList ||
+      vgt_draw_initiator.prim_type == xenos::PrimitiveType::kLineList ||
+      vgt_draw_initiator.prim_type == xenos::PrimitiveType::kLineStrip ||
+      vgt_draw_initiator.prim_type == xenos::PrimitiveType::kLineLoop ||
+      vgt_draw_initiator.prim_type == xenos::PrimitiveType::kRectangleList) {
     // 2 because 1 in the NDC is half of the viewport's axis, 0.5 for diameter
     // to radius conversion to avoid multiplying the per-vertex diameter by an
     // additional constant in the shader.
