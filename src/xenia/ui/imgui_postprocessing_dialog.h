@@ -47,6 +47,8 @@ class ImGuiPostProcessingDialog : public ImGuiGamepadDialog {
   void ShowNotification(const std::string& title,
                         const std::string& description);
 
+  void ApplySettings();
+
   // Setting change handlers
   void OnAntiAliasingChanged(int value);
   void OnResamplingChanged(int value);
@@ -65,6 +67,7 @@ class ImGuiPostProcessingDialog : public ImGuiGamepadDialog {
   int fsr_max_upsampling_passes_ = 5;
   float cas_additional_sharpness_ = 0.0f;
   bool dither_ = false;
+  bool unsaved_ = false;  // Saved to the config on close
 
   // Highlight positions for navigation
   int aa_highlight_ = 0;

@@ -33,6 +33,13 @@ class ImGuiGamepadDialog : public ImGuiDialog {
   ~ImGuiGamepadDialog() override;
 
  protected:
+  // Sliders that Left and Right also move while they're only focused, without
+  // being activated first.
+  static bool SliderInt(const char* label, int* value, int min, int max,
+                        const char* format = "%d");
+  static bool SliderFloat(const char* label, float* value, float min,
+                          float max);
+
   hid::InputSystem* input_system_;
   bool blocking_input_ = false;
 };

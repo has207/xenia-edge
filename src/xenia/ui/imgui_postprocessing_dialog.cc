@@ -10,8 +10,10 @@
 #include "xenia/ui/imgui_postprocessing_dialog.h"
 
 #include "third_party/imgui/imgui.h"
+#include "third_party/imgui/imgui_internal.h"
 #include "xenia/app/emulator_window.h"
 #include "xenia/base/cvar.h"
+#include "xenia/config.h"
 #include "xenia/emulator.h"
 #include "xenia/gpu/command_processor.h"
 #include "xenia/gpu/graphics_system.h"
@@ -41,6 +43,9 @@ ImGuiPostProcessingDialog::ImGuiPostProcessingDialog(
 }
 
 void ImGuiPostProcessingDialog::OnClose() {
+  if (unsaved_) {
+    config::SaveConfig();
+  }
   if (on_close_callback_) {
     on_close_callback_();
   }
@@ -92,6 +97,11 @@ void ImGuiPostProcessingDialog::ShowNotification(
   new HostNotificationWindow(imgui_drawer(), title, description, 0);
 }
 
+void ImGuiPostProcessingDialog::ApplySettings() {
+  emulator_window_->ApplyDisplayConfigForCvars();
+  unsaved_ = true;
+}
+
 void ImGuiPostProcessingDialog::OnAntiAliasingChanged(int value) {
   gpu::CommandProcessor::SwapPostEffect effect;
   const char* mode_name;
@@ -112,7 +122,7 @@ void ImGuiPostProcessingDialog::OnAntiAliasingChanged(int value) {
   }
 
   emulator_window_->UpdateAntiAliasingCvar(effect);
-  emulator_window_->ApplyDisplayConfigForCvars();
+  ApplySettings();
   ShowNotification("Anti-Aliasing", mode_name);
 }
 
@@ -136,29 +146,29 @@ void ImGuiPostProcessingDialog::OnResamplingChanged(int value) {
   }
 
   emulator_window_->UpdateScalingAndSharpeningCvar(effect);
-  emulator_window_->ApplyDisplayConfigForCvars();
+  ApplySettings();
   ShowNotification("Resampling", mode_name);
 }
 
 void ImGuiPostProcessingDialog::OnFsrSharpnessChanged(float value) {
   emulator_window_->UpdateFsrSharpnessCvar(value);
-  emulator_window_->ApplyDisplayConfigForCvars();
+  ApplySettings();
 }
 
 void ImGuiPostProcessingDialog::OnFsrMaxUpsamplingPassesChanged(int value) {
   emulator_window_->UpdateFsrMaxUpsamplingPassesCvar(
       static_cast<uint32_t>(value));
-  emulator_window_->ApplyDisplayConfigForCvars();
+  ApplySettings();
 }
 
 void ImGuiPostProcessingDialog::OnCasSharpnessChanged(float value) {
   emulator_window_->UpdateCasSharpnessCvar(value);
-  emulator_window_->ApplyDisplayConfigForCvars();
+  ApplySettings();
 }
 
 void ImGuiPostProcessingDialog::OnDitherChanged(bool value) {
   emulator_window_->UpdateDitherCvar(value);
-  emulator_window_->ApplyDisplayConfigForCvars();
+  ApplySettings();
   ShowNotification("Dithering", value ? "Enabled" : "Disabled");
 }
 
@@ -196,6 +206,8 @@ void ImGuiPostProcessingDialog::OnDraw(ImGuiIO& io) {
                        ImGuiWindowFlags_NoCollapse)) {
     // Handle keyboard escape or gamepad B/Back
     if (ImGui::IsKeyPressed(ImGuiKey_Escape) || ShouldCloseFromGamepad()) {
+      // They would also cancel an active slider, which restores its old value.
+      ImGui::ClearActiveID();
       Close();
     }
 
@@ -279,11 +291,9 @@ void ImGuiPostProcessingDialog::OnDraw(ImGuiIO& io) {
       ImGui::Indent(10);
       ImGui::Text("FSR Sharpness Reduction");
       ImGui::SetNextItemWidth(200);
-      if (ImGui::SliderFloat("##fsr_sharpness", &fsr_sharpness_, 0.0f, 2.0f,
-                             "%.2f")) {
+      if (SliderFloat("##fsr_sharpness", &fsr_sharpness_, 0.0f, 2.0f)) {
         OnFsrSharpnessChanged(fsr_sharpness_);
       }
-      ImGui::SameLine();
       if (ImGui::Button("Reset##fsr_sharp")) {
         fsr_sharpness_ =
             Presenter::GuestOutputPaintConfig::kFsrSharpnessReductionDefault;
@@ -292,12 +302,11 @@ void ImGuiPostProcessingDialog::OnDraw(ImGuiIO& io) {
 
       ImGui::Text("FSR Max Upsampling Passes");
       ImGui::SetNextItemWidth(200);
-      if (ImGui::SliderInt(
+      if (SliderInt(
               "##fsr_passes", &fsr_max_upsampling_passes_, 1,
               Presenter::GuestOutputPaintConfig::kFsrMaxUpscalingPassesMax)) {
         OnFsrMaxUpsamplingPassesChanged(fsr_max_upsampling_passes_);
       }
-      ImGui::SameLine();
       if (ImGui::Button("Reset##fsr_passes")) {
         fsr_max_upsampling_passes_ =
             Presenter::GuestOutputPaintConfig::kFsrMaxUpscalingPassesMax;
@@ -313,11 +322,10 @@ void ImGuiPostProcessingDialog::OnDraw(ImGuiIO& io) {
       ImGui::Indent(10);
       ImGui::Text("CAS Additional Sharpness");
       ImGui::SetNextItemWidth(200);
-      if (ImGui::SliderFloat("##cas_sharpness", &cas_additional_sharpness_,
-                             0.0f, 1.0f, "%.2f")) {
+      if (SliderFloat("##cas_sharpness", &cas_additional_sharpness_, 0.0f,
+                      1.0f)) {
         OnCasSharpnessChanged(cas_additional_sharpness_);
       }
-      ImGui::SameLine();
       if (ImGui::Button("Reset##cas_sharp")) {
         cas_additional_sharpness_ =
             Presenter::GuestOutputPaintConfig::kCasAdditionalSharpnessDefault;

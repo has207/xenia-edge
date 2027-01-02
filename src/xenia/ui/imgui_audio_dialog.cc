@@ -12,6 +12,7 @@
 #include <algorithm>
 
 #include "third_party/imgui/imgui.h"
+#include "third_party/imgui/imgui_internal.h"
 #include "xenia/apu/apu_flags.h"
 #include "xenia/config.h"
 
@@ -27,6 +28,9 @@ ImGuiAudioDialog::ImGuiAudioDialog(ImGuiDrawer* drawer,
 }
 
 void ImGuiAudioDialog::OnClose() {
+  if (unsaved_) {
+    config::SaveConfig();
+  }
   if (on_close_callback_) {
     on_close_callback_();
   }
@@ -69,8 +73,14 @@ void ImGuiAudioDialog::OnDraw(ImGuiIO& io) {
                    ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoMove |
                        ImGuiWindowFlags_NoCollapse |
                        ImGuiWindowFlags_NoScrollbar)) {
+    if (ImGui::IsWindowAppearing()) {
+      ImGui::SetNavCursorVisible(true);
+    }
+
     // Handle keyboard escape or gamepad B/Back
     if (ImGui::IsKeyPressed(ImGuiKey_Escape) || ShouldCloseFromGamepad()) {
+      // They would also cancel an active slider, which restores its old value.
+      ImGui::ClearActiveID();
       Close();
     }
 
@@ -79,14 +89,15 @@ void ImGuiAudioDialog::OnDraw(ImGuiIO& io) {
     // Master volume.
     ImGui::Text("Volume");
     ImGui::SetNextItemWidth(-1);  // Use full available width
-    if (ImGui::SliderInt("##volume", &volume_percent_, 0, 100, "%d%%",
-                         ImGuiSliderFlags_None)) {
+    if (SliderInt("##volume", &volume_percent_, 0, 100, "%d%%")) {
       apu::SetVolumePersistent(static_cast<uint32_t>(volume_percent_));
       changed = true;
+      unsaved_ = true;
     }
     // Save on slider release; saving every drag tick would spam disk writes.
     if (ImGui::IsItemDeactivatedAfterEdit()) {
       config::SaveConfig();
+      unsaved_ = false;
     }
     // Reflect external changes when the user isn't dragging the slider.
     if (!ImGui::IsItemActive()) {
@@ -101,13 +112,15 @@ void ImGuiAudioDialog::OnDraw(ImGuiIO& io) {
     // Other players in voice chat, on the headset output.
     ImGui::Text("Voice Chat");
     ImGui::SetNextItemWidth(-1);
-    if (ImGui::SliderInt("##headset_volume", &headset_volume_percent_, 0, 100,
-                         "%d%%", ImGuiSliderFlags_None)) {
+    if (SliderInt("##headset_volume", &headset_volume_percent_, 0, 100,
+                  "%d%%")) {
       apu::SetHeadsetVolumePersistent(
           static_cast<uint32_t>(headset_volume_percent_));
+      unsaved_ = true;
     }
     if (ImGui::IsItemDeactivatedAfterEdit()) {
       config::SaveConfig();
+      unsaved_ = false;
     }
     if (!ImGui::IsItemActive()) {
       headset_volume_percent_ =

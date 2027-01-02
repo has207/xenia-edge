@@ -18,7 +18,7 @@ namespace xe {
 namespace ui {
 
 // In-game master volume slider. Adjusts the live "volume" cvar; the new value
-// is written back to the config on slider release.
+// is written back to the config on slider release and when the dialog closes.
 class ImGuiAudioDialog : public ImGuiGamepadDialog {
  public:
   ImGuiAudioDialog(ImGuiDrawer* drawer, hid::InputSystem* input_system);
@@ -43,6 +43,7 @@ class ImGuiAudioDialog : public ImGuiGamepadDialog {
   std::function<void()> on_change_callback_;
   int volume_percent_ = 100;  // 0-100 for slider display
   int headset_volume_percent_ = 100;
+  bool unsaved_ = false;
 };
 
 }  // namespace ui
