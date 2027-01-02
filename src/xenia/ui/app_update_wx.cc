@@ -13,7 +13,6 @@
 #include <chrono>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 #include <system_error>
 #include <vector>
@@ -63,9 +62,7 @@ std::filesystem::path InstallTarget() {
                     .parent_path();
   return bundle.extension() == ".app" ? bundle : std::filesystem::path();
 #else
-  const char* appimage = std::getenv("APPIMAGE");
-  return appimage && *appimage ? std::filesystem::path(appimage)
-                               : std::filesystem::path();
+  return xe::filesystem::GetAppImagePath();
 #endif
 }
 

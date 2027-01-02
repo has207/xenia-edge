@@ -22,6 +22,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <cstdlib>
 #include <cstring>
 #if XE_PLATFORM_MAC
 #include <limits.h>
@@ -70,13 +71,37 @@ std::filesystem::path GetExecutablePath() {
 }
 
 std::filesystem::path GetExecutableFolder() {
-  // When running from an AppImage use the AppImage directory instead of
-  // the temporary mount point
-  if (const char* appimage_path = std::getenv("APPIMAGE")) {
-    return std::filesystem::path(appimage_path).parent_path();
+#if XE_PLATFORM_LINUX
+  // The executable itself is in a temporary read-only mount.
+  const auto appimage_path = GetAppImagePath();
+  if (!appimage_path.empty()) {
+    return appimage_path.parent_path();
   }
+#endif
   return GetExecutablePath().parent_path();
 }
+
+#if XE_PLATFORM_LINUX
+std::filesystem::path GetAppImagePath() {
+  const char* appimage = std::getenv("APPIMAGE");
+  const char* appdir = std::getenv("APPDIR");
+  if (!appimage || appimage[0] != '/' || !appdir || appdir[0] != '/') {
+    return {};
+  }
+  // Anything another AppImage starts inherits its variables, so the mount has
+  // to hold this executable.
+  std::error_code ec;
+  const auto mount = std::filesystem::canonical(appdir, ec);
+  if (ec) {
+    return {};
+  }
+  const auto relative = GetExecutablePath().lexically_relative(mount);
+  if (relative.empty() || *relative.begin() == "..") {
+    return {};
+  }
+  return appimage;
+}
+#endif
 
 std::filesystem::path GetUserFolder() {
   // get preferred data home

@@ -7,8 +7,10 @@
  ******************************************************************************
  */
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <random>
 #include <string>
 #include <vector>
@@ -68,6 +70,34 @@ const FileInfo* Find(const std::vector<FileInfo>& infos,
   return nullptr;
 }
 
+#if XE_PLATFORM_LINUX
+class ScopedEnv {
+ public:
+  ScopedEnv(const char* name, const char* value) : name_(name) {
+    if (const char* old_value = std::getenv(name)) {
+      old_value_ = old_value;
+    }
+    if (value) {
+      setenv(name, value, 1);
+    } else {
+      unsetenv(name);
+    }
+  }
+
+  ~ScopedEnv() {
+    if (old_value_) {
+      setenv(name_, old_value_->c_str(), 1);
+    } else {
+      unsetenv(name_);
+    }
+  }
+
+ private:
+  const char* name_;
+  std::optional<std::string> old_value_;
+};
+#endif  // XE_PLATFORM_LINUX
+
 }  // namespace
 
 TEST_CASE("List Files", "[filesystem]") {
@@ -124,5 +154,45 @@ TEST_CASE("List Files", "[filesystem]") {
   }
 #endif  // !XE_PLATFORM_WIN32
 }
+
+#if XE_PLATFORM_LINUX
+TEST_CASE("Executable folder of an AppImage", "[filesystem]") {
+  const auto executable_folder =
+      xe::filesystem::GetExecutablePath().parent_path();
+  const auto mount = executable_folder.parent_path();
+  const char* const appimage = "/home/user/games/xenia_edge.AppImage";
+
+  SECTION("not an AppImage gives the executable folder") {
+    ScopedEnv appdir_env("APPDIR", nullptr);
+    ScopedEnv appimage_env("APPIMAGE", nullptr);
+    REQUIRE(xe::filesystem::GetAppImagePath().empty());
+    REQUIRE(xe::filesystem::GetExecutableFolder() == executable_folder);
+  }
+
+  SECTION("a mounted AppImage gives the folder of the .AppImage") {
+    ScopedEnv appdir_env("APPDIR", mount.c_str());
+    ScopedEnv appimage_env("APPIMAGE", appimage);
+    REQUIRE(xe::filesystem::GetAppImagePath() == appimage);
+    REQUIRE(xe::filesystem::GetExecutableFolder() == "/home/user/games");
+  }
+
+  SECTION("a mount reached through a symlink is the same mount") {
+    ScratchDir scratch;
+    const auto link = scratch.path() / "mount";
+    std::filesystem::create_directory_symlink(mount, link);
+    ScopedEnv appdir_env("APPDIR", link.c_str());
+    ScopedEnv appimage_env("APPIMAGE", appimage);
+    REQUIRE(xe::filesystem::GetAppImagePath() == appimage);
+  }
+
+  SECTION("variables inherited from another AppImage are ignored") {
+    ScratchDir other_mount;
+    ScopedEnv appdir_env("APPDIR", other_mount.path().c_str());
+    ScopedEnv appimage_env("APPIMAGE", "/home/user/other.AppImage");
+    REQUIRE(xe::filesystem::GetAppImagePath().empty());
+    REQUIRE(xe::filesystem::GetExecutableFolder() == executable_folder);
+  }
+}
+#endif  // XE_PLATFORM_LINUX
 
 }  // namespace xe::base::test

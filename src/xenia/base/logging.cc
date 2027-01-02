@@ -546,16 +546,24 @@ void InitializeLogging(const std::string_view app_name) {
   }
 #else
   {
-    std::filesystem::path log_path;
+    const bool truncate = !cvars::log_append;
+    FILE* log_file;
     if (cvars::log_file.empty()) {
-      log_path = xe::filesystem::GetExecutableFolder() /
-                 fmt::format("{}.log", app_name);
+      const auto file_name = fmt::format("{}.log", app_name);
+      log_file = OpenLogFile(xe::filesystem::GetExecutableFolder() / file_name,
+                             truncate);
+      if (!log_file) {
+        // The executable's folder may be read-only.
+        const auto user_folder = xe::filesystem::GetUserFolder() / "Xenia";
+        if (!xe::filesystem::CreateFolder(user_folder)) {
+          log_file = OpenLogFile(user_folder / file_name, truncate);
+        }
+      }
     } else {
       xe::filesystem::CreateParentFolder(cvars::log_file);
-      log_path = cvars::log_file;
+      log_file = OpenLogFile(cvars::log_file, truncate);
     }
-    logger_->AddLogSink(std::make_unique<FileLogSink>(
-        OpenLogFile(log_path, !cvars::log_append), true));
+    logger_->AddLogSink(std::make_unique<FileLogSink>(log_file, true));
   }
 
   if (cvars::log_to_stdout || xe::IsUnattended()) {

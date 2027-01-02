@@ -41,8 +41,15 @@ namespace filesystem {
 // Get executable path.
 std::filesystem::path GetExecutablePath();
 
-// Get executable folder.
+// Get executable folder. For an AppImage this is the folder that holds the
+// .AppImage file.
 std::filesystem::path GetExecutableFolder();
+
+#if XE_PLATFORM_LINUX
+// Get the .AppImage file this runs from, or an empty path if it doesn't run
+// from one.
+std::filesystem::path GetAppImagePath();
+#endif
 
 // Get user folder.
 std::filesystem::path GetUserFolder();

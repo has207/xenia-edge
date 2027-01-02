@@ -22,6 +22,7 @@ import subprocess
 import sys
 import stat
 import tarfile
+from time import monotonic
 import urllib.request
 import zipfile
 import enum
@@ -743,7 +744,7 @@ def is_amd64():
     return normalize_target_arch(platform.machine()) in ("x64", "x86_64", "amd64", "x86")
 
 def is_arm():
-    return normalize_target_arch(platform.machine()) in ("x64", "x86_64", "amd64", "x86")
+    return normalize_target_arch(platform.machine()) == "arm64"
 
 def get_build_dir(target_arch=None):
     """Returns the Ninja build directory for the given target architecture.
@@ -1283,6 +1284,18 @@ class BaseBuildCommand(Command):
         return result
 
 
+def format_duration(seconds):
+    """Formats a duration as e.g. "1h 02m 05s", "2m 05s" or "5.3s".
+    """
+    if seconds < 60:
+        return f"{seconds:.1f}s"
+    minutes, seconds = divmod(int(seconds), 60)
+    hours, minutes = divmod(minutes, 60)
+    if hours:
+        return f"{hours}h {minutes:02}m {seconds:02}s"
+    return f"{minutes}m {seconds:02}s"
+
+
 class BuildCommand(BaseBuildCommand):
     """'build' command.
     """
@@ -1296,7 +1309,9 @@ class BuildCommand(BaseBuildCommand):
 
     def execute(self, args, pass_args, cwd):
         print(f"Building {args['config']}...\n")
+        start_time = monotonic()
         result = super(BuildCommand, self).execute(args, pass_args, cwd)
+        print(f"\nBuild took {format_duration(monotonic() - start_time)}")
         print_status(ResultStatus.SUCCESS if not result else ResultStatus.FAILURE)
         return result
 
@@ -1936,7 +1951,16 @@ class DevenvCommand(Command):
             print_error("cmake configured successfully but no .sln/.slnx was produced")
             return 1
         print(f"\n- launching devenv on {sln_path}...")
-        shell_call(["devenv", sln_path])
+        try:
+            # Detached, so xb doesn't wait for the IDE to exit.
+            subprocess.Popen(
+                ["devenv", sln_path],
+                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+                creationflags=subprocess.DETACHED_PROCESS)
+        except OSError as e:
+            print_error(f"Failed to launch devenv: {e}")
+            return 1
         return 0
 
 
