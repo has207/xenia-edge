@@ -1172,10 +1172,12 @@ dword_result_t MmMapIoSpace_entry(dword_t unk0, lpvoid_t src_address,
 }
 DECLARE_XBOXKRNL_EXPORT1(MmMapIoSpace, kMemory, kImplemented);
 
+constexpr uint32_t kPoolBlockUnit = 32;
+
 struct X_POOL_ALLOC_HEADER {
   uint8_t unk_0;
-  uint8_t unk_1;
-  uint8_t unk_2;  // set this to 170
+  uint8_t block_size;  // in kPoolBlockUnit, with the header
+  uint8_t unk_2;       // set this to 170
   uint8_t unk_3;
   xe::be<uint32_t> tag;
 };
@@ -1189,6 +1191,8 @@ uint32_t xeAllocatePoolTypeWithTag(PPCContext* context, uint32_t size,
         kernel_state()->memory()->SystemHeapAlloc(adjusted_size, 64);
 
     auto result_ptr = context->TranslateVirtual<X_POOL_ALLOC_HEADER*>(addr);
+    result_ptr->block_size = static_cast<uint8_t>(
+        xe::round_up(adjusted_size, kPoolBlockUnit) / kPoolBlockUnit);
     result_ptr->unk_2 = 170;
     result_ptr->tag = tag;
 
