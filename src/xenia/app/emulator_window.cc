@@ -1984,9 +1984,9 @@ void EmulatorWindow::OnKeyDown(ui::KeyEvent& e) {
     } break;
 
     case ui::VirtualKey::kEscape: {
-      // In game Esc toggles the context menu, which offers leaving fullscreen.
-      // Other open dialogs keep Esc to cancel.
-      if (emulator_->is_title_open()) {
+      // In game and while one loads, Esc toggles the context menu, which offers
+      // leaving fullscreen. Other open dialogs keep Esc to cancel.
+      if (target_pending_launch_ || emulator_->is_title_open()) {
         if (!context_menu_ && HasOpenDialogs()) {
           return;
         }
