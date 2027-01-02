@@ -570,7 +570,7 @@ std::span<const uint8_t> UserTracker::GetAchievementIcon(
 
 void UserTracker::AddProperty(const uint64_t xuid, const Property* property) {
   auto user = kernel_state()->xam_state()->GetUserProfile(xuid);
-  if (!user) {
+  if (!user || !spa_data_) {
     return;
   }
 

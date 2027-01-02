@@ -40,9 +40,16 @@ std::filesystem::path to_path(const std::u16string_view source) {
 namespace filesystem {
 
 std::filesystem::path GetExecutablePath() {
-  wchar_t buffer[MAX_PATH];
-  DWORD len = GetModuleFileNameW(nullptr, buffer, MAX_PATH);
-  return len > 0 ? std::filesystem::path(buffer) : std::filesystem::path();
+  std::wstring path(MAX_PATH, L'\0');
+  while (true) {
+    const DWORD length =
+        GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
+    if (length < path.size()) {
+      path.resize(length);
+      return path;
+    }
+    path.resize(path.size() * 2);
+  }
 }
 
 std::filesystem::path GetExecutableFolder() {

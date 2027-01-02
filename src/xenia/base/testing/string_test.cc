@@ -49,4 +49,9 @@ TEST_CASE("Windows-1252 Round Trip", "[string]") {
   REQUIRE(utf8_to_win1252(win1252_to_utf8(all)) == all);
 }
 
+TEST_CASE("Ensure UTF-8", "[string]") {
+  REQUIRE(ensure_utf8("caf\xC3\xA9") == "caf\xC3\xA9");
+  REQUIRE(ensure_utf8("caf\xE9") == "caf\xC3\xA9");
+}
+
 }  // namespace xe::base::test

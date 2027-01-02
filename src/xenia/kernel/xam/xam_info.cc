@@ -17,6 +17,7 @@
 #include "xenia/base/cvar.h"
 #include "xenia/base/filesystem.h"
 #include "xenia/base/logging.h"
+#include "xenia/base/string.h"
 #include "xenia/base/string_util.h"
 #include "xenia/base/threading.h"
 #include "xenia/base/utf8.h"
@@ -765,6 +766,7 @@ void LaunchTitle(std::string path, std::string_view d_drive_path,
 
   auto& loader_data = xam->loader_data();
   loader_data.launch_flags = flags;
+  path = xe::ensure_utf8(path);
 
   // Flag 4 exits to the dashboard for a path rooted at a device. Flag 2 boots
   // the disc in the tray in place of the path, and exits to the dashboard too
@@ -805,7 +807,7 @@ void LaunchTitle(std::string path, std::string_view d_drive_path,
 
     std::filesystem::path host_path = loader_data.host_path;
     std::string package_path = loader_data.package_path;
-    std::string launch_path = xe::path_to_utf8(path);
+    std::string launch_path = path;
 
     XELOGI(
         "XamLoaderLaunchTitle: original host_path={}, package_path={}, "
@@ -837,7 +839,7 @@ void LaunchTitle(std::string path, std::string_view d_drive_path,
       }
     } else if (host_path.extension() == ".xex") {
       host_path.remove_filename();
-      host_path = ResolveHostFileName(host_path / launch_path);
+      host_path = ResolveHostFileName(host_path / xe::to_path(launch_path));
       launch_path = "";
     }
 

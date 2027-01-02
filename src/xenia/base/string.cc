@@ -122,4 +122,11 @@ std::string win1252_to_utf8(const std::string_view source) {
   return result;
 }
 
+std::string ensure_utf8(const std::string_view source) {
+  if (utfcpp::is_valid(source.cbegin(), source.cend())) {
+    return std::string(source);
+  }
+  return win1252_to_utf8(source);
+}
+
 }  // namespace xe

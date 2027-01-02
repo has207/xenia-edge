@@ -407,31 +407,6 @@ class CodeCacheBase : public CodeCache {
     }
   }
 
-  // CRTP hook invoked from PlaceGuestCode after a new function is written.
-  void UpdateIndirection(uint32_t guest_address, void* code_execute_address) {
-    if (guest_address < kIndirectionTableBase) {
-      return;
-    }
-    const uint64_t guest_delta = guest_address - kIndirectionTableBase;
-    const uint64_t slot_offset = (guest_delta / 4) * 4;
-    if (slot_offset + 4 > kIndirectionTableSize) {
-      return;
-    }
-    if (!CommitIndirectionChunks(slot_offset, 4)) {
-      return;
-    }
-    uint32_t* slot =
-        reinterpret_cast<uint32_t*>(indirection_table_base_ + slot_offset);
-    const uint64_t host_address =
-        reinterpret_cast<uint64_t>(code_execute_address);
-    if (encoded_indirection_) {
-      *slot = EncodeIndirectionTarget(host_address);
-    } else {
-      assert_zero(host_address & 0xFFFFFFFF00000000ull);
-      *slot = static_cast<uint32_t>(host_address);
-    }
-  }
-
   void CommitExecutableRange(uint32_t guest_low, uint32_t guest_high) {
     if (!indirection_table_base_) {
       return;
@@ -601,10 +576,8 @@ class CodeCacheBase : public CodeCache {
     self().OnCodePlaced(guest_address, function_info, code_execute_address,
                         func_info.code_size.total);
 
-    // Fix up indirection table.
-    if (guest_address && indirection_table_base_) {
-      UpdateIndirection(guest_address, code_execute_address);
-    }
+    // The assembler adds the indirection once the code is relocated. Other
+    // threads can run the code as soon as it's there.
   }
 
   GuestFunction* LookupFunction(uint64_t host_pc) override {

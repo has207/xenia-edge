@@ -110,7 +110,7 @@ class ObjectTable {
   ObjectTableEntry* host_table_ = nullptr;
   uint32_t last_free_entry_ = 0;
   uint32_t last_free_host_entry_ = 0;
-  std::unordered_map<string_key_case, X_HANDLE> name_table_;
+  std::unordered_map<string_key_insensitive, X_HANDLE> name_table_;
   std::unordered_map<uint32_t, XObject*> allocated_bodies_;
 };
 
