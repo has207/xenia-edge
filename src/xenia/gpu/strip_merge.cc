@@ -778,7 +778,11 @@ bool StripMerge::BeginMerging() {
     strip_.width = std::max(strip_.width, place.width);
     strip_.height = std::max(strip_.height, place.height);
   }
-  return render_target_cache_->BeginStripMerge(places);
+  const Strip& strip = strips_[xe::tzcnt(packet_strips_)];
+  return render_target_cache_->BeginStripMerge(
+      places, {GetRegister(strip, XE_GPU_REG_RB_SURFACE_INFO),
+               GetRegister(strip, XE_GPU_REG_RB_COLOR_INFO),
+               GetRegister(strip, XE_GPU_REG_RB_DEPTH_INFO)});
 }
 
 bool StripMerge::AreAlike(bool is_resolve) {

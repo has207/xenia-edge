@@ -22,14 +22,25 @@ uint32_t RenderTargetCache::GetSurfacePitch() const {
 }
 
 bool RenderTargetCache::BeginStripMerge(
-    const std::vector<StripMerge::Rectangle>& strips) {
+    const std::vector<StripMerge::Rectangle>& strips,
+    const StripMerge::Surfaces& surfaces) {
+  auto begin_pass = [&](StripLayout& layout) {
+    strip_layout_ = &layout;
+    layout.transfers.assign(strips.size(), {});
+    const auto [it, is_new] = layout.ownership_ranges.try_emplace(
+        surfaces, strips.size(), ownership_ranges_);
+    strip_ownership_ranges_ = &it->second;
+    if (is_new) {
+      // Draw the later strips once to learn what they start with.
+      strip_merge_->RunLaterStrips();
+    }
+    return true;
+  };
   auto layout_it = std::find_if(
       strip_layouts_.begin(), strip_layouts_.end(),
       [&](const StripLayout& layout) { return layout.strips == strips; });
   if (layout_it != strip_layouts_.end()) {
-    strip_layout_ = &*layout_it;
-    strip_layout_->transfers.assign(strips.size(), {});
-    return true;
+    return begin_pass(*layout_it);
   }
   StripLayout layout;
   layout.strips = strips;
@@ -50,18 +61,13 @@ bool RenderTargetCache::BeginStripMerge(
       layout.height * draw_resolution_scale_y() > GetMaxRenderTargetHeight()) {
     return false;
   }
-  layout.ownership_ranges.resize(strips.size(), ownership_ranges_);
-  layout.transfers.resize(strips.size());
-  strip_layouts_.push_back(std::move(layout));
-  strip_layout_ = &strip_layouts_.back();
-  return true;
+  return begin_pass(strip_layouts_.emplace_back(std::move(layout)));
 }
 
 void RenderTargetCache::SelectStrip(uint32_t strip) {
   if (strip_layout_ && strip != selected_strip_) {
-    std::swap(ownership_ranges_,
-              strip_layout_->ownership_ranges[selected_strip_]);
-    std::swap(ownership_ranges_, strip_layout_->ownership_ranges[strip]);
+    std::swap(ownership_ranges_, (*strip_ownership_ranges_)[selected_strip_]);
+    std::swap(ownership_ranges_, (*strip_ownership_ranges_)[strip]);
     selected_strip_ = strip;
   }
 }
@@ -92,9 +98,8 @@ void RenderTargetCache::EndStripMerge(uint32_t strip, bool has_failed) {
   // The last strip often relies on the clear done by the one before.
   if (!strip_clears_.empty() || !last_strip_clears_.empty()) {
     const size_t last = strip_layout_->strips.size() - 1;
-    strip_layout_->ownership_ranges[last] =
-        last > 1 ? strip_layout_->ownership_ranges[last - 1]
-                 : ownership_ranges_;
+    (*strip_ownership_ranges_)[last] =
+        last > 1 ? (*strip_ownership_ranges_)[last - 1] : ownership_ranges_;
   }
   // The EDRAM has the last strip now, not the cleared first one.
   for (auto& range_pair : ownership_ranges_) {

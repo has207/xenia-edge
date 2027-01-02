@@ -52,6 +52,9 @@ class StripMerge {
     bool operator==(const Rectangle& other) const = default;
   };
 
+  // RB_SURFACE_INFO, RB_COLOR_INFO and RB_DEPTH_INFO.
+  using Surfaces = std::array<uint32_t, 3>;
+
   StripMerge(CommandProcessor& command_processor, RegisterFile& register_file)
       : command_processor_(command_processor), register_file_(register_file) {}
 

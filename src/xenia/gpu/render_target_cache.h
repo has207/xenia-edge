@@ -155,8 +155,10 @@ class RenderTargetCache {
   // For StripMerge. While strips are merged, draws go to images as big as the
   // frame, and resolves read each strip from there.
   void SetStripMerge(StripMerge* strip_merge) { strip_merge_ = strip_merge; }
-  // Returns false if the frame is too big for an image.
-  bool BeginStripMerge(const std::vector<StripMerge::Rectangle>& strips);
+  // The surfaces are those of the first draw. Returns false if the frame is too
+  // big for an image.
+  bool BeginStripMerge(const std::vector<StripMerge::Rectangle>& strips,
+                       const StripMerge::Surfaces& surfaces);
   void EndStripMerge(uint32_t strip, bool has_failed = false);
   // Uses the EDRAM as this strip has it.
   void SelectStrip(uint32_t strip);
@@ -1007,6 +1009,9 @@ class RenderTargetCache {
                                 : EdramContents::Written();
     }
   };
+  // By strip. What the later ones start with is from the last such pass. That
+  // of the selected strip is in ownership_ranges_.
+  using StripOwnershipRanges = std::vector<std::map<uint32_t, OwnershipRange>>;
   struct StripLayout {
     std::vector<StripMerge::Rectangle> strips;
     // Of the biggest strip.
@@ -1018,9 +1023,9 @@ class RenderTargetCache {
     uint32_t frame_height = 0;
     std::unordered_map<RenderTargetKey, StripImage, RenderTargetKey::Hasher>
         images;
-    // By strip. What the later ones start with is from the last pass. That of
-    // the selected strip is in ownership_ranges_.
-    std::vector<std::map<uint32_t, OwnershipRange>> ownership_ranges;
+    // By the surfaces that passes begin with, as a frame may have several
+    // passes with the same strips.
+    std::map<StripMerge::Surfaces, StripOwnershipRanges> ownership_ranges;
     std::vector<
         std::array<std::vector<Transfer>, 1 + xenos::kMaxColorRenderTargets>>
         transfers;
@@ -1210,6 +1215,8 @@ class RenderTargetCache {
       delayed_loads_;
   // Null when not merging.
   StripLayout* strip_layout_ = nullptr;
+  // Those of the current pass in the layout.
+  StripOwnershipRanges* strip_ownership_ranges_ = nullptr;
   uint32_t selected_strip_ = 0;
   std::vector<StripClear> strip_clears_;
   // Those of the strip before the last, for the last one.
