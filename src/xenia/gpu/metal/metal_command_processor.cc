@@ -2836,7 +2836,7 @@ bool MetalCommandProcessor::IssueDraw(xenos::PrimitiveType primitive_type,
 }
 
 bool MetalCommandProcessor::RequestDrawSharedMemoryRanges(
-    const Shader& vertex_shader,
+    const Shader& vertex_shader, const Shader* pixel_shader,
     Shader::HostVertexShaderType host_vertex_shader_type,
     const RegisterFile& regs) {
   SCOPE_profile_cpu_f("gpu");
@@ -2847,12 +2847,27 @@ bool MetalCommandProcessor::RequestDrawSharedMemoryRanges(
       vertex_shader.constant_register_map();
   for (uint32_t i = 0; i < xe::countof(constant_map_vertex.vertex_fetch_bitmap);
        ++i) {
-    uint32_t vfetch_bits_remaining = constant_map_vertex.vertex_fetch_bitmap[i];
+    const uint32_t vfetch_bits_vertex =
+        constant_map_vertex.vertex_fetch_bitmap[i];
+    // Pixel shaders fetch vertices too, at indices they compute, so the buffers
+    // they read are requested whole.
+    const uint32_t vfetch_bits_pixel =
+        pixel_shader
+            ? pixel_shader->constant_register_map().vertex_fetch_bitmap[i]
+            : 0;
+    uint32_t vfetch_bits_remaining = vfetch_bits_vertex | vfetch_bits_pixel;
     uint32_t j;
     while (xe::bit_scan_forward(vfetch_bits_remaining, &j)) {
-      vfetch_bits_remaining &= ~(uint32_t(1) << j);
+      const uint32_t vfetch_bit = uint32_t(1) << j;
+      vfetch_bits_remaining &= ~vfetch_bit;
       uint32_t vfetch_index = i * 32 + j;
       xenos::xe_gpu_vertex_fetch_t vfetch = regs.GetVertexFetch(vfetch_index);
+      // A fetch constant only the pixel shader uses may be left stale for a
+      // fetch it never reaches, so it doesn't fail the draw.
+      if (!(vfetch_bits_vertex & vfetch_bit) &&
+          vfetch.type != xenos::FetchConstantType::kVertex) {
+        continue;
+      }
       switch (vfetch.type) {
         case xenos::FetchConstantType::kVertex:
           break;
@@ -2873,6 +2888,10 @@ bool MetalCommandProcessor::RequestDrawSharedMemoryRanges(
       // Mask to physical like the shader - the guest may use a mirror window.
       uint32_t buffer_offset = xenos::CpuToGpu(vfetch.address << 2);
       uint32_t buffer_length = vfetch.size << 2;
+      if (vfetch_bits_pixel & vfetch_bit) {
+        buffer_length =
+            std::min(buffer_length, SharedMemory::kBufferSize - buffer_offset);
+      }
       if (buffer_offset > SharedMemory::kBufferSize ||
           SharedMemory::kBufferSize - buffer_offset < buffer_length) {
         XELOGW(
@@ -2881,9 +2900,11 @@ bool MetalCommandProcessor::RequestDrawSharedMemoryRanges(
             vfetch_index, buffer_offset, buffer_length);
         return false;
       }
-      draw_util::GetVertexFetchReadRange(regs, vertex_shader,
-                                         host_vertex_shader_type, vfetch_index,
-                                         buffer_offset, buffer_length);
+      if (!(vfetch_bits_pixel & vfetch_bit)) {
+        draw_util::GetVertexFetchReadRange(
+            regs, vertex_shader, host_vertex_shader_type, vfetch_index,
+            buffer_offset, buffer_length);
+      }
       if (!shared_memory_->RequestRange(buffer_offset, buffer_length)) {
         XELOGE(
             "Metal: Failed to request vertex buffer at 0x{:08X} (size {}) in "
@@ -3639,7 +3660,7 @@ bool MetalCommandProcessor::EncodeDraw(
   }
 
   if (!RequestDrawSharedMemoryRanges(
-          *metal_vertex_shader,
+          *metal_vertex_shader, bind_pixel_shader,
           primitive_processing_result.host_vertex_shader_type, regs)) {
     return false;
   }

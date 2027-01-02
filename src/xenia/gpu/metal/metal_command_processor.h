@@ -254,7 +254,7 @@ class MetalCommandProcessor : public CommandProcessor,
   // Makes the vertex fetch and memexport ranges the draw touches resident in
   // shared memory.
   bool RequestDrawSharedMemoryRanges(
-      const Shader& vertex_shader,
+      const Shader& vertex_shader, const Shader* pixel_shader,
       Shader::HostVertexShaderType host_vertex_shader_type,
       const RegisterFile& regs);
   // Returns whether the constant depth bias is in the viewport.

@@ -714,9 +714,7 @@ void FatalError(const std::string_view str) {
     ExitUnattended(EXIT_FAILURE, "fatal error");
   }
 
-  if (!xe::has_console_attached()) {
-    ShowSimpleMessageBox(SimpleMessageBoxType::Error, str);
-  }
+  ShowSimpleMessageBox(SimpleMessageBoxType::Error, str);
 
   ShutdownLogging();
 
