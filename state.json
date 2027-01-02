@@ -4,10 +4,6 @@
       "status": "listed",
       "checks": [
         {
-          "date": "2026-12-25",
-          "ok": true
-        },
-        {
           "date": "2026-12-26",
           "ok": true
         },
@@ -29,6 +25,11 @@
         },
         {
           "date": "2027-01-01",
+          "ok": true,
+          "kept": true
+        },
+        {
+          "date": "2027-01-02",
           "ok": true,
           "kept": true
         }
@@ -40,10 +41,6 @@
       "status": "listed",
       "checks": [
         {
-          "date": "2026-12-25",
-          "ok": true
-        },
-        {
           "date": "2026-12-26",
           "ok": true
         },
@@ -67,6 +64,11 @@
           "date": "2027-01-01",
           "ok": true,
           "kept": true
+        },
+        {
+          "date": "2027-01-02",
+          "ok": true,
+          "kept": true
         }
       ],
       "operator": "9fec72d579baaa772af9e71e638b529215721ace6e0f8320725ecbf9f77f85b1",
@@ -75,10 +77,6 @@
     "wss://offchain.pub": {
       "status": "listed",
       "checks": [
-        {
-          "date": "2026-12-25",
-          "ok": true
-        },
         {
           "date": "2026-12-26",
           "ok": false,
@@ -104,6 +102,11 @@
         {
           "date": "2027-01-01",
           "ok": true
+        },
+        {
+          "date": "2027-01-02",
+          "ok": true,
+          "kept": true
         }
       ],
       "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
@@ -112,10 +115,6 @@
     "wss://nostr.bitcoiner.social": {
       "status": "listed",
       "checks": [
-        {
-          "date": "2026-12-25",
-          "ok": true
-        },
         {
           "date": "2026-12-26",
           "ok": true
@@ -140,6 +139,11 @@
         {
           "date": "2027-01-01",
           "ok": true
+        },
+        {
+          "date": "2027-01-02",
+          "ok": true,
+          "kept": true
         }
       ],
       "operator": "ece3317bf8163930b5dafae50596b740b0608433b78568886a9a712a91a5d59b",
@@ -148,10 +152,6 @@
     "wss://relay.nostr.net": {
       "status": "listed",
       "checks": [
-        {
-          "date": "2026-12-25",
-          "ok": true
-        },
         {
           "date": "2026-12-26",
           "ok": true
@@ -176,6 +176,11 @@
           "date": "2027-01-01",
           "ok": true,
           "kept": true
+        },
+        {
+          "date": "2027-01-02",
+          "ok": true,
+          "kept": true
         }
       ],
       "operator": "efe5d120df0cc290fa748727fb45ac487caad346d4f2293ab069e8f01fc51981",
@@ -184,11 +189,6 @@
     "wss://yabu.me": {
       "status": "listed",
       "checks": [
-        {
-          "date": "2026-12-25",
-          "ok": false,
-          "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings"
-        },
         {
           "date": "2026-12-26",
           "ok": false,
@@ -218,6 +218,11 @@
           "date": "2027-01-01",
           "ok": false,
           "reason": "rejected: blocked: ASN 16509 not allowed; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings; refused 860 of 860 records: blocked: ASN 16509 not allowed"
+        },
+        {
+          "date": "2027-01-02",
+          "ok": false,
+          "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings; refused 933 of 1000 records: blocked: Country US not allowed"
         }
       ],
       "operator": "b707d6be7fd9cc9e1aee83e81c3994156cfcf74ded5b09111930fdeeeb5a0c20",
@@ -227,10 +232,6 @@
     "wss://relay.ditto.pub": {
       "status": "listed",
       "checks": [
-        {
-          "date": "2026-12-25",
-          "ok": true
-        },
         {
           "date": "2026-12-26",
           "ok": true
@@ -255,6 +256,11 @@
           "date": "2027-01-01",
           "ok": true,
           "kept": true
+        },
+        {
+          "date": "2027-01-02",
+          "ok": true,
+          "kept": true
         }
       ],
       "operator": "0461fcbecc4c3374439932d6b8f11269ccdb7cc973ad7a50ae362db135a474dd",
@@ -263,10 +269,6 @@
     "wss://relay.snort.social": {
       "status": "listed",
       "checks": [
-        {
-          "date": "2026-12-25",
-          "ok": true
-        },
         {
           "date": "2026-12-26",
           "ok": false,
@@ -292,16 +294,17 @@
           "date": "2027-01-01",
           "ok": false,
           "reason": "lost 469 of 469 records"
+        },
+        {
+          "date": "2027-01-02",
+          "ok": false,
+          "reason": "lost 481 of 481 records"
         }
       ],
       "wasListed": true
     },
     "wss://relay.primal.net": {
       "checks": [
-        {
-          "date": "2026-12-25",
-          "ok": true
-        },
         {
           "date": "2026-12-26",
           "ok": true
@@ -324,6 +327,11 @@
         },
         {
           "date": "2027-01-01",
+          "ok": true,
+          "kept": true
+        },
+        {
+          "date": "2027-01-02",
           "ok": true,
           "kept": true
         }
@@ -341,10 +349,6 @@
     "wss://nostr.wecsats.io": {
       "checks": [
         {
-          "date": "2026-12-25",
-          "ok": true
-        },
-        {
           "date": "2026-12-26",
           "ok": true
         },
@@ -366,6 +370,11 @@
         },
         {
           "date": "2027-01-01",
+          "ok": true,
+          "kept": true
+        },
+        {
+          "date": "2027-01-02",
           "ok": true,
           "kept": true
         }
@@ -382,9 +391,41 @@
     "wss://strfry.jeannesbryan.my.id": {
       "checks": [
         {
-          "date": "2026-12-25",
+          "date": "2026-12-26",
           "ok": true
         },
+        {
+          "date": "2026-12-27",
+          "ok": true
+        },
+        {
+          "date": "2026-12-28",
+          "ok": true
+        },
+        {
+          "date": "2026-12-29",
+          "ok": true
+        },
+        {
+          "date": "2026-12-30",
+          "ok": true
+        },
+        {
+          "date": "2027-01-01",
+          "ok": true,
+          "kept": true
+        },
+        {
+          "date": "2027-01-02",
+          "ok": true,
+          "kept": true
+        }
+      ],
+      "operator": "16bce6ed5b498e1f794a6d2f1b494e08f6f188a41733d4915eec6c2520b39ac7",
+      "status": "trial"
+    },
+    "wss://bridge.tagomago.me": {
+      "checks": [
         {
           "date": "2026-12-26",
           "ok": true
@@ -409,39 +450,9 @@
           "date": "2027-01-01",
           "ok": true,
           "kept": true
-        }
-      ],
-      "operator": "16bce6ed5b498e1f794a6d2f1b494e08f6f188a41733d4915eec6c2520b39ac7",
-      "status": "trial"
-    },
-    "wss://bridge.tagomago.me": {
-      "checks": [
-        {
-          "date": "2026-12-25",
-          "ok": true
         },
         {
-          "date": "2026-12-26",
-          "ok": true
-        },
-        {
-          "date": "2026-12-27",
-          "ok": true
-        },
-        {
-          "date": "2026-12-28",
-          "ok": true
-        },
-        {
-          "date": "2026-12-29",
-          "ok": true
-        },
-        {
-          "date": "2026-12-30",
-          "ok": true
-        },
-        {
-          "date": "2027-01-01",
+          "date": "2027-01-02",
           "ok": true,
           "kept": true
         }
@@ -550,114 +561,115 @@
     "maxFailures": 5
   },
   "run": {
-    "time": "2027-01-01T17:41:44.820Z",
+    "time": "2027-01-02T16:31:58.554Z",
     "counted": true,
     "results": {
       "wss://nos.lol": {
         "ok": true,
         "reason": "",
         "notes": [
-          "536 notes/h, 79 authors",
-          "272 ms",
-          "had 909 of 928 records, got 19"
+          "670 notes/h, 73 authors",
+          "294 ms",
+          "had 1146 of 1156 records, got 10"
         ]
       },
       "wss://nostr.mom": {
         "ok": true,
         "reason": "",
         "notes": [
-          "290 notes/h, 78 authors",
-          "331 ms",
-          "had 873 of 928 records, got 55"
+          "427 notes/h, 65 authors",
+          "265 ms",
+          "had 1118 of 1156 records, got 38"
         ]
       },
       "wss://offchain.pub": {
         "ok": true,
         "reason": "",
         "notes": [
-          "329 notes/h, 63 authors",
-          "105 ms",
-          "had 872 of 928 records, got 18"
+          "526 notes/h, 74 authors",
+          "132 ms",
+          "had 1109 of 1156 records, got 6"
         ]
       },
       "wss://nostr.bitcoiner.social": {
         "ok": true,
         "reason": "",
         "notes": [
-          "313 notes/h, 78 authors",
-          "146 ms",
-          "had 881 of 928 records, got 8"
+          "368 notes/h, 86 authors",
+          "106 ms",
+          "had 1109 of 1156 records, got 6"
         ]
       },
       "wss://relay.nostr.net": {
         "ok": true,
         "reason": "",
         "notes": [
-          "778 notes/h, 56 authors",
-          "300 ms",
-          "has 928 of 928 records"
+          "861 notes/h, 52 authors",
+          "202 ms",
+          "has 1156 of 1156 records"
         ]
       },
       "wss://yabu.me": {
         "ok": false,
-        "reason": "rejected: blocked: ASN 16509 not allowed; lost 5 of 5 listings; lost 4 of 4 signals; lost the close; doesn't store listings; refused 860 of 860 records: blocked: ASN 16509 not allowed",
+        "reason": "rejected: blocked: Country US not allowed; lost 5 of 5 listings; lost the close; doesn't store listings; refused 933 of 1000 records: blocked: Country US not allowed",
         "notes": [
-          "119 notes/h, 53 authors",
-          "had 68 of 928 records, got 0"
+          "145 notes/h, 48 authors",
+          "196 ms",
+          "had 0 of 1156 records, got 67"
         ]
       },
       "wss://relay.ditto.pub": {
         "ok": true,
         "reason": "",
         "notes": [
-          "1390 notes/h, 70 authors",
-          "89 ms",
-          "has 928 of 928 records"
+          "1374 notes/h, 74 authors",
+          "78 ms",
+          "had 1152 of 1156 records, got 4"
         ]
       },
       "wss://relay.snort.social": {
         "ok": false,
-        "reason": "lost 469 of 469 records",
+        "reason": "lost 481 of 481 records",
         "notes": [
-          "1324 notes/h, 46 authors",
-          "166 ms",
-          "had 92 of 928 records, got 836"
+          "2244 notes/h, 59 authors",
+          "108 ms",
+          "had 0 of 1156 records, got 1000"
         ]
       },
       "wss://relay.primal.net": {
         "ok": true,
         "reason": "",
         "notes": [
-          "4312 notes/h, 23 authors",
-          "265 ms",
-          "had 655 of 928 records, got 273"
+          "4120 notes/h, 28 authors",
+          "212 ms",
+          "had 888 of 1156 records, got 268"
         ]
       },
       "wss://nostr.wecsats.io": {
         "ok": true,
         "reason": "",
         "notes": [
-          "58 notes/h, 44 authors",
-          "194 ms",
-          "had 655 of 928 records, got 273"
+          "84 notes/h, 25 authors",
+          "186 ms",
+          "had 888 of 1156 records, got 268"
         ]
       },
       "wss://strfry.jeannesbryan.my.id": {
         "ok": true,
         "reason": "",
         "notes": [
-          "61 notes/h, 38 authors",
-          "356 ms",
-          "had 655 of 928 records, got 273"
+          "59 notes/h, 27 authors",
+          "414 ms",
+          "had 888 of 1156 records, got 268"
         ]
       },
       "wss://bridge.tagomago.me": {
         "ok": true,
         "reason": "",
         "notes": [
-          "39 notes/h, 41 authors",
-          "215 ms",
-          "had 655 of 928 records, got 273"
+          "73 notes/h, 23 authors",
+          "224 ms",
+          "had 888 of 1156 records, got 268"
         ]
       }
     }
@@ -683,20 +695,20 @@
     "ids": [
       "001a2cb790916e9c",
       "005abd04d8c9aac5",
+      "00ab6ceeae0a3740",
       "00c59de3e52f61da",
       "00d1dd2d7260c09e",
       "0128fdcdc4508518",
       "012ce1e425fafe91",
       "012f80acbf463deb",
+      "013ffffa03433e7f",
       "018ac0b70f328fa6",
+      "01dd39cfdfc2ab68",
       "020d5ec01d6be170",
       "0221444d6559c01f",
       "023321b1cc9c9299",
       "0292a1e78a4b750d",
       "03086507f0ade391",
-      "03375f6b0588558f",
-      "0338471cb2483767",
-      "03d9c05fca327797",
       "03e17d0a60a6ade4",
       "03fc08f4bfc7de62",
       "04df9c78b476b215",
@@ -704,65 +716,87 @@
       "055aee851f289d21",
       "059e211f085a7fab",
       "0626596f960a5ebc",
+      "06705d21ceb5e1e1",
+      "067495f48228a2b1",
       "06d9e8653c3b18dd",
       "06e097debc781314",
       "07730f8e7a96c79c",
+      "080f03683aecaa8e",
       "081d2b8e7779b9ca",
       "08258e723f1867f0",
       "0862af91a1f8d216",
+      "088208df1431a1d1",
       "08aba02eafed8bea",
-      "08c5488244dcf9ef",
+      "08f0b1a9d0bc48c0",
       "08f729c4d0acae69",
       "0948eb0db1cf18af",
       "09d1eb1116246f6e",
       "0a026476afb8e17c",
       "0a6670161b77a065",
       "0a6f3b8dc2484fd2",
+      "0ae8ce5316cbe681",
       "0b2f7eff6c7999cf",
       "0b67a01576930b5a",
       "0bc646d8543f319a",
       "0c442fc772a4464a",
       "0c6e1249544b8bbd",
+      "0df06d6ff08a8658",
+      "0e520f709be10ec9",
       "0e81334942da4647",
       "0e995b9eef27a28d",
       "0ecbdacfff87eb92",
+      "0f2ab3c39f252499",
+      "0f4ba7e8eceda8b8",
       "0f68b51fb385ff10",
       "0fb45ec0f8ffe2af",
       "0fd4b2bc030f6409",
       "0fd786767bdd3b69",
+      "101df6e06cabdc99",
       "104066d0797c92d0",
       "1081572eeac2aee6",
+      "1116b960e71c65f8",
       "1119d579a9678aa4",
       "11541f1f21fb0517",
+      "116c4535ab37d665",
       "117bbbb409dd6548",
       "11b1fbccc084b4a0",
       "125fef969bf793cd",
+      "1260b5e46fe21170",
+      "12a9d0e90c7c7af8",
       "12c39b64da0e5088",
       "12dcf61816ce52eb",
       "12ebd358a561e446",
       "133485322530e323",
+      "1337b3a0ad6ae310",
       "13628fd8b45baed7",
+      "139d28712cb28703",
       "13c9847a31477053",
-      "13cfdb29e0e0a6b6",
+      "13eae56d0ccda96d",
+      "14b32ac4bc61f438",
       "15038e665465faf6",
       "1505e474f539cc91",
       "1596f6df2460d3bd",
+      "1597117714e886e7",
+      "15f9c9195afda0ad",
+      "1618a76ebaeb6773",
       "163440d4b416e955",
       "16a70b89256d0958",
+      "16b320c172a0b52f",
       "16c090f711f8ce1c",
       "16cef0ba9bdb0807",
-      "1706a7d845380fd4",
+      "16e4a3706f7a68f8",
       "172717239c462336",
       "1765e850ced742b2",
       "177c3d539ea9ceb6",
+      "177d6305e2a054d0",
+      "17f9c92e0419698b",
       "186903e74b347375",
       "189f40689d54838c",
-      "193ba344626bbe92",
-      "196da1bff5e00843",
       "198a7e4f91daca5e",
       "198f58ece86bc060",
       "1a804fba4865d0f7",
       "1aaaf2e67a0428bf",
+      "1b203da732ce58be",
       "1b27b2dd7d56fcf8",
       "1b57fa5256b8e969",
       "1bffb6636cfb5275",
@@ -771,9 +805,12 @@
       "1cc5f693b178fa2c",
       "1d17c10d71ca8e27",
       "1d9bdee5218ba1e4",
+      "1de9b860e865c3fd",
       "1eacbf49060bd986",
+      "1f2958ef56f746c2",
       "1f6e933403a2e56d",
       "1f80b21aadd51eee",
+      "20182e929c9f95d0",
       "201e53d7fc97c33d",
       "201f3e1f1192fc31",
       "2026b28469a148a0",
@@ -792,54 +829,70 @@
       "22579d45d6b3c9b4",
       "226d9f34e4e03a53",
       "22805921fdfd50e5",
+      "229db2324c5e40aa",
       "22f76efb9814859c",
+      "23bc620f841da461",
       "240da24467460342",
+      "24dacc1b4ab81f77",
       "252a2f751a4c839f",
+      "25875dfb1b7c5be0",
       "258f82e4b3446808",
-      "25ca9d520d2c2bf1",
+      "25b4ee252593f3a4",
       "25d681210f10731c",
       "25dedcb0b47ba68e",
       "26198fe61c9e2502",
+      "2623ccd2dbd374f8",
       "264c2ad604fc9523",
       "26733bddc60ad06a",
       "2685a7ce56d80b47",
       "26d827b04214fb05",
       "26eaff1d9d8337fb",
       "26ec6b9a4de8ab97",
+      "271198231138f869",
       "2712da44d30be7e9",
       "27189e8018eac291",
       "272af596d5bcec9c",
       "2731d684a80400f5",
       "2742808b623cd9d5",
       "280013b7bc888b8d",
+      "2895a183f88ef2e7",
+      "28977eb6d2350ce1",
       "289b6c9039c72155",
       "291fcf0d91d72525",
       "2945bc5e395db111",
+      "29737e89cfa83457",
       "299a3ca873f876ca",
+      "29a94c854398c114",
+      "29c80f43fa2e79cd",
       "2a20cd69becc9f7e",
       "2a461dfdf9b41fd3",
       "2a85de63e9dbc79c",
+      "2ac36c54a05bf315",
       "2b4b627cd1f002b4",
+      "2b6e44e13b012fc5",
       "2b977fece1929e5b",
       "2bda5d220a497101",
       "2bfa1ae5c1af1793",
       "2c242f5478012842",
+      "2c4cf2b6dbf6ff74",
       "2cfa2f2d0a7cba84",
       "2d14dd8f243cfdbf",
-      "2d34c1d9afed0b35",
       "2d44d9c43fc0cf2b",
       "2db0511c1aa89f0b",
       "2e39ab669d31f997",
       "2f466111820cfa89",
       "2f924d171557ff2b",
+      "2fc9b8b418702f3d",
       "30587bca66a5d41e",
       "3086f42f1c4418f6",
       "30ca9e7c6469601a",
       "318654cbc5ee7f0a",
+      "31d45cde9919ae6b",
       "31e287ce0eaa24da",
       "31fcec3ba8adefaa",
       "3269586572c16895",
       "32e451ce5596a5a6",
+      "32e558abd968ac6c",
       "334f2ef9af3af28b",
       "3354d9465c3c21b1",
       "335db73fb1b1edfe",
@@ -847,21 +900,24 @@
       "336a90f619f0eba3",
       "337fc08e583fa21f",
       "33a6626e82c488ba",
-      "34261d7aa65804a0",
       "34284b218ed971ca",
+      "34d2185ce6d8fbd3",
       "350f57b3c6873a4f",
       "3517df962fad455e",
-      "35425a09137af464",
       "357b1c18ce8352be",
+      "359437fa50965729",
+      "35a1923317bafdfa",
+      "35e0efde1733e658",
       "35f643fcfda487db",
       "3625b305acecba7a",
       "3637fa742d418faf",
       "3653e1ae89096c38",
-      "367f5839321808e1",
       "36b311491a52b046",
       "36fb7c7c8cf51246",
       "3705ef666be4f73b",
       "370f204a18396e85",
+      "3715804bfd76e2c6",
+      "3736e2c38e527755",
       "3745ac2febfcefac",
       "37547245a042678b",
       "3788c6357894816a",
@@ -872,17 +928,24 @@
       "397e1e9092024669",
       "3986bbaf5616c296",
       "398e180d69423103",
+      "3a39953dacad517d",
+      "3aa4228fc2412772",
       "3ad593ca6002c304",
       "3ae71f522de69506",
       "3b0986a3661dbbbd",
+      "3b8ffa4a40b75617",
       "3ba012fca4f78a91",
       "3bd3e5dbcf74fd8e",
       "3bfca18c3d6f6bb0",
+      "3c11e40ade16126d",
       "3c121be538613d9c",
       "3c22589d2458be49",
+      "3c43d31b3933198c",
       "3d021600ad2b5917",
       "3d2378d5fc9ed01c",
+      "3d37c01a0c1e6f59",
       "3d5be47be588ba4d",
+      "3e5ba60857b94e3e",
       "3e91b1f18b28b6a3",
       "3fba1d9c359e5d65",
       "3fbbb452be6f6389",
@@ -891,30 +954,39 @@
       "3ff9db83b5076cf4",
       "400c9ec46aca68d4",
       "4097329026c87af1",
+      "40b66d3cee6c4f93",
       "40bb2b7235b3a544",
       "40f53c04d1cb7e0a",
       "414dd2bc77713a97",
+      "4151eb86ccba1b0e",
       "41639e2b1a123bb8",
+      "41fbafe04ce12618",
       "424da69652242e6b",
       "4273f357e058cb50",
       "42b1bce7749d4faa",
+      "42b28f0bf3220f04",
       "42c63c2558d232aa",
+      "42e3704c43e20b9b",
       "4304bd207b21ee74",
       "4392d5c14c4c42c1",
       "43edf3e0a2eba64b",
       "443de6fb4623f37b",
       "4451054dbefaf60e",
       "44625c94a844eb3e",
+      "44734a7546d86c58",
       "447985ba134b337c",
+      "44b846ab28dc4b0d",
       "44dad6f0528071ad",
       "454f7a7d96867cce",
       "460543bb52619109",
       "4633ed3c62f484e2",
+      "46ab7d6a70c774cf",
       "46c1f9430aa7fef0",
       "474f8a52d13f67c0",
       "47543c074c7e8e81",
       "478586572e20e940",
       "478bb7bbced20965",
+      "488c6e7498126fd1",
       "48ce7937ed396026",
       "48ecb14ca5cb4e49",
       "48f3937af59ea607",
@@ -928,35 +1000,45 @@
       "4a334e9df1e4fbf3",
       "4aecf88c0b88b8f0",
       "4b167a1fcc6c1a7e",
+      "4b971a5691f20c53",
       "4b994fa1f617dc02",
       "4bc2ea14c19666b5",
       "4bd4daf8e8d20562",
+      "4be26c039956deba",
       "4bf5c211e0e139a9",
       "4bfb529a35d8ebd8",
       "4c0fd5bfb25ef239",
+      "4c5712e2afed0687",
       "4c803576d501cecd",
+      "4cdb09b731cd78ee",
       "4cf92992930486d4",
       "4d29805fff339705",
       "4d4ed6603e24d058",
       "4d607fa5384fceb7",
       "4d779bbc4dad801f",
+      "4d94ed056216184f",
       "4def68d332ede94a",
       "4e0671d768c78658",
+      "4e1295053b4b8664",
       "4e1bac124e513c24",
       "4e27709a67c5fa62",
       "4e47d1a758ddc6ad",
       "4e8f6cc16389ffe6",
+      "4ea5e6ebb52bfef4",
       "4eb00cbd5909a326",
+      "4ef7b20b1c078af0",
       "4f01bfad7a686898",
       "4f0a6a743bb6d074",
+      "4f30870295d70927",
       "4f34229d30ead126",
+      "4f36cc21779674cd",
       "4f515c16020b5318",
       "4f806d42b1d6cb09",
-      "505fff04235547a2",
       "507825722988cb83",
       "50a0ce296499df02",
       "5124b9f72330cbad",
       "51931114c0a40e20",
+      "51d5042a748b9c05",
       "51dac15c8beacb27",
       "53003e148c63584f",
       "53ff30fc00c78d16",
@@ -966,8 +1048,10 @@
       "54eb861d095f333e",
       "552376327f85baf2",
       "554cfb95f78311d7",
+      "554e749856fa14d1",
       "558f65f7ae68f6d2",
       "55ab6f23bde42f9c",
+      "560dc457e330a292",
       "5619b40b58ff9502",
       "5654a68ed0fe992a",
       "566070417280600b",
@@ -981,9 +1065,11 @@
       "581462cf2e42a5f7",
       "5817d1cc77515fe1",
       "5898f25b7532d6c7",
+      "58b2256564d7f18a",
       "58fd9fb3b634e764",
       "5901e0be5c880e5b",
       "591ba840a755f49c",
+      "593109309182467c",
       "59a554e4d08be64d",
       "5a0dd15992029274",
       "5a89e604337dfe5a",
@@ -991,6 +1077,7 @@
       "5af7dfb5a80f6e34",
       "5b00942c4ba1572b",
       "5b103bd997fd0bdc",
+      "5b11b45fc2521f46",
       "5b6cddc495cb9b28",
       "5bc02a79f991d170",
       "5bc53c4bec504e8d",
@@ -1003,18 +1090,27 @@
       "5cbbf24220697da0",
       "5cd521dec149dce5",
       "5ce287a0fd195c6c",
+      "5ceb0d17e0129788",
       "5d29200135aefc6f",
+      "5daed423352b5daa",
       "5e6a010730a675b4",
       "5e8b11fa005cda05",
+      "5ebcbeddee9cc74d",
+      "5ed14fa45b89d65a",
       "5edfd9354bfa60f5",
+      "5ee97ef6b30a89cf",
       "5f00d97c94fadfc1",
       "5f1998547214bc07",
       "5f43539df7f9bf02",
       "5fa5e8eba076a8d8",
+      "5ff7374f6b554a12",
       "615d570073618fe1",
       "6175a5e548cbc4ee",
+      "61bb5bfd7cd6bb55",
       "61d860c6cae75f87",
       "620ccbe61654de8d",
+      "620eeef406fe9d93",
+      "624391a830122dba",
       "62629bda8d5de63d",
       "627f0846872754b2",
       "628249f7d4f4d031",
@@ -1024,19 +1120,24 @@
       "63939af022367e2d",
       "639e686b2dec5217",
       "63e097b1e5908a7b",
+      "6414d2c8fa3f3fcf",
       "644871ba8dcbe78f",
       "645242c7c085d389",
       "645b10e3a8530b54",
       "64662abe34e912b0",
       "646bdb5f82d859e1",
+      "652077b9a7667339",
       "6520c3fce73bc01a",
       "654482dde9696e7d",
       "658c772c1a684b4b",
       "659014e5512615a7",
       "665644942b34b037",
+      "666e32d8839867dc",
       "6750e301e18e74af",
       "675cd3587e60e988",
       "675fe561e78e54bd",
+      "67998877970bb4dd",
+      "67ccf601dc5d07fc",
       "67ded45aa48e813a",
       "67f61cccdf808d34",
       "67ff864793a8bbc7",
@@ -1048,6 +1149,7 @@
       "698f99c4d55d7db0",
       "699468ef395099b4",
       "69a250076b505d33",
+      "69b1b430f2ac6a35",
       "69bbf51356dbcc7e",
       "69c41b3c00dbef72",
       "6a4ef204a296d9f2",
@@ -1057,19 +1159,26 @@
       "6b3d927e896983b6",
       "6b63436ac8f951a3",
       "6b71581447381b74",
+      "6b88302ffc6939c5",
       "6bbe8d6f34a18d99",
       "6c37b04559e57d61",
       "6c3e3ef1e38035fd",
+      "6c54bb1a5e537f9d",
       "6c6a44c74afe2453",
       "6c7f784f784fcfac",
       "6c8893688d505134",
       "6c8e04f6eb533e95",
+      "6cd90af2e759ee46",
       "6ce110facf13ff9b",
+      "6cfbdbc8e7d55dec",
       "6d7d3d69efdbed56",
       "6db90644a47002b4",
+      "6dc0f21b0fe6e80c",
+      "6e0f9e772b139e0e",
       "6e135e8a36e648b2",
       "6e4e261a52ed3233",
       "6e683ac370006de4",
+      "6e74c07dcc227cb8",
       "6ec31d50322fbdfb",
       "6ef7618e6b644f4e",
       "6efb9288de400c9f",
@@ -1083,104 +1192,7 @@
       "70bf307cbbab4db8",
       "70c5243f36aec1cf",
       "70d71b0b70f6a19c",
-      "70f771b29cf42d35",
-      "71071da840001b2c",
-      "7122fdd0e856b5f3",
-      "71994c6f6a63592b",
-      "71ded57753a11377",
-      "7228f7a973a45355",
-      "7239e547cf3db439",
-      "7249d19b3fe81021",
-      "726bbbfa1524f0ec",
-      "7324f248eb03770f",
-      "73895aceccda4b7b",
-      "738ab83981dd3f0e",
-      "7400968322a4e6bd",
-      "74112a52942e4974",
-      "7421bee85cfd11bf",
-      "7490066fb37c0f1e",
-      "75392e96386e3d2a",
-      "758e40b8403716dc",
-      "75aa991591dd04c8",
-      "75c22061fb172e9c",
-      "7610876360248864",
-      "7636530793cdb5be",
-      "7650da29bd953bd4",
-      "76e170574d8b7147",
-      "76e33494b744bb0a",
-      "76e4aebbd5f1d4df",
-      "773eddc4700fe665",
-      "77de9d3d5cc05d10",
-      "783c506fbdf32230",
-      "784edcde076dbb96",
-      "78781f136029d7ef",
-      "78a5026360d8fa8b",
-      "78f2010604e333eb",
-      "793d7bf461299c5a",
-      "79952e73bb39f57f",
-      "7a3720c38907dff0",
-      "7a98d02f5852a454",
-      "7aa359fc3e7dd7ae",
-      "7abb9ce9048f3db3",
-      "7ae65150fe07e3fb",
-      "7b1e75bac73ce28c",
-      "7b35d2f642972934",
-      "7b4e3602eaf1369c",
-      "7b5f420cc5bd03eb",
-      "7b905579fd6fb848",
-      "7bd5df9f39f5dc10",
-      "7c112e8618234d92",
-      "7ca633f9d39cbc60",
-      "7cb0801330585d2e",
-      "7cbb6181a8e94aaa",
-      "7d64d34ee0f01442",
-      "7d7b81e83d668aab",
-      "7da76f5a5b4e6800",
-      "7dcf5159cb847394",
-      "7dcfe7b3ac91c5e2",
-      "7dea838876b62a00",
-      "7e97ca8e118145b3",
-      "7efd16c382275016",
-      "7f15cb12450219ba",
-      "7fb0e797473927d6",
-      "7fb739a5f1c64081",
-      "7fc457885a993eb2",
-      "7fe7697c79d058a1",
-      "8060effb85de41cb",
-      "806c288442d63ce7",
-      "808995fd7b1cf74f",
-      "80b4916085f74c3b",
-      "80dfbe472e18b2a2",
-      "81e704da84cc60fb",
-      "82045933edd24184",
-      "823870d6856870d2",
-      "82cee870ffc8b415",
-      "8310bbff53760e53",
-      "836f6c8cedf00702",
-      "83b2bea85d0b4203",
-      "83fec38dd641974a",
-      "8444527cb093e63c",
-      "84833134cb53282d",
-      "84e9adba2f9a666e",
-      "859046c3149e4563",
-      "85aaa435cd46793d",
-      "86652707b142dddb",
-      "8668cd52a3556678",
-      "86b0b5dd5f6e5ce2",
-      "86dc20401792d70b",
-      "86f2f1115f38ea28",
-      "86f9385a539dc38f",
-      "87007732e064d8b4",
-      "87421ad1605fbd5f",
-      "87ef536313851eeb",
-      "8814dad2ad84b4a9",
-      "886dd854ee94b7fd",
-      "8872a68d5bbb1c44",
-      "88ddd9109f068833",
-      "8917da0dc3b415bc",
-      "891f3f3da4752c21",
-      "8957265c1ac4623f",
-      "899c10fc882e1120"
+      "70dee449281ad26b"
     ],
     "relays": [
       "wss://nos.lol",
@@ -1189,7 +1201,6 @@
       "wss://nostr.bitcoiner.social",
       "wss://relay.nostr.net",
       "wss://relay.ditto.pub",
-      "wss://relay.snort.social",
       "wss://relay.primal.net",
       "wss://nostr.wecsats.io",
       "wss://strfry.jeannesbryan.my.id",
