@@ -442,7 +442,22 @@ void WxWindow::ApplyNewFullscreen() {
   if (fullscreen && !frame_->IsFullScreen()) {
     SaveGeometryToConfig();
   }
+#if XE_PLATFORM_LINUX
+  // KWin looks up the window under the cursor when the window order changes,
+  // while the frame is still drawn at its old size, and gives the cursor to the
+  // window behind until the mouse moves. Going above the panels first keeps the
+  // order the same.
+  GtkWindow* gtk_window = GTK_WINDOW(frame_->GetHandle());
+  if (fullscreen) {
+    gtk_window_set_keep_above(gtk_window, TRUE);
+  }
+#endif
   frame_->ShowFullScreen(fullscreen);
+#if XE_PLATFORM_LINUX
+  if (fullscreen) {
+    gtk_window_set_keep_above(gtk_window, FALSE);
+  }
+#endif
   if (content_visibility_callback_) {
     content_visibility_callback_();
   }
