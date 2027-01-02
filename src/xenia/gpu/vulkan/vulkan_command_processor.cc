@@ -4573,11 +4573,11 @@ bool VulkanCommandProcessor::IssueDraw(xenos::PrimitiveType prim_type,
         }
         // Mask to physical like the shader - the guest may use a mirror window.
         uint32_t vfetch_start = xenos::CpuToGpu(vfetch_constant.address << 2);
-        uint32_t vfetch_length = vfetch_constant.size << 2;
-        if (vfetch_pixel) {
-          vfetch_length =
-              std::min(vfetch_length, SharedMemory::kBufferSize - vfetch_start);
-        } else {
+        // The size may be a placeholder reaching past the end of the memory.
+        uint32_t vfetch_length =
+            std::min(uint32_t(vfetch_constant.size << 2),
+                     SharedMemory::kBufferSize - vfetch_start);
+        if (!vfetch_pixel) {
           draw_util::GetVertexFetchReadRange(
               regs, *vertex_shader,
               primitive_processing_result.host_vertex_shader_type, vfetch_index,

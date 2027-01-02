@@ -2895,19 +2895,10 @@ bool MetalCommandProcessor::RequestDrawSharedMemoryRanges(
       }
       // Mask to physical like the shader - the guest may use a mirror window.
       uint32_t buffer_offset = xenos::CpuToGpu(vfetch.address << 2);
-      uint32_t buffer_length = vfetch.size << 2;
-      if (vfetch_bits_pixel & vfetch_bit) {
-        buffer_length =
-            std::min(buffer_length, SharedMemory::kBufferSize - buffer_offset);
-      }
-      if (buffer_offset > SharedMemory::kBufferSize ||
-          SharedMemory::kBufferSize - buffer_offset < buffer_length) {
-        XELOGW(
-            "Metal: Vertex fetch constant {} out of range (offset=0x{:08X} "
-            "size={})",
-            vfetch_index, buffer_offset, buffer_length);
-        return false;
-      }
+      // The size may be a placeholder reaching past the end of the memory.
+      uint32_t buffer_length =
+          std::min(uint32_t(vfetch.size << 2),
+                   SharedMemory::kBufferSize - buffer_offset);
       if (!(vfetch_bits_pixel & vfetch_bit)) {
         draw_util::GetVertexFetchReadRange(
             regs, vertex_shader, host_vertex_shader_type, vfetch_index,
