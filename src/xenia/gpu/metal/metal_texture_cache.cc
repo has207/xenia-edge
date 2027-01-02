@@ -672,6 +672,10 @@ TextureCache::LoadShaderIndex MetalTextureCache::GetLoadShaderIndexForKey(
       return kLoadShaderIndex8bpb;
     case xenos::TextureFormat::k_8_8_8_8_A:
       return kLoadShaderIndex32bpb;
+    case xenos::TextureFormat::k_Cr_Y1_Cb_Y0_REP:
+      return kLoadShaderIndexGBGR8ToRGB8;
+    case xenos::TextureFormat::k_Y1_Cr_Y0_Cb_REP:
+      return kLoadShaderIndexBGRG8ToRGB8;
 
     default:
       return kLoadShaderIndexUnknown;
@@ -768,6 +772,8 @@ MTL::PixelFormat MetalTextureCache::GetPixelFormatForKey(TextureKey key) const {
     case xenos::TextureFormat::k_8_B:
       return MTL::PixelFormatR8Unorm;
     case xenos::TextureFormat::k_8_8_8_8_A:
+    case xenos::TextureFormat::k_Cr_Y1_Cb_Y0_REP:
+    case xenos::TextureFormat::k_Y1_Cr_Y0_Cb_REP:
       return MTL::PixelFormatRGBA8Unorm;
 
     case xenos::TextureFormat::k_32_FLOAT:
@@ -2676,6 +2682,8 @@ uint32_t MetalTextureCache::GetHostFormatSwizzle(TextureKey key) const {
     case xenos::TextureFormat::k_5_6_5:
     case xenos::TextureFormat::k_10_11_11:
     case xenos::TextureFormat::k_11_11_10:
+    case xenos::TextureFormat::k_Cr_Y1_Cb_Y0_REP:
+    case xenos::TextureFormat::k_Y1_Cr_Y0_Cb_REP:
       return xenos::XE_GPU_TEXTURE_SWIZZLE_RGBR;
 
     case xenos::TextureFormat::k_6_5_5:
@@ -3202,6 +3210,8 @@ MTL::Texture* MetalTextureCache::MetalTexture::GetOrCreateView(
         return MTL::PixelFormatRG8Snorm;
       case xenos::TextureFormat::k_8_8_8_8:
       case xenos::TextureFormat::k_8_8_8_8_A:
+      case xenos::TextureFormat::k_Cr_Y1_Cb_Y0_REP:
+      case xenos::TextureFormat::k_Y1_Cr_Y0_Cb_REP:
         return MTL::PixelFormatRGBA8Snorm;
       case xenos::TextureFormat::k_16:
         return MTL::PixelFormatR16Snorm;
