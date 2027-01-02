@@ -531,6 +531,10 @@ MetalCommandProcessor::~MetalCommandProcessor() {
     current_render_encoder_->release();
     current_render_encoder_ = nullptr;
   }
+  if (current_render_pass_descriptor_) {
+    current_render_pass_descriptor_->release();
+    current_render_pass_descriptor_ = nullptr;
+  }
   if (current_command_buffer_) {
     current_command_buffer_->release();
     current_command_buffer_ = nullptr;
@@ -1917,6 +1921,10 @@ void MetalCommandProcessor::ShutdownContext() {
   if (current_render_encoder_) {
     current_render_encoder_->release();
     current_render_encoder_ = nullptr;
+  }
+  if (current_render_pass_descriptor_) {
+    current_render_pass_descriptor_->release();
+    current_render_pass_descriptor_ = nullptr;
   }
   if (current_command_buffer_) {
     current_command_buffer_->release();
@@ -3999,6 +4007,7 @@ void MetalCommandProcessor::EndRenderEncoder() {
   current_render_encoder_->endEncoding();
   current_render_encoder_->release();
   current_render_encoder_ = nullptr;
+  current_render_pass_descriptor_->release();
   current_render_pass_descriptor_ = nullptr;
   render_encoder_has_zpd_visibility_ = false;
   ResetRenderEncoderStateCache();
@@ -4143,7 +4152,10 @@ void MetalCommandProcessor::BeginCommandBuffer() {
         IsQueryPoolReady() && (pass_descriptor->visibilityResultBuffer() ==
                                zpd_visibility_pool_->visibility_buffer());
     ff_blend_factor_valid_ = false;
+    // Retained so a new descriptor can't get the same address and be taken for
+    // this one.
     current_render_pass_descriptor_ = pass_descriptor;
+    current_render_pass_descriptor_->retain();
 
     // Start the encoder off covering the whole bound render target rather than
     // a hard-coded 1280x720. Prefer color RT 0 from the MetalRenderTargetCache,
