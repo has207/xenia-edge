@@ -1011,17 +1011,21 @@ void ImGuiDrawer::OnKey(KeyEvent& e, bool is_down) {
   }
   switch (virtual_key) {
     case VirtualKey::kShift:
-      io.KeyShift = is_down;
+      io.AddKeyEvent(ImGuiMod_Shift, is_down);
       break;
     case VirtualKey::kControl:
-      io.KeyCtrl = is_down;
+#if XE_PLATFORM_MAC
+      // wx reports Command as Control, and ImGui swaps Command and Control.
+      io.AddKeyEvent(ImGuiMod_Super, is_down);
+#else
+      io.AddKeyEvent(ImGuiMod_Ctrl, is_down);
+#endif
       break;
     case VirtualKey::kMenu:
-      // FIXME(Triang3l): Doesn't work in xenia-ui-window-demo.
-      io.KeyAlt = is_down;
+      io.AddKeyEvent(ImGuiMod_Alt, is_down);
       break;
     case VirtualKey::kLWin:
-      io.KeySuper = is_down;
+      io.AddKeyEvent(ImGuiMod_Super, is_down);
       break;
     default:
       break;
@@ -1125,11 +1129,10 @@ void ImGuiDrawer::UpdateGamepads() {
       }
     }
   }
+
+  // Releases the buttons without touching the keys held on the keyboard.
   if (controller_to_poke == XUserIndexNone) {
-    gamepad_buttons_held_ = 0;
-    gamepad_buttons_held_pending_ = false;
-    io.ClearInputKeys();
-    return;
+    gamepad_state = {};
   }
 
   io.BackendFlags |= ImGuiBackendFlags_HasGamepad;

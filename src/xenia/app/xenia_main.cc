@@ -585,9 +585,10 @@ void EmulatorApp::OnDestroy() {
   }
   net::LeaveInternet(std::chrono::seconds(1));
 
-  // TODO(DrChat): Remove this code and do a proper exit.
-  XELOGI("Cheap-skate exit!");
+  XELOGI("Exiting");
   xe::FlushLog();
+
+  // Other threads may still be running, so skip the destructors.
   std::quick_exit(EXIT_SUCCESS);
 }
 

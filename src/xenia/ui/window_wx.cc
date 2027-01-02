@@ -867,10 +867,7 @@ void WxWindow::OnPanelDoubleClick(wxMouseEvent& event) {
       cvars::disable_doubleclick_fullscreen) {
     return;
   }
-  bool entering_fullscreen = !IsFullscreen();
-  SetCursorVisibility(entering_fullscreen ? CursorVisibility::kAutoHidden
-                                          : CursorVisibility::kVisible);
-  SetFullscreen(entering_fullscreen);
+  SetFullscreen(!IsFullscreen());
 }
 
 void WxWindow::OnPanelEraseBackground(wxEraseEvent& event) {

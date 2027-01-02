@@ -91,21 +91,15 @@ class X64HelperEmitter : public X64Emitter {
   void EmitEnterGuestMxcsr();
 };
 
-#if XE_PLATFORM_WIN32
+// Loads the arguments of the guest to host thunk and jumps to it. The thunk
+// takes them in the same registers on all platforms (rcx = target, rdx = arg0,
+// r8 = arg1), and needs the context and the membase intact in rsi and rdi.
 static constexpr unsigned char guest_trampoline_template[] = {
     0x48, 0xBA, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x00, 0x49,
     0xB8, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x00, 0x48, 0xB9,
     0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x00, 0x48, 0xB8, 0x99,
     0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x00, 0xFF, 0xE0};
 
-#else
-// sysv x64 abi, exact same offsets for args
-static constexpr unsigned char guest_trampoline_template[] = {
-    0x48, 0xBF, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x00, 0x48,
-    0xBE, 0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x00, 0x48, 0xB9,
-    0x99, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x00, 0x48, 0xB8, 0x99,
-    0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x00, 0xFF, 0xE0};
-#endif
 static constexpr uint32_t guest_trampoline_template_offset_arg1 = 2,
                           guest_trampoline_template_offset_arg2 = 0xC,
                           guest_trampoline_template_offset_rcx = 0x16,
@@ -1609,21 +1603,18 @@ void X64HelperEmitter::EmitSaveVolatileRegs() {
   vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[4])], xmm4);
   vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[5])], xmm5);
 #if XE_PLATFORM_LINUX || XE_PLATFORM_MAC
-  // System V xmm6-15 are caller-saved and allocatable, but only trace
-  // instrumentation injects guest→host calls the register allocator can't see,
-  // so preserve them only when tracing is compiled in.
-  if (GetTracingMode()) {
-    vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[6])], xmm6);
-    vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[7])], xmm7);
-    vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[8])], xmm8);
-    vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[9])], xmm9);
-    vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[10])], xmm10);
-    vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[11])], xmm11);
-    vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[12])], xmm12);
-    vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[13])], xmm13);
-    vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[14])], xmm14);
-    vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[15])], xmm15);
-  }
+  // All XMM registers are volatile in System V, and values stay in them across
+  // host calls in the middle of a block, such as inlined MMIO accesses.
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[6])], xmm6);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[7])], xmm7);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[8])], xmm8);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[9])], xmm9);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[10])], xmm10);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[11])], xmm11);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[12])], xmm12);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[13])], xmm13);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[14])], xmm14);
+  vmovups(qword[rsp + offsetof(StackLayout::Thunk, xmm[15])], xmm15);
 #endif
 }
 
@@ -1647,19 +1638,16 @@ void X64HelperEmitter::EmitLoadVolatileRegs() {
   vmovups(xmm4, qword[rsp + offsetof(StackLayout::Thunk, xmm[4])]);
   vmovups(xmm5, qword[rsp + offsetof(StackLayout::Thunk, xmm[5])]);
 #if XE_PLATFORM_LINUX || XE_PLATFORM_MAC
-  // Mirror of the gated saves in EmitSaveVolatileRegs.
-  if (GetTracingMode()) {
-    vmovups(xmm6, qword[rsp + offsetof(StackLayout::Thunk, xmm[6])]);
-    vmovups(xmm7, qword[rsp + offsetof(StackLayout::Thunk, xmm[7])]);
-    vmovups(xmm8, qword[rsp + offsetof(StackLayout::Thunk, xmm[8])]);
-    vmovups(xmm9, qword[rsp + offsetof(StackLayout::Thunk, xmm[9])]);
-    vmovups(xmm10, qword[rsp + offsetof(StackLayout::Thunk, xmm[10])]);
-    vmovups(xmm11, qword[rsp + offsetof(StackLayout::Thunk, xmm[11])]);
-    vmovups(xmm12, qword[rsp + offsetof(StackLayout::Thunk, xmm[12])]);
-    vmovups(xmm13, qword[rsp + offsetof(StackLayout::Thunk, xmm[13])]);
-    vmovups(xmm14, qword[rsp + offsetof(StackLayout::Thunk, xmm[14])]);
-    vmovups(xmm15, qword[rsp + offsetof(StackLayout::Thunk, xmm[15])]);
-  }
+  vmovups(xmm6, qword[rsp + offsetof(StackLayout::Thunk, xmm[6])]);
+  vmovups(xmm7, qword[rsp + offsetof(StackLayout::Thunk, xmm[7])]);
+  vmovups(xmm8, qword[rsp + offsetof(StackLayout::Thunk, xmm[8])]);
+  vmovups(xmm9, qword[rsp + offsetof(StackLayout::Thunk, xmm[9])]);
+  vmovups(xmm10, qword[rsp + offsetof(StackLayout::Thunk, xmm[10])]);
+  vmovups(xmm11, qword[rsp + offsetof(StackLayout::Thunk, xmm[11])]);
+  vmovups(xmm12, qword[rsp + offsetof(StackLayout::Thunk, xmm[12])]);
+  vmovups(xmm13, qword[rsp + offsetof(StackLayout::Thunk, xmm[13])]);
+  vmovups(xmm14, qword[rsp + offsetof(StackLayout::Thunk, xmm[14])]);
+  vmovups(xmm15, qword[rsp + offsetof(StackLayout::Thunk, xmm[15])]);
 #endif
 }
 

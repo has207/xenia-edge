@@ -38,7 +38,7 @@ class PluginLoader {
 
   void LoadTitlePlugins(const uint32_t title_id, const uint64_t module_hash);
   bool IsAnyPluginForTitleAvailable(const uint32_t title_id,
-                                    const uint64_t module_hash) const;
+                                    const uint64_t module_hash);
   bool IsAnyPluginLoaded() { return is_any_plugin_loaded_; }
 
  private:
